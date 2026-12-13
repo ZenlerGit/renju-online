@@ -76,11 +76,33 @@ interface MoveEngine {
 
 ## 五、落地步骤
 
-1. `apps/engine`：EngineService + Rapfi 子进程管理（Piskvork 协议解析、超时、崩溃重启、排队、结果缓存），附自研入门 AI。本机先用 Windows 版 Rapfi 联调。
+1. ✅ `packages/engine`：EngineService + Rapfi 子进程管理（Piskvork 协议解析、超时、崩溃重启、排队、结果缓存），附自研入门 AI。已用 Windows 版 Rapfi 250615 联调（见下文“引擎包现状”）。
 2. 机器人补位：房主“添加机器人”到空座，服务端轮到机器人时自动落子；处理悔棋 / 和棋 / 认输的自动回应。
 3. 部署：服务器下载 Rapfi 官方 Linux AVX2 版（核对 SHA-256），独立 systemd 服务，加 CPU/内存上限。
 4. 复盘分析：对局结束后台逐手估值，胜率曲线与失误手展示在复盘界面（随复盘功能一起做）。
 5. （可选）浏览器端 WASM 深度分析。
+
+## 引擎包现状（packages/engine）
+
+| 文件 | 内容 |
+|---|---|
+| `piskvork.ts` | 引擎进程：一次一个请求，超时结束进程，退出后下次请求自动重启 |
+| `protocol.ts` | 局面 → `BOARD`/`YXBOARD`；解析 `INFO PV / DEPTH / EVAL / WINRATE / BESTLINE`（含 `+M5` 这类必胜分数） |
+| `rapfi.ts` | `suggest`（`BOARD` 走一步）、`analyze`（`YXNBEST n` 多点分析）；单线程、置换表 128MB |
+| `simple.ts` | 自研简易 AI（成五 / 必挡 / 活三打分，有禁手时黑不走禁手） |
+| `service.ts` | 排队（机器人优先于分析）、按局面缓存、引擎给出的点再用我们的规则检查、出错退回简易 AI、连错 3 次暂停 60 秒 |
+
+难度：1 入门（简易 AI，带随机）· 2 初级（0.2 秒，前 4 个候选里胜率差 ≤20% 随机选）· 3 中级（0.4 秒，差 ≤6%）· 4 高级（1 秒）· 5 大师（2.5 秒）。有必胜或对方要赢时不随机。
+
+实测（本机，Rapfi 250615 Windows AVX2）：首次启动加载权重约 0.5 秒；有禁手局面 0.8 秒多点分析深度 14；进程内存约 160MB（置换表 128MB 时）。
+
+发布包 `Rapfi-engine.7z`（官方 250615，SHA-256 `1a3e2402…4e05`）里自带 Linux 版 `pbrain-rapfi-linux-clang-avx2`，连同 `config.toml`、`model210901.bin` 和 4 个 `*.bin.lz4` 权重放在同一目录即可；服务器 CPU 支持 AVX2 / AVX-512。
+
+联调脚本（不参与 `npm test`）：
+
+```
+node --experimental-strip-types packages/engine/test/live.manual.ts <rapfi 可执行文件>
+```
 
 ## 参考
 

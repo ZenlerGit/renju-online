@@ -8,7 +8,7 @@ export interface RapfiOptions {
   command: string;
   /** 引擎目录（config.toml 和权重文件所在处），默认为可执行文件所在目录 */
   cwd?: string;
-  /** 总内存上限（字节），含权重；默认 256MB */
+  /** 置换表内存上限（字节）；默认 128MB，进程实际占用约再加 40MB 权重 */
   maxMemoryBytes?: number;
   threads?: number;
   onLine?: (line: string) => void;
@@ -35,7 +35,7 @@ export class RapfiEngine implements Engine {
       init: [
         'START 15',
         `INFO thread_num ${opts.threads ?? 1}`,
-        `INFO max_memory ${opts.maxMemoryBytes ?? 256 * 1024 * 1024}`,
+        `INFO max_memory ${opts.maxMemoryBytes ?? 128 * 1024 * 1024}`,
         'INFO timeout_match 100000000',
         'INFO time_left 2147483647',
         // 2 = 每完成一层搜索输出 INFO PV / EVAL / WINRATE / BESTLINE

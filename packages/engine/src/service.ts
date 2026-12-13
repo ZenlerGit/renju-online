@@ -1,7 +1,7 @@
 import { BOARD_SIZE, getRule, positionToBoard, type Point, type Position } from '@renju/core';
 import { RapfiEngine, type RapfiOptions } from './rapfi.ts';
 import { SimpleEngine } from './simple.ts';
-import { EngineError, type Analysis, type BotLevel, type Engine, type SuggestResult } from './types.ts';
+import { EngineError, type Analysis, type BotLevel, type Candidate, type Engine, type SuggestResult } from './types.ts';
 
 /**
  * 引擎服务：房间和复盘只和它打交道。
@@ -121,7 +121,7 @@ export class EngineService {
       if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
         const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest }));
-        a.candidates = a.candidates.filter((c) => this.legal(pos, c.move));
+        a.candidates = a.candidates.filter((c) => this.legal(pos, c.move)).map((c) => this.markWin(pos, c));
         if (a.candidates.length > 0) {
           this.ok();
           result = a;
@@ -153,6 +153,15 @@ export class EngineService {
   private legal(pos: Position, p: Point): boolean {
     const board = positionToBoard(pos);
     return board.isEmpty(p.x, p.y) && !getRule(pos.rule).forbidden(board, p.x, p.y, pos.toMove);
+  }
+
+  /** 引擎发现一步成五时不搜索、不给估值，这里用我们自己的规则补上 */
+  private markWin(pos: Position, c: Candidate): Candidate {
+    if (c.mate !== undefined) return c;
+    const board = positionToBoard(pos);
+    board.place(c.move.x, c.move.y, pos.toMove);
+    if (!getRule(pos.rule).isWin(board, c.move.x, c.move.y, pos.toMove)) return c;
+    return { ...c, mate: 1, winrate: 1, eval: 29999 };
   }
 
   private ok(): void {
