@@ -22,6 +22,7 @@ import { RoomClient, type ConnState } from '../net.ts';
 import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
 import { Board } from '../components/Board.tsx';
+import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 
@@ -97,6 +98,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [hintsOn, setHintsOn] = useState(getForbiddenHints());
+  const [muted, setMutedState] = useState(isMuted());
+  const lastMoves = useRef<{ game: string; n: number } | null>(null);
+  const wasMyTurn = useRef(false);
   const [resultFor, setResultFor] = useState<string | null>(null);
   const client = useRef<RoomClient | null>(null);
   const toastTimer = useRef<number>();
@@ -157,8 +161,39 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return null;
   }, [room, me]);
 
+  useEffect(() => unlockAudio(), []);
+
+  // 落子音效：同一局里手数增加时响一下（进房间、悔棋、换局不响）
+  const moveCount = game?.moves.length ?? 0;
   useEffect(() => {
-    document.title = myTurn ? '【轮到你了】五子棋联机' : `房间 ${roomId} · 五子棋联机`;
+    const prev = lastMoves.current;
+    if (game && prev && prev.game === game.id && moveCount > prev.n) playStone();
+    lastMoves.current = game ? { game: game.id, n: moveCount } : null;
+  }, [game?.id, moveCount]);
+
+  // 轮到我时提示音
+  useEffect(() => {
+    if (myTurn && !wasMyTurn.current) playTurn();
+    wasMyTurn.current = myTurn;
+  }, [myTurn]);
+
+  // 标题：轮到我时提示；页面在后台时闪烁
+  useEffect(() => {
+    const base = `房间 ${roomId} · 五子棋联机`;
+    if (!myTurn) {
+      document.title = base;
+      return;
+    }
+    let on = true;
+    document.title = '【轮到你了】五子棋联机';
+    const id = window.setInterval(() => {
+      on = !on || !document.hidden;
+      document.title = on ? '【轮到你了】五子棋联机' : '【　　　　】五子棋联机';
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+      document.title = base;
+    };
   }, [myTurn, roomId]);
 
   useEffect(() => {
@@ -203,7 +238,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const since = room.seats[t][i]?.offlineSince;
     return since ? Math.floor((serverNow - since) / 1000) : 0;
   };
-  const chatMode = (playing ? game?.config.chatMode : undefined) ?? room.config.chatMode;
+  const chatMode = room.config.chatMode;
   const chatRole = playing && game ? (game.roster[0].includes(me) ? 0 : game.roster[1].includes(me) ? 1 : 'spectator') : 'spectator';
   const targetInGame = !!(playing && game && memberTarget && (game.roster[0].includes(memberTarget.userId) || game.roster[1].includes(memberTarget.userId)));
   const targetSeat = memberTarget ? room.seats.flat().find((s) => s?.userId === memberTarget.userId) : undefined;
@@ -248,6 +283,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {playing ? '对局中' : '准备中'} · 观战 {room.spectators.length} 人{conn !== 'open' ? ' · 重连中…' : ''}
           </span>
         </div>
+        <button
+          class="icon-btn"
+          aria-label={muted ? '打开声音' : '静音'}
+          aria-pressed={muted}
+          onClick={() => {
+            setMuted(!muted);
+            setMutedState(!muted);
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4z" />
+            {muted ? <path d="M17 9l5 6M22 9l-5 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+          </svg>
+        </button>
         {playing ? (
           <button class="chip btn-sm" onClick={() => setShowNumbers(!showNumbers)}>
             {showNumbers ? '隐藏手数' : '显示手数'}
@@ -451,7 +500,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
         muted={room.muted.includes(me)}
         gameId={playing ? game?.id ?? null : null}
         onSend={(channel, text) => send({ t: 'chat', channel, text })}
+        onModeChange={isHost ? (m) => send({ t: 'config', patch: { chatMode: m } }) : undefined}
       />
+
+      {playing && mySeat ? null : (
+        <button
+          class="tiny muted"
+          style={{ border: 'none', background: 'none', minHeight: '32px', margin: '-8px auto 12px' }}
+          onClick={() => {
+            send({ t: 'leave' });
+            window.setTimeout(() => {
+              client.current?.stop();
+              location.href = '/';
+            }, 150);
+          }}
+        >
+          离开房间{isHost ? '（房主会转给其他人）' : ''}
+        </button>
+      )}
 
       {!playing ? (
         <div class="bottombar">

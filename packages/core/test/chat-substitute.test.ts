@@ -80,3 +80,17 @@ describe('chat visibility', () => {
     expect(sanitizeChat('   ')).toBeNull();
   });
 });
+
+describe('对局中切换聊天模式', () => {
+  it('已发的消息按发送时的模式决定谁能看', () => {
+    // 在“一个频道”模式下发的公共消息，切到“分开”后玩家仍能看到
+    const before = { channel: 'public' as const, gameId: 'g1', mode: 'single' as const };
+    expect(canReadChat(before, 'split', 0, 'g1')).toBe(true);
+    // 切换之后发到观众频道的消息，玩家看不到
+    const after = { channel: 'public' as const, gameId: 'g1', mode: 'split' as const };
+    expect(canReadChat(after, 'split', 0, 'g1')).toBe(false);
+    expect(canReadChat(after, 'single', 0, 'g1')).toBe(false);
+    // 旧数据没有 mode：按当前模式
+    expect(canReadChat({ channel: 'public', gameId: 'g1' }, 'single', 0, 'g1')).toBe(true);
+  });
+});

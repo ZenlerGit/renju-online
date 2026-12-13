@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   CHAT_MAX_LENGTH,
+  CHAT_MODE_NAMES,
   channelName,
   QUICK_PHRASES,
   writableChannels,
@@ -20,6 +21,8 @@ interface Props {
   /** 正在进行的对局 id：只有这局里发的消息按“观众 / 玩家”频道显示 */
   gameId: string | null;
   onSend: (channel: ChatChannel, text: string) => void;
+  /** 房主才有：切换聊天模式（对局中也可以，只影响之后的消息） */
+  onModeChange?: (mode: ChatMode) => void;
 }
 
 const CHANNEL_COLOR: Record<ChatChannel, string> = {
@@ -35,7 +38,7 @@ function time(at: number): string {
 }
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend }: Props) {
+export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend, onModeChange }: Props) {
   const channels = writableChannels(mode, role, playing);
   const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
   const [text, setText] = useState('');
@@ -69,6 +72,21 @@ export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, on
         <span class="bold" style={{ fontSize: '14px' }}>
           聊天
         </span>
+        {onModeChange ? (
+          <select
+            class="tiny"
+            aria-label="聊天模式（房主）"
+            style={{ border: '1px solid var(--line)', borderRadius: '8px', background: 'var(--chip)', padding: '2px 6px', color: 'var(--ink)' }}
+            value={mode}
+            onChange={(e) => onModeChange((e.currentTarget as HTMLSelectElement).value as ChatMode)}
+          >
+            {(Object.keys(CHAT_MODE_NAMES) as ChatMode[]).map((m) => (
+              <option key={m} value={m}>
+                {CHAT_MODE_NAMES[m]}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {showTags ? (
           <span class="tiny muted">{mode === 'team' ? '队内频道只有本队看得到，赛后公开' : '对局中玩家看不到观众频道'}</span>
         ) : null}

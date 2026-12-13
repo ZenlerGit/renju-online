@@ -11,6 +11,7 @@ import {
   normalizeConfig,
   otherTeam,
   TEAM_NAMES,
+  CHAT_MODE_NAMES,
   FORBIDDEN_NAMES,
   canReadChat,
   CHAT_HISTORY,
@@ -165,6 +166,7 @@ export class Room {
     } else {
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
       this.members.set(userId, { userId, nickname, conn, joinedAt: Date.now(), offlineSince: null });
+      this.system(`${nickname} 进入了房间`);
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
@@ -189,6 +191,7 @@ export class Room {
       m.offlineSince = Date.now();
     } else {
       this.removeMember(userId);
+      this.system(`${m.nickname} 离开了房间`);
     }
     if (this.hostId === userId) this.transferHostAway(userId);
     this.touch();
@@ -205,6 +208,7 @@ export class Room {
       const inGame = this.game && teamOfUser(this.game, m.userId) !== null;
       if (!inGame) {
         this.removeMember(m.userId);
+        this.system(`${m.nickname} 离开了房间（掉线超过 1 分钟）`);
         changed = true;
       }
     }
@@ -256,14 +260,17 @@ export class Room {
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat] && row[seat] !== userId) return 'seat-taken';
+    const moved = row[seat] !== userId;
     this.freeSeatOf(userId);
     row[seat] = userId;
     this.ready.delete(userId);
+    if (moved) this.system(`${this.nick(userId)} 坐到了${TEAM_NAMES[team]} ${seat + 1} 号位`);
     return undefined;
   }
 
   stand(userId: string): Result {
     if (this.game) return 'in-game';
+    if (this.seatOf(userId)) this.system(`${this.nick(userId)} 回到了观战席`);
     this.freeSeatOf(userId);
     this.ready.delete(userId);
     return undefined;
@@ -279,6 +286,17 @@ export class Room {
 
   setConfig(userId: string, patch: ConfigPatch): Result {
     if (userId !== this.hostId) return 'not-host';
+    // 只改聊天模式：对局中也允许（只影响之后发的消息），也不需要大家重新准备
+    const keys = Object.keys(patch);
+    if (keys.length === 1 && keys[0] === 'chatMode') {
+      const next = applyConfigPatch(this.config, patch).chatMode;
+      if (next !== this.config.chatMode) {
+        this.config = { ...this.config, chatMode: next };
+        this.persist();
+        this.system(`房主把聊天模式改为“${CHAT_MODE_NAMES[next]}”`);
+      }
+      return undefined;
+    }
     if (this.game) return 'in-game';
     this.config = applyConfigPatch(this.config, patch);
     for (const t of [0, 1] as const) {
@@ -564,10 +582,10 @@ export class Room {
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastChatAt.get(userId) ?? 0) < CHAT_INTERVAL_MS) return 'rate-limit';
-    const mode = this.game?.config.chatMode ?? this.config.chatMode;
+    const mode = this.config.chatMode;
     if (!writableChannels(mode, this.roleOf(userId), !!this.game).includes(channel)) return 'bad-channel';
     this.lastChatAt.set(userId, now);
-    this.postChat({ channel, userId, nickname: this.nick(userId), text, at: now, gameId: this.meta?.id ?? null });
+    this.postChat({ channel, userId, nickname: this.nick(userId), text, at: now, gameId: this.meta?.id ?? null, mode });
     return undefined;
   }
 
@@ -590,7 +608,7 @@ export class Room {
   }
 
   private canRead(msg: ChatMessage, userId: string): boolean {
-    const mode = this.game?.config.chatMode ?? this.config.chatMode;
+    const mode = this.config.chatMode;
     return canReadChat(msg, mode, this.roleOf(userId), this.meta?.id ?? null);
   }
 

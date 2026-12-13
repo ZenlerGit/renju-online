@@ -25,7 +25,15 @@ export interface ChatMessage {
   at: number;
   /** 发送时正在进行的对局 id，用于“赛后公开” */
   gameId: string | null;
+  /** 发送时的聊天模式。对局中切换模式只影响之后的消息，已发的消息按发送时的模式决定谁能看 */
+  mode?: ChatMode;
 }
+
+export const CHAT_MODE_NAMES: Record<ChatMode, string> = {
+  single: '一个频道',
+  split: '观众与玩家分开',
+  team: '加上队内频道',
+};
 
 export const CHAT_MAX_LENGTH = 200;
 /** 后进来的人能看到最近多少条 */
@@ -62,8 +70,9 @@ export function writableChannels(mode: ChatMode, role: ChatRole, playing: boolea
  * 某条消息现在能不能给这个人看。
  * currentGameId：正在进行的对局（没有则为 null）。不是这局对局中发的消息一律公开。
  */
-export function canReadChat(msg: Pick<ChatMessage, 'channel' | 'gameId'>, mode: ChatMode, role: ChatRole, currentGameId: string | null): boolean {
+export function canReadChat(msg: Pick<ChatMessage, 'channel' | 'gameId' | 'mode'>, currentMode: ChatMode, role: ChatRole, currentGameId: string | null): boolean {
   if (!currentGameId || msg.gameId !== currentGameId) return true;
+  const mode = msg.mode ?? currentMode;
   switch (msg.channel) {
     case 'public':
       return mode === 'single' || role === 'spectator';
