@@ -1,0 +1,24 @@
+# /etc/systemd/system/renju-online.service
+# 五子棋联机：只监听本机 8787，由 nginx 按域名转发进来
+[Unit]
+Description=renju-online 五子棋联机
+After=network.target
+
+[Service]
+Type=simple
+User=renju
+WorkingDirectory=/opt/renju-online/apps/server
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment=DB_FILE=/var/lib/renju/renju.db
+Environment=NODE_ENV=production
+# Node 24 单独装在 /opt/node24，不影响服务器上其他项目使用的 Node 版本
+ExecStart=/opt/node24/bin/node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/renju
+
+[Install]
+WantedBy=multi-user.target

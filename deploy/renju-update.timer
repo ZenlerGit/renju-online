@@ -1,0 +1,11 @@
+# /etc/systemd/system/renju-update.timer
+[Unit]
+Description=renju-online 每分钟检查一次更新
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Unit=renju-update.service
+
+[Install]
+WantedBy=timers.target

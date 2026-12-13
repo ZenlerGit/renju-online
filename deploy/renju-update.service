@@ -1,0 +1,8 @@
+# /etc/systemd/system/renju-update.service
+[Unit]
+Description=renju-online 检查 GitHub 更新并部署
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/renju-online/deploy/update.sh
