@@ -23,7 +23,7 @@ export interface EngineServiceOptions {
 }
 
 /** 各难度的做法。time 为期望思考时间（毫秒）。 */
-export const BOT_LEVELS: Record<BotLevel, { name: string; time: number; nbest: number; tolerance: number; simple?: number }> = {
+export const BOT_LEVEL_SETTINGS: Record<BotLevel, { name: string; time: number; nbest: number; tolerance: number; simple?: number }> = {
   1: { name: '入门', time: 0, nbest: 1, tolerance: 0, simple: 0.5 },
   2: { name: '初级', time: 200, nbest: 4, tolerance: 0.2 },
   3: { name: '中级', time: 400, nbest: 3, tolerance: 0.06 },
@@ -79,7 +79,7 @@ export class EngineService {
    * 永远返回一个合法落点；局面已满时抛错。
    */
   async botMove(pos: Position, level: BotLevel, maxTimeMs?: number): Promise<SuggestResult> {
-    const cfg = BOT_LEVELS[level];
+    const cfg = BOT_LEVEL_SETTINGS[level];
     const time = Math.max(50, Math.min(cfg.time, maxTimeMs ?? Infinity));
     if (cfg.simple !== undefined || !this.strongAvailable) {
       return this.simpleMove(pos, cfg.simple ?? 0);

@@ -37,8 +37,16 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  botLevelOf,
+  botNickname,
+  isBotId,
+  makeBotId,
+  positionFromMoves,
+  type BotLevel,
 } from '@renju/core';
+import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
+import { sharedEngine } from './engine.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
 export interface Conn {
@@ -81,6 +89,10 @@ const CHAT_INTERVAL_MS = 1000;
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** 掉线后保留身份的时间 */
 export const OFFLINE_GRACE_MS = 60_000;
+/** 机器人每步至少“想”这么久，免得瞬间落子显得突兀 */
+const BOT_MIN_THINK_MS = 600;
+/** 机器人回应悔棋、和棋前的停顿 */
+const BOT_ANSWER_DELAY_MS = 800;
 
 type Result = ErrorCode | undefined;
 
@@ -102,9 +114,13 @@ export class Room {
   private timer: NodeJS.Timeout | null = null;
   private lastActive = Date.now();
   private readonly store: Store;
+  private readonly engine: EngineService;
+  /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
+  private botThinking: string | null = null;
 
-  constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
+  constructor(row: RoomRow, store: Store, latest: GameRecord | null, engine: EngineService = sharedEngine()) {
     this.store = store;
+    this.engine = engine;
     this.id = row.id;
     this.hostId = row.hostId;
     this.config = normalizeConfig(row.config);
@@ -170,6 +186,8 @@ export class Room {
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
+    // 没人在线时机器人暂停；有人回来就接着下
+    this.botTurn();
     return undefined;
   }
 
@@ -276,6 +294,29 @@ export class Room {
     return undefined;
   }
 
+  /** 房主在空座位上添加机器人。机器人始终是“已准备”。 */
+  addBot(userId: string, team: TeamId, seat: number, level: BotLevel): Result {
+    if (userId !== this.hostId) return 'not-host';
+    if (this.game) return 'in-game';
+    const row = this.seats[team];
+    if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
+    if (row[seat]) return 'seat-taken';
+    const id = makeBotId(level, randomUUID().slice(0, 8));
+    row[seat] = id;
+    this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
+    return undefined;
+  }
+
+  removeBot(userId: string, team: TeamId, seat: number): Result {
+    if (userId !== this.hostId) return 'not-host';
+    if (this.game) return 'in-game';
+    const id = this.seats[team]?.[seat];
+    if (!isBotId(id)) return 'bad-request';
+    this.seats[team][seat] = null;
+    this.system(`房主移除了${TEAM_NAMES[team]} ${seat + 1} 号位的${this.nick(id!)}`);
+    return undefined;
+  }
+
   setReady(userId: string, ready: boolean): Result {
     if (this.game) return 'in-game';
     if (!this.seatOf(userId)) return 'not-seated';
@@ -315,10 +356,10 @@ export class Room {
     if (this.game) return 'in-game';
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return 'not-seated';
-    if (seated.some((s) => !this.ready.has(s!))) return 'not-ready';
+    if (seated.some((s) => !isBotId(s) && !this.ready.has(s!))) return 'not-ready';
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
-    for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.members.get(id)?.nickname ?? '?';
+    for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
     const now = Date.now();
     this.game = createGame(structuredClone(this.config), roster, now);
     this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: now };
@@ -326,6 +367,7 @@ export class Room {
     this.saveGame();
     this.schedule();
     this.system(`第 ${this.meta.number} 局开始`);
+    this.botTurn(); // 机器人执先时直接开始思考
     return undefined;
   }
 
@@ -344,7 +386,8 @@ export class Room {
   resign(userId: string): Result {
     const team = this.prepareRequest(userId);
     if (typeof team === 'string') return team;
-    const mates = this.game!.roster[team].filter((id) => id !== userId && this.isOnline(id));
+    // 机器人队友视为同意
+    const mates = this.game!.roster[team].filter((id) => id !== userId && !isBotId(id) && this.isOnline(id));
     if (mates.length === 0) return this.act({ type: 'resign', by: userId, team, at: Date.now() });
     this.openRequest('resign', userId, team, mates);
     this.notify(`${this.nick(userId)} 提议认输，等待队友同意`, team);
@@ -433,6 +476,7 @@ export class Room {
   private openRequest(kind: RequestKind, by: string, team: TeamId, answerers: string[]): void {
     this.request = { kind, by, team, answerers, approved: new Set(), rejected: new Set(), expiresAt: Date.now() + REQUEST_TIMEOUT_MS };
     this.schedule();
+    this.botAnswer();
   }
 
   /** 悔棋、和棋有了结论：写入一条操作（被拒绝的悔棋也要记录，因为消耗次数）。 */
@@ -465,9 +509,78 @@ export class Room {
     }
     this.saveGame();
     if (this.game.result) this.endGame();
-    else this.schedule();
+    else {
+      this.schedule();
+      this.botTurn();
+    }
     this.touch();
     return undefined;
+  }
+
+  // ---------- 机器人 ----------
+
+  /** 轮到机器人时向引擎要一步棋。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
+  private botTurn(): void {
+    const g = this.game;
+    if (!g || g.result || !this.meta) return;
+    const turn = currentTurn(g);
+    const level = botLevelOf(turn?.userId);
+    if (!turn || level === null) return;
+    // 悔棋、和棋等待回应时不能落子；没人在线时不浪费服务器算力
+    if (this.request && this.request.kind !== 'resign') return;
+    if (this.onlineCount === 0) return;
+    const key = `${this.meta.id}#${g.actions.length}`;
+    if (this.botThinking === key) return;
+    this.botThinking = key;
+    const started = Date.now();
+    const deadline = clockDeadline(g);
+    // 计时紧时少想一点：最多用剩余时间的四分之一
+    const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
+    const pos = positionFromMoves(g.config.rule, g.moves);
+    this.engine
+      .botMove(pos, level, maxTimeMs)
+      .then(async (res) => {
+        const wait = BOT_MIN_THINK_MS - (Date.now() - started);
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        if (this.botThinking !== key) return;
+        this.botThinking = null;
+        const cur = this.game;
+        if (!cur || !this.meta || `${this.meta.id}#${cur.actions.length}` !== key) return this.botTurn();
+        const err = this.move(turn.userId, res.move.x, res.move.y);
+        if (err && err !== 'request-pending') console.warn(`房间 ${this.id} 机器人落子失败：${err}`);
+        this.broadcast();
+      })
+      .catch((e) => {
+        if (this.botThinking === key) this.botThinking = null;
+        console.error(`房间 ${this.id} 机器人思考出错`, e);
+      });
+  }
+
+  /** 有请求等机器人回应：悔棋同意；和棋按引擎估值，对方不落下风就同意。 */
+  private botAnswer(): void {
+    const req = this.request;
+    if (!req || req.kind === 'resign') return;
+    const bots = req.answerers.filter(isBotId);
+    if (bots.length === 0) return;
+    const decide =
+      req.kind === 'undo'
+        ? Promise.resolve(true)
+        : this.engine
+            .analyze(positionFromMoves(this.game!.config.rule, this.game!.moves), { timeMs: 500, nbest: 1 })
+            // 提和的一方正轮到走棋，胜率是他的视角；简易 AI 估不准，不同意
+            .then((a) => a.engine !== 'simple' && (a.candidates[0]?.winrate ?? 0) >= 0.4)
+            .catch(() => false);
+    const started = Date.now();
+    void decide.then(async (accept) => {
+      const wait = BOT_ANSWER_DELAY_MS - (Date.now() - started);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (this.request !== req) return;
+      for (const id of bots) {
+        if (this.request !== req) break;
+        this.answer(id, accept);
+      }
+      this.broadcast();
+    });
   }
 
   /** 安排下一次检查：行动方超时时刻或请求过期时刻，取较早的。 */
@@ -485,11 +598,14 @@ export class Room {
     }, delay);
   }
 
+  /** 机器人永远在线 */
   private isOnline(id: string): boolean {
-    return !!this.members.get(id)?.conn;
+    return isBotId(id) || !!this.members.get(id)?.conn;
   }
 
   private nick(id: string): string {
+    const level = botLevelOf(id);
+    if (level !== null) return botNickname(level);
     return this.members.get(id)?.nickname ?? this.meta?.nicknames[id] ?? '?';
   }
 
@@ -511,7 +627,7 @@ export class Room {
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
     for (const t of [0, 1] as const) {
-      this.seats[t] = this.seats[t].map((id) => (id && this.members.has(id) ? id : null));
+      this.seats[t] = this.seats[t].map((id) => (id && (this.members.has(id) || isBotId(id)) ? id : null));
     }
     this.game = null;
     this.meta = null;
@@ -544,6 +660,7 @@ export class Room {
     if (!this.game) return 'game-over';
     const team = teamOfUser(this.game, target);
     if (team === null) return 'not-in-game';
+    if (isBotId(target)) return 'bad-request';
     const m = this.members.get(target);
     if (m?.conn || (m && Date.now() - (m.offlineSince ?? 0) < OFFLINE_GRACE_MS)) return 'not-offline';
     const sub = this.members.get(by);
@@ -628,12 +745,20 @@ export class Room {
 
   broadcast(): void {
     const room = this.view();
-    for (const m of this.members.values()) m.conn?.send({ t: 'room', room });
+    // 认输请求只给本队看：对方和观众收到的快照里没有它
+    const r = this.request;
+    const hidden = r?.kind === 'resign' ? { ...room, request: null } : room;
+    for (const m of this.members.values()) {
+      const sees = r?.kind !== 'resign' || (!!this.game && teamOfUser(this.game, m.userId) === r.team);
+      m.conn?.send({ t: 'room', room: sees ? room : hidden });
+    }
   }
 
   view(): RoomView {
     const seatView = (id: string | null): SeatView | null => {
       if (!id) return null;
+      const level = botLevelOf(id);
+      if (level !== null) return { userId: id, nickname: botNickname(level), online: true, offlineSince: null, ready: true, bot: level };
       const m = this.members.get(id);
       return {
         userId: id,

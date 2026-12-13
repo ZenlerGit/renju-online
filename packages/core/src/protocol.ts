@@ -4,12 +4,13 @@ import type { Stone } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
+import type { BotLevel } from './bot.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -28,6 +29,10 @@ export type ClientMessage =
   | { t: 'draw' }
   /** 回应当前的请求 */
   | { t: 'answer'; accept: boolean }
+  /** 房主：在空座位上添加机器人（只能在对局开始前） */
+  | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
+  /** 房主：移除座位上的机器人 */
+  | { t: 'removeBot'; team: TeamId; seat: number }
   | { t: 'kick'; userId: string }
   /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
   | { t: 'substitute'; userId: string; by: string }
@@ -87,6 +92,8 @@ export interface MemberView {
 
 export interface SeatView extends MemberView {
   ready: boolean;
+  /** 机器人的难度；真人为 undefined */
+  bot?: BotLevel;
 }
 
 export interface GameView {

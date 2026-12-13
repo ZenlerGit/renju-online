@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   isRoomId,
+  isBotLevel,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeChat,
@@ -16,6 +17,7 @@ import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
+import { closeEngine, sharedEngine } from './engine.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -25,6 +27,7 @@ const WEB_DIST = resolve(here, '../../web/dist');
 
 const store = new Store(DB_FILE);
 const rooms = new RoomManager(store);
+sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
@@ -234,6 +237,12 @@ wss.on('connection', (ws: WebSocket) => {
       case 'answer':
         err = room.answer(userId, !!msg.accept);
         break;
+      case 'addBot':
+        err = (msg.team === 0 || msg.team === 1) && isBotLevel(msg.level) ? room.addBot(userId, msg.team, Number(msg.seat), msg.level) : 'bad-request';
+        break;
+      case 'removeBot':
+        err = msg.team === 0 || msg.team === 1 ? room.removeBot(userId, msg.team, Number(msg.seat)) : 'bad-request';
+        break;
       case 'kick':
         err = room.kick(userId, String(msg.userId));
         break;
@@ -281,6 +290,7 @@ server.listen(PORT, HOST, () => {
 
 const shutdown = () => {
   rooms.stop();
+  closeEngine();
   wss.close();
   // 不手动关闭数据库：退出时由进程释放（在 Windows 上手动关闭 node:sqlite 曾导致退出时崩溃）
   server.close(() => process.exit(0));

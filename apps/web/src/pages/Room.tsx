@@ -7,6 +7,8 @@ import {
   OPENINGS,
   TEAM_NAMES,
   toCoord,
+  BOT_LEVELS,
+  BOT_LEVEL_NAMES,
   type ChatMode,
   type ConfigPatch,
   type GameConfig,
@@ -94,7 +96,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   const [showNumbers, setShowNumbers] = useState(false);
-  const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign'>('none');
+  const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'seat'>('none');
+  const [seatTarget, setSeatTarget] = useState<{ team: TeamId; seat: number; bot: boolean } | null>(null);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [hintsOn, setHintsOn] = useState(getForbiddenHints());
@@ -248,7 +251,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const undoLeftMine = game && mySeat ? Math.max(0, game.config.undoLimit - game.undoUsed[mySeat.team]) : 0;
   const iAnswer = !!request && request.answerers.includes(me) && !request.approved.includes(me);
   const requestLeft = request ? Math.max(0, request.expiresAt - serverNow) : 0;
-  const resignMates = game && mySeat ? game.roster[mySeat.team].filter((id) => id !== me && room.seats[mySeat.team].find((s) => s?.userId === id)?.online).length : 0;
+  const resignMates = game && mySeat ? game.roster[mySeat.team].filter((id) => id !== me && (() => { const st = room.seats[mySeat.team].find((s) => s?.userId === id); return !!st?.online && !st.bot; })()).length : 0;
 
   const openMember = (s: { userId: string; nickname: string }) => {
     if (!isHost || s.userId === me) return;
@@ -341,9 +344,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     mine={s?.userId === me}
                     team={t}
                     onTap={() => {
-                      if (!s) send({ t: 'sit', team: t, seat: i });
+                      // 房主点空位：自己坐下或添加机器人；点机器人：移除
+                      if (isHost && !playing && (!s || s.bot)) {
+                        setSeatTarget({ team: t, seat: i, bot: !!s?.bot });
+                        setSheet('seat');
+                      } else if (!s) send({ t: 'sit', team: t, seat: i });
                       else if (s.userId === me) send({ t: 'stand' });
-                      else openMember(s);
+                      else if (!s.bot) openMember(s);
                     }}
                   />
                 ))}
@@ -565,6 +572,54 @@ export function RoomPage({ roomId }: { roomId: string }) {
         />
       ) : null}
 
+      {sheet === 'seat' && seatTarget ? (
+        <div class="overlay" onClick={() => setSheet('none')}>
+          <div class="sheet" onClick={(e) => e.stopPropagation()}>
+            <span class="bold" style={{ fontSize: '17px' }}>
+              {TEAM_NAMES[seatTarget.team]} {seatTarget.seat + 1} 号位
+            </span>
+            {seatTarget.bot ? (
+              <button
+                class="btn btn-block"
+                onClick={() => {
+                  send({ t: 'removeBot', team: seatTarget.team, seat: seatTarget.seat });
+                  setSheet('none');
+                }}
+              >
+                移除机器人
+              </button>
+            ) : (
+              <>
+                <button
+                  class="btn btn-block"
+                  onClick={() => {
+                    send({ t: 'sit', team: seatTarget.team, seat: seatTarget.seat });
+                    setSheet('none');
+                  }}
+                >
+                  我坐这里
+                </button>
+                <span class="small muted">或者让机器人来坐（队伍缺人时补位）：</span>
+                <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
+                  {BOT_LEVELS.map((lv) => (
+                    <button
+                      key={lv}
+                      class="chip btn-sm"
+                      onClick={() => {
+                        send({ t: 'addBot', team: seatTarget.team, seat: seatTarget.seat, level: lv });
+                        setSheet('none');
+                      }}
+                    >
+                      机器人·{BOT_LEVEL_NAMES[lv]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+
       {sheet === 'member' && memberTarget ? (
         <div class="overlay" onClick={() => setSheet('none')}>
           <div class="sheet" onClick={(e) => e.stopPropagation()}>
@@ -712,7 +767,7 @@ function SeatButton({ label, seat, mine, team, onTap }: { label: string; seat: S
       </span>
       {seat ? (
         <span class="tiny" style={{ color: !seat.online ? 'var(--faint)' : seat.ready ? 'var(--ok)' : 'var(--faint)' }}>
-          {!seat.online ? '掉线' : seat.ready ? '已准备' : '未准备'}
+          {seat.bot ? '机器人 · 已准备' : !seat.online ? '掉线' : seat.ready ? '已准备' : '未准备'}
         </span>
       ) : null}
     </button>

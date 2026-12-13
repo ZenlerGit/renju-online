@@ -6,6 +6,8 @@ import { EngineError, type Analysis, type Engine, type SuggestResult } from './t
 export interface RapfiOptions {
   /** 引擎可执行文件，如 /opt/rapfi/pbrain-rapfi-linux-avx2 */
   command: string;
+  /** 启动参数。例如用 nice 降低优先级：command = "nice"，args = ["-n", "10", "/opt/rapfi/pbrain-rapfi"]，此时要给 cwd */
+  args?: string[];
   /** 引擎目录（config.toml 和权重文件所在处），默认为可执行文件所在目录 */
   cwd?: string;
   /** 置换表内存上限（字节）；默认 128MB，进程实际占用约再加 40MB 权重 */
@@ -30,6 +32,7 @@ export class RapfiEngine implements Engine {
     const cwd = opts.cwd ?? opts.command.replace(/[\\/][^\\/]*$/, '');
     this.proc = new PiskvorkProcess({
       command: opts.command,
+      args: opts.args,
       cwd: cwd || undefined,
       onLine: opts.onLine,
       init: [
