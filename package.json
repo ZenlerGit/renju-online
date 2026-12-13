@@ -1,0 +1,26 @@
+{
+  "name": "renju-online",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @renju/server & npm run dev --workspace @renju/web",
+    "dev:server": "npm run dev --workspace @renju/server",
+    "dev:web": "npm run dev --workspace @renju/web",
+    "build": "npm run build --workspace @renju/web",
+    "start": "npm run start --workspace @renju/server",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

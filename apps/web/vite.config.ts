@@ -1,0 +1,16 @@
+import { defineConfig } from 'vite';
+import preact from '@preact/preset-vite';
+
+const backend = process.env.BACKEND ?? 'http://127.0.0.1:8787';
+
+export default defineConfig({
+  plugins: [preact()],
+  server: {
+    host: true,
+    port: 5173,
+    proxy: {
+      '/api': backend,
+      '/ws': { target: backend.replace(/^http/, 'ws'), ws: true },
+    },
+  },
+});

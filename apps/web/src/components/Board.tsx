@@ -1,0 +1,117 @@
+import { BOARD_SIZE, COLUMN_LETTERS, type Point, type Stone } from '@renju/core';
+
+export interface BoardStone extends Point {
+  stone: Stone;
+}
+
+interface Props {
+  stones: readonly BoardStone[];
+  /** 可落子时传入：点击交叉点 */
+  onPick?: (p: Point) => void;
+  /** 待确认的预览棋子 */
+  preview?: (Point & { stone: Stone }) | null;
+  /** 显示手数 */
+  showNumbers?: boolean;
+  /** 禁手点提示 */
+  marks?: readonly Point[];
+}
+
+const M = 22; // 边距（放坐标）
+const G = 24; // 格距
+const SIZE = M * 2 + G * (BOARD_SIZE - 1);
+const at = (i: number) => M + i * G;
+const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
+
+/**
+ * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
+ * 复盘、AI 对战、残局都复用它。
+ */
+export function Board({ stones, onPick, preview, showNumbers, marks }: Props) {
+  const handleClick = (e: MouseEvent) => {
+    if (!onPick) return;
+    const svg = e.currentTarget as SVGSVGElement;
+    const rect = svg.getBoundingClientRect();
+    const scale = SIZE / rect.width;
+    const x = Math.round(((e.clientX - rect.left) * scale - M) / G);
+    const y = Math.round(((e.clientY - rect.top) * scale - M) / G);
+    if (x < 0 || y < 0 || x >= BOARD_SIZE || y >= BOARD_SIZE) return;
+    onPick({ x, y });
+  };
+
+  let grid = '';
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    grid += `M${M} ${at(i)}H${at(BOARD_SIZE - 1)}M${at(i)} ${M}V${at(BOARD_SIZE - 1)}`;
+  }
+  const last = stones[stones.length - 1];
+
+  return (
+    <svg
+      class="board"
+      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      role="img"
+      aria-label={`棋盘，已下 ${stones.length} 手`}
+      onClick={handleClick}
+      style={{ cursor: onPick ? 'pointer' : 'default' }}
+    >
+      <defs>
+        <radialGradient id="g-black" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#5a5650" />
+          <stop offset="100%" stop-color="#141311" />
+        </radialGradient>
+        <radialGradient id="g-white" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="100%" stop-color="#dad5cb" />
+        </radialGradient>
+      </defs>
+      <rect width={SIZE} height={SIZE} fill="#e6c08a" />
+      <path d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
+      {STARS.map(([x, y]) => (
+        <circle key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
+      ))}
+      {Array.from(COLUMN_LETTERS).map((ch, i) => (
+        <text key={`c${i}`} x={at(i)} y={SIZE - 5} font-size="9" text-anchor="middle" fill="#6e4a1e">
+          {ch}
+        </text>
+      ))}
+      {Array.from({ length: BOARD_SIZE }, (_, i) => (
+        <text key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
+          {BOARD_SIZE - i}
+        </text>
+      ))}
+      {marks?.map((p) => (
+        <text key={`m${p.x}-${p.y}`} x={at(p.x)} y={at(p.y) + 6} font-size="18" font-weight="700" text-anchor="middle" fill="#c2272d">
+          ×
+        </text>
+      ))}
+      {stones.map((s, i) => (
+        <g key={`${s.x}-${s.y}`}>
+          <circle
+            cx={at(s.x)}
+            cy={at(s.y)}
+            r={10.5}
+            fill={s.stone === 'black' ? 'url(#g-black)' : 'url(#g-white)'}
+            stroke={s.stone === 'white' ? '#8f887b' : 'none'}
+            stroke-width="0.8"
+          />
+          {showNumbers ? (
+            <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={s.stone === 'black' ? '#fff' : '#1c1b19'}>
+              {i + 1}
+            </text>
+          ) : null}
+        </g>
+      ))}
+      {last && !showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r="3" fill="#e5484d" /> : null}
+      {preview ? (
+        <circle
+          cx={at(preview.x)}
+          cy={at(preview.y)}
+          r={10.5}
+          fill={preview.stone === 'black' ? '#1c1b19' : '#ffffff'}
+          stroke="#1c1b19"
+          stroke-width="1"
+          opacity="0.55"
+        />
+      ) : null}
+    </svg>
+  );
+}

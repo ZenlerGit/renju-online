@@ -1,0 +1,433 @@
+import { randomUUID } from 'node:crypto';
+import {
+  applyAction,
+  applyConfigPatch,
+  createGame,
+  currentTurn,
+  GameError,
+  otherTeam,
+  replay,
+  teamOfUser,
+  type ConfigPatch,
+  type ErrorCode,
+  type GameConfig,
+  type GameRecord,
+  type GameState,
+  type GameView,
+  type MemberView,
+  type RoomView,
+  type Roster,
+  type SeatView,
+  type ServerMessage,
+  type TeamId,
+  type OpenRoomSummary,
+} from '@renju/core';
+import type { RoomRow, Store } from './db.ts';
+
+/** 一个 WebSocket 连接在房间眼里的样子。 */
+export interface Conn {
+  send(msg: ServerMessage): void;
+  close(): void;
+}
+
+interface Member {
+  userId: string;
+  nickname: string;
+  conn: Conn | null;
+  joinedAt: number;
+  offlineSince: number | null;
+}
+
+interface GameMeta {
+  id: string;
+  number: number;
+  nicknames: Record<string, string>;
+  startedAt: number;
+}
+
+export const MAX_MEMBERS = 200;
+/** 掉线后保留身份的时间 */
+export const OFFLINE_GRACE_MS = 60_000;
+
+type Result = ErrorCode | undefined;
+
+export class Room {
+  readonly id: string;
+  hostId: string;
+  config: GameConfig;
+  gamesPlayed: number;
+  private members = new Map<string, Member>();
+  private seats: [(string | null)[], (string | null)[]];
+  private ready = new Set<string>();
+  private game: GameState | null = null;
+  private meta: GameMeta | null = null;
+  private lastGame: GameView | null = null;
+  private lastActive = Date.now();
+  private readonly store: Store;
+
+  constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
+    this.store = store;
+    this.id = row.id;
+    this.hostId = row.hostId;
+    this.config = row.config;
+    this.gamesPlayed = row.gamesPlayed;
+    this.seats = [new Array(this.config.teamSizes[0]).fill(null), new Array(this.config.teamSizes[1]).fill(null)];
+    if (latest && !latest.result) {
+      // 服务器重启前未结束的一局：恢复局面，玩家回来后继续
+      this.game = replay(latest.config, latest.roster, latest.actions);
+      this.meta = { id: latest.id, number: latest.number, nicknames: latest.nicknames, startedAt: latest.startedAt };
+      this.seats = [latest.roster[0].slice(), latest.roster[1].slice()];
+    } else if (latest) {
+      this.lastGame = this.viewOfRecord(latest);
+    }
+  }
+
+  get status(): 'waiting' | 'playing' {
+    return this.game ? 'playing' : 'waiting';
+  }
+
+  get onlineCount(): number {
+    let n = 0;
+    for (const m of this.members.values()) if (m.conn) n++;
+    return n;
+  }
+
+  get idleSince(): number {
+    return this.onlineCount > 0 ? Date.now() : this.lastActive;
+  }
+
+  // ---------- 进出 ----------
+
+  join(userId: string, nickname: string, conn: Conn): Result {
+    const existing = this.members.get(userId);
+    if (existing) {
+      if (existing.conn && existing.conn !== conn) {
+        existing.conn.send({ t: 'replaced' });
+        existing.conn.close();
+      }
+      existing.conn = conn;
+      existing.offlineSince = null;
+      existing.nickname = nickname;
+    } else {
+      if (this.members.size >= MAX_MEMBERS) return 'room-full';
+      this.members.set(userId, { userId, nickname, conn, joinedAt: Date.now(), offlineSince: null });
+    }
+    this.touch();
+    return undefined;
+  }
+
+  /** 连接断开（关页面、切后台、断网都算）：保留身份，等待回来。 */
+  disconnect(userId: string, conn: Conn): void {
+    const m = this.members.get(userId);
+    if (!m || m.conn !== conn) return;
+    m.conn = null;
+    m.offlineSince = Date.now();
+    this.touch();
+  }
+
+  /** 点了“离开房间”。对局中的玩家不能离开座位，按掉线处理。 */
+  leave(userId: string): void {
+    const m = this.members.get(userId);
+    if (!m) return;
+    if (this.game && teamOfUser(this.game, userId) !== null) {
+      m.conn = null;
+      m.offlineSince = Date.now();
+    } else {
+      this.removeMember(userId);
+    }
+    if (this.hostId === userId) this.transferHostAway(userId);
+    this.touch();
+  }
+
+  /** 定期清理：掉线超过 60 秒的处理。返回是否有变化。 */
+  sweep(now: number): boolean {
+    let changed = false;
+    for (const m of [...this.members.values()]) {
+      if (m.offlineSince === null || now - m.offlineSince < OFFLINE_GRACE_MS) continue;
+      if (this.hostId === m.userId) {
+        changed = this.transferHostAway(m.userId) || changed;
+      }
+      const inGame = this.game && teamOfUser(this.game, m.userId) !== null;
+      if (!inGame) {
+        this.removeMember(m.userId);
+        changed = true;
+      }
+    }
+    if (changed) this.touch();
+    return changed;
+  }
+
+  private removeMember(userId: string): void {
+    this.members.delete(userId);
+    this.ready.delete(userId);
+    if (!this.game) this.freeSeatOf(userId);
+  }
+
+  /** 房主转给：先座位上的在线玩家（甲1、乙1、甲2…），再最早进来的在线观众。没人就不变。 */
+  private transferHostAway(fromId: string): boolean {
+    const online = (id: string | null | undefined): id is string => !!id && id !== fromId && !!this.members.get(id)?.conn;
+    const maxSeats = Math.max(this.seats[0].length, this.seats[1].length);
+    for (let i = 0; i < maxSeats; i++) {
+      for (const t of [0, 1] as const) {
+        const id = this.seats[t][i];
+        if (online(id)) {
+          this.hostId = id;
+          this.persist();
+          return true;
+        }
+      }
+    }
+    const spectators = [...this.members.values()].filter((m) => online(m.userId)).sort((a, b) => a.joinedAt - b.joinedAt);
+    if (spectators[0]) {
+      this.hostId = spectators[0].userId;
+      this.persist();
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- 准备阶段 ----------
+
+  rename(userId: string, nickname: string): Result {
+    const m = this.members.get(userId);
+    if (!m) return 'bad-request';
+    m.nickname = nickname;
+    return undefined;
+  }
+
+  sit(userId: string, team: TeamId, seat: number): Result {
+    if (this.game) return 'in-game';
+    if (!this.members.has(userId)) return 'bad-request';
+    const row = this.seats[team];
+    if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
+    if (row[seat] && row[seat] !== userId) return 'seat-taken';
+    this.freeSeatOf(userId);
+    row[seat] = userId;
+    this.ready.delete(userId);
+    return undefined;
+  }
+
+  stand(userId: string): Result {
+    if (this.game) return 'in-game';
+    this.freeSeatOf(userId);
+    this.ready.delete(userId);
+    return undefined;
+  }
+
+  setReady(userId: string, ready: boolean): Result {
+    if (this.game) return 'in-game';
+    if (!this.seatOf(userId)) return 'not-seated';
+    if (ready) this.ready.add(userId);
+    else this.ready.delete(userId);
+    return undefined;
+  }
+
+  setConfig(userId: string, patch: ConfigPatch): Result {
+    if (userId !== this.hostId) return 'not-host';
+    if (this.game) return 'in-game';
+    this.config = applyConfigPatch(this.config, patch);
+    for (const t of [0, 1] as const) {
+      const size = this.config.teamSizes[t];
+      const row = this.seats[t];
+      for (const extra of row.slice(size)) if (extra) this.ready.delete(extra);
+      this.seats[t] = Array.from({ length: size }, (_, i) => row[i] ?? null);
+    }
+    this.ready.clear(); // 设置变了，所有人重新确认
+    this.persist();
+    return undefined;
+  }
+
+  start(userId: string): Result {
+    if (userId !== this.hostId) return 'not-host';
+    if (this.game) return 'in-game';
+    const seated = [...this.seats[0], ...this.seats[1]];
+    if (seated.some((s) => !s)) return 'not-seated';
+    if (seated.some((s) => !this.ready.has(s!))) return 'not-ready';
+    const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
+    const nicknames: Record<string, string> = {};
+    for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.members.get(id)?.nickname ?? '?';
+    this.game = createGame(structuredClone(this.config), roster);
+    this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: Date.now() };
+    this.ready.clear();
+    this.saveGame();
+    return undefined;
+  }
+
+  // ---------- 对局中 ----------
+
+  move(userId: string, x: number, y: number): Result {
+    if (!this.game) return 'not-in-game';
+    return this.act({ type: 'move', by: userId, x, y, at: Date.now() });
+  }
+
+  resign(userId: string): Result {
+    if (!this.game) return 'not-in-game';
+    const team = teamOfUser(this.game, userId);
+    if (team === null) return 'not-in-game';
+    // TODO(第 4 阶段)：多人时需要同队其他队员同意
+    return this.act({ type: 'resign', by: userId, team, at: Date.now() });
+  }
+
+  private act(action: Parameters<typeof applyAction>[1]): Result {
+    try {
+      this.game = applyAction(this.game!, action);
+    } catch (e) {
+      if (e instanceof GameError) return e.code;
+      throw e;
+    }
+    this.saveGame();
+    if (this.game.result) this.endGame();
+    this.touch();
+    return undefined;
+  }
+
+  private endGame(): void {
+    this.lastGame = this.viewOfGame(this.game!, this.meta!);
+    this.gamesPlayed += 1;
+    this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手
+    // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
+    for (const t of [0, 1] as const) {
+      this.seats[t] = this.seats[t].map((id) => (id && this.members.has(id) ? id : null));
+    }
+    this.game = null;
+    this.meta = null;
+    this.ready.clear();
+    this.persist();
+  }
+
+  // ---------- 房主管理 ----------
+
+  kick(hostId: string, target: string): Result {
+    if (hostId !== this.hostId) return 'not-host';
+    if (target === hostId) return 'bad-request';
+    if (this.game && teamOfUser(this.game, target) !== null) return 'in-game'; // 第 4 阶段：掉线超时后可换人
+    const m = this.members.get(target);
+    if (!m) return 'bad-request';
+    m.conn?.send({ t: 'kicked' });
+    m.conn?.close();
+    this.removeMember(target);
+    return undefined;
+  }
+
+  transferHost(hostId: string, target: string): Result {
+    if (hostId !== this.hostId) return 'not-host';
+    if (!this.members.has(target)) return 'bad-request';
+    this.hostId = target;
+    this.persist();
+    return undefined;
+  }
+
+  // ---------- 快照 ----------
+
+  broadcast(): void {
+    const room = this.view();
+    for (const m of this.members.values()) m.conn?.send({ t: 'room', room });
+  }
+
+  view(): RoomView {
+    const seatView = (id: string | null): SeatView | null => {
+      if (!id) return null;
+      const m = this.members.get(id);
+      return {
+        userId: id,
+        nickname: m?.nickname ?? this.meta?.nicknames[id] ?? '?',
+        online: !!m?.conn,
+        ready: this.ready.has(id),
+      };
+    };
+    const seatedIds = new Set([...this.seats[0], ...this.seats[1]].filter(Boolean));
+    const spectators: MemberView[] = [...this.members.values()]
+      .filter((m) => !seatedIds.has(m.userId))
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((m) => ({ userId: m.userId, nickname: m.nickname, online: !!m.conn }));
+    return {
+      id: this.id,
+      hostId: this.hostId,
+      config: this.config,
+      seats: [this.seats[0].map(seatView), this.seats[1].map(seatView)],
+      spectators,
+      status: this.status,
+      game: this.game ? this.viewOfGame(this.game, this.meta!) : this.lastGame,
+      gamesPlayed: this.gamesPlayed,
+    };
+  }
+
+  summary(): OpenRoomSummary {
+    const seated = (t: TeamId) => this.seats[t].filter(Boolean).length;
+    const seatedIds = new Set([...this.seats[0], ...this.seats[1]].filter(Boolean));
+    let spectators = 0;
+    for (const m of this.members.values()) if (m.conn && !seatedIds.has(m.userId)) spectators++;
+    return {
+      id: this.id,
+      status: this.status,
+      teamSizes: this.config.teamSizes,
+      seated: [seated(0), seated(1)],
+      rule: this.config.rule,
+      opening: this.config.opening,
+      spectators,
+    };
+  }
+
+  private viewOfGame(g: GameState, meta: GameMeta): GameView {
+    return {
+      id: meta.id,
+      number: meta.number,
+      config: g.config,
+      roster: g.roster,
+      nicknames: meta.nicknames,
+      colors: g.colors,
+      moves: g.moves,
+      turn: currentTurn(g),
+      result: g.result,
+      startedAt: meta.startedAt,
+    };
+  }
+
+  private viewOfRecord(r: GameRecord): GameView {
+    return this.viewOfGame(replay(r.config, r.roster, r.actions), {
+      id: r.id,
+      number: r.number,
+      nicknames: r.nicknames,
+      startedAt: r.startedAt,
+    });
+  }
+
+  // ---------- 内部 ----------
+
+  private seatOf(userId: string): { team: TeamId; seat: number } | null {
+    for (const t of [0, 1] as const) {
+      const i = this.seats[t].indexOf(userId);
+      if (i >= 0) return { team: t, seat: i };
+    }
+    return null;
+  }
+
+  private freeSeatOf(userId: string): void {
+    const s = this.seatOf(userId);
+    if (s) this.seats[s.team][s.seat] = null;
+  }
+
+  private saveGame(): void {
+    const g = this.game!;
+    this.store.saveGame({
+      id: this.meta!.id,
+      roomId: this.id,
+      number: this.meta!.number,
+      config: g.config,
+      roster: g.roster,
+      nicknames: this.meta!.nicknames,
+      actions: [...g.actions],
+      result: g.result,
+      startedAt: this.meta!.startedAt,
+      endedAt: g.result ? Date.now() : null,
+    });
+  }
+
+  private persist(): void {
+    this.store.updateRoom(this.id, { hostId: this.hostId, config: this.config, gamesPlayed: this.gamesPlayed });
+  }
+
+  private touch(): void {
+    this.lastActive = Date.now();
+  }
+}

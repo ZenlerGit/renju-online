@@ -1,0 +1,248 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, type WebSocket } from 'ws';
+import {
+  isRoomId,
+  PROTOCOL_VERSION,
+  sanitizeNickname,
+  type ClientMessage,
+  type ErrorCode,
+  type ServerMessage,
+} from '@renju/core';
+import { Store } from './db.ts';
+import { RoomManager } from './rooms.ts';
+import type { Conn, Room } from './room.ts';
+import { RateLimiter } from './ratelimit.ts';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const PORT = Number(process.env.PORT ?? 8787);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const DB_FILE = process.env.DB_FILE ?? resolve(here, '../data/renju.db');
+const WEB_DIST = resolve(here, '../../web/dist');
+
+const store = new Store(DB_FILE);
+const rooms = new RoomManager(store);
+const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
+
+// ---------- HTTP：建房、开放房间列表、静态文件 ----------
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+};
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function clientIp(req: IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for'];
+  return (typeof fwd === 'string' ? fwd.split(',')[0]!.trim() : null) ?? req.socket.remoteAddress ?? 'unknown';
+}
+
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 4096) throw new Error('too large');
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  let file = join(WEB_DIST, rel);
+  if (!file.startsWith(WEB_DIST)) return void json(res, 400, { error: 'bad path' });
+  try {
+    if (!(await stat(file)).isFile()) throw new Error();
+  } catch {
+    file = join(WEB_DIST, 'index.html'); // 前端路由：/ 和 /r/123456 都返回首页文件
+  }
+  try {
+    const body = await readFile(file);
+    const isAsset = file.includes(`${join('dist', 'assets')}`);
+    res.writeHead(200, {
+      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+      'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('前端还没有构建：先运行 npm run build');
+  }
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (req.method === 'POST' && url.pathname === '/api/rooms') {
+      if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req)) as { userId?: unknown };
+      if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
+      const room = rooms.create(body.userId);
+      return json(res, 200, { roomId: room.id });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
+      return json(res, 200, { rooms: rooms.openList() });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
+    if (req.method === 'GET') return await serveStatic(req, res);
+    json(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) json(res, 500, { error: 'server' });
+  }
+});
+
+// ---------- WebSocket：房间内的一切实时操作 ----------
+
+const ERROR_TEXT: Record<ErrorCode, string> = {
+  'bad-request': '请求无效',
+  version: '页面版本过旧，请刷新',
+  'no-room': '房间不存在',
+  'not-host': '只有房主可以这样做',
+  'seat-taken': '这个座位已经有人了',
+  'not-seated': '还有座位没坐满',
+  'not-ready': '还有人没准备',
+  'in-game': '对局进行中，不能这样做',
+  'room-full': '房间人数已满',
+  'not-your-turn': '还没轮到你',
+  occupied: '这里已经有棋子了',
+  'out-of-board': '超出棋盘',
+  forbidden: '禁手',
+  'game-over': '对局已经结束',
+  'not-in-game': '你不在这局对局中',
+  'rate-limit': '操作太频繁，请稍后',
+};
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
+
+wss.on('connection', (ws: WebSocket) => {
+  let userId: string | null = null;
+  let nickname = '棋手';
+  let room: Room | null = null;
+  const msgLimiter = new RateLimiter(30, 5_000);
+  let alive = true;
+  ws.on('pong', () => (alive = true));
+  const ping = setInterval(() => {
+    if (!alive) return ws.terminate();
+    alive = false;
+    ws.ping();
+  }, 25_000);
+
+  const conn: Conn = {
+    send: (msg: ServerMessage) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+    },
+    close: () => ws.close(),
+  };
+  const fail = (code: ErrorCode) => conn.send({ t: 'error', code, message: ERROR_TEXT[code] });
+
+  ws.on('message', (data) => {
+    if (!msgLimiter.hit('m')) return fail('rate-limit');
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(String(data)) as ClientMessage;
+    } catch {
+      return fail('bad-request');
+    }
+    if (msg.t === 'ping') return conn.send({ t: 'pong' });
+    if (msg.t === 'hello') {
+      if (msg.v !== PROTOCOL_VERSION) return fail('version');
+      if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
+      userId = msg.userId;
+      nickname = sanitizeNickname(msg.nickname) ?? '棋手';
+      return conn.send({ t: 'welcome', userId });
+    }
+    if (!userId) return fail('bad-request');
+
+    if (msg.t === 'join') {
+      if (room) return fail('bad-request');
+      const r = isRoomId(msg.roomId) ? rooms.get(msg.roomId) : null;
+      if (!r) return fail('no-room');
+      const err = r.join(userId, nickname, conn);
+      if (err) return fail(err);
+      room = r;
+      return room.broadcast();
+    }
+    if (!room) return fail('bad-request');
+
+    let err: ErrorCode | undefined;
+    switch (msg.t) {
+      case 'rename': {
+        const n = sanitizeNickname(msg.nickname);
+        if (!n) return fail('bad-request');
+        nickname = n;
+        err = room.rename(userId, n);
+        break;
+      }
+      case 'sit':
+        err = msg.team === 0 || msg.team === 1 ? room.sit(userId, msg.team, msg.seat) : 'bad-request';
+        break;
+      case 'stand':
+        err = room.stand(userId);
+        break;
+      case 'ready':
+        err = room.setReady(userId, !!msg.ready);
+        break;
+      case 'config':
+        err = msg.patch && typeof msg.patch === 'object' ? room.setConfig(userId, msg.patch) : 'bad-request';
+        break;
+      case 'start':
+        err = room.start(userId);
+        break;
+      case 'move':
+        err = room.move(userId, Number(msg.x), Number(msg.y));
+        break;
+      case 'resign':
+        err = room.resign(userId);
+        break;
+      case 'kick':
+        err = room.kick(userId, String(msg.userId));
+        break;
+      case 'transferHost':
+        err = room.transferHost(userId, String(msg.userId));
+        break;
+      case 'leave':
+        room.leave(userId);
+        room.broadcast();
+        room = null;
+        return ws.close();
+      default:
+        err = 'bad-request';
+    }
+    if (err) return fail(err);
+    room.broadcast();
+  });
+
+  ws.on('close', () => {
+    clearInterval(ping);
+    if (room && userId) {
+      room.disconnect(userId, conn);
+      room.broadcast();
+    }
+  });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`五子棋联机服务已启动：http://${HOST}:${PORT}`);
+});
+
+const shutdown = () => {
+  rooms.stop();
+  wss.close();
+  // 不手动关闭数据库：退出时由进程释放（在 Windows 上手动关闭 node:sqlite 曾导致退出时崩溃）
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2000).unref();
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

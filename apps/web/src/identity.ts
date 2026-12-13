@@ -1,0 +1,70 @@
+import { sanitizeNickname } from '@renju/core';
+
+/** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
+
+const KEY_ID = 'renju.userId';
+const KEY_NAME = 'renju.nickname';
+const KEY_RECENT = 'renju.recentRooms';
+
+function safeGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式下忽略 */
+  }
+}
+
+function newId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function getUserId(): string {
+  let id = safeGet(KEY_ID);
+  if (!id || !/^[\w-]{8,64}$/.test(id)) {
+    id = newId();
+    safeSet(KEY_ID, id);
+  }
+  return id;
+}
+
+export function getNickname(): string {
+  const saved = sanitizeNickname(safeGet(KEY_NAME));
+  if (saved) return saved;
+  const name = `棋手 ${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`;
+  safeSet(KEY_NAME, name);
+  return name;
+}
+
+export function setNickname(name: string): string | null {
+  const clean = sanitizeNickname(name);
+  if (clean) safeSet(KEY_NAME, clean);
+  return clean;
+}
+
+export interface RecentRoom {
+  id: string;
+  at: number;
+}
+
+export function getRecentRooms(): RecentRoom[] {
+  try {
+    const list = JSON.parse(safeGet(KEY_RECENT) ?? '[]') as RecentRoom[];
+    return Array.isArray(list) ? list.filter((r) => /^\d{6}$/.test(r.id)).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberRoom(id: string): void {
+  const list = [{ id, at: Date.now() }, ...getRecentRooms().filter((r) => r.id !== id)].slice(0, 8);
+  safeSet(KEY_RECENT, JSON.stringify(list));
+}

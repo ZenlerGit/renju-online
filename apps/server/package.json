@@ -1,0 +1,17 @@
+{
+  "name": "@renju/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts",
+    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts"
+  },
+  "dependencies": {
+    "@renju/core": "*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.12"
+  }
+}

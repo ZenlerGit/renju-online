@@ -1,0 +1,20 @@
+import type { Board, Stone } from '../board.ts';
+
+export type RuleId = 'freestyle' | 'renju';
+
+export type ForbiddenKind = 'double-three' | 'double-four' | 'overline';
+
+/**
+ * 一套落子与胜负规则。规则只认识黑/白，不认识队伍和玩家，
+ * 所以同一套规则可以用于 1v1、组队、AI 对战、残局题。
+ */
+export interface RuleSet {
+  readonly id: RuleId;
+  readonly name: string;
+  /** 是否已实现、可在房间设置里选择。 */
+  readonly available: boolean;
+  /** 在 (x,y) 落 stone 是否为禁手（棋子尚未放上）。无禁手返回 null。 */
+  forbidden(board: Board, x: number, y: number, stone: Stone): ForbiddenKind | null;
+  /** 棋子已放在 (x,y) 后，是否获胜。 */
+  isWin(board: Board, x: number, y: number, stone: Stone): boolean;
+}
