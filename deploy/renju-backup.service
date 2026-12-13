@@ -1,0 +1,7 @@
+# /etc/systemd/system/renju-backup.service
+[Unit]
+Description=renju-online 备份数据库
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/renju-online/deploy/backup.sh

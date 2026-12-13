@@ -33,8 +33,11 @@ if ! build; then
 fi
 
 # 部署脚本本身和服务配置也随仓库更新
-install -m 644 "$APP/deploy/renju-online.service" /etc/systemd/system/renju-online.service
+for unit in "$APP"/deploy/renju-*.service "$APP"/deploy/renju-*.timer; do
+  install -m 644 "$unit" /etc/systemd/system/
+done
 systemctl daemon-reload
+systemctl enable --now renju-backup.timer >/dev/null 2>&1 || true
 systemctl restart renju-online
 echo "已部署 ${REMOTE:0:7}"
 }

@@ -1,0 +1,10 @@
+# /etc/systemd/system/renju-backup.timer
+[Unit]
+Description=renju-online 每天凌晨 4 点备份数据库
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
