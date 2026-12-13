@@ -288,3 +288,80 @@ export function hasSymmetricPair(moves: readonly Point[], offers: readonly Point
   }
   return false;
 }
+
+// ---------- 机器人 / 自动操作 ----------
+
+/**
+ * 给机器人用的开局操作：总能返回一个合法操作。
+ * 摆子尽量靠近中心；选颜色时保持现状（不交换）；Swap2 选执黑；打点选彼此不对称的点；选点取第一个。
+ * rand 返回 [0,1) 的随机数，测试时可传固定值。
+ */
+export function autoOpeningAction(s: OpeningState, rand: () => number = Math.random): OpeningAction | null {
+  const step = openingStep(s);
+  if (!step) return null;
+  const taken = (p: Point, extra: Point[]) => [...s.moves, ...extra].some((q) => samePoint(p, q));
+  /** 按离中心由近到远排列的空点，近处的顺序带一点随机 */
+  const candidates = (side: number | undefined, extra: Point[]): Point[] => {
+    const out: { p: Point; d: number }[] = [];
+    for (let y = 0; y < BOARD_SIZE; y++) {
+      for (let x = 0; x < BOARD_SIZE; x++) {
+        const p = { x, y };
+        if (taken(p, extra) || (side !== undefined && !inCenterSquare(p, side))) continue;
+        out.push({ p, d: Math.max(Math.abs(x - CENTER), Math.abs(y - CENTER)) + rand() * 1.5 });
+      }
+    }
+    return out.sort((a, b) => a.d - b.d).map((o) => o.p);
+  };
+  const pickPoints = (n: number, areas: (number | undefined)[], nonSymmetric = false): Point[] => {
+    const chosen: Point[] = [];
+    for (let i = 0; i < n; i++) {
+      const list = candidates(areas[i] ?? areas[0], chosen);
+      const ok = list.find((p) => !nonSymmetric || !hasSymmetricPair(s.moves, [...chosen, p]));
+      chosen.push(ok ?? list[0]!);
+    }
+    return chosen;
+  };
+  switch (step.kind) {
+    case 'place': {
+      const points = pickPoints(step.count, step.area);
+      return step.needCount ? { type: 'place', points, count: step.needCount[0] } : { type: 'place', points };
+    }
+    case 'color':
+      return { type: 'color', stone: s.blackTeam === step.team ? 'black' : 'white' };
+    case 'swap2':
+      return { type: 'swap2', choice: 'black' };
+    case 'offer': {
+      const n = step.counts[0]!;
+      return { type: 'offer', points: pickPoints(n, [n === 1 ? step.singleArea : 7], n > 1) };
+    }
+    case 'pick':
+      return { type: 'pick', point: step.offers[0]! };
+  }
+}
+
+/** 清理从网络收到的开局操作：只保留认识的字段，坐标转成整数。不合法的由 applyOpening 报错。 */
+export function sanitizeOpeningAction(raw: unknown): OpeningAction {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const pt = (v: unknown): Point => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+    return { x: Math.trunc(Number(o.x)), y: Math.trunc(Number(o.y)) };
+  };
+  const pts = (v: unknown): Point[] => (Array.isArray(v) ? v.slice(0, 16).map(pt) : []);
+  switch (a.type) {
+    case 'place':
+      return a.count === undefined ? { type: 'place', points: pts(a.points) } : { type: 'place', points: pts(a.points), count: Math.trunc(Number(a.count)) };
+    case 'color':
+      return { type: 'color', stone: a.stone === 'white' ? 'white' : 'black' };
+    case 'swap2': {
+      const choice = a.choice === 'white' || a.choice === 'more' ? a.choice : 'black';
+      return choice === 'black' ? { type: 'swap2', choice } : { type: 'swap2', choice, points: pts(a.points) };
+    }
+    case 'offer':
+      return { type: 'offer', points: pts(a.points) };
+    case 'pick':
+      return { type: 'pick', point: pt(a.point) };
+    default:
+      // 用一个必然失败的操作，交给 applyOpening 报 opening-wrong-step
+      return { type: 'place', points: [] };
+  }
+}

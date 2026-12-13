@@ -5,12 +5,13 @@ import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
+import type { OpeningAction, OpeningErrorCode } from './opening.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -29,6 +30,8 @@ export type ClientMessage =
   | { t: 'draw' }
   /** 回应当前的请求 */
   | { t: 'answer'; accept: boolean }
+  /** 开局阶段的操作（摆子、选颜色、Swap2 选择、打点、选点），由轮到的队员发出 */
+  | { t: 'opening'; action: OpeningAction }
   /** 房主：在空座位上添加机器人（只能在对局开始前） */
   | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
   /** 房主：移除座位上的机器人 */
@@ -67,7 +70,9 @@ export type ErrorCode =
   | 'no-request'
   | 'muted'
   | 'not-offline'
-  | 'bad-channel';
+  | 'bad-channel'
+  | 'opening'
+  | OpeningErrorCode;
 
 export type ServerMessage =
   | { t: 'welcome'; userId: string }
@@ -110,6 +115,8 @@ export interface GameView {
   /** 每队剩余局时（毫秒，截至 clock.turnStart） */
   clock: { remaining: [number, number]; turnStart: number };
   undoUsed: readonly [number, number];
+  /** 开局阶段落下的子数（这些子不能悔） */
+  openingMoves: number;
 }
 
 export type RequestKind = 'undo' | 'draw' | 'resign';

@@ -43,6 +43,10 @@ import {
   makeBotId,
   positionFromMoves,
   type BotLevel,
+  autoOpeningAction,
+  sanitizeOpeningAction,
+  type OpeningAction,
+  type Point,
 } from '@renju/core';
 import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
@@ -373,6 +377,15 @@ export class Room {
 
   // ---------- 对局中 ----------
 
+  /** 开局阶段的操作。和落子一样：请求等待回应期间不能操作。 */
+  openingAction(userId: string, action: OpeningAction): Result {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    if (!this.game) return 'game-over';
+    if (this.request && this.request.kind !== 'resign') return 'request-pending';
+    return this.act({ type: 'opening', by: userId, action: sanitizeOpeningAction(action), at: Date.now() });
+  }
+
   move(userId: string, x: number, y: number): Result {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
@@ -537,8 +550,12 @@ export class Room {
     // 计时紧时少想一点：最多用剩余时间的四分之一
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
     const pos = positionFromMoves(g.config.rule, g.moves);
-    this.engine
-      .botMove(pos, level, maxTimeMs)
+    // 开局阶段：机器人按规则自动摆子、不交换、打点、选点（不调用引擎）
+    const think: Promise<{ move: Point } | { opening: OpeningAction }> =
+      g.opening && turn.opening
+        ? Promise.resolve({ opening: autoOpeningAction(g.opening)! })
+        : this.engine.botMove(pos, level, maxTimeMs);
+    think
       .then(async (res) => {
         const wait = BOT_MIN_THINK_MS - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -546,7 +563,7 @@ export class Room {
         this.botThinking = null;
         const cur = this.game;
         if (!cur || !this.meta || `${this.meta.id}#${cur.actions.length}` !== key) return this.botTurn();
-        const err = this.move(turn.userId, res.move.x, res.move.y);
+        const err = 'opening' in res ? this.openingAction(turn.userId, res.opening) : this.move(turn.userId, res.move.x, res.move.y);
         if (err && err !== 'request-pending') console.warn(`房间 ${this.id} 机器人落子失败：${err}`);
         this.broadcast();
       })
@@ -824,6 +841,7 @@ export class Room {
       startedAt: meta.startedAt,
       clock: { remaining: [g.clock.remaining[0], g.clock.remaining[1]], turnStart: g.clock.turnStart },
       undoUsed: g.undoUsed,
+      openingMoves: g.openingMoves,
     };
   }
 

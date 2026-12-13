@@ -24,6 +24,7 @@ import { RoomClient, type ConnState } from '../net.ts';
 import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
 import { Board } from '../components/Board.tsx';
+import { useOpeningInput } from '../components/Opening.tsx';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
@@ -153,6 +154,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const isHost = room?.hostId === me;
   const request = room?.request ?? null;
   const clientNow = useTicker(playing || !!request);
+  // 开局阶段的输入（摆子、选颜色、打点、选点）
+  const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?');
   const serverNow = clientNow - skew.current;
 
   const mySeat = useMemo(() => {
@@ -418,7 +421,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {turn ? (
             <div class="turnbar" style={{ background: TEAM_COLOR[turn.team] }}>
               <span>
-                {myTurn ? '轮到你了' : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.stone === 'black' ? '黑' : '白'}）
+                {myTurn ? '轮到你了' : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.opening ? '开局' : turn.stone === 'black' ? '黑' : '白'}）
               </span>
               <span class="num" style={{ fontSize: '18px', padding: '0 8px', borderRadius: '8px', background: stepLeft < 10_000 ? '#c2272d' : 'rgba(255,255,255,0.18)' }} aria-label="本步剩余时间">
                 {fmt(stepLeft)}
@@ -436,10 +439,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <Board
               stones={stones}
               showNumbers={showNumbers}
-              marks={hintsOn && myTurn ? blackForbidden : undefined}
-              preview={preview && turn ? { ...preview, stone: turn.stone } : null}
+              marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
+              ghosts={opening?.ghosts}
+              preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
               onPick={
-                myTurn
+                opening
+                  ? opening.onPick
+                  : myTurn
                   ? (p) => {
                       if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
                       setPreview(p);
@@ -450,7 +456,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </div>
 
           <div style={{ padding: '10px 16px 0', minHeight: '56px' }}>
-            {preview && myTurn ? (
+            {opening ? (
+              opening.panel
+            ) : preview && myTurn ? (
               <div class="card row" style={{ padding: '8px 8px 8px 14px' }}>
                 <span class="grow">
                   落子于 <b>{toCoord(preview)}</b>？
@@ -480,7 +488,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <span class="small muted grow">{myTurn ? '点棋盘选位置，再点“确定”落子' : mySeat ? '等待对方落子' : '观战中'}</span>
                 {mySeat ? (
                   <>
-                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request || undoLeftMine === 0 || stones.length < 2} onClick={() => send({ t: 'undo' })}>
+                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request || undoLeftMine === 0 || stones.length - 2 < (game?.openingMoves ?? 0)} onClick={() => send({ t: 'undo' })}>
                       悔棋 {undoLeftMine}
                     </button>
                     <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request} onClick={() => send({ t: 'draw' })}>

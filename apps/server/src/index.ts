@@ -134,6 +134,12 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   muted: '你已被房主禁言',
   'not-offline': '只能替换掉线超过 60 秒的队员',
   'bad-channel': '现在不能在这个频道发言',
+  opening: '现在是开局阶段，请按开局规则操作',
+  'opening-wrong-step': '现在不是这一步，或操作不完整',
+  'opening-bad-move': '这个位置不能下',
+  'opening-bad-area': '这一手必须下在规定的中心区域内',
+  'opening-bad-count': '数量不对',
+  'opening-symmetric': '打点之间不能互相对称',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
@@ -233,6 +239,9 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'draw':
         err = room.offerDraw(userId);
+        break;
+      case 'opening':
+        err = msg.action && typeof msg.action === 'object' ? room.openingAction(userId, msg.action) : 'bad-request';
         break;
       case 'answer':
         err = room.answer(userId, !!msg.accept);

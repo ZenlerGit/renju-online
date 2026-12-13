@@ -14,6 +14,8 @@ interface Props {
   showNumbers?: boolean;
   /** 禁手点提示 */
   marks?: readonly Point[];
+  /** 开局阶段：待确认的子（半透明）或打点（stone 为 null 时画空心圈），label 为圈里的字 */
+  ghosts?: readonly (Point & { stone: Stone | null; label?: string })[];
 }
 
 const M = 22; // 边距（放坐标）
@@ -26,7 +28,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, ghosts }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -96,6 +98,25 @@ export function Board({ stones, onPick, preview, showNumbers, marks }: Props) {
           {showNumbers ? (
             <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={s.stone === 'black' ? '#fff' : '#1c1b19'}>
               {i + 1}
+            </text>
+          ) : null}
+        </g>
+      ))}
+      {ghosts?.map((g) => (
+        <g key={`g${g.x}-${g.y}`}>
+          <circle
+            cx={at(g.x)}
+            cy={at(g.y)}
+            r={10.5}
+            fill={g.stone === 'black' ? '#1c1b19' : g.stone === 'white' ? '#ffffff' : 'rgba(255,255,255,0.35)'}
+            stroke={g.stone === null ? '#c2272d' : '#1c1b19'}
+            stroke-width={g.stone === null ? 1.6 : 1}
+            stroke-dasharray={g.stone === null ? '3 2' : undefined}
+            opacity={g.stone === null ? 1 : 0.55}
+          />
+          {g.label ? (
+            <text x={at(g.x)} y={at(g.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={g.stone === 'black' ? '#fff' : '#c2272d'}>
+              {g.label}
             </text>
           ) : null}
         </g>

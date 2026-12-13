@@ -3,6 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { normalizeConfig, otherTeam } from './config.ts';
 import { getRule } from './rules/index.ts';
+import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
  * 对局 = 配置 + 座位名单 + 开始时间 + 一串操作记录（事件溯源）。
@@ -18,6 +19,8 @@ export type Roster = [string[], string[]];
 
 export type GameAction =
   | { type: 'move'; by: string; x: number; y: number; at: number }
+  /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
+  | { type: 'opening'; by: string; action: OpeningAction; at: number }
   /** 认输（多人时已获队友同意） */
   | { type: 'resign'; by: string; team: TeamId; at: number }
   /** 悔棋请求的结论。无论是否同意都消耗一次。同意则撤回对方最近一手和本方最近一手。 */
@@ -48,6 +51,8 @@ export interface Turn {
   seat: number;
   userId: string;
   stone: Stone;
+  /** 开局阶段：这一步要做什么（摆几颗、选颜色、打点、选点）；正常落子阶段为 undefined */
+  opening?: OpeningStep;
 }
 
 /** 计时状态（毫秒）。 */
@@ -73,6 +78,10 @@ export interface GameState {
   /** 每队已用的悔棋次数 */
   readonly undoUsed: readonly [number, number];
   readonly result: GameResult | null;
+  /** 开局规则的进行状态；开局结束（或无开局规则）为 null */
+  readonly opening: OpeningState | null;
+  /** 开局阶段落下的子数：这些子不能悔 */
+  readonly openingMoves: number;
 }
 
 export type GameErrorCode =
@@ -84,7 +93,9 @@ export type GameErrorCode =
   | 'not-in-game'
   | 'time-up'
   | 'undo-limit'
-  | 'undo-empty';
+  | 'undo-empty'
+  | 'opening'
+  | OpeningErrorCode;
 
 export class GameError extends Error {
   readonly code: GameErrorCode;
@@ -111,6 +122,8 @@ export function createGame(config: GameConfig, roster: Roster, startedAt = 0): G
     clock: { remaining: [total, total], turnStart: startedAt },
     undoUsed: [0, 0],
     result: null,
+    opening: cfg.opening === 'none' ? null : createOpening(cfg.opening, first),
+    openingMoves: 0,
   };
 }
 
@@ -122,10 +135,12 @@ export function teamOfStone(state: GameState, stone: Stone): TeamId {
 export function currentTurn(state: GameState): Turn | null {
   if (state.result) return null;
   const stone: Stone = state.moves.length % 2 === 0 ? 'black' : 'white';
-  const team = teamOfStone(state, stone);
+  const step = state.opening ? openingStep(state.opening) : null;
+  // 开局阶段由开局规则决定轮到哪支队伍；之后按颜色轮流。队内都由轮到的队员操作（A2）。
+  const team = step ? step.team : teamOfStone(state, stone);
   const members = state.roster[team];
   const seat = state.pointers[team] % members.length;
-  return { team, seat, userId: members[seat]!, stone };
+  return step ? { team, seat, userId: members[seat]!, stone, opening: step } : { team, seat, userId: members[seat]!, stone };
 }
 
 export function teamOfUser(state: GameState, userId: string): TeamId | null {
@@ -152,7 +167,8 @@ export function canRequestUndo(state: GameState, team: TeamId): GameErrorCode | 
   if (state.result) return 'game-over';
   if (currentTurn(state)!.team !== team) return 'not-your-turn';
   if (undoLeft(state, team) <= 0) return 'undo-limit';
-  if (state.moves.length < 2) return 'undo-empty';
+  // 开局阶段的子和操作不能悔
+  if (state.opening || state.moves.length - 2 < state.openingMoves) return 'undo-empty';
   return null;
 }
 
@@ -173,6 +189,8 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
   switch (action.type) {
     case 'move':
       return applyMove(state, action, strict);
+    case 'opening':
+      return applyOpeningAction(state, action, strict);
     case 'resign': {
       if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
       return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'resign' } };
@@ -217,8 +235,47 @@ function checkTime(state: GameState, at: number): void {
   if (deadline && at > deadline.at) throw new GameError('time-up');
 }
 
+function applyOpeningAction(state: GameState, action: Extract<GameAction, { type: 'opening' }>, strict: boolean): GameState {
+  const turn = currentTurn(state)!;
+  if (!state.opening || !turn.opening) throw new GameError('opening', '开局已经结束');
+  if (turn.userId !== action.by) throw new GameError('not-your-turn');
+  if (strict) checkTime(state, action.at);
+  let opening: OpeningState;
+  try {
+    opening = applyOpening(state.opening, turn.team, action.action);
+  } catch (e) {
+    if (e instanceof OpeningError) throw new GameError(e.code);
+    throw e;
+  }
+  const colors: [Stone, Stone] = opening.blackTeam === 0 ? ['black', 'white'] : ['white', 'black'];
+  const board = state.board.clone();
+  const moves = state.moves.slice();
+  for (const p of opening.moves.slice(state.moves.length)) {
+    const stone: Stone = moves.length % 2 === 0 ? 'black' : 'white';
+    board.place(p.x, p.y, stone);
+    moves.push({ x: p.x, y: p.y, stone, team: turn.team, by: action.by });
+  }
+  const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
+  pointers[turn.team] += 1;
+  const remaining = spend(state, turn.team, action.at);
+  remaining[turn.team] += state.config.clock.incrementSeconds * 1000;
+  const done = opening.stage === 'done';
+  return {
+    ...state,
+    actions: [...state.actions, action],
+    board,
+    moves,
+    pointers,
+    colors,
+    clock: { remaining, turnStart: action.at },
+    opening: done ? null : opening,
+    openingMoves: done ? moves.length : 0,
+  };
+}
+
 function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' }>, strict: boolean): GameState {
   const turn = currentTurn(state)!;
+  if (turn.opening) throw new GameError('opening', '开局阶段请按开局规则操作');
   if (turn.userId !== action.by) throw new GameError('not-your-turn');
   const { x, y } = action;
   if (!inBoard(x, y, state.board.size)) throw new GameError('out-of-board');

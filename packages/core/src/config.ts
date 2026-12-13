@@ -13,12 +13,12 @@ export type OpeningId = 'none' | 'swap1' | 'swap2' | 'rif' | 'yamaguchi' | 'tara
 
 export const OPENINGS: { id: OpeningId; name: string; available: boolean }[] = [
   { id: 'none', name: '无', available: true },
-  { id: 'swap1', name: '一手交换', available: false },
-  { id: 'swap2', name: 'Swap2', available: false },
-  { id: 'rif', name: 'RIF', available: false },
-  { id: 'yamaguchi', name: '山口', available: false },
-  { id: 'taraguchi10', name: '塔拉山口 10', available: false },
-  { id: 'soosorv8', name: '索索夫 8', available: false },
+  { id: 'swap1', name: '一手交换', available: true },
+  { id: 'swap2', name: 'Swap2', available: true },
+  { id: 'rif', name: 'RIF', available: true },
+  { id: 'yamaguchi', name: '山口', available: true },
+  { id: 'taraguchi10', name: '塔拉山口 10', available: true },
+  { id: 'soosorv8', name: '索索夫 8', available: true },
 ];
 
 export type ChatMode = 'single' | 'split' | 'team';

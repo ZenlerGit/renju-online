@@ -412,3 +412,59 @@ describe('机器人补位（端到端）', () => {
     b.close();
   });
 });
+
+describe('开局规则（端到端）', () => {
+  it('一手交换：先手方摆三颗，对方选颜色；开局中不能直接落子、不能悔棋', async () => {
+    const id = await createRoom('o1');
+    const a = await Player.join(id, 'o1');
+    const b = await Player.join(id, 'o2');
+    a.send({ t: 'config', patch: { opening: 'swap1' } });
+    await a.until((r) => r.config.opening === 'swap1');
+    await startGame([a, b], [[0, 0], [1, 0]], a);
+    let r = await a.until((r) => r.game?.turn?.opening?.kind === 'place');
+    expect(r.game!.turn!.userId).toBe(uid('o1'));
+    a.send({ t: 'move', x: 7, y: 7 });
+    await a.untilError('opening');
+    a.send({ t: 'opening', action: { type: 'place', points: [{ x: 7, y: 7 }, { x: 8, y: 8 }, { x: 6, y: 6 }] } });
+    r = await b.until((r) => r.game?.turn?.opening?.kind === 'color', '轮到乙选颜色');
+    expect(r.game!.moves).toHaveLength(3);
+    b.send({ t: 'undo' });
+    await b.untilError('undo-empty');
+    // 乙选执黑：甲执白下第 4 手
+    b.send({ t: 'opening', action: { type: 'color', stone: 'black' } });
+    r = await a.until((r) => r.game!.colors[1] === 'black' && !r.game!.turn!.opening, '开局结束');
+    expect(r.game!.turn).toMatchObject({ userId: uid('o1'), stone: 'white' });
+    await move(a, 0, 0);
+    await b.until((r) => r.game!.turn!.userId === uid('o2'), '轮到乙');
+    a.close();
+    b.close();
+  });
+
+  it('机器人按 RIF 走完开局', async () => {
+    const id = await createRoom('o3');
+    const a = await Player.join(id, 'o3');
+    a.send({ t: 'config', patch: { opening: 'rif' } });
+    await a.until((r) => r.config.opening === 'rif');
+    a.send({ t: 'addBot', team: 0, seat: 0, level: 1 });
+    a.send({ t: 'sit', team: 1, seat: 0 });
+    a.send({ t: 'ready', ready: true });
+    await a.until((r) => r.seats[1][0]?.ready === true && !!r.seats[0][0]?.bot);
+    a.send({ t: 'start' });
+    // 机器人先摆 26 种开局之一
+    let r = await a.until((r) => r.game?.turn?.opening?.kind === 'color', '机器人摆完前三手');
+    expect(r.game!.moves.map((m) => m.stone)).toEqual(['black', 'white', 'black']);
+    expect(r.game!.moves[0]).toMatchObject({ x: 7, y: 7 });
+    // 人选执白（不交换），自己下第 4 手；机器人打 2 个点；人选一个
+    a.send({ t: 'opening', action: { type: 'color', stone: 'white' } });
+    r = await a.until((r) => r.game?.turn?.opening?.kind === 'place', '人下第 4 手');
+    a.send({ t: 'opening', action: { type: 'place', points: [{ x: 2, y: 2 }] } });
+    r = await a.until((r) => r.game?.turn?.opening?.kind === 'pick', '机器人打点');
+    const step = r.game!.turn!.opening!;
+    if (step.kind !== 'pick') throw new Error();
+    expect(step.offers).toHaveLength(2);
+    a.send({ t: 'opening', action: { type: 'pick', point: step.offers[1]! } });
+    r = await a.until((r) => r.game!.moves.length === 5 && !r.game!.turn!.opening, '开局结束');
+    expect(r.game!.turn).toMatchObject({ userId: uid('o3'), stone: 'white' });
+    a.close();
+  });
+});

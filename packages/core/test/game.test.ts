@@ -130,10 +130,9 @@ describe('config patches', () => {
     expect(c.clock.gameSeconds).toBe(60);
   });
 
-  it('ignores rules and openings that are not available yet', () => {
-    const c = applyConfigPatch(defaultConfig(), { opening: 'rif' });
-    expect(c.rule).toBe('freestyle');
-    expect(c.opening).toBe('none');
+  it('accepts available openings and ignores unknown ones', () => {
+    expect(applyConfigPatch(defaultConfig(), { opening: 'rif' }).opening).toBe('rif');
+    expect(applyConfigPatch(defaultConfig(), { opening: 'bogus' as never }).opening).toBe('none');
   });
 });
 

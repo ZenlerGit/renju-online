@@ -189,3 +189,19 @@ describe('开局规则', () => {
     expect(inCenterSquare(P(12, 7), 9)).toBe(false);
   });
 });
+
+describe('机器人开局', () => {
+  it('每种开局规则都能自动走完', async () => {
+    const { autoOpeningAction } = await import('../src/opening.ts');
+    for (const id of ['swap1', 'swap2', 'rif', 'yamaguchi', 'taraguchi10', 'soosorv8'] as const) {
+      for (let seed = 0; seed < 5; seed++) {
+        let s = createOpening(id, (seed % 2) as TeamId);
+        let r = seed + 1;
+        const rand = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+        for (let i = 0; i < 20 && !openingDone(s); i++) s = applyOpening(s, openingStep(s)!.team, autoOpeningAction(s, rand)!);
+        expect(openingDone(s), id).toBe(true);
+        expect(s.moves.length).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});
