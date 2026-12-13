@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+*.db
+*.db-journal
+*.sqlite
+.DS_Store
+.vscode/
+.idea/
