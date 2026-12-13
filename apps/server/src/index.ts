@@ -7,6 +7,7 @@ import {
   isRoomId,
   PROTOCOL_VERSION,
   sanitizeNickname,
+  sanitizeChat,
   type ClientMessage,
   type ErrorCode,
   type ServerMessage,
@@ -127,6 +128,9 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'undo-empty': '你还没有下过棋，不能悔棋',
   'request-pending': '正在等待对方回应',
   'no-request': '这个请求已经结束了',
+  muted: '你已被房主禁言',
+  'not-offline': '只能替换掉线超过 60 秒的队员',
+  'bad-channel': '现在不能在这个频道发言',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
@@ -233,6 +237,20 @@ wss.on('connection', (ws: WebSocket) => {
       case 'kick':
         err = room.kick(userId, String(msg.userId));
         break;
+      case 'substitute':
+        err = room.substitute(userId, String(msg.userId), String(msg.by));
+        break;
+      case 'mute':
+        err = room.mute(userId, String(msg.userId), !!msg.muted);
+        break;
+      case 'chat': {
+        const text = sanitizeChat(msg.text);
+        const ch = msg.channel;
+        if (!text || (ch !== 'public' && ch !== 'players' && ch !== 'team0' && ch !== 'team1')) return fail('bad-request');
+        err = room.sendChat(userId, ch, text);
+        if (!err) return; // 聊天单独推送，不需要广播房间快照
+        break;
+      }
       case 'transferHost':
         err = room.transferHost(userId, String(msg.userId));
         break;

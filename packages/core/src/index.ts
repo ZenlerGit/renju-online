@@ -5,3 +5,4 @@ export * from './game.ts';
 export * from './record.ts';
 export * from './position.ts';
 export * from './protocol.ts';
+export * from './chat.ts';

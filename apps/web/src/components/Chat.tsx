@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import {
+  CHAT_MAX_LENGTH,
+  channelName,
+  QUICK_PHRASES,
+  writableChannels,
+  type ChatChannel,
+  type ChatMessage,
+  type ChatMode,
+  type ChatRole,
+} from '@renju/core';
+
+interface Props {
+  messages: readonly ChatMessage[];
+  mode: ChatMode;
+  role: ChatRole;
+  playing: boolean;
+  me: string;
+  muted: boolean;
+  /** 正在进行的对局 id：只有这局里发的消息按“观众 / 玩家”频道显示 */
+  gameId: string | null;
+  onSend: (channel: ChatChannel, text: string) => void;
+}
+
+const CHANNEL_COLOR: Record<ChatChannel, string> = {
+  public: 'var(--muted)',
+  players: 'var(--ink)',
+  team0: 'var(--team-a)',
+  team1: 'var(--team-b)',
+};
+
+function time(at: number): string {
+  const d = new Date(at);
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
+export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend }: Props) {
+  const channels = writableChannels(mode, role, playing);
+  const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
+  const [text, setText] = useState('');
+  const [quick, setQuick] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const showTags = playing && mode !== 'single';
+
+  // 可发言的频道变了（开局、结束）：回到第一个
+  useEffect(() => {
+    if (!channels.includes(channel)) setChannel(channels[0]!);
+  }, [channels.join(',')]);
+
+  // 新消息滚到底部（用户往上翻看时不打扰）
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80 || messages[messages.length - 1]?.userId === me) el.scrollTop = el.scrollHeight;
+  }, [messages.length]);
+
+  const submit = (t: string) => {
+    const clean = t.trim();
+    if (!clean) return;
+    onSend(channel, clean);
+    setText('');
+    setQuick(false);
+  };
+
+  return (
+    <section class="card stack" style={{ margin: '0 16px 16px', padding: '12px', gap: '8px' }} aria-label="聊天">
+      <div class="row" style={{ justifyContent: 'space-between' }}>
+        <span class="bold" style={{ fontSize: '14px' }}>
+          聊天
+        </span>
+        {showTags ? (
+          <span class="tiny muted">{mode === 'team' ? '队内频道只有本队看得到，赛后公开' : '对局中玩家看不到观众频道'}</span>
+        ) : null}
+      </div>
+
+      <div ref={list} class="stack" style={{ gap: '6px', maxHeight: '240px', minHeight: '80px', overflowY: 'auto', fontSize: '14px', lineHeight: 1.45 }}>
+        {messages.length === 0 ? <span class="small muted">还没有消息，打个招呼吧</span> : null}
+        {messages.map((m) =>
+          m.userId === null ? (
+            <div key={m.id} class="tiny" style={{ color: 'var(--faint)', textAlign: 'center' }}>
+              {m.text} · {time(m.at)}
+            </div>
+          ) : (
+            <div key={m.id} style={{ wordBreak: 'break-word' }}>
+              {showTags || m.channel !== 'public' ? (
+                <span class="tiny" style={{ color: CHANNEL_COLOR[m.channel], border: '1px solid currentColor', borderRadius: '6px', padding: '0 4px', marginRight: '4px' }}>
+                  {channelName(m.channel, mode, playing && !!gameId && m.gameId === gameId)}
+                </span>
+              ) : null}
+              <span class="bold" style={{ color: m.userId === me ? 'var(--team-a)' : 'var(--ink)' }}>
+                {m.userId === me ? '我' : m.nickname}
+              </span>
+              <span class="muted">：</span>
+              {m.text}
+            </div>
+          ),
+        )}
+      </div>
+
+      {channels.length > 1 ? (
+        <div class="row" style={{ gap: '6px' }} role="radiogroup" aria-label="发言频道">
+          {channels.map((c) => (
+            <button key={c} role="radio" aria-checked={c === channel} class={`chip btn-sm${c === channel ? ' on' : ''}`} style={{ minHeight: '30px' }} onClick={() => setChannel(c)}>
+              {channelName(c, mode, playing)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {quick ? (
+        <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
+          {QUICK_PHRASES.map((q) => (
+            <button key={q} class="chip btn-sm" style={{ minHeight: '30px' }} disabled={muted} onClick={() => submit(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <form
+        class="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(text);
+        }}
+      >
+        <button type="button" class="btn btn-sm" style={{ minHeight: '40px' }} aria-expanded={quick} onClick={() => setQuick(!quick)}>
+          快捷语
+        </button>
+        <input
+          class="input grow"
+          style={{ height: '40px', fontSize: '15px' }}
+          maxLength={CHAT_MAX_LENGTH}
+          placeholder={muted ? '你已被房主禁言' : `发到${channelName(channel, mode, playing)}频道`}
+          aria-label="聊天内容"
+          disabled={muted}
+          value={text}
+          onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+        />
+        <button type="submit" class="btn btn-sm btn-primary" style={{ minHeight: '40px' }} disabled={muted || !text.trim()}>
+          发送
+        </button>
+      </form>
+    </section>
+  );
+}

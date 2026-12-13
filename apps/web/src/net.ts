@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
+import { PROTOCOL_VERSION, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -6,6 +6,7 @@ export interface RoomClientEvents {
   onRoom(room: RoomView): void;
   onState(state: ConnState): void;
   onError(message: string, code: string): void;
+  onChat(messages: ChatMessage[], reset: boolean): void;
   /** 无法继续：房间不存在、被请出、在别的页面打开了 */
   onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version'): void;
 }
@@ -66,6 +67,9 @@ export class RoomClient {
         case 'error':
           if (msg.code === 'no-room' || msg.code === 'version') return this.fatal(msg.code);
           this.ev.onError(msg.message, msg.code);
+          break;
+        case 'chat':
+          this.ev.onChat(msg.messages, msg.reset);
           break;
         case 'notice':
           this.ev.onError(msg.text, 'notice');

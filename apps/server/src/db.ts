@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { GameConfig, GameRecord } from '@renju/core';
+import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -45,6 +45,17 @@ export class Store {
         ended_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS games_room ON games(room_id, number);
+      CREATE TABLE IF NOT EXISTS chat (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        room_id TEXT NOT NULL,
+        game_id TEXT,
+        channel TEXT NOT NULL,
+        user_id TEXT,
+        nickname TEXT NOT NULL,
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS chat_room ON chat(room_id, id);
     `);
   }
 
@@ -81,7 +92,7 @@ export class Store {
       .prepare(
         `INSERT INTO games (id, room_id, number, config, roster, nicknames, actions, result, started_at, ended_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET actions = excluded.actions, result = excluded.result, ended_at = excluded.ended_at`,
+         ON CONFLICT(id) DO UPDATE SET nicknames = excluded.nicknames, actions = excluded.actions, result = excluded.result, ended_at = excluded.ended_at`,
       )
       .run(
         g.id,
@@ -126,6 +137,27 @@ export class Store {
       unknown
     >[];
     return rows.map((r) => this.toRecord(r));
+  }
+
+  /** 保存一条聊天，返回带 id 的消息。聊天记录跟对局一起保存（game_id）。 */
+  addChat(roomId: string, m: Omit<ChatMessage, 'id'>): ChatMessage {
+    const r = this.db
+      .prepare('INSERT INTO chat (room_id, game_id, channel, user_id, nickname, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(roomId, m.gameId, m.channel, m.userId, m.nickname, m.text, m.at);
+    return { ...m, id: Number(r.lastInsertRowid) };
+  }
+
+  recentChat(roomId: string, limit: number): ChatMessage[] {
+    const rows = this.db.prepare('SELECT * FROM chat WHERE room_id = ? ORDER BY id DESC LIMIT ?').all(roomId, limit) as Record<string, unknown>[];
+    return rows.reverse().map((r) => ({
+      id: Number(r.id),
+      channel: String(r.channel) as ChatMessage['channel'],
+      userId: r.user_id == null ? null : String(r.user_id),
+      nickname: String(r.nickname),
+      text: String(r.text),
+      at: Number(r.at),
+      gameId: r.game_id == null ? null : String(r.game_id),
+    }));
   }
 
   close(): void {

@@ -2,13 +2,14 @@ import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Stone } from './board.ts';
 import type { RuleId } from './rules/index.ts';
+import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -28,6 +29,11 @@ export type ClientMessage =
   /** 回应当前的请求 */
   | { t: 'answer'; accept: boolean }
   | { t: 'kick'; userId: string }
+  /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
+  | { t: 'substitute'; userId: string; by: string }
+  | { t: 'chat'; channel: ChatChannel; text: string }
+  /** 房主：禁言 / 解除禁言 */
+  | { t: 'mute'; userId: string; muted: boolean }
   | { t: 'transferHost'; userId: string }
   | { t: 'leave' }
   | { t: 'ping' };
@@ -53,7 +59,10 @@ export type ErrorCode =
   | 'undo-limit'
   | 'undo-empty'
   | 'request-pending'
-  | 'no-request';
+  | 'no-request'
+  | 'muted'
+  | 'not-offline'
+  | 'bad-channel';
 
 export type ServerMessage =
   | { t: 'welcome'; userId: string }
@@ -64,12 +73,16 @@ export type ServerMessage =
   | { t: 'replaced' }
   | { t: 'pong' }
   /** 一次性提示（如“悔棋被拒绝”），显示后消失 */
-  | { t: 'notice'; text: string };
+  | { t: 'notice'; text: string }
+  /** 聊天：reset 为 true 时替换整个列表（进房、对局结束后队内频道公开），否则追加 */
+  | { t: 'chat'; messages: ChatMessage[]; reset: boolean };
 
 export interface MemberView {
   userId: string;
   nickname: string;
   online: boolean;
+  /** 掉线时刻（服务端时间），在线为 null */
+  offlineSince: number | null;
 }
 
 export interface SeatView extends MemberView {
@@ -117,6 +130,8 @@ export interface RoomView {
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;
   request: RequestView | null;
+  /** 被禁言的人 */
+  muted: string[];
   gamesPlayed: number;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;

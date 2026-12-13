@@ -11,6 +11,12 @@ import {
   normalizeConfig,
   otherTeam,
   TEAM_NAMES,
+  canReadChat,
+  CHAT_HISTORY,
+  writableChannels,
+  type ChatChannel,
+  type ChatMessage,
+  type ChatRole,
   type GameAction,
   type RequestKind,
   type RequestView,
@@ -64,6 +70,11 @@ interface PendingRequest {
 }
 
 export const MAX_MEMBERS = 200;
+/** 内存里保留的聊天条数（每人按可见性过滤后最多看到最近 CHAT_HISTORY 条） */
+const CHAT_BUFFER = 300;
+/** 每人发言间隔 */
+const CHAT_INTERVAL_MS = 1000;
+
 /** 悔棋、和棋、认输请求的等待时间；到时无人回应视为拒绝 */
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** 掉线后保留身份的时间 */
@@ -83,6 +94,9 @@ export class Room {
   private meta: GameMeta | null = null;
   private lastGame: GameView | null = null;
   private request: PendingRequest | null = null;
+  private chat: ChatMessage[] = [];
+  private muted = new Set<string>();
+  private lastChatAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private lastActive = Date.now();
   private readonly store: Store;
@@ -94,6 +108,7 @@ export class Room {
     this.config = normalizeConfig(row.config);
     this.gamesPlayed = row.gamesPlayed;
     this.seats = [new Array(this.config.teamSizes[0]).fill(null), new Array(this.config.teamSizes[1]).fill(null)];
+    this.chat = store.recentChat(row.id, CHAT_BUFFER);
     try {
       this.restore(latest);
     } catch (e) {
@@ -150,6 +165,7 @@ export class Room {
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
       this.members.set(userId, { userId, nickname, conn, joinedAt: Date.now(), offlineSince: null });
     }
+    conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
     return undefined;
   }
@@ -290,6 +306,7 @@ export class Room {
     this.ready.clear();
     this.saveGame();
     this.schedule();
+    this.system(`第 ${this.meta.number} 局开始`);
     return undefined;
   }
 
@@ -410,8 +427,13 @@ export class Room {
       return err;
     }
     const what = req.kind === 'undo' ? '悔棋' : '和棋';
-    if (accepted) this.notify(`${answeredBy ? this.nick(answeredBy) : '对方'} 同意了${what}`);
-    else this.notify(answeredBy ? `${TEAM_NAMES[otherTeam(req.team)]}拒绝了${what}` : `${what}请求无人回应，视为拒绝`);
+    const text = accepted
+      ? `${this.nick(req.by)} 请求${what}，${answeredBy ? this.nick(answeredBy) : '对方'} 同意了`
+      : answeredBy
+        ? `${this.nick(req.by)} 请求${what}，${TEAM_NAMES[otherTeam(req.team)]}拒绝了`
+        : `${this.nick(req.by)} 请求${what}，无人回应，视为拒绝`;
+    this.notify(text);
+    this.system(text);
     return undefined;
   }
 
@@ -463,6 +485,9 @@ export class Room {
     this.timer = null;
     this.request = null;
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
+    const r = this.game!.result!;
+    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: '对方禁手', timeout: '对方超时' }[r.reason];
+    const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${TEAM_NAMES[r.winner]}获胜（${why}）`;
     this.gamesPlayed += 1;
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
@@ -473,6 +498,9 @@ export class Room {
     this.meta = null;
     this.ready.clear();
     this.persist();
+    this.system(endText);
+    // 对局结束：队内频道、观众频道公开，所有人重新拿一次聊天记录
+    for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
   }
 
   // ---------- 房主管理 ----------
@@ -487,6 +515,86 @@ export class Room {
     m.conn?.close();
     this.removeMember(target);
     return undefined;
+  }
+
+  /** 对局中掉线超过 60 秒的队员，由一位在线观众接替。 */
+  substitute(hostId: string, target: string, by: string): Result {
+    if (hostId !== this.hostId) return 'not-host';
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    if (!this.game) return 'game-over';
+    const team = teamOfUser(this.game, target);
+    if (team === null) return 'not-in-game';
+    const m = this.members.get(target);
+    if (m?.conn || (m && Date.now() - (m.offlineSince ?? 0) < OFFLINE_GRACE_MS)) return 'not-offline';
+    const sub = this.members.get(by);
+    if (!sub?.conn || teamOfUser(this.game, by) !== null) return 'bad-request';
+    const seat = this.game.roster[team].indexOf(target);
+    const err = this.act({ type: 'substitute', team, seat, from: target, to: by, at: Date.now() });
+    if (err) return err;
+    this.seats[team][seat] = by;
+    this.meta!.nicknames[by] = sub.nickname;
+    if (this.request && (this.request.by === target || this.request.answerers.includes(target))) {
+      // 接替者继承回应资格
+      this.request.answerers = this.request.answerers.map((id) => (id === target ? by : id));
+      if (this.request.by === target) this.request = null;
+    }
+    this.saveGame();
+    this.schedule();
+    this.system(`${sub.nickname} 接替了掉线的 ${this.nick(target)}（${TEAM_NAMES[team]}${seat + 1}号位）`);
+    // 接替者加入了队伍：重新发一次聊天记录，让他看到本队之前的讨论
+    sub.conn.send({ t: 'chat', messages: this.chatFor(by), reset: true });
+    return undefined;
+  }
+
+  mute(hostId: string, target: string, muted: boolean): Result {
+    if (hostId !== this.hostId) return 'not-host';
+    if (target === hostId || !this.members.has(target)) return 'bad-request';
+    if (muted) this.muted.add(target);
+    else this.muted.delete(target);
+    this.system(`${this.nick(target)} 已被房主${muted ? '禁言' : '解除禁言'}`);
+    return undefined;
+  }
+
+  // ---------- 聊天 ----------
+
+  sendChat(userId: string, channel: ChatChannel, text: string): Result {
+    if (!this.members.has(userId)) return 'bad-request';
+    if (this.muted.has(userId)) return 'muted';
+    const now = Date.now();
+    if (now - (this.lastChatAt.get(userId) ?? 0) < CHAT_INTERVAL_MS) return 'rate-limit';
+    const mode = this.game?.config.chatMode ?? this.config.chatMode;
+    if (!writableChannels(mode, this.roleOf(userId), !!this.game).includes(channel)) return 'bad-channel';
+    this.lastChatAt.set(userId, now);
+    this.postChat({ channel, userId, nickname: this.nick(userId), text, at: now, gameId: this.meta?.id ?? null });
+    return undefined;
+  }
+
+  /** 系统消息：所有人可见，灰色显示，与对局一起保存。 */
+  private system(text: string): void {
+    this.postChat({ channel: 'public', userId: null, nickname: '系统', text, at: Date.now(), gameId: null });
+  }
+
+  private postChat(m: Omit<ChatMessage, 'id'>): void {
+    const msg = this.store.addChat(this.id, m);
+    this.chat.push(msg);
+    if (this.chat.length > CHAT_BUFFER) this.chat.splice(0, this.chat.length - CHAT_BUFFER);
+    for (const member of this.members.values()) {
+      if (member.conn && this.canRead(msg, member.userId)) member.conn.send({ t: 'chat', messages: [msg], reset: false });
+    }
+  }
+
+  private roleOf(userId: string): ChatRole {
+    return (this.game && teamOfUser(this.game, userId)) ?? 'spectator';
+  }
+
+  private canRead(msg: ChatMessage, userId: string): boolean {
+    const mode = this.game?.config.chatMode ?? this.config.chatMode;
+    return canReadChat(msg, mode, this.roleOf(userId), this.meta?.id ?? null);
+  }
+
+  private chatFor(userId: string): ChatMessage[] {
+    return this.chat.filter((m) => this.canRead(m, userId)).slice(-CHAT_HISTORY);
   }
 
   transferHost(hostId: string, target: string): Result {
@@ -512,6 +620,7 @@ export class Room {
         userId: id,
         nickname: m?.nickname ?? this.meta?.nicknames[id] ?? '?',
         online: !!m?.conn,
+        offlineSince: m ? m.offlineSince : null,
         ready: this.ready.has(id),
       };
     };
@@ -519,7 +628,7 @@ export class Room {
     const spectators: MemberView[] = [...this.members.values()]
       .filter((m) => !seatedIds.has(m.userId))
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map((m) => ({ userId: m.userId, nickname: m.nickname, online: !!m.conn }));
+      .map((m) => ({ userId: m.userId, nickname: m.nickname, online: !!m.conn, offlineSince: m.offlineSince }));
     return {
       id: this.id,
       hostId: this.hostId,
@@ -529,6 +638,7 @@ export class Room {
       status: this.status,
       game: this.game ? this.viewOfGame(this.game, this.meta!) : this.lastGame,
       request: this.requestView(),
+      muted: [...this.muted],
       gamesPlayed: this.gamesPlayed,
       now: Date.now(),
     };

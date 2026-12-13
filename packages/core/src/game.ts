@@ -26,7 +26,9 @@ export type GameAction =
   /** 当前行动方超时（由服务端在到点时写入） */
   | { type: 'timeout'; team: TeamId; at: number }
   /** 服务器重启后恢复对局：本步从此刻重新计时，停机时间不算 */
-  | { type: 'resume'; at: number };
+  | { type: 'resume'; at: number }
+  /** 换人：掉线的队员由观众接替，接替者坐到同一座位，轮次不变 */
+  | { type: 'substitute'; team: TeamId; seat: number; from: string; to: string; at: number };
 
 export interface PlacedMove extends Point {
   stone: Stone;
@@ -178,6 +180,15 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       if (deadline.team !== action.team || (strict && action.at < deadline.at)) throw new GameError('not-your-turn', '还没到时间');
       const remaining = spend(state, action.team, deadline.at);
       return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
+    }
+    case 'substitute': {
+      const row = state.roster[action.team];
+      if (row[action.seat] !== action.from) throw new GameError('not-in-game', '座位上不是这个人');
+      if (teamOfUser(state, action.to) !== null) throw new GameError('not-in-game', '接替者已经在对局中');
+      const roster: Roster = [state.roster[0].slice(), state.roster[1].slice()];
+      roster[action.team][action.seat] = action.to;
+      // 已下的棋子仍记在原来的人名下
+      return { ...state, actions, roster };
     }
     case 'resume':
       return { ...state, actions, clock: { ...state.clock, turnStart: action.at } };

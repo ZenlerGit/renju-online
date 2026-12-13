@@ -21,6 +21,8 @@ import {
 import { RoomClient, type ConnState } from '../net.ts';
 import { getNickname, getUserId, rememberRoom, setNickname } from '../identity.ts';
 import { Board } from '../components/Board.tsx';
+import { ChatPanel } from '../components/Chat.tsx';
+import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 const CHAT_MODES: [ChatMode, string][] = [
@@ -70,6 +72,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [showNumbers, setShowNumbers] = useState(false);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign'>('none');
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const [resultFor, setResultFor] = useState<string | null>(null);
   const client = useRef<RoomClient | null>(null);
   const toastTimer = useRef<number>();
@@ -95,6 +98,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       },
       onState: setConn,
       onError: (m) => flash(m),
+      onChat: (msgs, reset) => setChat((old) => (reset ? msgs : [...old, ...msgs].slice(-CHAT_HISTORY * 2))),
       onFatal: (reason) =>
         setFatal(
           {
@@ -168,6 +172,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
   const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds * 1000 - elapsed, bankLeft(turn.team)) : 0;
+  const offlineSecs = (t: TeamId, i: number) => {
+    const since = room.seats[t][i]?.offlineSince;
+    return since ? Math.floor((serverNow - since) / 1000) : 0;
+  };
+  const chatMode = (playing ? game?.config.chatMode : undefined) ?? room.config.chatMode;
+  const chatRole = playing && game ? (game.roster[0].includes(me) ? 0 : game.roster[1].includes(me) ? 1 : 'spectator') : 'spectator';
+  const targetInGame = !!(playing && game && memberTarget && (game.roster[0].includes(memberTarget.userId) || game.roster[1].includes(memberTarget.userId)));
+  const targetSeat = memberTarget ? room.seats.flat().find((s) => s?.userId === memberTarget.userId) : undefined;
+  const targetReplaceable = targetInGame && !!targetSeat && !targetSeat.online && !!targetSeat.offlineSince && serverNow - targetSeat.offlineSince >= 60_000;
+  const onlineSpectators = room.spectators.filter((s) => s.online);
   const myTeamTurn = !!turn && !!mySeat && turn.team === mySeat.team;
   const undoLeftMine = game && mySeat ? Math.max(0, game.config.undoLimit - game.undoUsed[mySeat.team]) : 0;
   const iAnswer = !!request && request.answerers.includes(me) && !request.approved.includes(me);
@@ -300,14 +314,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       const on = active && turn?.seat === i;
                       const online = room.seats[t][i]?.online;
                       return (
-                        <span
+                        <button
                           key={id}
                           class="tiny"
-                          style={{ padding: '1px 8px', borderRadius: '999px', background: on ? TEAM_COLOR[t] : 'var(--chip)', color: on ? '#fff' : online === false ? 'var(--faint)' : 'var(--ink)' }}
+                          disabled={!isHost || id === me}
+                          onClick={() => openMember({ userId: id, nickname: nameOf(id) })}
+                          style={{ border: 'none', padding: '1px 8px', borderRadius: '999px', background: on ? TEAM_COLOR[t] : 'var(--chip)', color: on ? '#fff' : online === false ? 'var(--faint)' : 'var(--ink)' }}
                         >
                           {id === me ? '我' : nameOf(id)}
-                          {online === false ? '（掉线）' : ''}
-                        </span>
+                          {online === false ? `（掉线${offlineSecs(t, i) >= 60 ? ' 超过 1 分钟' : ''}）` : ''}
+                        </button>
                       );
                     })}
                   </div>
@@ -393,6 +409,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </>
       )}
 
+      <ChatPanel
+        messages={chat}
+        mode={chatMode}
+        role={chatRole}
+        playing={playing}
+        me={me}
+        muted={room.muted.includes(me)}
+        gameId={playing ? game?.id ?? null : null}
+        onSend={(channel, text) => send({ t: 'chat', channel, text })}
+      />
+
       {!playing ? (
         <div class="bottombar">
           <span class="small muted" style={{ textAlign: 'center' }}>
@@ -451,14 +478,46 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
             <button
               class="btn btn-block"
-              style={{ color: '#b42318' }}
               onClick={() => {
-                send({ t: 'kick', userId: memberTarget.userId });
+                send({ t: 'mute', userId: memberTarget.userId, muted: !room.muted.includes(memberTarget.userId) });
                 setSheet('none');
               }}
             >
-              请出房间
+              {room.muted.includes(memberTarget.userId) ? '解除禁言' : '禁言'}
             </button>
+            {targetInGame ? (
+              targetReplaceable ? (
+                <div class="stack" style={{ gap: '8px' }}>
+                  <span class="small muted">已掉线超过 1 分钟，选一位在线观众接替他的座位：</span>
+                  {onlineSpectators.length === 0 ? <span class="small muted">现在没有在线的观众</span> : null}
+                  {onlineSpectators.map((sp) => (
+                    <button
+                      key={sp.userId}
+                      class="btn btn-block"
+                      onClick={() => {
+                        send({ t: 'substitute', userId: memberTarget.userId, by: sp.userId });
+                        setSheet('none');
+                      }}
+                    >
+                      由 {sp.userId === me ? '我' : sp.nickname} 接替
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span class="small muted">对局中的队员不能请出。掉线超过 1 分钟后，可以由观众接替。</span>
+              )
+            ) : (
+              <button
+                class="btn btn-block"
+                style={{ color: '#b42318' }}
+                onClick={() => {
+                  send({ t: 'kick', userId: memberTarget.userId });
+                  setSheet('none');
+                }}
+              >
+                请出房间
+              </button>
+            )}
             <button class="btn btn-block" onClick={() => setSheet('none')}>
               取消
             </button>
@@ -573,6 +632,7 @@ function Spectators({ room, me, onTap }: { room: RoomView; me: string; onTap: (s
           >
             {s.userId === me ? `我（${s.nickname}）` : s.nickname}
             {s.userId === room.hostId ? ' · 房主' : ''}
+            {room.muted.includes(s.userId) ? ' · 禁言' : ''}
           </button>
         ))}
       </div>
@@ -658,7 +718,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <Stepper label="每队每局" unit="次" value={c.undoLimit} min={0} max={MAX_UNDO_LIMIT} onChange={(v) => set({ undoLimit: v })} />
         </div>
         <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">聊天模式 · 聊天功能将在后续版本上线</span>
+          <span class="small muted">聊天模式</span>
           <div class="row" style={{ flexWrap: 'wrap' }}>
             {CHAT_MODES.map(([id, label]) => (
               <button key={id} class={`chip${c.chatMode === id ? ' on' : ''}`} onClick={() => set({ chatMode: id })}>
