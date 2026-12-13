@@ -67,6 +67,9 @@ export class RoomClient {
           if (msg.code === 'no-room' || msg.code === 'version') return this.fatal(msg.code);
           this.ev.onError(msg.message, msg.code);
           break;
+        case 'notice':
+          this.ev.onError(msg.text, 'notice');
+          break;
         case 'kicked':
         case 'replaced':
           return this.fatal(msg.t);

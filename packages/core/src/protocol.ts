@@ -8,7 +8,7 @@ import type { OpeningId } from './config.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -20,7 +20,13 @@ export type ClientMessage =
   | { t: 'config'; patch: ConfigPatch }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
+  /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
+  /** 请求悔棋 / 提和：只能在本队回合，对方任意一人同意即可 */
+  | { t: 'undo' }
+  | { t: 'draw' }
+  /** 回应当前的请求 */
+  | { t: 'answer'; accept: boolean }
   | { t: 'kick'; userId: string }
   | { t: 'transferHost'; userId: string }
   | { t: 'leave' }
@@ -42,7 +48,12 @@ export type ErrorCode =
   | 'forbidden'
   | 'game-over'
   | 'not-in-game'
-  | 'rate-limit';
+  | 'rate-limit'
+  | 'time-up'
+  | 'undo-limit'
+  | 'undo-empty'
+  | 'request-pending'
+  | 'no-request';
 
 export type ServerMessage =
   | { t: 'welcome'; userId: string }
@@ -51,7 +62,9 @@ export type ServerMessage =
   | { t: 'kicked' }
   /** 同一身份在别的页面进入了同一房间，本页面被断开 */
   | { t: 'replaced' }
-  | { t: 'pong' };
+  | { t: 'pong' }
+  /** 一次性提示（如“悔棋被拒绝”），显示后消失 */
+  | { t: 'notice'; text: string };
 
 export interface MemberView {
   userId: string;
@@ -74,6 +87,23 @@ export interface GameView {
   turn: Turn | null;
   result: GameResult | null;
   startedAt: number;
+  /** 每队剩余局时（毫秒，截至 clock.turnStart） */
+  clock: { remaining: [number, number]; turnStart: number };
+  undoUsed: readonly [number, number];
+}
+
+export type RequestKind = 'undo' | 'draw' | 'resign';
+
+/** 正在等待回应的请求（同一时间最多一个） */
+export interface RequestView {
+  kind: RequestKind;
+  by: string;
+  team: TeamId;
+  /** 可以回应的人 */
+  answerers: string[];
+  /** 已同意的人（认输需要全部同意） */
+  approved: string[];
+  expiresAt: number;
 }
 
 export interface RoomView {
@@ -86,7 +116,10 @@ export interface RoomView {
   status: 'waiting' | 'playing';
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;
+  request: RequestView | null;
   gamesPlayed: number;
+  /** 服务端发出快照的时刻，客户端据此校正倒计时 */
+  now: number;
 }
 
 export interface OpenRoomSummary {

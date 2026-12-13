@@ -2,10 +2,18 @@ import { randomUUID } from 'node:crypto';
 import {
   applyAction,
   applyConfigPatch,
+  canOfferDraw,
+  canRequestUndo,
+  clockDeadline,
   createGame,
   currentTurn,
   GameError,
+  normalizeConfig,
   otherTeam,
+  TEAM_NAMES,
+  type GameAction,
+  type RequestKind,
+  type RequestView,
   replay,
   teamOfUser,
   type ConfigPatch,
@@ -45,7 +53,19 @@ interface GameMeta {
   startedAt: number;
 }
 
+interface PendingRequest {
+  kind: RequestKind;
+  by: string;
+  team: TeamId;
+  answerers: string[];
+  approved: Set<string>;
+  rejected: Set<string>;
+  expiresAt: number;
+}
+
 export const MAX_MEMBERS = 200;
+/** 悔棋、和棋、认输请求的等待时间；到时无人回应视为拒绝 */
+export const REQUEST_TIMEOUT_MS = 10_000;
 /** 掉线后保留身份的时间 */
 export const OFFLINE_GRACE_MS = 60_000;
 
@@ -62,6 +82,8 @@ export class Room {
   private game: GameState | null = null;
   private meta: GameMeta | null = null;
   private lastGame: GameView | null = null;
+  private request: PendingRequest | null = null;
+  private timer: NodeJS.Timeout | null = null;
   private lastActive = Date.now();
   private readonly store: Store;
 
@@ -69,14 +91,30 @@ export class Room {
     this.store = store;
     this.id = row.id;
     this.hostId = row.hostId;
-    this.config = row.config;
+    this.config = normalizeConfig(row.config);
     this.gamesPlayed = row.gamesPlayed;
     this.seats = [new Array(this.config.teamSizes[0]).fill(null), new Array(this.config.teamSizes[1]).fill(null)];
+    try {
+      this.restore(latest);
+    } catch (e) {
+      // 记录损坏时不影响整个服务：放弃这局的恢复
+      console.error(`房间 ${this.id} 的对局记录无法恢复`, e);
+      this.game = null;
+      this.meta = null;
+      this.lastGame = null;
+    }
+  }
+
+  private restore(latest: GameRecord | null): void {
     if (latest && !latest.result) {
       // 服务器重启前未结束的一局：恢复局面，玩家回来后继续
-      this.game = replay(latest.config, latest.roster, latest.actions);
+      this.game = replay(latest.config, latest.roster, latest.actions, latest.startedAt);
       this.meta = { id: latest.id, number: latest.number, nicknames: latest.nicknames, startedAt: latest.startedAt };
       this.seats = [latest.roster[0].slice(), latest.roster[1].slice()];
+      // 停机期间不计时：当前这一步从现在重新开始
+      this.game = applyAction(this.game, { type: 'resume', at: Date.now() });
+      this.saveGame();
+      this.schedule();
     } else if (latest) {
       this.lastGame = this.viewOfRecord(latest);
     }
@@ -246,10 +284,12 @@ export class Room {
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.members.get(id)?.nickname ?? '?';
-    this.game = createGame(structuredClone(this.config), roster);
-    this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: Date.now() };
+    const now = Date.now();
+    this.game = createGame(structuredClone(this.config), roster, now);
+    this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: now };
     this.ready.clear();
     this.saveGame();
+    this.schedule();
     return undefined;
   }
 
@@ -257,18 +297,125 @@ export class Room {
 
   move(userId: string, x: number, y: number): Result {
     if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    if (!this.game) return 'game-over';
+    // 悔棋、和棋等待回应期间谁都不能落子（时间照走）
+    if (this.request && this.request.kind !== 'resign') return 'request-pending';
     return this.act({ type: 'move', by: userId, x, y, at: Date.now() });
   }
 
+  /** 认输：单人队立即生效；多人队需要同队在线队员都同意。 */
   resign(userId: string): Result {
-    if (!this.game) return 'not-in-game';
-    const team = teamOfUser(this.game, userId);
-    if (team === null) return 'not-in-game';
-    // TODO(第 4 阶段)：多人时需要同队其他队员同意
-    return this.act({ type: 'resign', by: userId, team, at: Date.now() });
+    const team = this.prepareRequest(userId);
+    if (typeof team === 'string') return team;
+    const mates = this.game!.roster[team].filter((id) => id !== userId && this.isOnline(id));
+    if (mates.length === 0) return this.act({ type: 'resign', by: userId, team, at: Date.now() });
+    this.openRequest('resign', userId, team, mates);
+    this.notify(`${this.nick(userId)} 提议认输，等待队友同意`, team);
+    return undefined;
   }
 
-  private act(action: Parameters<typeof applyAction>[1]): Result {
+  /** 请求悔棋：本队回合、还有次数。请求即消耗一次。 */
+  requestUndo(userId: string): Result {
+    const team = this.prepareRequest(userId);
+    if (typeof team === 'string') return team;
+    const err = canRequestUndo(this.game!, team);
+    if (err) return err;
+    this.openRequest('undo', userId, team, this.game!.roster[otherTeam(team)]);
+    return undefined;
+  }
+
+  /** 提和：只能在本队回合。 */
+  offerDraw(userId: string): Result {
+    const team = this.prepareRequest(userId);
+    if (typeof team === 'string') return team;
+    const err = canOfferDraw(this.game!, team);
+    if (err) return err;
+    this.openRequest('draw', userId, team, this.game!.roster[otherTeam(team)]);
+    return undefined;
+  }
+
+  /** 回应当前请求。悔棋、和棋：对方任一人同意即成立，全部拒绝或超时即不成立。认输：队友须全部同意，任一人反对即取消。 */
+  answer(userId: string, accept: boolean): Result {
+    if (this.game) this.tick(Date.now());
+    const req = this.request;
+    if (!req || !req.answerers.includes(userId)) return 'no-request';
+    if (req.kind === 'resign') {
+      if (!accept) {
+        this.request = null;
+        this.notify(`${this.nick(userId)} 不同意认输，对局继续`, req.team);
+        this.schedule();
+        return undefined;
+      }
+      req.approved.add(userId);
+      if (req.answerers.every((id) => req.approved.has(id) || !this.isOnline(id))) {
+        this.request = null;
+        return this.act({ type: 'resign', by: req.by, team: req.team, at: Date.now() });
+      }
+      return undefined;
+    }
+    if (accept) return this.resolve(true, userId);
+    req.rejected.add(userId);
+    if (req.answerers.every((id) => req.rejected.has(id) || !this.isOnline(id))) return this.resolve(false, userId);
+    return undefined;
+  }
+
+  /** 定时检查：超时判负、请求过期。返回是否有变化。 */
+  tick(now: number): boolean {
+    if (!this.game) return false;
+    let changed = false;
+    const deadline = clockDeadline(this.game);
+    if (deadline && now >= deadline.at) {
+      this.request = null;
+      this.act({ type: 'timeout', team: deadline.team, at: deadline.at });
+      return true;
+    }
+    if (this.request && now >= this.request.expiresAt) {
+      const req = this.request;
+      if (req.kind === 'resign') {
+        this.request = null;
+        this.notify('队友未回应，认输取消', req.team);
+        this.schedule();
+      } else {
+        this.resolve(false, null);
+      }
+      changed = true;
+    }
+    return changed;
+  }
+
+  private prepareRequest(userId: string): TeamId | ErrorCode {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    if (!this.game) return 'game-over';
+    const team = teamOfUser(this.game, userId);
+    if (team === null) return 'not-in-game';
+    if (this.request) return 'request-pending';
+    return team;
+  }
+
+  private openRequest(kind: RequestKind, by: string, team: TeamId, answerers: string[]): void {
+    this.request = { kind, by, team, answerers, approved: new Set(), rejected: new Set(), expiresAt: Date.now() + REQUEST_TIMEOUT_MS };
+    this.schedule();
+  }
+
+  /** 悔棋、和棋有了结论：写入一条操作（被拒绝的悔棋也要记录，因为消耗次数）。 */
+  private resolve(accepted: boolean, answeredBy: string | null): Result {
+    const req = this.request!;
+    this.request = null;
+    if (req.kind === 'resign') return undefined;
+    const err = this.act({ type: req.kind, by: req.by, team: req.team, accepted, at: Date.now() });
+    if (err) {
+      this.schedule();
+      return err;
+    }
+    const what = req.kind === 'undo' ? '悔棋' : '和棋';
+    if (accepted) this.notify(`${answeredBy ? this.nick(answeredBy) : '对方'} 同意了${what}`);
+    else this.notify(answeredBy ? `${TEAM_NAMES[otherTeam(req.team)]}拒绝了${what}` : `${what}请求无人回应，视为拒绝`);
+    return undefined;
+  }
+
+  private act(action: GameAction): Result {
     try {
       this.game = applyAction(this.game!, action);
     } catch (e) {
@@ -277,11 +424,44 @@ export class Room {
     }
     this.saveGame();
     if (this.game.result) this.endGame();
+    else this.schedule();
     this.touch();
     return undefined;
   }
 
+  /** 安排下一次检查：行动方超时时刻或请求过期时刻，取较早的。 */
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.game) return;
+    const times = [clockDeadline(this.game)?.at, this.request?.expiresAt].filter((t): t is number => t !== undefined);
+    if (times.length === 0) return;
+    const delay = Math.max(0, Math.min(...times) - Date.now()) + 5;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (this.tick(Date.now())) this.broadcast();
+      else this.schedule();
+    }, delay);
+  }
+
+  private isOnline(id: string): boolean {
+    return !!this.members.get(id)?.conn;
+  }
+
+  private nick(id: string): string {
+    return this.members.get(id)?.nickname ?? this.meta?.nicknames[id] ?? '?';
+  }
+
+  /** 一次性提示。给出 team 时只发给该队队员。 */
+  private notify(text: string, team?: TeamId): void {
+    const to = team === undefined || !this.game ? null : new Set(this.game.roster[team]);
+    for (const m of this.members.values()) if (!to || to.has(m.userId)) m.conn?.send({ t: 'notice', text });
+  }
+
   private endGame(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.request = null;
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     this.gamesPlayed += 1;
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手
@@ -348,8 +528,16 @@ export class Room {
       spectators,
       status: this.status,
       game: this.game ? this.viewOfGame(this.game, this.meta!) : this.lastGame,
+      request: this.requestView(),
       gamesPlayed: this.gamesPlayed,
+      now: Date.now(),
     };
+  }
+
+  private requestView(): RequestView | null {
+    const r = this.request;
+    if (!r) return null;
+    return { kind: r.kind, by: r.by, team: r.team, answerers: r.answerers, approved: [...r.approved], expiresAt: r.expiresAt };
   }
 
   summary(): OpenRoomSummary {
@@ -380,11 +568,13 @@ export class Room {
       turn: currentTurn(g),
       result: g.result,
       startedAt: meta.startedAt,
+      clock: { remaining: [g.clock.remaining[0], g.clock.remaining[1]], turnStart: g.clock.turnStart },
+      undoUsed: g.undoUsed,
     };
   }
 
   private viewOfRecord(r: GameRecord): GameView {
-    return this.viewOfGame(replay(r.config, r.roster, r.actions), {
+    return this.viewOfGame(replay(r.config, r.roster, r.actions, r.startedAt), {
       id: r.id,
       number: r.number,
       nicknames: r.nicknames,

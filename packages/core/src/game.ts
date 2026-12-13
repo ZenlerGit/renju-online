@@ -1,12 +1,15 @@
 import { Board, inBoard, type Point, type Stone } from './board.ts';
 import type { GameConfig, TeamId } from './config.ts';
-import { otherTeam } from './config.ts';
+import { normalizeConfig, otherTeam } from './config.ts';
 import { getRule } from './rules/index.ts';
 
 /**
- * 对局 = 配置 + 座位名单 + 一串操作记录（事件溯源）。
- * 任何时刻的局面都由 replay(config, roster, actions) 算出，
- * 断线重连、中途观战、悔棋、复盘、棋谱都基于这一点。
+ * 对局 = 配置 + 座位名单 + 开始时间 + 一串操作记录（事件溯源）。
+ * 任何时刻的局面（包括双方剩余时间、悔棋次数）都由 replay() 算出，
+ * 断线重连、中途观战、服务器重启、复盘、棋谱都基于这一点。
+ *
+ * “请求—同意”的过程（悔棋、和棋、认输要队友同意）不在这里：
+ * 服务端房间负责等待回应，有了结论才写入一条操作。
  */
 
 /** 每队按座位顺序的玩家 id。 */
@@ -14,7 +17,16 @@ export type Roster = [string[], string[]];
 
 export type GameAction =
   | { type: 'move'; by: string; x: number; y: number; at: number }
-  | { type: 'resign'; by: string; team: TeamId; at: number };
+  /** 认输（多人时已获队友同意） */
+  | { type: 'resign'; by: string; team: TeamId; at: number }
+  /** 悔棋请求的结论。无论是否同意都消耗一次。同意则撤回对方最近一手和本方最近一手。 */
+  | { type: 'undo'; by: string; team: TeamId; accepted: boolean; at: number }
+  /** 和棋请求的结论 */
+  | { type: 'draw'; by: string; team: TeamId; accepted: boolean; at: number }
+  /** 当前行动方超时（由服务端在到点时写入） */
+  | { type: 'timeout'; team: TeamId; at: number }
+  /** 服务器重启后恢复对局：本步从此刻重新计时，停机时间不算 */
+  | { type: 'resume'; at: number };
 
 export interface PlacedMove extends Point {
   stone: Stone;
@@ -34,9 +46,18 @@ export interface Turn {
   stone: Stone;
 }
 
+/** 计时状态（毫秒）。 */
+export interface ClockState {
+  /** 每队剩余局时 */
+  remaining: [number, number];
+  /** 当前这一步开始计时的时刻 */
+  turnStart: number;
+}
+
 export interface GameState {
   readonly config: GameConfig;
   readonly roster: Roster;
+  readonly startedAt: number;
   readonly actions: readonly GameAction[];
   readonly board: Board;
   readonly moves: readonly PlacedMove[];
@@ -44,10 +65,22 @@ export interface GameState {
   readonly pointers: readonly [number, number];
   /** 每队执的颜色。无开局规则时先手方执黑。 */
   readonly colors: readonly [Stone, Stone];
+  readonly clock: ClockState;
+  /** 每队已用的悔棋次数 */
+  readonly undoUsed: readonly [number, number];
   readonly result: GameResult | null;
 }
 
-export type GameErrorCode = 'game-over' | 'not-your-turn' | 'out-of-board' | 'occupied' | 'forbidden' | 'not-in-game';
+export type GameErrorCode =
+  | 'game-over'
+  | 'not-your-turn'
+  | 'out-of-board'
+  | 'occupied'
+  | 'forbidden'
+  | 'not-in-game'
+  | 'time-up'
+  | 'undo-limit'
+  | 'undo-empty';
 
 export class GameError extends Error {
   readonly code: GameErrorCode;
@@ -57,17 +90,22 @@ export class GameError extends Error {
   }
 }
 
-export function createGame(config: GameConfig, roster: Roster): GameState {
-  const first = config.firstTeam;
+export function createGame(config: GameConfig, roster: Roster, startedAt = 0): GameState {
+  const cfg = normalizeConfig(config);
+  const first = cfg.firstTeam;
   const colors: [Stone, Stone] = first === 0 ? ['black', 'white'] : ['white', 'black'];
+  const total = cfg.clock.gameSeconds * 1000;
   return {
-    config,
+    config: cfg,
     roster,
+    startedAt,
     actions: [],
     board: new Board(),
     moves: [],
     pointers: [0, 0],
     colors,
+    clock: { remaining: [total, total], turnStart: startedAt },
+    undoUsed: [0, 0],
     result: null,
   };
 }
@@ -92,25 +130,87 @@ export function teamOfUser(state: GameState, userId: string): TeamId | null {
   return null;
 }
 
-/** 校验并执行一个操作，返回新状态（旧状态不变）。非法操作抛 GameError。 */
-export function applyAction(state: GameState, action: GameAction): GameState {
+/** 当前行动方的超时时刻：步时和局时先到的那个。对局结束返回 null。 */
+export function clockDeadline(state: GameState): { team: TeamId; at: number } | null {
+  const turn = currentTurn(state);
+  if (!turn) return null;
+  const limit = Math.min(state.config.clock.moveSeconds * 1000, state.clock.remaining[turn.team]);
+  return { team: turn.team, at: state.clock.turnStart + Math.max(0, limit) };
+}
+
+/** 该队还能悔棋几次。 */
+export function undoLeft(state: GameState, team: TeamId): number {
+  return Math.max(0, state.config.undoLimit - state.undoUsed[team]);
+}
+
+/** 现在能否请求悔棋：轮到本队、还有次数、本方已经下过棋。返回错误码或 null。 */
+export function canRequestUndo(state: GameState, team: TeamId): GameErrorCode | null {
+  if (state.result) return 'game-over';
+  if (currentTurn(state)!.team !== team) return 'not-your-turn';
+  if (undoLeft(state, team) <= 0) return 'undo-limit';
+  if (state.moves.length < 2) return 'undo-empty';
+  return null;
+}
+
+/** 现在能否提和：轮到本队。 */
+export function canOfferDraw(state: GameState, team: TeamId): GameErrorCode | null {
+  if (state.result) return 'game-over';
+  if (currentTurn(state)!.team !== team) return 'not-your-turn';
+  return null;
+}
+
+/**
+ * 校验并执行一个操作，返回新状态（旧状态不变）。非法操作抛 GameError。
+ * strict 为 false 时不检查时间（重放已存下的记录：记录写入时已校验过，旧版本的记录也没有计时）。
+ */
+export function applyAction(state: GameState, action: GameAction, strict = true): GameState {
   if (state.result) throw new GameError('game-over');
+  const actions = [...state.actions, action];
   switch (action.type) {
     case 'move':
-      return applyMove(state, action);
+      return applyMove(state, action, strict);
     case 'resign': {
       if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
-      return { ...state, actions: [...state.actions, action], result: { kind: 'win', winner: otherTeam(action.team), reason: 'resign' } };
+      return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'resign' } };
     }
+    case 'timeout': {
+      const deadline = clockDeadline(state)!;
+      if (deadline.team !== action.team || (strict && action.at < deadline.at)) throw new GameError('not-your-turn', '还没到时间');
+      const remaining = spend(state, action.team, deadline.at);
+      return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
+    }
+    case 'resume':
+      return { ...state, actions, clock: { ...state.clock, turnStart: action.at } };
+    case 'draw': {
+      if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+      const err = canOfferDraw(state, action.team);
+      if (err) throw new GameError(err);
+      return { ...state, actions, result: action.accepted ? { kind: 'draw', reason: 'agreed' } : null };
+    }
+    case 'undo':
+      return applyUndo(state, action, actions, strict);
   }
 }
 
-function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' }>): GameState {
+/** 把从本步开始到 at 的用时记到该队局时上。 */
+function spend(state: GameState, team: TeamId, at: number): [number, number] {
+  const remaining: [number, number] = [state.clock.remaining[0], state.clock.remaining[1]];
+  remaining[team] -= Math.max(0, at - state.clock.turnStart);
+  return remaining;
+}
+
+function checkTime(state: GameState, at: number): void {
+  const deadline = clockDeadline(state);
+  if (deadline && at > deadline.at) throw new GameError('time-up');
+}
+
+function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' }>, strict: boolean): GameState {
   const turn = currentTurn(state)!;
   if (turn.userId !== action.by) throw new GameError('not-your-turn');
   const { x, y } = action;
   if (!inBoard(x, y, state.board.size)) throw new GameError('out-of-board');
   if (!state.board.isEmpty(x, y)) throw new GameError('occupied');
+  if (strict) checkTime(state, action.at);
 
   const rule = getRule(state.config.rule);
   const board = state.board.clone();
@@ -118,6 +218,8 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   pointers[turn.team] += 1;
   const move: PlacedMove = { x, y, stone: turn.stone, team: turn.team, by: action.by };
   const actions = [...state.actions, action];
+  const remaining = spend(state, turn.team, action.at);
+  remaining[turn.team] += state.config.clock.incrementSeconds * 1000;
 
   // 有禁手时黑棋下出禁手直接判负（棋子仍记录在棋盘上，便于复盘）
   const forbidden = rule.forbidden(board, x, y, turn.stone);
@@ -128,10 +230,39 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   else if (rule.isWin(board, x, y, turn.stone)) result = { kind: 'win', winner: turn.team, reason: 'five' };
   else if (board.isFull()) result = { kind: 'draw', reason: 'board-full' };
 
-  return { ...state, board, moves, pointers, actions, result };
+  return { ...state, board, moves, pointers, actions, clock: { remaining, turnStart: action.at }, result };
+}
+
+function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' }>, actions: GameAction[], strict: boolean): GameState {
+  if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+  const err = canRequestUndo(state, action.team);
+  if (err) throw new GameError(err);
+  const undoUsed: [number, number] = [state.undoUsed[0], state.undoUsed[1]];
+  undoUsed[action.team] += 1;
+  if (!action.accepted) return { ...state, actions, undoUsed };
+
+  if (strict) checkTime(state, action.at);
+  // 撤回对方最近一手和本方最近一手；由下那一手的队员重新下。时间不恢复。
+  const board = state.board.clone();
+  const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
+  const removed = state.moves.slice(-2);
+  for (const m of removed) {
+    board.remove(m.x, m.y);
+    pointers[m.team] -= 1;
+  }
+  const remaining = spend(state, action.team, action.at);
+  return {
+    ...state,
+    actions,
+    board,
+    pointers,
+    moves: state.moves.slice(0, -2),
+    undoUsed,
+    clock: { remaining, turnStart: action.at },
+  };
 }
 
 /** 从操作记录重建局面。 */
-export function replay(config: GameConfig, roster: Roster, actions: readonly GameAction[]): GameState {
-  return actions.reduce(applyAction, createGame(config, roster));
+export function replay(config: GameConfig, roster: Roster, actions: readonly GameAction[], startedAt = 0): GameState {
+  return actions.reduce((s, a) => applyAction(s, a, false), createGame(config, roster, startedAt));
 }

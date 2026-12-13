@@ -122,6 +122,11 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'game-over': '对局已经结束',
   'not-in-game': '你不在这局对局中',
   'rate-limit': '操作太频繁，请稍后',
+  'time-up': '已超时',
+  'undo-limit': '本局悔棋次数已用完',
+  'undo-empty': '你还没有下过棋，不能悔棋',
+  'request-pending': '正在等待对方回应',
+  'no-request': '这个请求已经结束了',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
@@ -148,6 +153,16 @@ wss.on('connection', (ws: WebSocket) => {
   const fail = (code: ErrorCode) => conn.send({ t: 'error', code, message: ERROR_TEXT[code] });
 
   ws.on('message', (data) => {
+    try {
+      handle(data);
+    } catch (e) {
+      // 单条消息出错不能让整个服务退出
+      console.error(e);
+      fail('bad-request');
+    }
+  });
+
+  const handle = (data: unknown) => {
     if (!msgLimiter.hit('m')) return fail('rate-limit');
     let msg: ClientMessage;
     try {
@@ -206,6 +221,15 @@ wss.on('connection', (ws: WebSocket) => {
       case 'resign':
         err = room.resign(userId);
         break;
+      case 'undo':
+        err = room.requestUndo(userId);
+        break;
+      case 'draw':
+        err = room.offerDraw(userId);
+        break;
+      case 'answer':
+        err = room.answer(userId, !!msg.accept);
+        break;
       case 'kick':
         err = room.kick(userId, String(msg.userId));
         break;
@@ -222,7 +246,7 @@ wss.on('connection', (ws: WebSocket) => {
     }
     if (err) return fail(err);
     room.broadcast();
-  });
+  };
 
   ws.on('close', () => {
     clearInterval(ping);

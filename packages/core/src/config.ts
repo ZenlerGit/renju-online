@@ -41,10 +41,13 @@ export interface GameConfig {
   firstTeam: TeamId;
   clock: ClockConfig;
   chatMode: ChatMode;
+  /** 每队每局悔棋次数（请求即消耗，被拒绝也算） */
+  undoLimit: number;
 }
 
 export const MAX_TEAM_SIZE = 9;
 export const MAX_CLOCK_VALUE = 999;
+export const MAX_UNDO_LIMIT = 9;
 
 export function defaultConfig(): GameConfig {
   return {
@@ -54,7 +57,14 @@ export function defaultConfig(): GameConfig {
     firstTeam: 0,
     clock: { gameSeconds: 600, moveSeconds: 60, incrementSeconds: 5 },
     chatMode: 'single',
+    undoLimit: 3,
   };
+}
+
+/** 补齐旧版本存下的设置里缺少的字段。 */
+export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
+  const d = defaultConfig();
+  return { ...d, ...raw, clock: { ...d.clock, ...raw.clock } };
 }
 
 export type ConfigPatch = Partial<Omit<GameConfig, 'clock'>> & { clock?: Partial<ClockConfig> };
@@ -80,6 +90,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   }
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
+  if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {
     // 必须是有限值：最小 1 分钟 / 5 秒 / 0 秒
     next.clock = {

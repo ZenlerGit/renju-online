@@ -3,6 +3,7 @@ import {
   getRule,
   listRules,
   MAX_TEAM_SIZE,
+  MAX_UNDO_LIMIT,
   OPENINGS,
   TEAM_NAMES,
   toCoord,
@@ -11,6 +12,7 @@ import {
   type GameConfig,
   type GameResult,
   type GameView,
+  type RequestKind,
   type Point,
   type RoomView,
   type SeatView,
@@ -29,7 +31,26 @@ const CHAT_MODES: [ChatMode, string][] = [
 
 function configSummary(c: GameConfig): string {
   const opening = c.opening === 'none' ? '' : ` · ${OPENINGS.find((o) => o.id === c.opening)?.name}`;
-  return `${c.teamSizes[0]} 对 ${c.teamSizes[1]} · ${getRule(c.rule).name}${opening} · 局时 ${Math.round(c.clock.gameSeconds / 60)} 分 / 步时 ${c.clock.moveSeconds} 秒 / 加 ${c.clock.incrementSeconds} 秒`;
+  return `${c.teamSizes[0]} 对 ${c.teamSizes[1]} · ${getRule(c.rule).name}${opening} · 局时 ${Math.round(c.clock.gameSeconds / 60)} 分 / 步时 ${c.clock.moveSeconds} 秒 / 加 ${c.clock.incrementSeconds} 秒 · 悔棋 ${c.undoLimit} 次`;
+}
+
+const REQUEST_NAMES: Record<RequestKind, string> = { undo: '悔棋', draw: '和棋', resign: '认输' };
+
+/** 毫秒 → m:ss */
+function fmt(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** 每 250 毫秒刷新一次，用于倒计时 */
+function useTicker(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
 }
 
 function resultText(g: GameView): { title: string; sub: string } {
@@ -53,6 +74,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const client = useRef<RoomClient | null>(null);
   const toastTimer = useRef<number>();
   const lastStatus = useRef<RoomView['status'] | null>(null);
+  /** 本机时钟与服务端的差（本机 - 服务端） */
+  const skew = useRef(0);
 
   const flash = (text: string) => {
     setToast(text);
@@ -67,6 +90,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 对局刚结束：弹出结果
         if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) setResultFor(r.game.id);
         lastStatus.current = r.status;
+        skew.current = Date.now() - r.now;
         setRoom(r);
       },
       onState: setConn,
@@ -92,6 +116,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const turn = playing ? game?.turn ?? null : null;
   const myTurn = !!turn && turn.userId === me;
   const isHost = room?.hostId === me;
+  const request = room?.request ?? null;
+  const clientNow = useTicker(playing || !!request);
+  const serverNow = clientNow - skew.current;
 
   const mySeat = useMemo(() => {
     if (!room) return null;
@@ -137,6 +164,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const myReady = !!(mySeat && room.seats[mySeat.team][mySeat.seat]?.ready);
   const myName = getNickname();
   const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? '?';
+  // 计时：当前行动方的已用时间从 turnStart 算起
+  const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
+  const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
+  const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds * 1000 - elapsed, bankLeft(turn.team)) : 0;
+  const myTeamTurn = !!turn && !!mySeat && turn.team === mySeat.team;
+  const undoLeftMine = game && mySeat ? Math.max(0, game.config.undoLimit - game.undoUsed[mySeat.team]) : 0;
+  const iAnswer = !!request && request.answerers.includes(me) && !request.approved.includes(me);
+  const requestLeft = request ? Math.max(0, request.expiresAt - serverNow) : 0;
+  const resignMates = game && mySeat ? game.roster[mySeat.team].filter((id) => id !== me && room.seats[mySeat.team].find((s) => s?.userId === id)?.online).length : 0;
 
   const openMember = (s: { userId: string; nickname: string }) => {
     if (!isHost || s.userId === me) return;
@@ -255,6 +291,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       {TEAM_NAMES[t]} · 执{game!.colors[t] === 'black' ? '黑' : '白'}
                     </span>
                   </div>
+                  <div class="row num" style={{ gap: '8px', alignItems: 'baseline' }}>
+                    <span class="bold" style={{ fontSize: '20px', color: bankLeft(t) < 30_000 ? '#c2272d' : 'var(--ink)' }}>{fmt(bankLeft(t))}</span>
+                    <span class="tiny muted">局时 · 悔棋剩 {Math.max(0, game!.config.undoLimit - game!.undoUsed[t])}</span>
+                  </div>
                   <div class="row" style={{ gap: '4px', flexWrap: 'wrap' }}>
                     {game!.roster[t].map((id, i) => {
                       const on = active && turn?.seat === i;
@@ -281,6 +321,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <span>
                 {myTurn ? '轮到你了' : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.stone === 'black' ? '黑' : '白'}）
               </span>
+              <span class="num" style={{ fontSize: '18px', padding: '0 8px', borderRadius: '8px', background: stepLeft < 10_000 ? '#c2272d' : 'rgba(255,255,255,0.18)' }} aria-label="本步剩余时间">
+                {fmt(stepLeft)}
+              </span>
+            </div>
+          ) : null}
+
+          {request && !iAnswer && (request.kind !== 'resign' || mySeat?.team === request.team) ? (
+            <div class="banner num" style={{ background: 'var(--chip)', color: 'var(--ink)' }}>
+              {request.by === me ? '你' : nameOf(request.by)} {request.kind === 'resign' ? '提议认输，等待队友同意' : `请求${REQUEST_NAMES[request.kind]}，等待${TEAM_NAMES[request.team === 0 ? 1 : 0]}回应`}… {Math.ceil(requestLeft / 1000)} 秒
             </div>
           ) : null}
 
@@ -312,6 +361,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <button
                   class="btn btn-primary"
                   style={{ padding: '0 22px' }}
+                  disabled={!!request && request.kind !== 'resign'}
                   onClick={() => {
                     send({ t: 'move', x: preview.x, y: preview.y });
                     setPreview(null);
@@ -324,9 +374,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <div class="row">
                 <span class="small muted grow">{myTurn ? '点棋盘选位置，再点“确定”落子' : mySeat ? '等待对方落子' : '观战中'}</span>
                 {mySeat ? (
-                  <button class="btn" onClick={() => setSheet('resign')}>
-                    认输
-                  </button>
+                  <>
+                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request || undoLeftMine === 0 || stones.length < 2} onClick={() => send({ t: 'undo' })}>
+                      悔棋 {undoLeftMine}
+                    </button>
+                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request} onClick={() => send({ t: 'draw' })}>
+                      和棋
+                    </button>
+                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!!request} onClick={() => setSheet('resign')}>
+                      认输
+                    </button>
+                  </>
                 ) : null}
               </div>
             )}
@@ -414,7 +472,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <span class="bold" style={{ fontSize: '18px' }}>
               确定认输吗？
             </span>
-            <span class="small muted">认输后本局结束，{mySeat ? TEAM_NAMES[mySeat.team] : ''}判负。</span>
+            <span class="small muted">
+              {resignMates > 0 ? `需要在线的 ${resignMates} 位队友都同意，` : ''}认输后本局结束，{mySeat ? TEAM_NAMES[mySeat.team] : ''}判负。
+            </span>
             <div class="row">
               <button class="btn grow" onClick={() => setSheet('none')}>
                 再想想
@@ -444,6 +504,32 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <button class="btn btn-primary btn-block" onClick={() => setResultFor(null)}>
               好的
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {request && iAnswer && playing ? (
+        <div class="overlay">
+          <div class="dialog num">
+            <span class="bold" style={{ fontSize: '18px' }}>
+              {nameOf(request.by)} {request.kind === 'resign' ? '提议认输' : `请求${REQUEST_NAMES[request.kind]}`}
+            </span>
+            <span class="small muted">
+              {request.kind === 'undo'
+                ? '同意后撤回双方各最近一手，由原来的人重新下。'
+                : request.kind === 'draw'
+                  ? '同意后本局以和棋结束。'
+                  : '需要队友全部同意，本局判负。'}
+              计时不暂停，{Math.ceil(requestLeft / 1000)} 秒内不回应视为拒绝。
+            </span>
+            <div class="row">
+              <button class="btn grow" onClick={() => send({ t: 'answer', accept: false })}>
+                拒绝
+              </button>
+              <button class="btn btn-primary grow" onClick={() => send({ t: 'answer', accept: true })}>
+                同意
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -527,7 +613,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <button
             class="btn btn-sm btn-primary"
             onClick={() => {
-              onSave({ teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, chatMode: c.chatMode });
+              onSave({ teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, chatMode: c.chatMode, undoLimit: c.undoLimit });
               onClose();
             }}
           >
@@ -562,10 +648,14 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <span class="tiny muted">灰色的规则正在开发中</span>
         </div>
         <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">计时（超时判负，最大 999）· 计时功能将在后续版本生效</span>
+          <span class="small muted">计时（超时判负，最大 999）</span>
           <Stepper label="局时（每队共用）" unit="分" value={Math.round(c.clock.gameSeconds / 60)} min={1} max={999} onChange={(v) => setClock({ gameSeconds: v * 60 })} />
           <Stepper label="步时" unit="秒" value={c.clock.moveSeconds} min={5} max={999} step={5} onChange={(v) => setClock({ moveSeconds: v })} />
           <Stepper label="每步加秒" unit="秒" value={c.clock.incrementSeconds} min={0} max={999} onChange={(v) => setClock({ incrementSeconds: v })} />
+        </div>
+        <div class="stack" style={{ gap: '8px' }}>
+          <span class="small muted">悔棋（每次撤回双方各一手；请求即消耗，被拒绝也算）</span>
+          <Stepper label="每队每局" unit="次" value={c.undoLimit} min={0} max={MAX_UNDO_LIMIT} onChange={(v) => set({ undoLimit: v })} />
         </div>
         <div class="stack" style={{ gap: '8px' }}>
           <span class="small muted">聊天模式 · 聊天功能将在后续版本上线</span>
