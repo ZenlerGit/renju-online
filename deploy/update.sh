@@ -8,7 +8,7 @@ set -euo pipefail
 main() {
 
 APP=/opt/renju-online
-export PATH=/opt/node24/bin:/usr/bin:/bin
+export PATH=/opt/node24/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 as_app() { runuser -u renju -- env PATH="$PATH" HOME=/var/lib/renju "$@"; }
 
 cd "$APP"
