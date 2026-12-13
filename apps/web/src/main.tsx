@@ -2,6 +2,7 @@ import { render } from 'preact';
 import './styles.css';
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
+import { NicknameGate } from './components/NicknameGate.tsx';
 
 /**
  * 路由只看网址路径。进入房间用整页跳转（location.href），
@@ -13,4 +14,8 @@ function App() {
   return <Home />;
 }
 
-render(<App />, document.getElementById('app')!);
+render(
+  <NicknameGate>
+    <App />
+  </NicknameGate>,
+  document.getElementById('app')!);

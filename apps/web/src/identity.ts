@@ -46,7 +46,10 @@ export function getNickname(): string {
 
 export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
-  if (clean) safeSet(KEY_NAME, clean);
+  if (clean) {
+    safeSet(KEY_NAME, clean);
+    safeSet(KEY_NAMED, '1');
+  }
   return clean;
 }
 
@@ -79,3 +82,11 @@ export function getForbiddenHints(): boolean {
 export function setForbiddenHints(on: boolean): void {
   safeSet(KEY_HINTS, on ? 'on' : 'off');
 }
+
+const KEY_NAMED = 'renju.named';
+
+/** 玩家是否自己设置过昵称。没设置过的，第一次进入网页时必须先起名（不用自动分配的“棋手 xxxx”）。 */
+export function hasChosenNickname(): boolean {
+  return safeGet(KEY_NAMED) === '1';
+}
+
