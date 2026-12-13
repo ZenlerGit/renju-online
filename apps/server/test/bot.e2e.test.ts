@@ -17,7 +17,7 @@ let dir: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'renju-bot-test-'));
-  const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_FILE: join(dir, 'test.db') };
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_FILE: join(dir, 'test.db') };
   delete env.RAPFI_CMD;
   server = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/index.ts'], {
     cwd: resolve(import.meta.dirname, '..'),
