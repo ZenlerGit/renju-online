@@ -47,6 +47,16 @@ import {
   sanitizeOpeningAction,
   type OpeningAction,
   type Point,
+  createReview,
+  reviewBack,
+  reviewEnd,
+  reviewForward,
+  reviewJump,
+  reviewPlay,
+  reviewStart,
+  type ReviewOp,
+  type ReviewState,
+  type ReviewView,
 } from '@renju/core';
 import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
@@ -112,6 +122,8 @@ export class Room {
   private meta: GameMeta | null = null;
   private lastGame: GameView | null = null;
   private request: PendingRequest | null = null;
+  /** 复盘棋盘：只在没有对局时存在；新对局开始时清除（分支不保存） */
+  private review: { by: string | null; gameNumber: number | null; tree: ReviewState } | null = null;
   private chat: ChatMessage[] = [];
   private muted = new Set<string>();
   private lastChatAt = new Map<string, number>();
@@ -240,6 +252,7 @@ export class Room {
 
   private removeMember(userId: string): void {
     this.members.delete(userId);
+    if (this.review?.by === userId) this.review.by = null;
     this.ready.delete(userId);
     if (!this.game) this.freeSeatOf(userId);
   }
@@ -368,11 +381,85 @@ export class Room {
     this.game = createGame(structuredClone(this.config), roster, now);
     this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: now };
     this.ready.clear();
+    this.review = null; // 新对局开始，复盘自动结束
     this.saveGame();
     this.schedule();
     this.system(`第 ${this.meta.number} 局开始`);
     this.botTurn(); // 机器人执先时直接开始思考
     return undefined;
+  }
+
+  // ---------- 复盘 ----------
+
+  /**
+   * 复盘操作。没有对局时才能用。复盘位空着（或上面的人掉线）时任何人可以坐上去；房主可以直接换成自己。
+   * 第一次坐上去时默认复盘刚结束的一局。
+   */
+  reviewOp(userId: string, op: ReviewOp): Result {
+    if (this.game) return 'in-game';
+    if (!this.members.has(userId)) return 'bad-request';
+    const rv = this.review;
+    const isHost = userId === this.hostId;
+    switch (op.op) {
+      case 'sit': {
+        if (rv?.by === userId) return undefined;
+        if (rv?.by && this.members.get(rv.by)?.conn && !isHost) return 'seat-taken';
+        if (rv) rv.by = userId;
+        else this.review = { by: userId, ...this.reviewOfLatest() };
+        this.system(`${this.nick(userId)} 坐上了复盘位`);
+        return undefined;
+      }
+      case 'leave':
+        if (rv?.by !== userId) return 'not-reviewer';
+        rv.by = null;
+        return undefined;
+      case 'kick':
+        if (!isHost) return 'not-host';
+        if (!rv?.by) return 'bad-request';
+        this.system(`房主让 ${this.nick(rv.by)} 离开了复盘位`);
+        rv.by = null;
+        return undefined;
+      case 'load': {
+        if (rv?.by !== userId) return 'not-reviewer';
+        if (op.gameId === null) {
+          rv.tree = createReview(null, []);
+          rv.gameNumber = null;
+          return undefined;
+        }
+        const rec = this.store.listGames(this.id, 200).find((g) => g.id === op.gameId);
+        if (!rec) return 'no-game';
+        const g = replay(rec.config, rec.roster, rec.actions, rec.startedAt);
+        rv.tree = createReview(rec.id, g.moves);
+        rv.gameNumber = rec.number;
+        return undefined;
+      }
+      default: {
+        if (rv?.by !== userId) return 'not-reviewer';
+        const t = rv.tree;
+        let next: ReviewState | null = t;
+        if (op.op === 'play') next = reviewPlay(t, { x: Math.trunc(Number(op.x)), y: Math.trunc(Number(op.y)) });
+        else if (op.op === 'back') next = reviewBack(t);
+        else if (op.op === 'forward') next = reviewForward(t);
+        else if (op.op === 'first') next = reviewStart(t);
+        else if (op.op === 'last') next = reviewEnd(t);
+        else if (op.op === 'jump') next = reviewJump(t, Math.trunc(Number(op.node)));
+        else return 'bad-request';
+        if (!next) return 'occupied';
+        rv.tree = next;
+        return undefined;
+      }
+    }
+  }
+
+  /** 默认复盘刚结束的一局；房间还没下过棋就是空棋盘 */
+  private reviewOfLatest(): { gameNumber: number | null; tree: ReviewState } {
+    const g = this.lastGame;
+    return g ? { gameNumber: g.number, tree: createReview(g.id, g.moves) } : { gameNumber: null, tree: createReview(null, []) };
+  }
+
+  private reviewView(): ReviewView | null {
+    const r = this.review;
+    return r && !this.game ? { by: r.by, gameNumber: r.gameNumber, tree: r.tree } : null;
   }
 
   // ---------- 对局中 ----------
@@ -799,6 +886,7 @@ export class Room {
       status: this.status,
       game: this.game ? this.viewOfGame(this.game, this.meta!) : this.lastGame,
       request: this.requestView(),
+      review: this.reviewView(),
       muted: [...this.muted],
       gamesPlayed: this.gamesPlayed,
       now: Date.now(),

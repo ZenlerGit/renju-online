@@ -6,6 +6,9 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import {
   isRoomId,
   isBotLevel,
+  type GameSummary,
+  type GameRecord,
+  replay,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeChat,
@@ -85,6 +88,15 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
+/** 一局的手数（重放得出：开局、悔棋都算进去）；旧记录重放失败时记 0 */
+function movesOf(g: GameRecord): number {
+  try {
+    return replay(g.config, g.roster, g.actions, g.startedAt).moves.length;
+  } catch {
+    return 0;
+  }
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -97,6 +109,21 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
       return json(res, 200, { rooms: rooms.openList() });
+    }
+    // 本房间历史对局列表（复盘用）
+    const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
+    if (req.method === 'GET' && gamesPath) {
+      const games: GameSummary[] = store.listGames(gamesPath[1]!, 50).map((g) => ({
+        id: g.id,
+        number: g.number,
+        nicknames: g.nicknames,
+        roster: g.roster,
+        result: g.result,
+        moves: movesOf(g),
+        startedAt: g.startedAt,
+        endedAt: g.endedAt,
+      }));
+      return json(res, 200, { games });
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET') return await serveStatic(req, res);
@@ -140,6 +167,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'opening-bad-area': '这一手必须下在规定的中心区域内',
   'opening-bad-count': '数量不对',
   'opening-symmetric': '打点之间不能互相对称',
+  'not-reviewer': '只有复盘位上的人能操作复盘棋盘',
+  'no-game': '找不到这一局',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
@@ -239,6 +268,9 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'draw':
         err = room.offerDraw(userId);
+        break;
+      case 'review':
+        err = msg.op && typeof msg.op === 'object' && typeof msg.op.op === 'string' ? room.reviewOp(userId, msg.op) : 'bad-request';
         break;
       case 'opening':
         err = msg.action && typeof msg.action === 'object' ? room.openingAction(userId, msg.action) : 'bad-request';

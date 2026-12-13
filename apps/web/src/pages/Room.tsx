@@ -25,6 +25,7 @@ import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHi
 import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { useOpeningInput } from '../components/Opening.tsx';
+import { ReviewPanel } from '../components/Review.tsx';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
@@ -372,9 +373,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </span>
                 <span class="tiny muted">{resultText(game).sub}</span>
               </div>
-              <Board stones={stones} />
             </div>
           ) : null}
+          <ReviewPanel room={room} me={me} isHost={isHost} send={send} nameOf={nameOf} showNumbers={showNumbers} hintsOn={hintsOn} />
 
           <Spectators room={room} me={me} onTap={openMember} />
         </>

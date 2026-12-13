@@ -468,3 +468,67 @@ describe('开局规则（端到端）', () => {
     a.close();
   });
 });
+
+describe('复盘（端到端）', () => {
+  it('复盘位直播、分支、房主接管、历史对局列表、新对局开始时结束', async () => {
+    const id = await createRoom('r1');
+    const a = await Player.join(id, 'r1');
+    const b = await Player.join(id, 'r2');
+    const w = await Player.join(id, 'r3');
+    await startGame([a, b], [[0, 0], [1, 0]], a);
+    // 对局中不能复盘
+    w.send({ t: 'review', op: { op: 'sit' } });
+    await w.untilError('in-game');
+    await move(a, 7, 7);
+    await move(b, 8, 8);
+    await move(a, 7, 8);
+    a.send({ t: 'resign' });
+    await a.until((r) => r.status === 'waiting');
+
+    // 观众坐上复盘位，默认复盘刚结束的一局（停在最后一手）
+    w.send({ t: 'review', op: { op: 'sit' } });
+    let r = await a.until((r) => r.review?.by === uid('r3'), '复盘位直播');
+    expect(r.review!.gameNumber).toBe(1);
+    expect(r.review!.tree.nodes).toHaveLength(4);
+    // 别人不能操作
+    b.send({ t: 'review', op: { op: 'back' } });
+    await b.untilError('not-reviewer');
+    b.send({ t: 'review', op: { op: 'sit' } });
+    await b.untilError('seat-taken');
+    // 后退两手，摆一个分支
+    w.send({ t: 'review', op: { op: 'back' } });
+    w.send({ t: 'review', op: { op: 'back' } });
+    w.send({ t: 'review', op: { op: 'play', x: 0, y: 0 } });
+    r = await b.until((r) => r.review!.tree.nodes.length === 5, '分支直播');
+    expect(r.review!.tree.nodes[r.review!.tree.cursor]!.move).toEqual({ x: 0, y: 0 });
+    // 摆在已有子上不行
+    w.send({ t: 'review', op: { op: 'play', x: 7, y: 7 } });
+    await w.untilError('occupied');
+
+    // 房主直接接管复盘位
+    a.send({ t: 'review', op: { op: 'sit' } });
+    await w.until((r) => r.review?.by === uid('r1'), '房主接管');
+    a.send({ t: 'review', op: { op: 'kick' } });
+    await w.until((r) => r.review?.by === null, '房主让人下来');
+
+    // 历史对局列表
+    const res = await fetch(`${BASE}/api/rooms/${id}/games`);
+    const { games } = (await res.json()) as { games: { id: string; number: number; moves: number }[] };
+    expect(games).toHaveLength(1);
+    expect(games[0]).toMatchObject({ number: 1, moves: 3 });
+    w.send({ t: 'review', op: { op: 'sit' } });
+    await w.until((r) => r.review?.by === uid('r3'));
+    w.send({ t: 'review', op: { op: 'load', gameId: null } });
+    r = await a.until((r) => r.review!.tree.nodes.length === 1 && r.review!.gameNumber === null, '空棋盘');
+    w.send({ t: 'review', op: { op: 'load', gameId: games[0]!.id } });
+    r = await a.until((r) => r.review!.gameNumber === 1 && r.review!.tree.nodes.length === 4, '载入历史对局');
+
+    // 新对局开始，复盘结束
+    for (const p of [a, b]) p.send({ t: 'ready', ready: true });
+    await a.until((r) => r.seats.flat().every((s) => s?.ready));
+    a.send({ t: 'start' });
+    r = await w.until((r) => r.status === 'playing');
+    expect(r.review).toBeNull();
+    [a, b, w].forEach((p) => p.close());
+  });
+});

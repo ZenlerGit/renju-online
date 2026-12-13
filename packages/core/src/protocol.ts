@@ -6,12 +6,13 @@ import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
 import type { OpeningAction, OpeningErrorCode } from './opening.ts';
+import type { ReviewState } from './review.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -32,6 +33,8 @@ export type ClientMessage =
   | { t: 'answer'; accept: boolean }
   /** 开局阶段的操作（摆子、选颜色、Swap2 选择、打点、选点），由轮到的队员发出 */
   | { t: 'opening'; action: OpeningAction }
+  /** 复盘（只在没有对局时）：见 ReviewOp */
+  | { t: 'review'; op: ReviewOp }
   /** 房主：在空座位上添加机器人（只能在对局开始前） */
   | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
   /** 房主：移除座位上的机器人 */
@@ -72,6 +75,8 @@ export type ErrorCode =
   | 'not-offline'
   | 'bad-channel'
   | 'opening'
+  | 'not-reviewer'
+  | 'no-game'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -119,6 +124,41 @@ export interface GameView {
   openingMoves: number;
 }
 
+/**
+ * 复盘操作。
+ * sit：坐上复盘位（空着时任何人可坐；房主可以直接换成自己）；leave：自己下来；kick：房主让复盘位上的人下来；
+ * load：复盘某一局（gameId 为 null 时是空棋盘摆谱）；其余为复盘位上的人操作棋盘。
+ */
+export type ReviewOp =
+  | { op: 'sit' }
+  | { op: 'leave' }
+  | { op: 'kick' }
+  | { op: 'load'; gameId: string | null }
+  | { op: 'play'; x: number; y: number }
+  | { op: 'back' | 'forward' | 'first' | 'last' }
+  | { op: 'jump'; node: number };
+
+/** 直播中的复盘棋盘 */
+export interface ReviewView {
+  /** 复盘位上的人；空着为 null */
+  by: string | null;
+  /** 复盘的是第几局；空棋盘为 null */
+  gameNumber: number | null;
+  tree: ReviewState;
+}
+
+/** 本房间历史对局列表的一项（GET /api/rooms/:id/games） */
+export interface GameSummary {
+  id: string;
+  number: number;
+  nicknames: Record<string, string>;
+  roster: Roster;
+  result: GameResult | null;
+  moves: number;
+  startedAt: number;
+  endedAt: number | null;
+}
+
 export type RequestKind = 'undo' | 'draw' | 'resign';
 
 /** 正在等待回应的请求（同一时间最多一个） */
@@ -144,6 +184,8 @@ export interface RoomView {
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;
   request: RequestView | null;
+  /** 复盘棋盘（没有对局时才可能有） */
+  review: ReviewView | null;
   /** 被禁言的人 */
   muted: string[];
   gamesPlayed: number;
