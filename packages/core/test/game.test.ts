@@ -131,7 +131,7 @@ describe('config patches', () => {
   });
 
   it('ignores rules and openings that are not available yet', () => {
-    const c = applyConfigPatch(defaultConfig(), { rule: 'renju', opening: 'rif' });
+    const c = applyConfigPatch(defaultConfig(), { opening: 'rif' });
     expect(c.rule).toBe('freestyle');
     expect(c.opening).toBe('none');
   });

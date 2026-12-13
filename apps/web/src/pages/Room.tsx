@@ -19,7 +19,8 @@ import {
   type TeamId,
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getNickname, getUserId, rememberRoom, setNickname } from '../identity.ts';
+import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
+import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { ChatPanel } from '../components/Chat.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
@@ -55,10 +56,32 @@ function useTicker(active: boolean): number {
   return now;
 }
 
+
+/** 黑棋的禁手点（只在局面变化时重新计算） */
+const hintCache = { key: '', points: [] as (Point & { kind: ForbiddenKind })[] };
+function forbiddenPoints(g: GameView): (Point & { kind: ForbiddenKind })[] {
+  const key = g.id + ':' + g.moves.map((m) => m.x * 15 + m.y).join(',');
+  if (hintCache.key === key) return hintCache.points;
+  const board = new BoardModel();
+  for (const m of g.moves) board.place(m.x, m.y, m.stone);
+  const rule = getRule(g.config.rule);
+  const points: (Point & { kind: ForbiddenKind })[] = [];
+  for (let y = 0; y < board.size; y++) {
+    for (let x = 0; x < board.size; x++) {
+      if (!board.isEmpty(x, y)) continue;
+      const kind = rule.forbidden(board, x, y, 'black');
+      if (kind) points.push({ x, y, kind });
+    }
+  }
+  hintCache.key = key;
+  hintCache.points = points;
+  return points;
+}
+
 function resultText(g: GameView): { title: string; sub: string } {
   const r = g.result as GameResult;
   if (r.kind === 'draw') return { title: '和棋', sub: r.reason === 'board-full' ? '棋盘下满' : '双方同意和棋' };
-  const why = { five: '连成五子', resign: '对方认输', forbidden: '对方禁手', timeout: '对方超时' }[r.reason];
+  const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时' }[r.reason];
   return { title: `${TEAM_NAMES[r.winner]}获胜`, sub: `${why} · 共 ${g.moves.length} 手` };
 }
 
@@ -73,6 +96,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign'>('none');
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [hintsOn, setHintsOn] = useState(getForbiddenHints());
   const [resultFor, setResultFor] = useState<string | null>(null);
   const client = useRef<RoomClient | null>(null);
   const toastTimer = useRef<number>();
@@ -162,6 +186,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
 
   const stones = (game?.moves ?? []).map((m) => ({ x: m.x, y: m.y, stone: m.stone }));
+  // 有禁手规则、轮到黑棋时，计算禁手点：提示（可在“我的设置”里关闭）和落子确认时的警告都用它
+  const blackForbidden = playing && game && turn?.stone === 'black' && game.config.rule === 'renju' ? forbiddenPoints(game) : [];
+  const previewForbidden = preview && myTurn ? blackForbidden.find((f) => f.x === preview.x && f.y === preview.y) : undefined;
   const allSeats = [...room.seats[0], ...room.seats[1]];
   const filled = allSeats.filter(Boolean).length;
   const allReady = filled === allSeats.length && allSeats.every((s) => s?.ready);
@@ -353,6 +380,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <Board
               stones={stones}
               showNumbers={showNumbers}
+              marks={hintsOn && myTurn ? blackForbidden : undefined}
               preview={preview && turn ? { ...preview, stone: turn.stone } : null}
               onPick={
                 myTurn
@@ -370,6 +398,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <div class="card row" style={{ padding: '8px 8px 8px 14px' }}>
                 <span class="grow">
                   落子于 <b>{toCoord(preview)}</b>？
+                  {previewForbidden ? (
+                    <span class="small" style={{ display: 'block', color: '#c2272d', fontWeight: 700 }}>
+                      这是禁手（{FORBIDDEN_NAMES[previewForbidden.kind]}），落下即判负
+                    </span>
+                  ) : null}
                 </span>
                 <button class="btn" onClick={() => setPreview(null)}>
                   取消
@@ -452,6 +485,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {sheet === 'rename' ? (
         <RenameDialog
           current={myName}
+          hints={hintsOn}
+          onHints={(on) => {
+            setForbiddenHints(on);
+            setHintsOn(on);
+          }}
           onClose={() => setSheet('none')}
           onSave={(n) => {
             const clean = setNickname(n);
@@ -766,7 +804,20 @@ function InviteOverlay({ roomId, onClose }: { roomId: string; onClose: () => voi
   );
 }
 
-function RenameDialog({ current, onSave, onClose }: { current: string; onSave: (n: string) => void; onClose: () => void }) {
+function RenameDialog({
+  current,
+  hints,
+  onHints,
+  onSave,
+  onClose,
+}: {
+  current: string;
+  hints: boolean;
+  onHints: (on: boolean) => void;
+  onSave: (n: string) => void;
+  onClose: () => void;
+}) {
+  const [advanced, setAdvanced] = useState(false);
   const [v, setV] = useState(current);
   return (
     <div class="overlay" onClick={onClose}>
@@ -779,10 +830,19 @@ function RenameDialog({ current, onSave, onClose }: { current: string; onSave: (
         }}
       >
         <label for="nick" class="bold" style={{ fontSize: '17px' }}>
-          修改昵称
+          我的设置
         </label>
         <input id="nick" class="input" maxLength={12} value={v} onInput={(e) => setV((e.currentTarget as HTMLInputElement).value)} />
         <span class="tiny muted">1–12 个字，可以重名</span>
+        <button type="button" class="tiny muted" style={{ border: 'none', background: 'none', minHeight: '28px' }} aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+          高级设置 {advanced ? '▲' : '▼'}
+        </button>
+        {advanced ? (
+          <label class="row small" style={{ justifyContent: 'center' }}>
+            <input type="checkbox" checked={hints} onChange={(e) => onHints((e.currentTarget as HTMLInputElement).checked)} />
+            有禁手对局中，轮到我下黑棋时标出禁手点
+          </label>
+        ) : null}
         <div class="row">
           <button type="button" class="btn grow" onClick={onClose}>
             取消

@@ -11,6 +11,7 @@ import {
   normalizeConfig,
   otherTeam,
   TEAM_NAMES,
+  FORBIDDEN_NAMES,
   canReadChat,
   CHAT_HISTORY,
   writableChannels,
@@ -486,7 +487,7 @@ export class Room {
     this.request = null;
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     const r = this.game!.result!;
-    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: '对方禁手', timeout: '对方超时' }[r.reason];
+    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${TEAM_NAMES[r.winner]}获胜（${why}）`;
     this.gamesPlayed += 1;
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手

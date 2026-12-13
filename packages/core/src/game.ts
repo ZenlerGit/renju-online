@@ -1,5 +1,6 @@
 import { Board, inBoard, type Point, type Stone } from './board.ts';
 import type { GameConfig, TeamId } from './config.ts';
+import type { ForbiddenKind } from './rules/types.ts';
 import { normalizeConfig, otherTeam } from './config.ts';
 import { getRule } from './rules/index.ts';
 
@@ -37,7 +38,8 @@ export interface PlacedMove extends Point {
 }
 
 export type GameResult =
-  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout' }
+  /** forbidden：禁手判负时是哪种禁手 */
+  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout'; forbidden?: ForbiddenKind }
   | { kind: 'draw'; reason: 'board-full' | 'agreed' };
 
 export interface Turn {
@@ -237,7 +239,7 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   board.place(x, y, turn.stone);
   const moves = [...state.moves, move];
   let result: GameResult | null = null;
-  if (forbidden) result = { kind: 'win', winner: otherTeam(turn.team), reason: 'forbidden' };
+  if (forbidden) result = { kind: 'win', winner: otherTeam(turn.team), reason: 'forbidden', forbidden };
   else if (rule.isWin(board, x, y, turn.stone)) result = { kind: 'win', winner: turn.team, reason: 'five' };
   else if (board.isFull()) result = { kind: 'draw', reason: 'board-full' };
 

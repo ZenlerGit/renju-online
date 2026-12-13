@@ -1,0 +1,13 @@
+{
+  "name": "@renju/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "服务端 AI 引擎：Rapfi 子进程（Piskvork 协议）+ 自研入门 AI，排队与缓存",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@renju/core": "*"
+  }
+}

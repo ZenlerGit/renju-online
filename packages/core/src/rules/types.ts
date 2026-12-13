@@ -4,6 +4,8 @@ export type RuleId = 'freestyle' | 'renju';
 
 export type ForbiddenKind = 'double-three' | 'double-four' | 'overline';
 
+export const FORBIDDEN_NAMES: Record<ForbiddenKind, string> = { 'double-three': '三三', 'double-four': '四四', overline: '长连' };
+
 /**
  * 一套落子与胜负规则。规则只认识黑/白，不认识队伍和玩家，
  * 所以同一套规则可以用于 1v1、组队、AI 对战、残局题。

@@ -68,3 +68,14 @@ export function rememberRoom(id: string): void {
   const list = [{ id, at: Date.now() }, ...getRecentRooms().filter((r) => r.id !== id)].slice(0, 8);
   safeSet(KEY_RECENT, JSON.stringify(list));
 }
+
+const KEY_HINTS = 'renju.forbiddenHints';
+
+/** 禁手点提示，默认开启 */
+export function getForbiddenHints(): boolean {
+  return safeGet(KEY_HINTS) !== 'off';
+}
+
+export function setForbiddenHints(on: boolean): void {
+  safeSet(KEY_HINTS, on ? 'on' : 'off');
+}
