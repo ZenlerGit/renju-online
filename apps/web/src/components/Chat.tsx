@@ -23,6 +23,8 @@ interface Props {
   onSend: (channel: ChatChannel, text: string) => void;
   /** 房主才有：切换聊天模式（对局中也可以，只影响之后的消息） */
   onModeChange?: (mode: ChatMode) => void;
+  /** 放在弹出面板里：不要卡片边框，列表更高 */
+  bare?: boolean;
 }
 
 const CHANNEL_COLOR: Record<ChatChannel, string> = {
@@ -38,7 +40,7 @@ function time(at: number): string {
 }
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend, onModeChange }: Props) {
+export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend, onModeChange, bare }: Props) {
   const channels = writableChannels(mode, role, playing);
   const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
   const [text, setText] = useState('');
@@ -50,6 +52,11 @@ export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, on
   useEffect(() => {
     if (!channels.includes(channel)) setChannel(channels[0]!);
   }, [channels.join(',')]);
+
+  // 打开时直接看到最新的
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, []);
 
   // 新消息滚到底部（用户往上翻看时不打扰）
   useEffect(() => {
@@ -67,11 +74,13 @@ export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, on
   };
 
   return (
-    <section class="card stack" style={{ margin: '0 16px 16px', padding: '12px', gap: '8px' }} aria-label="聊天">
+    <section class={bare ? 'stack' : 'card stack'} style={bare ? { gap: '8px' } : { margin: '0 16px 16px', padding: '12px', gap: '8px' }} aria-label="聊天">
       <div class="row" style={{ justifyContent: 'space-between' }}>
-        <span class="bold" style={{ fontSize: '14px' }}>
-          聊天
-        </span>
+        {bare ? <span /> : (
+          <span class="bold" style={{ fontSize: '14px' }}>
+            聊天
+          </span>
+        )}
         {onModeChange ? (
           <select
             class="tiny"
@@ -92,7 +101,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, on
         ) : null}
       </div>
 
-      <div ref={list} class="stack" style={{ gap: '6px', maxHeight: '240px', minHeight: '80px', overflowY: 'auto', fontSize: '14px', lineHeight: 1.45 }}>
+      <div ref={list} class="stack" style={{ gap: '6px', maxHeight: bare ? '50dvh' : '240px', minHeight: bare ? '160px' : '80px', overflowY: 'auto', fontSize: '14px', lineHeight: 1.45 }}>
         {messages.length === 0 ? <span class="small muted">还没有消息，打个招呼吧</span> : null}
         {messages.map((m) =>
           m.userId === null ? (

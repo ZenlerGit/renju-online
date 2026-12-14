@@ -42,7 +42,7 @@ export function NicknameGate({ children }: { children: ComponentChildren }) {
             setErr('');
           }}
         />
-        {err ? <span class="tiny" style={{ color: 'var(--danger, #c0392b)' }}>{err}</span> : <span class="tiny muted">以后可以在房间里点“我的昵称”修改</span>}
+        {err ? <span class="tiny" style={{ color: 'var(--danger, #c0392b)' }}>{err}</span> : <span class="tiny muted">以后在房间顶部点自己的昵称就能修改</span>}
         <button type="submit" class="btn btn-primary btn-block" disabled={!v.trim()}>
           {inRoom ? '进入房间' : '确定'}
         </button>
