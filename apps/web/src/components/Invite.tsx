@@ -163,30 +163,69 @@ export function InviteDialog({ roomId, config, onClose }: { roomId: string; conf
   const [theme, setTheme] = useState(0);
   const [note, setNote] = useState('');
   const [guide, setGuide] = useState(false);
+  /** 系统分享没打开时的替代办法：files = 不能发图片但能分享链接 */
+  const [fallback, setFallback] = useState<null | 'none' | 'files'>(null);
   const posters = useMemo(() => THEMES.map((t) => drawPoster(t, roomId, config)), [roomId, config.teamSizes[0], config.teamSizes[1], config.rule, config.opening, config.clock.gameSeconds]);
   const poster = posters[theme]!;
 
-  const share = async () => {
+  /**
+   * 调起系统分享。有些手机浏览器（不少国产浏览器）接口存在但调用后什么都不做、或不支持发图片，
+   * 所以：点了马上给提示；面板没真正打开（页面没被遮住、很快就“成功”或报错）就显示替代办法。
+   */
+  const runShare = async (data: ShareData, ifFails: 'none' | 'files') => {
+    setNote('正在打开系统分享…');
+    setFallback(null);
+    const t0 = Date.now();
+    let left = false;
+    const onLeave = () => {
+      left = true;
+    };
+    window.addEventListener('blur', onLeave);
+    document.addEventListener('visibilitychange', onLeave);
+    // 1.5 秒后还没离开页面、也没结果：多半没弹出面板
+    let settled = false;
+    const watchdog = window.setTimeout(() => {
+      if (!settled && !left) setFallback(ifFails);
+    }, 1500);
+    try {
+      await navigator.share(data);
+      settled = true;
+      const opened = left || Date.now() - t0 > 700;
+      setNote('');
+      if (!opened) setFallback(ifFails);
+    } catch (e) {
+      settled = true;
+      const name = (e as DOMException)?.name;
+      const userCancelled = name === 'AbortError' && (left || Date.now() - t0 > 700);
+      setNote('');
+      if (!userCancelled) setFallback(ifFails);
+    } finally {
+      window.clearTimeout(watchdog);
+      window.removeEventListener('blur', onLeave);
+      document.removeEventListener('visibilitychange', onLeave);
+    }
+  };
+
+  const share = () => {
     if (inWeChat()) {
       setGuide(true);
       return;
     }
-    const file = dataUrlToFile(poster, `五子棋-房间${roomId}.png`);
-    const text = inviteText(roomId, config);
-    try {
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: inviteTitle(roomId, config), text });
-        return;
-      }
-      if (navigator.share) {
-        await navigator.share({ title: inviteTitle(roomId, config), text, url: inviteUrl(roomId) });
-        return;
-      }
-    } catch (e) {
-      if ((e as DOMException)?.name === 'AbortError') return; // 用户自己取消
+    if (typeof navigator.share !== 'function') {
+      setNote('');
+      setFallback('none');
+      return;
     }
-    // 电脑浏览器等不支持系统分享：复制文案，并提示可以长按 / 右键保存海报
-    setNote((await copyText(text)) ? '这里不能直接分享，已复制邀请文案；海报可以长按或右键保存' : '这里不能直接分享，请长按或右键保存海报');
+    const file = dataUrlToFile(poster, `wuziqi-${roomId}.png`);
+    const text = inviteText(roomId, config);
+    let canFiles = false;
+    try {
+      canFiles = !!navigator.canShare?.({ files: [file] });
+    } catch {
+      canFiles = false;
+    }
+    if (canFiles) void runShare({ files: [file], title: inviteTitle(roomId, config), text }, 'files');
+    else void runShare({ title: inviteTitle(roomId, config), text, url: inviteUrl(roomId) }, 'none');
   };
 
   if (guide) return <WeChatGuide poster={poster} onClose={() => setGuide(false)} />;
@@ -237,6 +276,18 @@ export function InviteDialog({ roomId, config, onClose }: { roomId: string; conf
         <span class="tiny" style={{ color: 'var(--ok)', minHeight: '16px' }} aria-live="polite">
           {note}
         </span>
+        {fallback ? (
+          <div class="stack small" style={{ gap: '6px', textAlign: 'left', padding: '10px 12px', borderRadius: '10px', background: 'var(--warn-bg)', color: 'var(--warn)' }} role="status">
+            <span class="bold">这个浏览器没能打开系统分享，可以这样发：</span>
+            <span>· 长按上面的海报，选“发送给朋友”或“保存图片”，再发到群里</span>
+            <span>· 或点“复制链接”，粘贴到微信群</span>
+            {fallback === 'files' ? (
+              <button class="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => void runShare({ title: inviteTitle(roomId, config), text: inviteText(roomId, config), url: inviteUrl(roomId) }, 'none')}>
+                改为只分享链接
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );
