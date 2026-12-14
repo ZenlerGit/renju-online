@@ -26,11 +26,14 @@ import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju
 import { Board } from '../components/Board.tsx';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { ReviewPanel } from '../components/Review.tsx';
+import { useSite } from '../site.ts';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { AnalysisArt, Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
+import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { shareGame, shareToast } from '../shareGame.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -86,6 +89,7 @@ function resultText(g: GameView): { title: string; sub: string } {
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
+  const site = useSite();
   const me = getUserId();
   const [room, setRoom] = useState<RoomView | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
@@ -383,7 +387,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <span>{myName}</span>
             </button>
           </div>
-          {/* 房主：摘要本身就是“修改”按钮，末尾一个小铅笔 */}
+          {/* 房主：摘要本身就是“修改”按钮，末尾一个小铅笔；旁边 ? 看当前规则的图解 */}
+          <div class="row" style={{ gap: '6px', minWidth: 0, height: '22px' }}>
           {isHost && !playing ? (
             <button class="summary-btn" onClick={() => setSheet('settings')} aria-label={`本局设置：${summary}，点击修改`}>
               <span>{summary}</span>
@@ -398,6 +403,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {conn !== 'open' ? ' · 重连中…' : ''}
             </span>
           )}
+            <RuleHelpButton class="rh-btn-sm" rule={shownConfig.rule} opening={shownConfig.opening} />
+          </div>
         </div>
         <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat} data-guide="chat">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -786,7 +793,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </span>
             <span class="small muted">选难度，机器人坐到这一队第一个空位</span>
             <div class="row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-              {BOT_LEVELS.map((lv) => (
+              {BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv)).map((lv) => (
                 <button
                   key={lv}
                   class="chip"
@@ -907,9 +914,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </span>
             <span class="small muted">{resultText(game).sub}</span>
             <span class="small">下一局自动交换先后手，{mySeat ? '点“准备”就能再来一局' : '想参加就点空位坐下'}。</span>
-            <button class="btn btn-primary btn-block" onClick={() => setResultFor(null)}>
-              好的
-            </button>
+            <div class="row">
+              <button
+                class="btn grow"
+                onClick={async () => {
+                  const out = await shareGame(game.id, roomId, `五子棋对局 · ${resultText(game).title} · 共 ${game.moves.length} 手`);
+                  if (shareToast[out]) flash(shareToast[out]);
+                }}
+              >
+                分享这盘
+              </button>
+              <button class="btn btn-primary grow" onClick={() => setResultFor(null)}>
+                好的
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1075,7 +1093,10 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <Stepper label="乙队" unit="人" value={c.teamSizes[1]} min={1} max={MAX_TEAM_SIZE} onChange={(v) => set({ teamSizes: [c.teamSizes[0], v] })} />
         </div>
         <div class="stack" style={{ gap: '10px' }}>
-          <span class="small muted">规则</span>
+          <span class="small muted row" style={{ gap: '8px' }}>
+            规则
+            <RuleHelpButton rule={c.rule} opening={c.opening} />
+          </span>
           {(['无禁手', '有禁手'] as const).map((g) => (
             <div key={g} class="stack" style={{ gap: '6px' }}>
               <span class="tiny bold">{g}</span>

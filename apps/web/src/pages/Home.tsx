@@ -1,9 +1,26 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Fragment } from 'preact';
-import { getRule, MAX_TEAM_SIZE, OPENINGS, RULE_CHOICES, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { getRule, MAX_TEAM_SIZE, OPENINGS, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
-import { Guide, guideSeen, type GuideStep } from '../components/Guide.tsx';
+import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
+import { useSite } from '../site.ts';
+import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import type { SiteConfig } from '@renju/core';
+
+const ANNOUNCE_KEY = 'renju.announce.seen';
+function announceSeen(): number {
+  try {
+    return Number(localStorage.getItem(ANNOUNCE_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+function markAnnounceSeen(v: number): void {
+  try {
+    localStorage.setItem(ANNOUNCE_KEY, String(v));
+  } catch {}
+}
 
 type Filter = 'all' | 'waiting' | 'playing';
 
@@ -59,7 +76,20 @@ export function Home() {
   };
 
   // 新手引导：第一次打开首页自动出现，页面底部「新手指引」可以重看
-  const [guideOn, setGuideOn] = useState(() => !guideSeen('home'));
+  // 第一次来或有新公告时先弹欢迎框，在里面选「新手引导」或「直接开始」
+  const site = useSite();
+  const [guideOn, setGuideOn] = useState(false);
+  const [welcome, setWelcome] = useState(() => !guideSeen('home'));
+  const ann = site.texts.announcement;
+  useEffect(() => {
+    if (ann.title && announceSeen() < ann.version) setWelcome(true);
+  }, [ann.version, ann.title]);
+  const closeWelcome = (guide: boolean) => {
+    markAnnounceSeen(ann.version);
+    if (!guide) markGuideSeen('home');
+    setWelcome(false);
+    setGuideOn(guide);
+  };
   const guideSteps: GuideStep[] = [
     { target: 'create', chapter: '建房', title: '创建房间', onEnter: () => setShowCreate(false), body: <>想和朋友下，就点这里建一个房间。建好后把链接发给朋友，对方点开就能坐下。</> },
     { target: ['create-rules', 'create-size'], union: true, chapter: '建房', title: '选好怎么下', onEnter: () => setShowCreate(true), body: <><b>规则</b>：有没有禁手、用哪种开局，选中后下面有一句说明。<b>人数</b>：每队几个人，默认 1 对 1。再往下是先后手和局时。<br />拿不准就直接点「创建房间」，默认就能下，进房后房主还能改。</> },
@@ -75,7 +105,7 @@ export function Home() {
         <Logo />
         <div class="stack" style={{ gap: 0 }}>
           <h1 style={{ margin: 0, fontSize: '24px' }}>五子棋联机</h1>
-          <span class="small muted">点开链接就能下，多人组队也行</span>
+          <span class="small muted">{site.texts.slogan}</span>
         </div>
       </header>
 
@@ -197,16 +227,39 @@ export function Home() {
       <button class="small" style={{ border: 'none', background: 'none', color: 'var(--ok)', textDecoration: 'underline', alignSelf: 'center', minHeight: '32px' }} onClick={() => setGuideOn(true)}>
         新手指引
       </button>
-      <div class="watermark" style={{ padding: 0 }}>赫兹出品 · 必属精品</div>
+      <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
+      {welcome ? <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} /> : null}
       {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
     </div>
   );
 }
 
 type HostColor = 'random' | 'black' | 'white';
-const MINUTES = [3, 5, 10, 15, 20, 30];
-const STEP_SECONDS = [15, 30, 45, 60, 90, 120];
-const INC_SECONDS = [0, 2, 3, 5, 10];
+
+/** 欢迎 / 更新公告：文案在管理后台「文案」里改；可以选看新手引导或直接开始 */
+function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; onClose: (guide: boolean) => void }) {
+  const a = site.texts.announcement;
+  return (
+    <div class="overlay" style={{ alignItems: 'center', justifyContent: 'center', padding: '24px' }} onClick={() => onClose(false)}>
+      <div class="dialog welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" onClick={(e) => e.stopPropagation()}>
+        <div class="row" style={{ gap: '12px' }}>
+          <Logo />
+          <span id="welcome-title" class="bold" style={{ fontSize: '18px', lineHeight: 1.4 }}>
+            {a.title || '欢迎来下五子棋'}
+          </span>
+        </div>
+        {a.body ? <div class="welcome-body">{a.body}</div> : null}
+        <button class="btn btn-primary btn-block" autoFocus onClick={() => onClose(true)}>
+          {isNew ? '看新手引导（30 秒）' : '再看一遍新手引导'}
+        </button>
+        <button class="btn btn-block" onClick={() => onClose(false)}>
+          跳过，直接开始
+        </button>
+        <span class="tiny muted" style={{ textAlign: 'center' }}>页面底部「新手指引」随时可以再看</span>
+      </div>
+    </div>
+  );
+}
 
 /** 一个带标题的下拉框（建房面板里的 2×2 字段） */
 function Field<T extends string | number>({ id, label, value, options, onChange }: { id: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
@@ -236,23 +289,42 @@ function Field<T extends string | number>({ id, label, value, options, onChange 
 
 /** 建房面板：选规则（下面跟一句说明）、房主执色和三种时间；约战房坐满自动开局 */
 function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
-  const [key, setKey] = useState('freestyle');
-  const [color, setColor] = useState<HostColor>('random');
-  const [minutes, setMinutes] = useState(10);
-  const [step, setStep] = useState(60);
-  const [inc, setInc] = useState(5);
-  const [sizes, setSizes] = useState<[number, number]>([1, 1]);
-  const choice = RULE_CHOICES.find((c) => c.key === key)!;
+  const site = useSite();
+  const d = site.defaults;
+  const o = site.options;
+  const rules = site.rules.filter((r) => r.enabled);
+  const [key, setKey] = useState(d.ruleKey);
+  const [color, setColor] = useState<HostColor>(d.hostColor);
+  const [minutes, setMinutes] = useState(d.minutes);
+  const [step, setStep] = useState(d.moveSeconds);
+  const [inc, setInc] = useState(d.incrementSeconds);
+  const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
+  // 站点配置晚到时，用户还没动过就换成后台的默认值
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    if (touched) return;
+    setKey(d.ruleKey);
+    setColor(d.hostColor);
+    setMinutes(d.minutes);
+    setStep(d.moveSeconds);
+    setInc(d.incrementSeconds);
+    setSizes(d.teamSizes);
+  }, [d]);
+  const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
+  const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
+  const MINUTES = withCur(o.minutes, minutes);
+  const STEP_SECONDS = withCur(o.moveSeconds, step);
+  const INC_SECONDS = withCur(o.incrementSeconds, inc);
   // 有开局规则时，颜色由开局过程决定，这里只选先后手
   const colorName = choice.opening === 'none' ? { random: '随机执色', black: '房主执黑', white: '房主执白' } : { random: '随机先手', black: '房主先手', white: '房主后手' };
   const submit = () => {
     // 房主进房后坐甲队；甲队是否先手由执色决定
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
-    onCreate({ teamSizes: sizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: true });
+    onCreate({ teamSizes: sizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: d.autoStartInvite, undoLimit: d.undoLimit, chatMode: d.chatMode });
   };
   return (
     <div class="overlay" onClick={onClose}>
-      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+      <div class="sheet" onClick={(e) => e.stopPropagation()} onChange={() => setTouched(true)}>
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <span class="bold" style={{ fontSize: '17px' }}>
             创建房间
@@ -262,13 +334,17 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           </button>
         </div>
         <div class="stack" style={{ gap: '6px' }} data-guide="create-rules">
-          <label for="create-rule" class="bold" style={{ fontSize: '13px' }}>
-            规则
-          </label>
+          <div class="row" style={{ gap: '6px' }}>
+            <label for="create-rule" class="bold" style={{ fontSize: '13px' }}>
+              规则
+            </label>
+            <RuleHelpButton ruleKey={choice.key} />
+            <span class="tiny muted">不懂点 ? 看图解</span>
+          </div>
           <select id="create-rule" class="input bold" value={key} onChange={(e) => setKey((e.currentTarget as HTMLSelectElement).value)}>
             {(['无禁手', '有禁手'] as const).map((g) => (
               <optgroup key={g} label={g}>
-                {RULE_CHOICES.filter((c) => c.group === g).map((c) => (
+                {rules.filter((c) => c.group === g).map((c) => (
                   <option key={c.key} value={c.key}>
                     {c.name === g ? g : `${g} · ${c.name}`}
                   </option>
@@ -302,7 +378,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
                   setSizes((old) => (t === 0 ? [n, old[1]] : [old[0], n]));
                 }}
               >
-                {Array.from({ length: MAX_TEAM_SIZE }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: Math.min(MAX_TEAM_SIZE, o.maxTeamSize) }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={String(n)}>
                     {t === 0 ? '甲队' : '乙队'} {n} 人
                   </option>
@@ -324,7 +400,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           {creating ? '正在创建…' : '创建房间'}
         </button>
         <span class="tiny muted" style={{ textAlign: 'center' }}>
-          好友点链接就入座，坐满自动开局 · 进房后也能改
+          {d.autoStartInvite ? '好友点链接就入座，坐满自动开局 · 进房后也能改' : '好友点链接就能进房 · 进房后也能改'}
         </span>
       </div>
     </div>

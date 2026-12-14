@@ -1,0 +1,159 @@
+/**
+ * 站点配置：管理后台能改的所有东西（规则列表与图解、建房默认值、下拉选项、机器人、文案）。
+ * 服务端存在数据库里，GET /api/site 公开读取；前端拿不到时用 DEFAULT_SITE_CONFIG。
+ * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
+ */
+import { BOT_LEVELS, type BotLevel } from './bot.ts';
+import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import type { RuleId } from './rules/index.ts';
+import { RULE_STEPS } from './ruleSteps.ts';
+
+/**
+ * 图解小棋盘：只画中心 n×n（默认 9×9），坐标以天元为 (0,0)，x 向右、y 向下，范围 -4..4。
+ */
+export interface StepBoard {
+  /** 画几路（7 或 9），默认 9 */
+  n?: number;
+  /** 棋子：[x, y, 'b' | 'w', 编号或字母] */
+  stones?: [number, number, 'b' | 'w', string?][];
+  /** 打点（虚线圈）：[x, y, 字母] */
+  ghosts?: [number, number, string?][];
+  /** 允许落子的范围框：半径（1 = 3×3，2 = 5×5，3 = 7×7，4 = 9×9） */
+  zones?: number[];
+  /** 禁手点红叉：[x, y] */
+  crosses?: [number, number][];
+}
+
+export interface RuleStep {
+  title: string;
+  /** 说明文字；**加粗** 用两个星号包起来 */
+  text: string;
+  board?: StepBoard;
+  /** 显示“⇄ 这时对方可以交换颜色”标签 */
+  swap?: boolean;
+}
+
+export interface SiteRule {
+  /** 唯一键；出厂规则与 RULE_CHOICES 的 key 相同 */
+  key: string;
+  group: '无禁手' | '有禁手';
+  name: string;
+  rule: RuleId;
+  opening: OpeningId;
+  /** 一句话说明（建房面板规则下面） */
+  desc: string;
+  enabled: boolean;
+  /** 图解步骤 */
+  steps: RuleStep[];
+  /** 说明页底部显示“黑棋禁手”三张图 */
+  showForbidden: boolean;
+}
+
+export type HostColor = 'random' | 'black' | 'white';
+
+export interface SiteConfig {
+  /** 规则（按显示顺序） */
+  rules: SiteRule[];
+  defaults: {
+    teamSizes: [number, number];
+    /** 默认规则的 key */
+    ruleKey: string;
+    hostColor: HostColor;
+    minutes: number;
+    moveSeconds: number;
+    incrementSeconds: number;
+    undoLimit: number;
+    chatMode: ChatMode;
+    /** 约战房第一局坐满自动开局 */
+    autoStartInvite: boolean;
+    /** 全员准备后倒计时几秒开局（0 = 立即） */
+    startCountdown: number;
+    /** 新用户默认打开禁手点提示 */
+    forbiddenHints: boolean;
+  };
+  options: {
+    minutes: number[];
+    moveSeconds: number[];
+    incrementSeconds: number[];
+    maxTeamSize: number;
+    maxUndo: number;
+    /** 启用的海报样式（名字，见 Invite.tsx THEMES） */
+    posterThemes: string[];
+  };
+  bots: {
+    levels: BotLevel[];
+    defaultLevel: BotLevel;
+    /** 复盘里能不能让 AI 分析 */
+    analysis: boolean;
+  };
+  texts: {
+    /** 首页标题下面一行 */
+    slogan: string;
+    watermark: string;
+    /** 首页公告弹窗：version 变了就对所有人再弹一次；title 为空则不弹公告，只在第一次来时弹欢迎 */
+    announcement: { version: number; title: string; body: string };
+  };
+}
+
+export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  rules: RULE_CHOICES.map((c) => ({
+    key: c.key,
+    group: c.group,
+    name: c.name,
+    rule: c.rule,
+    opening: c.opening,
+    desc: c.desc,
+    enabled: true,
+    steps: RULE_STEPS[c.key] ?? [],
+    showForbidden: c.rule === 'renju',
+  })),
+  defaults: {
+    teamSizes: [1, 1],
+    ruleKey: 'freestyle',
+    hostColor: 'random',
+    minutes: 10,
+    moveSeconds: 60,
+    incrementSeconds: 5,
+    undoLimit: 3,
+    chatMode: 'single',
+    autoStartInvite: true,
+    startCountdown: 3,
+    forbiddenHints: true,
+  },
+  options: {
+    minutes: [3, 5, 10, 15, 20, 30],
+    moveSeconds: [15, 30, 45, 60, 90, 120],
+    incrementSeconds: [0, 2, 3, 5, 10],
+    maxTeamSize: 9,
+    maxUndo: 9,
+    posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
+  },
+  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true },
+  texts: {
+    slogan: '点开链接就能下，多人组队也行',
+    watermark: '赫兹出品 · 必属精品',
+    announcement: {
+      version: 1,
+      title: '欢迎来下五子棋',
+      body: '和朋友联机下五子棋：建个房间把链接发出去，对方点开就能坐下。\n支持禁手和多种开局规则、多人组队、加 AI、观战和复盘。',
+    },
+  },
+};
+
+/** 补齐旧版本存下的配置里缺少的字段（按层合并，数组整体替换）。 */
+export function normalizeSiteConfig(raw: unknown): SiteConfig {
+  const d = DEFAULT_SITE_CONFIG;
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
+  return {
+    rules: Array.isArray(r.rules) && r.rules.length ? r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule) : d.rules,
+    defaults: { ...d.defaults, ...r.defaults },
+    options: { ...d.options, ...r.options },
+    bots: { ...d.bots, ...r.bots },
+    texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
+  };
+}
+
+/** 房间设置（规则 + 开局）对应的站点规则；找不到时退回同组合的第一条 */
+export function siteRuleOf(site: SiteConfig, c: { rule: RuleId; opening: OpeningId }): SiteRule | undefined {
+  return site.rules.find((x) => x.rule === c.rule && x.opening === c.opening);
+}

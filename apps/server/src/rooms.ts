@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { applyConfigPatch, defaultConfig, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { applyConfigPatch, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { currentSite, isRuleComboEnabled, siteDefaultConfig } from './site.ts';
 import type { Store } from './db.ts';
 import { Room } from './room.ts';
 
@@ -15,12 +16,22 @@ export class RoomManager {
     this.sweeper.unref();
   }
 
-  /** patch：建房时选的设置（规则、先手、局时等），非法值忽略 */
-  create(hostId: string, patch: ConfigPatch = {}): Room {
+  /**
+   * patch：建房时选的设置（规则、先手、局时等），非法值忽略；没选的项用后台的默认设置。
+   * 选了后台停用的规则返回 null。
+   */
+  create(hostId: string, patch: ConfigPatch = {}): Room | null {
+    const site = currentSite();
+    const config = applyConfigPatch(siteDefaultConfig(site), patch);
+    if (!isRuleComboEnabled(config, site)) return null;
+    // 约战房坐满自动开局：后台关掉时一律不自动开
+    if (!site.defaults.autoStartInvite) config.autoStart = false;
+    config.teamSizes = [Math.min(config.teamSizes[0], site.options.maxTeamSize), Math.min(config.teamSizes[1], site.options.maxTeamSize)];
+    config.undoLimit = Math.min(config.undoLimit, site.options.maxUndo);
     let id: string;
     do id = String(randomInt(100000, 1000000));
     while (this.rooms.has(id) || this.store.roomExists(id));
-    const row = { id, hostId, config: applyConfigPatch(defaultConfig(), patch), gamesPlayed: 0, createdAt: Date.now() };
+    const row = { id, hostId, config, gamesPlayed: 0, createdAt: Date.now() };
     this.store.insertRoom(row);
     const room = new Room(row, this.store, null);
     this.rooms.set(id, room);

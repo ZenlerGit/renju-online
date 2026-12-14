@@ -25,6 +25,8 @@ import {
   type Stone,
 } from '@renju/core';
 import { Board } from './Board.tsx';
+import { shareGame, shareToast } from '../shareGame.ts';
+import { useSite } from '../site.ts';
 
 interface Props {
   room: RoomView;
@@ -53,6 +55,7 @@ function forbiddenOf(moves: Point[]): Point[] {
  * 复盘（房间里没有对局时）：复盘位上的人操作，所有人实时看到；观众可以“自己看”，在本地副本上操作，不影响别人。
  */
 export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hintsOn }: Props) {
+  const analysisOn = useSite().bots.analysis;
   const live = room.review;
   const [own, setOwn] = useState<ReviewState | null>(null);
   const [history, setHistory] = useState<GameSummary[] | null>(null);
@@ -99,6 +102,13 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
   const an: ReviewAnalysis | undefined = !own && live ? analyses.find((a) => a.node === live.tree.cursor) : undefined;
   const pending = analyses.some((a) => a.status === 'queued' || a.status === 'running');
   const [pvOn, setPvOn] = useState(false);
+  // 分享这盘：微信里整页跳到棋谱页；微信外系统分享 / 复制链接
+  const [note, setNote] = useState('');
+  const share = async (gameId: string, title: string) => {
+    const out = await shareGame(gameId, room.id, title);
+    setNote(shareToast[out]);
+    if (shareToast[out]) window.setTimeout(() => setNote(''), 2500);
+  };
   const side = depth % 2 === 0 ? '黑' : '白';
   const pct = (w: number) => `${Math.round(w * 100)}%`;
   const verdict = (p: { winrate: number; mate?: number }) =>
@@ -155,24 +165,42 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
             {own ? '回到直播' : '自己看'}
           </button>
         ) : null}
-        {isReviewer ? (
-          <button class="btn btn-sm" onClick={() => (history ? setHistory(null) : loadHistory())}>
-            {history ? '收起历史对局' : '历史对局'}
+        <button class="btn btn-sm" onClick={() => (history ? setHistory(null) : loadHistory())}>
+          {history ? '收起历史对局' : '历史对局'}
+        </button>
+        {tree?.gameId ? (
+          <button class="btn btn-sm" onClick={() => share(tree.gameId!, `五子棋 · 第 ${live?.gameNumber ?? room.game?.number ?? ''} 局棋谱`)}>
+            分享这盘
           </button>
         ) : null}
       </div>
+      {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
 
-      {isReviewer && history ? (
+      {history ? (
         <div class="stack" style={{ gap: '4px', maxHeight: '180px', overflowY: 'auto' }}>
-          <button class="chip" style={{ textAlign: 'left' }} onClick={() => (op({ op: 'load', gameId: null }), setHistory(null))}>
-            空棋盘摆谱
-          </button>
+          {isReviewer ? (
+            <button class="chip" style={{ textAlign: 'left' }} onClick={() => (op({ op: 'load', gameId: null }), setHistory(null))}>
+              空棋盘摆谱
+            </button>
+          ) : (
+            <span class="tiny muted">坐上复盘位可以把历史对局摆到棋盘上</span>
+          )}
           {history.length === 0 ? <span class="tiny muted">还没有下完的对局</span> : null}
           {history.map((g) => (
-            <button key={g.id} class="chip" style={{ textAlign: 'left' }} onClick={() => (op({ op: 'load', gameId: g.id }), setHistory(null))}>
-              第 {g.number} 局 · {g.roster[0].map((id) => g.nicknames[id] ?? '?').join('、')} 对 {g.roster[1].map((id) => g.nicknames[id] ?? '?').join('、')} · {g.moves} 手
-              {g.result ? ` · ${g.result.kind === 'draw' ? '和棋' : `${TEAM_NAMES[g.result.winner]}胜`}` : ' · 未结束'}
-            </button>
+            <div key={g.id} class="row" style={{ gap: '6px' }}>
+              <button
+                class="chip grow"
+                style={{ textAlign: 'left' }}
+                disabled={!isReviewer}
+                onClick={() => (op({ op: 'load', gameId: g.id }), setHistory(null))}
+              >
+                第 {g.number} 局 · {g.roster[0].map((id) => g.nicknames[id] ?? '?').join('、')} 对 {g.roster[1].map((id) => g.nicknames[id] ?? '?').join('、')} · {g.moves} 手
+                {g.result ? ` · ${g.result.kind === 'draw' ? '和棋' : `${TEAM_NAMES[g.result.winner]}胜`}` : ' · 未结束'}
+              </button>
+              <button class="btn btn-sm" style={{ flex: 'none' }} aria-label={`分享第 ${g.number} 局`} onClick={() => share(g.id, `五子棋 · 第 ${g.number} 局棋谱`)}>
+                分享这盘
+              </button>
+            </div>
           ))}
         </div>
       ) : null}
@@ -204,7 +232,7 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
               ⏭
             </button>
           </div>
-          {live && !own ? (
+          {live && !own && analysisOn ? (
             <div class="stack" style={{ gap: '6px' }}>
               {isReviewer ? (
                 <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={pending || !!done} onClick={() => op({ op: 'analyze' })}>

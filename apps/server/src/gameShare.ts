@@ -1,0 +1,52 @@
+import type { ServerResponse } from 'node:http';
+import { replay, type GameRecord, type SharedGame, type SharedTeam } from '@renju/core';
+import type { Store } from './db.ts';
+
+/**
+ * 分享一盘棋：GET /api/games/:id，给游客的只读页 /g/:id 用。
+ * 不需要身份、不连房间；返回的数据只含昵称，不含 userId。对局一直保存，不清理。
+ */
+const GAME_PATH = /^\/api\/games\/([\w-]{8,64})$/;
+
+export function toSharedGame(g: GameRecord, roomOpen: boolean): SharedGame | null {
+  let state;
+  try {
+    state = replay(g.config, g.roster, g.actions, g.startedAt);
+  } catch {
+    return null;
+  }
+  const team = (i: 0 | 1): SharedTeam => ({
+    names: g.roster[i].map((id) => g.nicknames[id] ?? '?'),
+    stone: state.colors[i],
+  });
+  return {
+    id: g.id,
+    roomId: g.roomId,
+    number: g.number,
+    rule: g.config.rule,
+    teams: [team(0), team(1)],
+    moves: state.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })),
+    result: g.result ?? state.result,
+    startedAt: g.startedAt,
+    endedAt: g.endedAt,
+    roomOpen,
+  };
+}
+
+/** 处理了返回 true */
+export function handleGameShare(
+  method: string | undefined,
+  url: URL,
+  res: ServerResponse,
+  store: Store,
+  json: (res: ServerResponse, status: number, body: unknown) => void,
+): boolean {
+  if (method !== 'GET') return false;
+  const m = GAME_PATH.exec(url.pathname);
+  if (!m) return false;
+  const rec = store.getGame(m[1]!);
+  const shared = rec ? toSharedGame(rec, store.roomExists(rec.roomId)) : null;
+  if (!shared) json(res, 404, { error: 'not-found' });
+  else json(res, 200, { game: shared });
+  return true;
+}

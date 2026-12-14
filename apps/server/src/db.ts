@@ -56,6 +56,23 @@ export class Store {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS chat_room ON chat(room_id, id);
+      CREATE TABLE IF NOT EXISTS site_config (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        json TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS site_config_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        by TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `);
   }
 
@@ -131,6 +148,12 @@ export class Store {
     return r ? this.toRecord(r) : null;
   }
 
+  /** 按 id 取一局（分享链接用，不限房间、不限最近多少局） */
+  getGame(id: string): GameRecord | null {
+    const r = this.db.prepare('SELECT * FROM games WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return r ? this.toRecord(r) : null;
+  }
+
   listGames(roomId: string, limit = 50): GameRecord[] {
     const rows = this.db.prepare('SELECT * FROM games WHERE room_id = ? ORDER BY number DESC LIMIT ?').all(roomId, limit) as Record<
       string,
@@ -158,6 +181,53 @@ export class Store {
       at: Number(r.at),
       gameId: r.game_id == null ? null : String(r.game_id),
     }));
+  }
+
+  // ---------- 站点配置（管理后台） ----------
+
+  /** 当前站点配置（原始 JSON，未补齐）；从没保存过返回 null */
+  getSiteConfig(): { json: unknown; version: number; updatedAt: number } | null {
+    const r = this.db.prepare('SELECT * FROM site_config WHERE id = 1').get() as Record<string, unknown> | undefined;
+    if (!r) return null;
+    try {
+      return { json: JSON.parse(String(r.json)), version: Number(r.version), updatedAt: Number(r.updated_at) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 保存整份配置并写一条修改记录 */
+  saveSiteConfig(config: unknown, by: string, summary: string): { version: number; logId: number } {
+    const json = JSON.stringify(config);
+    const now = Date.now();
+    const version = (this.getSiteConfig()?.version ?? 0) + 1;
+    this.db
+      .prepare(
+        'INSERT INTO site_config (id, json, version, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, version = excluded.version, updated_at = excluded.updated_at',
+      )
+      .run(json, version, now);
+    const r = this.db.prepare('INSERT INTO site_config_log (at, by, summary, json) VALUES (?, ?, ?, ?)').run(now, by, summary, json);
+    return { version, logId: Number(r.lastInsertRowid) };
+  }
+
+  listSiteLog(limit = 50): { id: number; at: number; by: string; summary: string }[] {
+    const rows = this.db.prepare('SELECT id, at, by, summary FROM site_config_log ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), by: String(r.by), summary: String(r.summary) }));
+  }
+
+  getSiteLog(id: number): { id: number; at: number; by: string; summary: string; json: unknown } | null {
+    const r = this.db.prepare('SELECT * FROM site_config_log WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return { id: Number(r.id), at: Number(r.at), by: String(r.by), summary: String(r.summary), json: JSON.parse(String(r.json)) };
+  }
+
+  getMeta(key: string): string | null {
+    const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined;
+    return r ? String(r.value) : null;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
 
   close(): void {

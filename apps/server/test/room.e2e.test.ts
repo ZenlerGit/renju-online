@@ -55,7 +55,7 @@ async function createRoom(userId: string, config?: Record<string, unknown>): Pro
   const res = await fetch(`${BASE}/api/rooms`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.0.0.${ipSeq++}` },
-    body: JSON.stringify({ userId: uid(userId), config }),
+    body: JSON.stringify({ userId: uid(userId), config: { firstTeam: 0, ...config } }), // 后台默认“随机先后手”，测试固定房主先手
   });
   expect(res.status).toBe(200);
   return ((await res.json()) as { roomId: string }).roomId;

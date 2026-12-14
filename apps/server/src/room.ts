@@ -65,8 +65,10 @@ import {
 } from '@renju/core';
 
 /** 局面分析：每次算多久、给几个候选、同一房间两次之间至少隔多久 */
-/** 全员准备后倒计时多久开局 */
-export const START_COUNTDOWN_MS = 3_000;
+/** 全员准备后倒计时多久开局（后台“准备后倒计时”，0 = 立即） */
+export function startCountdownMs(): number {
+  return currentSite().defaults.startCountdown * 1000;
+}
 const ANALYZE_MS = 10_000;
 const ANALYZE_NBEST = 3;
 const ANALYZE_COOLDOWN_MS = 3_000;
@@ -85,6 +87,7 @@ interface ReviewBoard {
 import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
 import { sharedEngine } from './engine.ts';
+import { currentSite, isRuleComboEnabled } from './site.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
 export interface Conn {
@@ -346,6 +349,7 @@ export class Room {
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat]) return 'seat-taken';
+    if (!currentSite().bots.levels.includes(level)) return 'bot-level-off';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
     this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
@@ -385,8 +389,15 @@ export class Room {
       return undefined;
     }
     if (this.game) return 'in-game';
+    const site = currentSite();
+    const patched = applyConfigPatch(this.config, patch);
+    // 换成后台停用的规则不行；原来就是停用规则的房间，不换规则时照常改别的设置
+    const ruleChanged = patched.rule !== this.config.rule || patched.opening !== this.config.opening;
+    if (ruleChanged && !isRuleComboEnabled(patched, site)) return 'rule-disabled';
+    patched.teamSizes = [Math.min(patched.teamSizes[0], Math.max(site.options.maxTeamSize, this.config.teamSizes[0])), Math.min(patched.teamSizes[1], Math.max(site.options.maxTeamSize, this.config.teamSizes[1]))];
+    if (patched.undoLimit > site.options.maxUndo && patched.undoLimit !== this.config.undoLimit) patched.undoLimit = Math.max(site.options.maxUndo, this.config.undoLimit);
     // 房主在房间里改过设置，就按“全员准备后房主开始”
-    this.config = { ...applyConfigPatch(this.config, patch), autoStart: false };
+    this.config = { ...patched, autoStart: false };
     for (const t of [0, 1] as const) {
       const size = this.config.teamSizes[t];
       const row = this.seats[t];
@@ -436,13 +447,15 @@ export class Room {
   private updateCountdown(): void {
     if (!this.canAutoBegin()) return this.clearCountdown();
     if (this.startTimer) return;
-    this.startAt = Date.now() + START_COUNTDOWN_MS;
+    const ms = startCountdownMs();
+    if (ms <= 0) return this.begin();
+    this.startAt = Date.now() + ms;
     this.startTimer = setTimeout(() => {
       this.startTimer = null;
       this.startAt = null;
       if (this.canAutoBegin()) this.begin();
       this.broadcast();
-    }, START_COUNTDOWN_MS);
+    }, ms);
   }
 
   /**
@@ -532,6 +545,7 @@ export class Room {
       }
       case 'analyze':
         if (rv?.by !== userId) return 'not-reviewer';
+        if (!currentSite().bots.analysis) return 'analysis-off';
         return this.analyzeReview(rv);
       default: {
         if (rv?.by !== userId) return 'not-reviewer';

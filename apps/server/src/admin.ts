@@ -1,0 +1,199 @@
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { normalizeSiteConfig } from '@renju/core';
+import type { Store } from './db.ts';
+import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
+
+/**
+ * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
+ *
+ * 环境变量：
+ * - ADMIN_PASSWORD_HASH：`scrypt$<saltHex>$<hashHex>`（用 scripts/hash-password.ts 生成）；没有它后台登录一律拒绝。
+ * - ADMIN_SECRET：签登录凭证用的密钥；没有就随机生成一个存进数据库（重启后仍有效）。
+ */
+
+const COOKIE = 'renju_admin';
+const TOKEN_TTL_MS = 7 * 24 * 3600_000;
+const MAX_FAILS = 5;
+const LOCK_MS = 10 * 60_000;
+
+export type Json = (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
+
+/** 校验密码：hash 形如 scrypt$<saltHex>$<hashHex> */
+export function verifyPassword(password: string, hash: string | undefined): boolean {
+  if (!hash) return false;
+  const m = /^scrypt\$([0-9a-f]+)\$([0-9a-f]+)$/i.exec(hash.trim());
+  if (!m) return false;
+  const salt = Buffer.from(m[1]!, 'hex');
+  const want = Buffer.from(m[2]!, 'hex');
+  if (!want.length) return false;
+  const got = scryptSync(password.normalize('NFC'), salt, want.length);
+  return timingSafeEqual(got, want);
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password.normalize('NFC'), salt, 32);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+function parseCookies(req: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export class Admin {
+  private readonly store: Store;
+  private readonly secret: Buffer;
+  private readonly fails = new Map<string, { count: number; lockedUntil: number }>();
+
+  constructor(store: Store) {
+    this.store = store;
+    let s = process.env.ADMIN_SECRET;
+    if (!s) {
+      s = store.getMeta('admin_secret') ?? undefined;
+      if (!s) {
+        s = randomBytes(32).toString('hex');
+        store.setMeta('admin_secret', s);
+      }
+    }
+    this.secret = Buffer.from(s, 'utf8');
+  }
+
+  private sign(payload: string): string {
+    return createHmac('sha256', this.secret).update(payload).digest('base64url');
+  }
+
+  /** 凭证：`<过期时间>.<签名>` */
+  private makeToken(): string {
+    const exp = String(Date.now() + TOKEN_TTL_MS);
+    return `${exp}.${this.sign(`admin:${exp}`)}`;
+  }
+
+  private checkToken(token: string | undefined): boolean {
+    if (!token) return false;
+    const [exp, sig] = token.split('.');
+    if (!exp || !sig || !/^\d+$/.test(exp) || Number(exp) < Date.now()) return false;
+    const want = Buffer.from(this.sign(`admin:${exp}`));
+    const got = Buffer.from(sig);
+    return got.length === want.length && timingSafeEqual(got, want);
+  }
+
+  isAuthed(req: IncomingMessage): boolean {
+    return this.checkToken(parseCookies(req)[COOKIE]);
+  }
+
+  private cookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
+    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    return `${COOKIE}=${encodeURIComponent(value)}; Path=/api/admin; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+  }
+
+  /**
+   * 处理 /api/admin/* 和 GET /api/site。不是这些路径返回 false。
+   * readBody 由调用方提供（限制大小、解析 JSON）。
+   */
+  async handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    ip: string,
+    json: Json,
+    readBody: (limit: number) => Promise<unknown>,
+  ): Promise<boolean> {
+    const p = url.pathname;
+    const m = req.method;
+    if (m === 'GET' && p === '/api/site') {
+      json(res, 200, currentSite());
+      return true;
+    }
+    if (!p.startsWith('/api/admin/')) return false;
+
+    if (m === 'POST' && p === '/api/admin/login') {
+      const now = Date.now();
+      const f = this.fails.get(ip);
+      if (f && f.lockedUntil > now) {
+        json(res, 429, { error: `密码错误次数太多，请 ${Math.ceil((f.lockedUntil - now) / 60_000)} 分钟后再试` });
+        return true;
+      }
+      const hash = process.env.ADMIN_PASSWORD_HASH;
+      if (!hash) {
+        json(res, 403, { error: '后台没有设置密码，暂时不能登录' });
+        return true;
+      }
+      const body = (await readBody(4096)) as { password?: unknown };
+      const pw = typeof body.password === 'string' ? body.password : '';
+      if (pw && pw.length <= 200 && verifyPassword(pw, hash)) {
+        this.fails.delete(ip);
+        json(res, 200, { ok: true }, { 'set-cookie': this.cookie(req, this.makeToken(), TOKEN_TTL_MS / 1000) });
+        return true;
+      }
+      const count = (f?.count ?? 0) + 1; // 锁定结束时 count 已经清零
+      const locked = count >= MAX_FAILS;
+      this.fails.set(ip, { count: locked ? 0 : count, lockedUntil: locked ? now + LOCK_MS : 0 });
+      if (this.fails.size > 10_000) for (const [k, v] of this.fails) if (v.lockedUntil < now && v.count === 0) this.fails.delete(k);
+      json(res, locked ? 429 : 401, { error: locked ? '密码错误次数太多，请 10 分钟后再试' : `密码不对（还能再试 ${MAX_FAILS - count} 次）` });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/admin/logout') {
+      json(res, 200, { ok: true }, { 'set-cookie': this.cookie(req, '', 0) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/admin/me') {
+      json(res, 200, { authed: this.isAuthed(req), configured: !!process.env.ADMIN_PASSWORD_HASH });
+      return true;
+    }
+
+    // 以下都要登录
+    if (!this.isAuthed(req)) {
+      json(res, 401, { error: '请先登录' });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/admin/site') {
+      json(res, 200, { config: currentSite(), version: currentSiteVersion() });
+      return true;
+    }
+    if (m === 'PUT' && p === '/api/admin/site') {
+      const body = await readBody(512 * 1024);
+      const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
+      this.save(res, json, raw, ip);
+      return true;
+    }
+    if (m === 'GET' && p === '/api/admin/log') {
+      json(res, 200, { log: this.store.listSiteLog(50) });
+      return true;
+    }
+    const logItem = /^\/api\/admin\/log\/(\d+)$/.exec(p);
+    if (m === 'GET' && logItem) {
+      const row = this.store.getSiteLog(Number(logItem[1]));
+      if (!row) json(res, 404, { error: '找不到这条记录' });
+      else json(res, 200, { ...row, config: normalizeSiteConfig(row.json), json: undefined });
+      return true;
+    }
+    const revert = /^\/api\/admin\/revert\/(\d+)$/.exec(p);
+    if (m === 'POST' && revert) {
+      const row = this.store.getSiteLog(Number(revert[1]));
+      if (!row) {
+        json(res, 404, { error: '找不到这条记录' });
+        return true;
+      }
+      this.save(res, json, normalizeSiteConfig(row.json), ip, `退回到 #${row.id}`);
+      return true;
+    }
+    json(res, 404, { error: 'not found' });
+    return true;
+  }
+
+  private save(res: ServerResponse, json: Json, raw: unknown, ip: string, prefix?: string): void {
+    const check = validateSiteConfig(raw);
+    if (!check.ok) return json(res, 400, { error: check.error });
+    const before = currentSite();
+    const summary = summarizeChange(before, check.config);
+    const { version, logId } = this.store.saveSiteConfig(check.config, `后台 ${ip}`, prefix ? `${prefix}：${summary}` : summary);
+    setCurrentSite(check.config, version);
+    json(res, 200, { ok: true, version, logId, config: check.config });
+  }
+}

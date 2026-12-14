@@ -81,6 +81,12 @@ export type ErrorCode =
   | 'analysis-busy'
   /** 局面分析：这一局面已经分出胜负 */
   | 'position-over'
+  /** 管理后台停用了这个规则（建房、改设置时） */
+  | 'rule-disabled'
+  /** 管理后台关闭了局面分析 */
+  | 'analysis-off'
+  /** 管理后台没有开放这个难度的机器人 */
+  | 'bot-level-off'
   | OpeningErrorCode;
 
 export type ServerMessage =

@@ -1,0 +1,1179 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import {
+  BOT_LEVELS,
+  BOT_LEVEL_NAMES,
+  DEFAULT_SITE_CONFIG,
+  MAX_TEAM_SIZE,
+  MAX_UNDO_LIMIT,
+  OPENINGS,
+  normalizeSiteConfig,
+  type BotLevel,
+  type ChatMode,
+  type OpeningId,
+  type RuleStep,
+  type SiteConfig,
+  type SiteRule,
+  type StepBoard,
+} from '@renju/core';
+import { RuleHelpView } from '../components/RuleHelp.tsx';
+import { invalidateSite } from '../site.ts';
+import '../admin.css';
+
+/**
+ * 管理后台（/manage）：只有站长自己用，首页不放入口。
+ * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/admin/site）。
+ */
+
+type Section = 'rules' | 'defaults' | 'options' | 'texts' | 'log';
+
+const SECTIONS: { id: Section; name: string; desc: string }[] = [
+  { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
+  { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
+  { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
+  { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
+  { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
+];
+
+const CHAT_MODES: [ChatMode, string][] = [
+  ['single', '一个公共频道'],
+  ['split', '玩家观众分开'],
+  ['team', '队内私聊'],
+];
+
+const ALL_POSTER_THEMES = DEFAULT_SITE_CONFIG.options.posterThemes;
+
+async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
+  try {
+    const res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let data = {} as T & { error?: string };
+    try {
+      data = text ? JSON.parse(text) : data;
+    } catch {
+      /* 非 JSON */
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: '网络出错了，稍后再试' } as T & { error?: string } };
+  }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function fmtTime(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// ---------- 页面 ----------
+
+export function AdminPage() {
+  const [auth, setAuth] = useState<'loading' | 'out' | 'in'>('loading');
+  const [configured, setConfigured] = useState(true);
+
+  useEffect(() => {
+    document.title = '管理后台 · 五子棋联机';
+    let meta = document.querySelector('meta[name="robots"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'robots');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', 'noindex, nofollow');
+    void call<{ authed: boolean; configured: boolean }>('GET', '/api/admin/me').then((r) => {
+      setConfigured(r.data.configured !== false);
+      setAuth(r.ok && r.data.authed ? 'in' : 'out');
+    });
+  }, []);
+
+  if (auth === 'loading') return <div class="adm-center adm-muted">加载中…</div>;
+  if (auth === 'out') return <Login configured={configured} onIn={() => setAuth('in')} />;
+  return <Console onOut={() => setAuth('out')} />;
+}
+
+function Login({ configured, onIn }: { configured: boolean; onIn: () => void }) {
+  const [pw, setPw] = useState('');
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (!pw || busy) return;
+    setBusy(true);
+    setErr('');
+    const r = await call('POST', '/api/admin/login', { password: pw });
+    setBusy(false);
+    if (r.ok) onIn();
+    else setErr(r.data.error ?? '登录失败');
+  };
+  return (
+    <div class="adm-login">
+      <form class="adm-login-card" onSubmit={submit}>
+        <div class="adm-login-logo" aria-hidden="true">
+          <span class="adm-dot b" />
+          <span class="adm-dot w" />
+        </div>
+        <h1>管理后台</h1>
+        <p class="adm-muted">五子棋联机</p>
+        {!configured ? <p class="adm-warn">服务器还没有设置后台密码（ADMIN_PASSWORD_HASH），暂时不能登录。</p> : null}
+        <label class="adm-label" for="adm-pw">
+          密码
+        </label>
+        <div class="adm-pw">
+          <input
+            id="adm-pw"
+            type={show ? 'text' : 'password'}
+            autoComplete="current-password"
+            value={pw}
+            onInput={(e) => setPw((e.target as HTMLInputElement).value)}
+            autoFocus
+          />
+          <button type="button" class="adm-pw-eye" onClick={() => setShow(!show)} aria-label={show ? '隐藏密码' : '显示密码'}>
+            {show ? '隐藏' : '显示'}
+          </button>
+        </div>
+        {err ? (
+          <p class="adm-err" role="alert">
+            {err}
+          </p>
+        ) : null}
+        <button class="adm-btn adm-btn-primary adm-btn-block" disabled={!pw || busy}>
+          {busy ? '正在进入…' : '进入后台'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Console({ onOut }: { onOut: () => void }) {
+  const [saved, setSaved] = useState<SiteConfig | null>(null);
+  const [draft, setDraft] = useState<SiteConfig | null>(null);
+  const [section, setSection] = useState<Section>('rules');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [logTick, setLogTick] = useState(0);
+
+  const load = async () => {
+    const r = await call<{ config: SiteConfig }>('GET', '/api/admin/site');
+    if (r.status === 401) return onOut();
+    if (!r.ok) return setToast({ kind: 'err', text: r.data.error ?? '读取配置失败' });
+    const c = normalizeSiteConfig(r.data.config);
+    setSaved(c);
+    setDraft(structuredClone(c));
+  };
+  useEffect(() => void load(), []);
+
+  const dirty = !!draft && !!saved && !same(draft, saved);
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    addEventListener('beforeunload', h);
+    return () => removeEventListener('beforeunload', h);
+  }, [dirty]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.kind === 'ok' ? 2500 : 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const save = async (next: SiteConfig = draft!) => {
+    if (busy) return;
+    setBusy(true);
+    const r = await call<{ config: SiteConfig }>('PUT', '/api/admin/site', next);
+    setBusy(false);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return setToast({ kind: 'err', text: r.data.error ?? '保存失败' });
+    const c = normalizeSiteConfig(r.data.config);
+    setSaved(c);
+    setDraft(structuredClone(c));
+    invalidateSite();
+    setLogTick((t) => t + 1);
+    setToast({ kind: 'ok', text: '已保存，立即生效' });
+  };
+
+  const logout = async () => {
+    if (dirty && !confirm('有未保存的修改，确定退出？')) return;
+    await call('POST', '/api/admin/logout');
+    onOut();
+  };
+
+  const go = (s: Section) => {
+    setSection(s);
+    setEditing(null);
+  };
+
+  if (!draft || !saved) {
+    return (
+      <div class="adm-center adm-muted">
+        {toast ? toast.text : '加载中…'}
+        {toast ? (
+          <button class="adm-btn" onClick={() => void load()}>
+            重试
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  const set = (f: (c: SiteConfig) => void) => {
+    const c = structuredClone(draft);
+    f(c);
+    setDraft(c);
+  };
+  const meta = SECTIONS.find((s) => s.id === section)!;
+  const editingRule = editing ? draft.rules.find((r) => r.key === editing) : undefined;
+
+  return (
+    <div class="adm">
+      <nav class="adm-nav" aria-label="后台菜单">
+        <div class="adm-brand">
+          <span class="adm-dot b" aria-hidden="true" />
+          <span>五子棋 · 后台</span>
+        </div>
+        {SECTIONS.map((s) => (
+          <button key={s.id} class={`adm-nav-item${section === s.id ? ' on' : ''}`} onClick={() => go(s.id)} aria-current={section === s.id ? 'page' : undefined}>
+            {s.name}
+          </button>
+        ))}
+        <div class="adm-nav-foot">
+          <a class="adm-nav-link" href="/" target="_blank" rel="noopener">
+            打开首页 ↗
+          </a>
+          <button class="adm-nav-link" onClick={() => void logout()}>
+            退出登录
+          </button>
+        </div>
+      </nav>
+      <main class="adm-main">
+        <header class="adm-top">
+          <div class="adm-top-text">
+            <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
+            <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
+          </div>
+          {section !== 'log' ? (
+            <div class="adm-top-actions">
+              {dirty ? (
+                <span class="adm-dirty" role="status">
+                  <i aria-hidden="true" />
+                  有未保存的修改
+                </span>
+              ) : null}
+              {dirty ? (
+                <button class="adm-btn" onClick={() => setDraft(structuredClone(saved))} disabled={busy}>
+                  撤销修改
+                </button>
+              ) : null}
+              <button class="adm-btn adm-btn-primary" onClick={() => void save()} disabled={!dirty || busy}>
+                {busy ? '保存中…' : '保存'}
+              </button>
+            </div>
+          ) : null}
+        </header>
+        {toast ? (
+          <div class={`adm-toast ${toast.kind}`} role={toast.kind === 'err' ? 'alert' : 'status'}>
+            {toast.text}
+          </div>
+        ) : null}
+        <div class="adm-body">
+          {section === 'rules' && !editingRule ? <RulesTable c={draft} set={set} onEdit={setEditing} /> : null}
+          {section === 'rules' && editingRule ? (
+            <RuleEditor
+              rule={editingRule}
+              isDefault={draft.defaults.ruleKey === editingRule.key}
+              onChange={(r) => set((c) => (c.rules = c.rules.map((x) => (x.key === r.key ? r : x))))}
+              onBack={() => setEditing(null)}
+            />
+          ) : null}
+          {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
+          {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
+          {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
+          {section === 'log' ? (
+            <LogList
+              tick={logTick}
+              dirty={dirty}
+              onReverted={(c) => {
+                setSaved(c);
+                setDraft(structuredClone(c));
+                invalidateSite();
+                setLogTick((t) => t + 1);
+                setToast({ kind: 'ok', text: '已退回，立即生效' });
+              }}
+              onError={(t) => setToast({ kind: 'err', text: t })}
+              onOut={onOut}
+            />
+          ) : null}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ---------- 小部件 ----------
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} class={`adm-switch${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
+      <i />
+    </button>
+  );
+}
+
+/** 一个表单项。默认是 <label>（点文字聚焦输入框）；里面是一组按钮时用 group */
+function Field({ label, hint, children, wide, group }: { label: string; hint?: string; children: ComponentChildren; wide?: boolean; group?: boolean }) {
+  const cls = `adm-field${wide ? ' wide' : ''}`;
+  const inner = (
+    <>
+      <span class="adm-label">{label}</span>
+      {children}
+      {hint ? <span class="adm-hint">{hint}</span> : null}
+    </>
+  );
+  return group ? (
+    <div class={cls} role="group" aria-label={label}>
+      {inner}
+    </div>
+  ) : (
+    <label class={cls}>{inner}</label>
+  );
+}
+
+function Select<T extends string | number>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <select
+      class="adm-input"
+      title={label}
+      value={String(value)}
+      onChange={(e) => {
+        const raw = (e.target as HTMLSelectElement).value;
+        const hit = options.find(([v]) => String(v) === raw);
+        if (hit) onChange(hit[0]);
+      }}
+    >
+      {options.map(([v, name]) => (
+        <option key={String(v)} value={String(v)}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const range = (lo: number, hi: number) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
+
+// ---------- 规则列表 ----------
+
+function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onEdit: (key: string) => void }) {
+  const move = (i: number, d: -1 | 1) =>
+    set((c) => {
+      const j = i + d;
+      if (j < 0 || j >= c.rules.length) return;
+      [c.rules[i], c.rules[j]] = [c.rules[j]!, c.rules[i]!];
+    });
+  const add = () => {
+    let key: string;
+    do key = `custom-${Math.random().toString(36).slice(2, 7)}`;
+    while (c.rules.some((r) => r.key === key));
+    set((c) =>
+      c.rules.push({ key, group: '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', desc: '', enabled: false, steps: [], showForbidden: false }),
+    );
+    onEdit(key);
+  };
+  const del = (r: SiteRule) => {
+    if (c.defaults.ruleKey === r.key) return alert('这是默认规则，先在“默认设置”里换一个默认规则再删。');
+    if (!confirm(`删除规则“${r.name}”？保存后生效，可以在修改记录里退回。`)) return;
+    set((c) => (c.rules = c.rules.filter((x) => x.key !== r.key)));
+  };
+  return (
+    <div class="adm-card">
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th class="adm-col-order">顺序</th>
+              <th>名称</th>
+              <th>开局流程</th>
+              <th class="adm-col-desc">一句话说明</th>
+              <th>图解</th>
+              <th>启用</th>
+              <th class="adm-col-ops">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.rules.map((r, i) => (
+              <tr key={r.key} class={r.enabled ? '' : 'off'}>
+                <td class="adm-col-order">
+                  <div class="adm-updown">
+                    <button class="adm-icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${r.name} 上移`}>
+                      ↑
+                    </button>
+                    <button class="adm-icon" onClick={() => move(i, 1)} disabled={i === c.rules.length - 1} aria-label={`${r.name} 下移`}>
+                      ↓
+                    </button>
+                  </div>
+                </td>
+                <td>
+                  <div class="adm-rname">
+                    <span class={`adm-tag${r.group === '有禁手' ? ' renju' : ''}`}>{r.group}</span>
+                    <b>{r.name}</b>
+                    {c.defaults.ruleKey === r.key ? <span class="adm-tag def">默认</span> : null}
+                  </div>
+                </td>
+                <td>{OPENINGS.find((o) => o.id === r.opening)?.name ?? r.opening}</td>
+                <td class="adm-col-desc adm-muted">{r.desc || '—'}</td>
+                <td class="adm-num">{r.steps.length} 步</td>
+                <td>
+                  <Toggle on={r.enabled} label={`启用 ${r.name}`} onChange={(v) => set((c) => (c.rules[i]!.enabled = v))} />
+                </td>
+                <td class="adm-col-ops">
+                  <button class="adm-btn adm-btn-sm" onClick={() => onEdit(r.key)}>
+                    编辑
+                  </button>
+                  <button class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => del(r)}>
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="adm-card-foot">
+        <button class="adm-btn" onClick={add}>
+          ＋ 新增规则
+        </button>
+        <span class="adm-hint">开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 编辑规则 ----------
+
+function RuleEditor({ rule, isDefault, onChange, onBack }: { rule: SiteRule; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
+  const [sel, setSel] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const steps = rule.steps;
+  const cur = steps[Math.min(sel, steps.length - 1)];
+  const idx = cur ? Math.min(sel, steps.length - 1) : -1;
+  const up = (f: (r: SiteRule) => void) => {
+    const r = structuredClone(rule);
+    f(r);
+    onChange(r);
+  };
+  const setStep = (f: (s: RuleStep) => void) => up((r) => f(r.steps[idx]!));
+  const moveStep = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= steps.length) return;
+    up((r) => ([r.steps[i], r.steps[j]] = [r.steps[j]!, r.steps[i]!]));
+    setSel(j);
+  };
+  const addStep = () => {
+    up((r) => r.steps.splice(idx + 1, 0, { title: '新步骤', text: '', board: structuredClone(cur?.board ?? {}) }));
+    setSel(idx + 1);
+  };
+  const delStep = (i: number) => {
+    if (!confirm(`删除第 ${i + 1} 步“${steps[i]!.title}”？`)) return;
+    up((r) => r.steps.splice(i, 1));
+    setSel(Math.max(0, i - 1));
+  };
+  const descLen = [...rule.desc].length;
+
+  return (
+    <div class="adm-rule-edit">
+      <div class="adm-row-between">
+        <button class="adm-btn" onClick={onBack}>
+          ← 返回规则列表
+        </button>
+        <button class={`adm-btn${preview ? ' adm-btn-on' : ''}`} onClick={() => setPreview(!preview)} aria-pressed={preview}>
+          {preview ? '关闭预览' : '预览说明页'}
+        </button>
+      </div>
+
+      <div class={`adm-rule-grid${preview ? ' with-preview' : ''}`}>
+        <div class="adm-stack">
+          <section class="adm-card adm-pad">
+            <h2 class="adm-h2">基本信息</h2>
+            <div class="adm-form">
+              <Field label="名称">
+                <input class="adm-input" value={rule.name} maxLength={20} onInput={(e) => up((r) => (r.name = (e.target as HTMLInputElement).value))} />
+              </Field>
+              <Field label="分组">
+                <Select
+                  label="分组"
+                  value={rule.group}
+                  options={[
+                    ['无禁手', '无禁手'],
+                    ['有禁手', '有禁手'],
+                  ]}
+                  onChange={(v) => up((r) => (r.group = v))}
+                />
+              </Field>
+              <Field label="底层规则" hint="决定胜负判定和黑棋禁手">
+                <Select
+                  label="底层规则"
+                  value={rule.rule}
+                  options={[
+                    ['freestyle', '无禁手（freestyle）'],
+                    ['renju', '有禁手（renju）'],
+                  ]}
+                  onChange={(v) => up((r) => (r.rule = v))}
+                />
+              </Field>
+              <Field label="开局流程">
+                <Select<OpeningId> label="开局流程" value={rule.opening} options={OPENINGS.map((o) => [o.id, o.name])} onChange={(v) => up((r) => (r.opening = v))} />
+              </Field>
+              <Field label="一句话说明" hint={`${descLen} / 60 字，显示在建房面板规则下面`} wide>
+                <input class="adm-input" value={rule.desc} maxLength={60} onInput={(e) => up((r) => (r.desc = (e.target as HTMLInputElement).value))} />
+              </Field>
+              <Field label="说明页底部显示“黑棋禁手”图" wide>
+                <Toggle on={rule.showForbidden} label="显示黑棋禁手图" onChange={(v) => up((r) => (r.showForbidden = v))} />
+              </Field>
+              <div class="adm-hint wide">
+                key：<code>{rule.key}</code>
+                {isDefault ? ' · 这是默认规则' : ''}
+                {rule.enabled ? '' : ' · 未启用（建房面板里不显示）'}
+              </div>
+            </div>
+          </section>
+
+          <section class="adm-card adm-pad">
+            <div class="adm-row-between">
+              <h2 class="adm-h2">图解步骤</h2>
+              <button class="adm-btn adm-btn-sm" onClick={addStep}>
+                ＋ 加一步
+              </button>
+            </div>
+            {steps.length === 0 ? <p class="adm-muted">还没有图解步骤。</p> : null}
+            <div class="adm-steps-wrap">
+              <ol class="adm-steps">
+                {steps.map((s, i) => (
+                  <li key={i} class={i === idx ? 'on' : ''}>
+                    <button class="adm-step-pick" onClick={() => setSel(i)} aria-current={i === idx ? 'true' : undefined}>
+                      <span class="adm-step-n">{i + 1}</span>
+                      <span class="adm-step-t">{s.title || '（无标题）'}</span>
+                      {s.swap ? <span class="adm-tag swap">⇄</span> : null}
+                    </button>
+                    <span class="adm-step-ops">
+                      <button class="adm-icon" onClick={() => moveStep(i, -1)} disabled={i === 0} aria-label={`第 ${i + 1} 步上移`}>
+                        ↑
+                      </button>
+                      <button class="adm-icon" onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} aria-label={`第 ${i + 1} 步下移`}>
+                        ↓
+                      </button>
+                      <button class="adm-icon danger" onClick={() => delStep(i)} aria-label={`删除第 ${i + 1} 步`}>
+                        ×
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {cur ? (
+                <div class="adm-step-edit">
+                  <Field label={`第 ${idx + 1} 步 · 标题`}>
+                    <input class="adm-input" value={cur.title} maxLength={40} onInput={(e) => setStep((s) => (s.title = (e.target as HTMLInputElement).value))} />
+                  </Field>
+                  <Field label="说明" hint="用 **两个星号** 包起来的字会加粗">
+                    <textarea class="adm-input adm-textarea" rows={3} maxLength={500} value={cur.text} onInput={(e) => setStep((s) => (s.text = (e.target as HTMLTextAreaElement).value))} />
+                  </Field>
+                  <label class="adm-inline">
+                    <Toggle on={!!cur.swap} label="这时对方可以交换颜色" onChange={(v) => setStep((s) => (v ? (s.swap = true) : delete s.swap))} />
+                    <span>显示“⇄ 这时对方可以交换颜色”</span>
+                  </label>
+                  <BoardEditor
+                    board={cur.board ?? {}}
+                    prev={idx > 0 ? steps[idx - 1]!.board : undefined}
+                    onChange={(b) => setStep((s) => (s.board = b))}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </div>
+
+        {preview ? (
+          <aside class="adm-card adm-pad adm-preview" aria-label="说明页预览">
+            <div class="adm-hint">说明页预览（未保存的修改也会显示）</div>
+            <div class="adm-preview-body">
+              <RuleHelpView rule={rule} />
+            </div>
+          </aside>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ---------- 小棋盘编辑器 ----------
+
+type Tool = 'b' | 'w' | 'ghost' | 'zone' | 'cross' | 'erase';
+const TOOLS: [Tool, string][] = [
+  ['b', '黑子'],
+  ['w', '白子'],
+  ['ghost', '打点'],
+  ['zone', '范围框'],
+  ['cross', '禁手叉'],
+  ['erase', '橡皮'],
+];
+
+/** 去掉空数组，免得存一堆 [] */
+function tidy(b: StepBoard): StepBoard {
+  const out: StepBoard = {};
+  if (b.n && b.n !== 9) out.n = b.n;
+  if (b.stones?.length) out.stones = b.stones;
+  if (b.ghosts?.length) out.ghosts = b.ghosts;
+  if (b.zones?.length) out.zones = [...b.zones].sort((x, y) => x - y);
+  if (b.crosses?.length) out.crosses = b.crosses;
+  return out;
+}
+
+/** 棋子按放的顺序重新编号（只改原来是数字或空的编号，字母保留） */
+function renumber(stones: NonNullable<StepBoard['stones']>): NonNullable<StepBoard['stones']> {
+  let n = 0;
+  return stones.map(([x, y, c, label]) => {
+    n += 1;
+    return label === undefined || /^\d+$/.test(label) ? [x, y, c, String(n)] : [x, y, c, label];
+  });
+}
+
+function nextLetter(ghosts: NonNullable<StepBoard['ghosts']>): string {
+  for (const ch of 'abcdefghijklmnopqrstuvwxyz') if (!ghosts.some((g) => g[2] === ch)) return ch;
+  return '';
+}
+
+function BoardEditor({ board, prev, onChange }: { board: StepBoard; prev?: StepBoard; onChange: (b: StepBoard) => void }) {
+  const [tool, setTool] = useState<Tool>('b');
+  const [letter, setLetter] = useState('');
+  const [radius, setRadius] = useState(1);
+  const [autoNum, setAutoNum] = useState(true);
+  const n = board.n === 7 ? 7 : 9;
+  const half = (n - 1) / 2;
+  const size = 300;
+  const pad = 20;
+  const cell = (size - 2 * pad) / (n - 1);
+  const px = (v: number) => size / 2 + v * cell;
+  const stones = board.stones ?? [];
+  const ghosts = board.ghosts ?? [];
+  const crosses = board.crosses ?? [];
+  const zones = board.zones ?? [];
+  const at = <T extends [number, number, ...unknown[]]>(list: T[], x: number, y: number) => list.findIndex((p) => p[0] === x && p[1] === y);
+  const suggested = letter || nextLetter(ghosts);
+
+  const click = (x: number, y: number) => {
+    const b: StepBoard = structuredClone(board);
+    const s = (b.stones ??= []);
+    const g = (b.ghosts ??= []);
+    const cr = (b.crosses ??= []);
+    const rm = () => {
+      const i = at(s, x, y);
+      if (i >= 0) s.splice(i, 1);
+      const j = at(g, x, y);
+      if (j >= 0) g.splice(j, 1);
+      const k = at(cr, x, y);
+      if (k >= 0) cr.splice(k, 1);
+      return i >= 0 || j >= 0 || k >= 0;
+    };
+    if (tool === 'b' || tool === 'w') {
+      const i = at(s, x, y);
+      if (i >= 0 && s[i]![2] === tool) s.splice(i, 1);
+      else {
+        rm();
+        s.push([x, y, tool]);
+      }
+      b.stones = autoNum ? renumber(s) : s.map(([x, y, c, l]) => (l === undefined ? [x, y, c] : [x, y, c, l]));
+    } else if (tool === 'ghost') {
+      if (at(g, x, y) >= 0) g.splice(at(g, x, y), 1);
+      else {
+        rm();
+        g.push(suggested ? [x, y, suggested] : [x, y]);
+        if (letter) setLetter('');
+      }
+      if (autoNum) b.stones = renumber(b.stones!);
+    } else if (tool === 'cross') {
+      if (at(cr, x, y) >= 0) cr.splice(at(cr, x, y), 1);
+      else cr.push([x, y]);
+    } else if (tool === 'erase') {
+      rm();
+      if (autoNum) b.stones = renumber(b.stones!);
+    } else return;
+    onChange(tidy(b));
+  };
+
+  const toggleZone = (r: number) => {
+    const z = zones.includes(r) ? zones.filter((v) => v !== r) : [...zones, r];
+    onChange(tidy({ ...board, zones: z }));
+  };
+
+  const pts = range(-half, half);
+  return (
+    <div class="adm-board-edit">
+      <div class="adm-tools" role="toolbar" aria-label="棋盘工具">
+        {TOOLS.map(([t, name]) => (
+          <button key={t} class={`adm-tool${tool === t ? ' on' : ''}`} onClick={() => setTool(t)} aria-pressed={tool === t}>
+            <ToolIcon t={t} />
+            {name}
+          </button>
+        ))}
+      </div>
+      <div class="adm-tool-opts">
+        {tool === 'b' || tool === 'w' ? (
+          <label class="adm-inline">
+            <input type="checkbox" checked={autoNum} onChange={(e) => setAutoNum((e.target as HTMLInputElement).checked)} />
+            按放的顺序自动编号
+          </label>
+        ) : null}
+        {tool === 'ghost' ? (
+          <label class="adm-inline">
+            点上写的字母
+            <input class="adm-input adm-input-xs" value={letter} placeholder={nextLetter(ghosts) || '无'} maxLength={3} onInput={(e) => setLetter((e.target as HTMLInputElement).value.trim())} />
+          </label>
+        ) : null}
+        {tool === 'zone' ? (
+          <span class="adm-inline">
+            以天元为中心的范围框（点一下加上 / 去掉）：
+            {[1, 2, 3, 4].map((r) => (
+              <button key={r} class={`adm-chip${zones.includes(r) ? ' on' : ''}`} onClick={() => toggleZone(r)} onMouseEnter={() => setRadius(r)} aria-pressed={zones.includes(r)}>
+                {2 * r + 1}×{2 * r + 1}
+              </button>
+            ))}
+          </span>
+        ) : null}
+        {tool === 'cross' ? <span class="adm-hint">点一下加红叉，再点一下去掉</span> : null}
+        {tool === 'erase' ? <span class="adm-hint">点棋子、打点或红叉把它擦掉</span> : null}
+      </div>
+      <div class="adm-board-row">
+        <svg class="adm-board" viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label="图解小棋盘，点交叉点编辑">
+          <rect x="0" y="0" width={size} height={size} rx="10" fill="#E6C08A" />
+          {pts.map((v) => (
+            <g key={v}>
+              <line x1={px(-half)} y1={px(v)} x2={px(half)} y2={px(v)} stroke="#7A5428" stroke-width="1" />
+              <line x1={px(v)} y1={px(-half)} x2={px(v)} y2={px(half)} stroke="#7A5428" stroke-width="1" />
+            </g>
+          ))}
+          <circle cx={px(0)} cy={px(0)} r="3" fill="#7A5428" />
+          {zones.map((r) => (
+            <rect key={r} x={px(-r) - cell * 0.45} y={px(-r) - cell * 0.45} width={2 * r * cell + cell * 0.9} height={2 * r * cell + cell * 0.9} fill="none" stroke="#2F5D4A" stroke-width="2.5" rx="4" />
+          ))}
+          {tool === 'zone' && !zones.includes(radius) ? (
+            <rect x={px(-radius) - cell * 0.45} y={px(-radius) - cell * 0.45} width={2 * radius * cell + cell * 0.9} height={2 * radius * cell + cell * 0.9} fill="none" stroke="#2F5D4A" stroke-width="1.5" stroke-dasharray="4 4" rx="4" opacity="0.6" />
+          ) : null}
+          {ghosts.map(([x, y, l]) => (
+            <g key={`g${x},${y}`}>
+              <circle cx={px(x)} cy={px(y)} r={cell * 0.4} fill="rgba(255,255,255,0.35)" stroke="#1C1B19" stroke-width="1.5" stroke-dasharray="3 3" />
+              {l ? (
+                <text x={px(x)} y={px(y)} text-anchor="middle" dominant-baseline="central" font-size={cell * 0.45} font-weight="700" fill="#1C1B19">
+                  {l}
+                </text>
+              ) : null}
+            </g>
+          ))}
+          {stones.map(([x, y, c, l]) => (
+            <g key={`s${x},${y}`}>
+              <circle cx={px(x)} cy={px(y)} r={cell * 0.44} fill={c === 'b' ? '#1C1B19' : '#FBF8F1'} stroke="#1C1B19" stroke-width="1.2" />
+              {l ? (
+                <text x={px(x)} y={px(y)} text-anchor="middle" dominant-baseline="central" font-size={cell * 0.45} font-weight="700" fill={c === 'b' ? '#fff' : '#1C1B19'}>
+                  {l}
+                </text>
+              ) : null}
+            </g>
+          ))}
+          {crosses.map(([x, y]) => (
+            <g key={`c${x},${y}`} stroke="#C2272D" stroke-width="3" stroke-linecap="round">
+              <line x1={px(x) - cell * 0.28} y1={px(y) - cell * 0.28} x2={px(x) + cell * 0.28} y2={px(y) + cell * 0.28} />
+              <line x1={px(x) + cell * 0.28} y1={px(y) - cell * 0.28} x2={px(x) - cell * 0.28} y2={px(y) + cell * 0.28} />
+            </g>
+          ))}
+          {tool !== 'zone'
+            ? pts.flatMap((y) =>
+                pts.map((x) => (
+                  <rect
+                    key={`h${x},${y}`}
+                    class="adm-hit"
+                    x={px(x) - cell / 2}
+                    y={px(y) - cell / 2}
+                    width={cell}
+                    height={cell}
+                    onClick={() => click(x, y)}
+                    aria-label={`(${x}, ${y})`}
+                  />
+                )),
+              )
+            : null}
+        </svg>
+        <div class="adm-board-side">
+          <button class="adm-btn adm-btn-sm" disabled={!prev} onClick={() => prev && onChange(tidy(structuredClone(prev)))}>
+            沿用上一步
+          </button>
+          <button
+            class="adm-btn adm-btn-sm"
+            onClick={() => {
+              if (!stones.length && !ghosts.length && !crosses.length && !zones.length) return;
+              if (confirm('清空这一步的棋盘？')) onChange(board.n === 7 ? { n: 7 } : {});
+            }}
+          >
+            清空
+          </button>
+          <div class="adm-hint">
+            {stones.length} 子 · {ghosts.length} 点 · {crosses.length} 叉
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToolIcon({ t }: { t: Tool }) {
+  if (t === 'b' || t === 'w') return <i class={`adm-ti stone ${t}`} aria-hidden="true" />;
+  if (t === 'ghost') return <i class="adm-ti ghost" aria-hidden="true" />;
+  if (t === 'zone') return <i class="adm-ti zone" aria-hidden="true" />;
+  if (t === 'cross') return <i class="adm-ti cross" aria-hidden="true" />;
+  return <i class="adm-ti erase" aria-hidden="true" />;
+}
+
+// ---------- 默认设置 ----------
+
+function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const d = c.defaults;
+  const enabled = c.rules.filter((r) => r.enabled);
+  const sizes = range(1, c.options.maxTeamSize).map((n) => [n, `${n} 人`] as [number, string]);
+  const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
+  const reset = () => {
+    if (!confirm('把“默认设置”和机器人设置恢复成出厂值？（还没保存，点“保存”才生效）')) return;
+    set((x) => {
+      x.defaults = structuredClone(DEFAULT_SITE_CONFIG.defaults);
+      x.bots = structuredClone(DEFAULT_SITE_CONFIG.bots);
+      if (!x.rules.some((r) => r.key === x.defaults.ruleKey && r.enabled)) x.defaults.ruleKey = x.rules.find((r) => r.enabled)?.key ?? x.defaults.ruleKey;
+    });
+  };
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">建房默认值</h2>
+        <div class="adm-form">
+          <Field label="甲队人数">
+            <Select label="甲队人数" value={d.teamSizes[0]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[0] = v))} />
+          </Field>
+          <Field label="乙队人数">
+            <Select label="乙队人数" value={d.teamSizes[1]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[1] = v))} />
+          </Field>
+          <Field label="规则" hint="只能选已启用的规则">
+            <Select
+              label="默认规则"
+              value={d.ruleKey}
+              options={[...enabled.map((r) => [r.key, `${r.group} · ${r.name}`] as [string, string]), ...(enabled.some((r) => r.key === d.ruleKey) ? [] : [[d.ruleKey, '（已停用，请换一个）'] as [string, string]])]}
+              onChange={(v) => set((x) => (x.defaults.ruleKey = v))}
+            />
+          </Field>
+          <Field label="房主先后手">
+            <Select
+              label="房主先后手"
+              value={d.hostColor}
+              options={[
+                ['random', '随机'],
+                ['black', '房主先手（执黑）'],
+                ['white', '房主后手（执白）'],
+              ]}
+              onChange={(v) => set((x) => (x.defaults.hostColor = v))}
+            />
+          </Field>
+          <Field label="局时">
+            <Select label="局时" value={d.minutes} options={withCurrent(c.options.minutes, d.minutes).map((m) => [m, `${m} 分钟`])} onChange={(v) => set((x) => (x.defaults.minutes = v))} />
+          </Field>
+          <Field label="步时">
+            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, `${m} 秒`])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
+          </Field>
+          <Field label="每步加秒">
+            <Select
+              label="每步加秒"
+              value={d.incrementSeconds}
+              options={withCurrent(c.options.incrementSeconds, d.incrementSeconds).map((m) => [m, m ? `${m} 秒` : '不加'])}
+              onChange={(v) => set((x) => (x.defaults.incrementSeconds = v))}
+            />
+          </Field>
+          <Field label="悔棋次数" hint="每队每局">
+            <Select label="悔棋次数" value={d.undoLimit} options={range(0, c.options.maxUndo).map((n) => [n, n ? `${n} 次` : '不能悔棋'])} onChange={(v) => set((x) => (x.defaults.undoLimit = v))} />
+          </Field>
+          <Field label="聊天频道">
+            <Select label="聊天频道" value={d.chatMode} options={CHAT_MODES} onChange={(v) => set((x) => (x.defaults.chatMode = v))} />
+          </Field>
+          <Field label="准备后倒计时" hint="全员准备后几秒开局，0 = 立即">
+            <Select label="准备后倒计时" value={d.startCountdown} options={range(0, 30).map((n) => [n, n ? `${n} 秒` : '立即开局'])} onChange={(v) => set((x) => (x.defaults.startCountdown = v))} />
+          </Field>
+          <Field label="约战房坐满自动开局" hint="分享链接约的局，人坐满直接开始，不用准备">
+            <Toggle on={d.autoStartInvite} label="约战房坐满自动开局" onChange={(v) => set((x) => (x.defaults.autoStartInvite = v))} />
+          </Field>
+          <Field label="禁手点提示" hint="新用户默认打开">
+            <Toggle on={d.forbiddenHints} label="禁手点提示默认打开" onChange={(v) => set((x) => (x.defaults.forbiddenHints = v))} />
+          </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">机器人</h2>
+        <div class="adm-form">
+          <Field label="可选难度" wide group>
+            <div class="adm-chips">
+              {BOT_LEVELS.map((lv) => {
+                const on = c.bots.levels.includes(lv);
+                return (
+                  <button
+                    key={lv}
+                    class={`adm-chip${on ? ' on' : ''}`}
+                    aria-pressed={on}
+                    onClick={() =>
+                      set((x) => {
+                        const next = on ? x.bots.levels.filter((l) => l !== lv) : [...x.bots.levels, lv];
+                        x.bots.levels = BOT_LEVELS.filter((l) => next.includes(l));
+                        if (!x.bots.levels.includes(x.bots.defaultLevel) && x.bots.levels.length) x.bots.defaultLevel = x.bots.levels[0]!;
+                      })
+                    }
+                  >
+                    {lv} · {BOT_LEVEL_NAMES[lv]}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          <Field label="默认难度">
+            <Select<BotLevel>
+              label="机器人默认难度"
+              value={c.bots.defaultLevel}
+              options={c.bots.levels.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])}
+              onChange={(v) => set((x) => (x.bots.defaultLevel = v))}
+            />
+          </Field>
+          <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
+            <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
+          </Field>
+        </div>
+      </section>
+      <div>
+        <button class="adm-btn adm-btn-danger" onClick={reset}>
+          恢复出厂设置
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 可选项 ----------
+
+function NumChips({ label, unit, values, lo, hi, used, onChange }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void }) {
+  const [text, setText] = useState('');
+  const n = Number(text);
+  const valid = text !== '' && Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
+  const add = (e: Event) => {
+    e.preventDefault();
+    if (!valid) return;
+    onChange([...values, n].sort((a, b) => a - b));
+    setText('');
+  };
+  return (
+    <Field label={label} hint={`${lo}–${hi} ${unit}；当前默认 ${used} ${unit}（默认值不能删）`} wide group>
+      <div class="adm-chips">
+        {values.map((v) => (
+          <span key={v} class="adm-chip static">
+            {v} {unit}
+            <button class="adm-chip-x" disabled={v === used || values.length <= 1} onClick={() => onChange(values.filter((x) => x !== v))} aria-label={`删除 ${v} ${unit}`}>
+              ×
+            </button>
+          </span>
+        ))}
+        <form class="adm-chip-add" onSubmit={add}>
+          <input class="adm-input adm-input-xs" inputMode="numeric" placeholder="加一档" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value.trim())} aria-label={`${label}加一档`} />
+          <button class="adm-btn adm-btn-sm" disabled={!valid}>
+            添加
+          </button>
+        </form>
+      </div>
+    </Field>
+  );
+}
+
+function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const o = c.options;
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">时间档位</h2>
+        <div class="adm-form">
+          <NumChips label="局时" unit="分钟" values={o.minutes} lo={1} hi={999} used={c.defaults.minutes} onChange={(v) => set((x) => (x.options.minutes = v))} />
+          <NumChips label="步时" unit="秒" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
+          <NumChips label="每步加秒" unit="秒" values={o.incrementSeconds} lo={0} hi={999} used={c.defaults.incrementSeconds} onChange={(v) => set((x) => (x.options.incrementSeconds = v))} />
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">上限</h2>
+        <div class="adm-form">
+          <Field label="每队人数上限" hint="建房和房间设置里人数最多能选到几">
+            <Select
+              label="每队人数上限"
+              value={o.maxTeamSize}
+              options={range(1, MAX_TEAM_SIZE).map((n) => [n, `${n} 人`])}
+              onChange={(v) =>
+                set((x) => {
+                  x.options.maxTeamSize = v;
+                  x.defaults.teamSizes = [Math.min(x.defaults.teamSizes[0], v), Math.min(x.defaults.teamSizes[1], v)];
+                })
+              }
+            />
+          </Field>
+          <Field label="悔棋次数上限">
+            <Select
+              label="悔棋次数上限"
+              value={o.maxUndo}
+              options={range(0, MAX_UNDO_LIMIT).map((n) => [n, n ? `${n} 次` : '不能悔棋'])}
+              onChange={(v) =>
+                set((x) => {
+                  x.options.maxUndo = v;
+                  x.defaults.undoLimit = Math.min(x.defaults.undoLimit, v);
+                })
+              }
+            />
+          </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">邀请海报样式</h2>
+        <div class="adm-chips">
+          {ALL_POSTER_THEMES.map((t) => {
+            const on = o.posterThemes.includes(t);
+            return (
+              <button
+                key={t}
+                class={`adm-chip${on ? ' on' : ''}`}
+                aria-pressed={on}
+                onClick={() =>
+                  set((x) => {
+                    const next = on ? x.options.posterThemes.filter((v) => v !== t) : [...x.options.posterThemes, t];
+                    x.options.posterThemes = ALL_POSTER_THEMES.filter((v) => next.includes(v));
+                  })
+                }
+              >
+                {t}
+              </button>
+            );
+          })}
+        </div>
+        {o.posterThemes.length === 0 ? <p class="adm-warn">一个都没选时，邀请里不显示海报。</p> : null}
+      </section>
+    </div>
+  );
+}
+
+// ---------- 文案 ----------
+
+function TextsForm({ c, saved, set, onSaveAgain, busy }: { c: SiteConfig; saved: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onSaveAgain: (c: SiteConfig) => void; busy: boolean }) {
+  const t = c.texts;
+  const a = t.announcement;
+  const len = (s: string) => [...s].length;
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">首页</h2>
+        <div class="adm-form">
+          <Field label="首页标语" hint={`${len(t.slogan)} / 60 字，显示在首页标题下面`} wide>
+            <input class="adm-input" value={t.slogan} maxLength={60} onInput={(e) => set((x) => (x.texts.slogan = (e.target as HTMLInputElement).value))} />
+          </Field>
+          <Field label="水印" hint={`${len(t.watermark)} / 40 字`} wide>
+            <input class="adm-input" value={t.watermark} maxLength={40} onInput={(e) => set((x) => (x.texts.watermark = (e.target as HTMLInputElement).value))} />
+          </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between">
+          <h2 class="adm-h2">公告</h2>
+          <span class="adm-hint">当前第 {saved.texts.announcement.version} 版</span>
+        </div>
+        <div class="adm-form">
+          <Field label="标题" hint="留空就不弹公告（第一次来的人仍会看到欢迎）" wide>
+            <input class="adm-input" value={a.title} maxLength={40} onInput={(e) => set((x) => (x.texts.announcement.title = (e.target as HTMLInputElement).value))} />
+          </Field>
+          <Field label="正文" hint={`${len(a.body)} / 2000 字，可以换行`} wide>
+            <textarea class="adm-input adm-textarea" rows={6} maxLength={2000} value={a.body} onInput={(e) => set((x) => (x.texts.announcement.body = (e.target as HTMLTextAreaElement).value))} />
+          </Field>
+        </div>
+        <div class="adm-card-foot flat">
+          <button
+            class="adm-btn adm-btn-accent"
+            disabled={busy || !a.title.trim()}
+            onClick={() => {
+              const next = structuredClone(c);
+              next.texts.announcement.version = saved.texts.announcement.version + 1;
+              onSaveAgain(next);
+            }}
+          >
+            保存并让所有人再看一次
+          </button>
+          <span class="adm-hint">普通“保存”只改内容，看过的人不会再弹；这个按钮会让所有人下次打开首页时再弹一次。</span>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ---------- 修改记录 ----------
+
+interface LogRow {
+  id: number;
+  at: number;
+  by: string;
+  summary: string;
+}
+
+function LogList({ tick, dirty, onReverted, onError, onOut }: { tick: number; dirty: boolean; onReverted: (c: SiteConfig) => void; onError: (t: string) => void; onOut: () => void }) {
+  const [rows, setRows] = useState<LogRow[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  useEffect(() => {
+    void call<{ log: LogRow[] }>('GET', '/api/admin/log').then((r) => {
+      if (r.status === 401) return onOut();
+      if (!r.ok) return onError(r.data.error ?? '读取修改记录失败');
+      setRows(r.data.log);
+    });
+  }, [tick]);
+  const revert = async (row: LogRow) => {
+    const warn = dirty ? '\n\n注意：当前还有未保存的修改，退回后会丢掉。' : '';
+    if (!confirm(`退回到 #${row.id}（${fmtTime(row.at)}）这一版？会立即生效，并新增一条记录。${warn}`)) return;
+    setBusy(row.id);
+    const r = await call<{ config: SiteConfig }>('POST', `/api/admin/revert/${row.id}`);
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '退回失败');
+    onReverted(normalizeSiteConfig(r.data.config));
+  };
+  const list = useMemo(() => rows ?? [], [rows]);
+  if (!rows) return <p class="adm-muted">加载中…</p>;
+  if (!list.length) return <div class="adm-card adm-pad adm-muted">还没有修改记录。第一次保存后这里会出现。</div>;
+  return (
+    <div class="adm-card">
+      <ul class="adm-log">
+        {list.map((r, i) => (
+          <li key={r.id}>
+            <div class="adm-log-main">
+              <div class="adm-log-time">
+                <span class="adm-num">#{r.id}</span> · {fmtTime(r.at)}
+                {i === 0 ? <span class="adm-tag def">当前</span> : null}
+              </div>
+              <div class="adm-log-sum">{r.summary}</div>
+              <div class="adm-hint">{r.by}</div>
+            </div>
+            {i > 0 ? (
+              <button class="adm-btn adm-btn-sm" disabled={busy !== null} onClick={() => void revert(r)}>
+                {busy === r.id ? '退回中…' : '退回到这一版'}
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

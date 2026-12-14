@@ -14,8 +14,19 @@ function App() {
   return <Home />;
 }
 
-render(
-  <NicknameGate>
-    <App />
-  </NicknameGate>,
-  document.getElementById('app')!);
+const root = document.getElementById('app')!;
+if (/^\/manage\/?$/.test(location.pathname)) {
+  // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载
+  void import('./pages/Admin.tsx').then(({ AdminPage }) => render(<AdminPage />, root));
+} else if (/^\/g\/([\w-]{8,64})\/?$/.test(location.pathname)) {
+  // 分享的一盘棋：只读，谁打开都是游客，不经过昵称门
+  const gameId = /^\/g\/([\w-]{8,64})/.exec(location.pathname)![1]!;
+  void import('./pages/GamePage.tsx').then(({ GamePage }) => render(<GamePage gameId={gameId} />, root));
+} else {
+  render(
+    <NicknameGate>
+      <App />
+    </NicknameGate>,
+    root,
+  );
+}

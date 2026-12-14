@@ -22,6 +22,9 @@ import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine } from './engine.ts';
+import { Admin } from './admin.ts';
+import { loadSiteFromStore } from './site.ts';
+import { handleGameShare } from './gameShare.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -30,7 +33,9 @@ const DB_FILE = process.env.DB_FILE ?? resolve(here, '../data/renju.db');
 const WEB_DIST = resolve(here, '../../web/dist');
 
 const store = new Store(DB_FILE);
+loadSiteFromStore(store);
 const rooms = new RoomManager(store);
+const admin = new Admin(store);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 
@@ -47,8 +52,8 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-function json(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -57,13 +62,19 @@ function clientIp(req: IncomingMessage): string {
   return (typeof fwd === 'string' ? fwd.split(',')[0]!.trim() : null) ?? req.socket.remoteAddress ?? 'unknown';
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+class BadBody extends Error {}
+
+async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 4096) throw new Error('too large');
+    if (raw.length > limit) throw new BadBody('too large');
   }
-  return raw ? JSON.parse(raw) : {};
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new BadBody('bad json');
+  }
 }
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -101,12 +112,14 @@ function movesOf(g: GameRecord): number {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
+    if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
       const room = rooms.create(body.userId, patch);
+      if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
       return json(res, 200, { roomId: room.id });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
@@ -127,10 +140,12 @@ const server = createServer(async (req, res) => {
       }));
       return json(res, 200, { games });
     }
+    if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET') return await serveStatic(req, res);
     json(res, 404, { error: 'not found' });
   } catch (e) {
+    if (e instanceof BadBody) return void (!res.headersSent && json(res, 400, { error: '请求内容不对或太大' }));
     console.error(e);
     if (!res.headersSent) json(res, 500, { error: 'server' });
   }
@@ -173,6 +188,9 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'no-game': '找不到这一局',
   'analysis-busy': '正在分析，稍等几秒再点',
   'position-over': '这个局面已经分出胜负，不用分析了',
+  'rule-disabled': '这个规则已经停用了，请换一个',
+  'analysis-off': '局面分析暂时关闭了',
+  'bot-level-off': '这个难度的机器人暂时不开放',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });

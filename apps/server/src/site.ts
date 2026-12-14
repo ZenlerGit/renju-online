@@ -1,0 +1,301 @@
+import {
+  BOT_LEVELS,
+  DEFAULT_SITE_CONFIG,
+  MAX_CLOCK_VALUE,
+  MAX_TEAM_SIZE,
+  MAX_UNDO_LIMIT,
+  OPENINGS,
+  defaultConfig,
+  normalizeSiteConfig,
+  type GameConfig,
+  type OpeningId,
+  type RuleId,
+  type RuleStep,
+  type SiteConfig,
+  type SiteRule,
+  type StepBoard,
+} from '@renju/core';
+import type { Store } from './db.ts';
+
+/**
+ * 站点配置（管理后台改的东西）在服务端的读取、校验与“生效”。
+ * 内存里保存当前一份，保存后立即替换；房间、建房、机器人都从 currentSite() 读。
+ */
+
+let current: SiteConfig = DEFAULT_SITE_CONFIG;
+let currentVersion = 0;
+
+export function currentSite(): SiteConfig {
+  return current;
+}
+
+export function currentSiteVersion(): number {
+  return currentVersion;
+}
+
+/** 启动时从数据库读出（没有就用出厂默认） */
+export function loadSiteFromStore(store: Store): void {
+  const row = store.getSiteConfig();
+  current = row ? normalizeSiteConfig(row.json) : DEFAULT_SITE_CONFIG;
+  currentVersion = row?.version ?? 0;
+}
+
+export function setCurrentSite(c: SiteConfig, version: number): void {
+  current = c;
+  currentVersion = version;
+}
+
+// ---------- 让配置生效 ----------
+
+/** 新房间的默认设置（建房时房主没选的项用它） */
+export function siteDefaultConfig(site: SiteConfig = current): GameConfig {
+  const d = site.defaults;
+  const rule = site.rules.find((r) => r.key === d.ruleKey && r.enabled) ?? site.rules.find((r) => r.enabled);
+  const base = defaultConfig();
+  return {
+    ...base,
+    teamSizes: [d.teamSizes[0], d.teamSizes[1]],
+    rule: rule?.rule ?? base.rule,
+    opening: rule?.opening ?? base.opening,
+    firstTeam: d.hostColor === 'black' ? 0 : d.hostColor === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1,
+    clock: { gameSeconds: d.minutes * 60, moveSeconds: d.moveSeconds, incrementSeconds: d.incrementSeconds },
+    chatMode: d.chatMode,
+    undoLimit: d.undoLimit,
+    autoStart: false,
+  };
+}
+
+/**
+ * 这个规则 + 开局组合能不能用：有启用的站点规则完全对得上；
+ * 或者有开局规则时，按开局名对得上（和 ruleChoiceOf 一致，“无禁手 + RIF”这类组合算 RIF）。
+ */
+export function isRuleComboEnabled(c: { rule: RuleId; opening: OpeningId }, site: SiteConfig = current): boolean {
+  return site.rules.some((r) => r.enabled && r.opening === c.opening && (r.rule === c.rule || c.opening !== 'none'));
+}
+
+// ---------- 校验 ----------
+
+export type SiteCheck = { ok: true; config: SiteConfig } | { ok: false; error: string };
+
+const RULE_IDS: RuleId[] = ['freestyle', 'renju'];
+const OPENING_IDS = OPENINGS.map((o) => o.id);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && [...v].length <= max;
+const isCoord = (v: unknown) => isInt(v, -4, 4);
+
+class Bad extends Error {}
+function need(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Bad(msg);
+}
+
+function checkBoard(b: unknown, where: string): StepBoard {
+  need(isObj(b), `${where}：棋盘格式不对`);
+  const out: StepBoard = {};
+  if (b.n !== undefined) {
+    need(b.n === 7 || b.n === 9, `${where}：棋盘只能是 7 路或 9 路`);
+    out.n = b.n;
+  }
+  if (b.stones !== undefined) {
+    need(Array.isArray(b.stones) && b.stones.length <= 81, `${where}：棋子太多`);
+    out.stones = b.stones.map((s) => {
+      need(Array.isArray(s) && isCoord(s[0]) && isCoord(s[1]) && (s[2] === 'b' || s[2] === 'w'), `${where}：棋子坐标或颜色不对`);
+      need(s[3] === undefined || s[3] === null || isStr(s[3], 3), `${where}：棋子上的字太长`);
+      return s[3] == null ? [s[0], s[1], s[2]] : [s[0], s[1], s[2], s[3]];
+    });
+  }
+  if (b.ghosts !== undefined) {
+    need(Array.isArray(b.ghosts) && b.ghosts.length <= 81, `${where}：打点太多`);
+    out.ghosts = b.ghosts.map((s) => {
+      need(Array.isArray(s) && isCoord(s[0]) && isCoord(s[1]), `${where}：打点坐标不对`);
+      need(s[2] === undefined || s[2] === null || isStr(s[2], 3), `${where}：打点上的字太长`);
+      return s[2] == null ? [s[0], s[1]] : [s[0], s[1], s[2]];
+    });
+  }
+  if (b.zones !== undefined) {
+    need(Array.isArray(b.zones) && b.zones.length <= 4 && b.zones.every((z) => isInt(z, 1, 4)), `${where}：范围框半径只能是 1–4`);
+    out.zones = b.zones.slice();
+  }
+  if (b.crosses !== undefined) {
+    need(Array.isArray(b.crosses) && b.crosses.length <= 81, `${where}：禁手叉太多`);
+    out.crosses = b.crosses.map((s) => {
+      need(Array.isArray(s) && isCoord(s[0]) && isCoord(s[1]), `${where}：禁手叉坐标不对`);
+      return [s[0], s[1]];
+    });
+  }
+  return out;
+}
+
+function checkStep(s: unknown, where: string): RuleStep {
+  need(isObj(s), `${where}：格式不对`);
+  need(isStr(s.title, 40) && s.title.trim(), `${where}：标题不能为空，最多 40 字`);
+  need(isStr(s.text, 500), `${where}：说明最多 500 字`);
+  need(s.swap === undefined || typeof s.swap === 'boolean', `${where}：交换标记不对`);
+  const out: RuleStep = { title: s.title.trim(), text: s.text };
+  if (s.board !== undefined && s.board !== null) out.board = checkBoard(s.board, where);
+  if (s.swap) out.swap = true;
+  return out;
+}
+
+function checkRule(r: unknown, i: number): SiteRule {
+  const where = `第 ${i + 1} 条规则`;
+  need(isObj(r), `${where}：格式不对`);
+  need(typeof r.key === 'string' && /^[\w-]{1,40}$/.test(r.key), `${where}：key 只能用字母、数字、下划线、横线（1–40 个）`);
+  const name = typeof r.name === 'string' ? r.name.trim() : '';
+  need(name && [...name].length <= 20, `${where}：名称不能为空，最多 20 字`);
+  const at = `规则“${name}”`;
+  need(r.group === '无禁手' || r.group === '有禁手', `${at}：分组只能是“无禁手”或“有禁手”`);
+  need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 freestyle 或 renju`);
+  need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不是已有的 7 种之一`);
+  need(isStr(r.desc, 60), `${at}：一句话说明最多 60 字`);
+  need(typeof r.enabled === 'boolean', `${at}：启用开关不对`);
+  need(typeof r.showForbidden === 'boolean', `${at}：禁手图开关不对`);
+  need(Array.isArray(r.steps) && r.steps.length <= 30, `${at}：图解步骤最多 30 步`);
+  return {
+    ...(r as object),
+    key: r.key,
+    name,
+    group: r.group,
+    rule: r.rule as RuleId,
+    opening: r.opening as OpeningId,
+    desc: r.desc,
+    enabled: r.enabled,
+    showForbidden: r.showForbidden,
+    steps: r.steps.map((s, j) => checkStep(s, `${at} 图解第 ${j + 1} 步`)),
+  };
+}
+
+function checkNumList(v: unknown, lo: number, hi: number, label: string): number[] {
+  need(Array.isArray(v) && v.length >= 1 && v.length <= 20, `${label}至少要有 1 档，最多 20 档`);
+  need(
+    v.every((x) => isInt(x, lo, hi)),
+    `${label}只能是 ${lo}–${hi} 的整数`,
+  );
+  const out = [...new Set(v as number[])].sort((a, b) => a - b);
+  return out;
+}
+
+/** 校验后台提交的整份配置。返回整理过的配置（数字档位去重排序、文字去首尾空格），或第一条中文错误。 */
+export function validateSiteConfig(raw: unknown): SiteCheck {
+  try {
+    need(isObj(raw), '配置格式不对');
+    need(Array.isArray(raw.rules) && raw.rules.length >= 1 && raw.rules.length <= 50, '规则至少 1 条，最多 50 条');
+    const rules = raw.rules.map(checkRule);
+    const keys = new Set<string>();
+    for (const r of rules) {
+      need(!keys.has(r.key), `规则 key “${r.key}” 重复了`);
+      keys.add(r.key);
+    }
+    need(
+      rules.some((r) => r.enabled),
+      '至少要启用一条规则',
+    );
+
+    need(isObj(raw.options), '可选项格式不对');
+    const o = raw.options;
+    need(isInt(o.maxTeamSize, 1, MAX_TEAM_SIZE), `人数上限只能是 1–${MAX_TEAM_SIZE}`);
+    need(isInt(o.maxUndo, 0, MAX_UNDO_LIMIT), `悔棋上限只能是 0–${MAX_UNDO_LIMIT}`);
+    need(Array.isArray(o.posterThemes) && o.posterThemes.every((t) => isStr(t, 20)), '海报样式格式不对');
+    const options: SiteConfig['options'] = {
+      ...(o as object),
+      minutes: checkNumList(o.minutes, 1, MAX_CLOCK_VALUE, '局时档位'),
+      moveSeconds: checkNumList(o.moveSeconds, 1, MAX_CLOCK_VALUE, '步时档位'),
+      incrementSeconds: checkNumList(o.incrementSeconds, 0, MAX_CLOCK_VALUE, '加秒档位'),
+      maxTeamSize: o.maxTeamSize,
+      maxUndo: o.maxUndo,
+      posterThemes: [...new Set(o.posterThemes as string[])],
+    };
+
+    need(isObj(raw.defaults), '默认设置格式不对');
+    const d = raw.defaults;
+    need(
+      Array.isArray(d.teamSizes) && d.teamSizes.length === 2 && d.teamSizes.every((n) => isInt(n, 1, options.maxTeamSize)),
+      `默认人数每队只能是 1–${options.maxTeamSize}`,
+    );
+    const def = rules.find((r) => r.key === d.ruleKey);
+    need(def, '默认规则不存在');
+    need(def.enabled, `默认规则“${def.name}”没有启用`);
+    need(d.hostColor === 'random' || d.hostColor === 'black' || d.hostColor === 'white', '房主先后手只能是随机、先手、后手');
+    need(isInt(d.minutes, 1, MAX_CLOCK_VALUE) && options.minutes.includes(d.minutes), '默认局时要在局时档位里');
+    need(isInt(d.moveSeconds, 1, MAX_CLOCK_VALUE) && options.moveSeconds.includes(d.moveSeconds), '默认步时要在步时档位里');
+    need(isInt(d.incrementSeconds, 0, MAX_CLOCK_VALUE) && options.incrementSeconds.includes(d.incrementSeconds), '默认加秒要在加秒档位里');
+    need(isInt(d.undoLimit, 0, options.maxUndo), `默认悔棋次数只能是 0–${options.maxUndo}`);
+    need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '聊天频道设置不对');
+    need(typeof d.autoStartInvite === 'boolean', '约战坐满开局开关不对');
+    need(isInt(d.startCountdown, 0, 30), '准备后倒计时只能是 0–30 秒');
+    need(typeof d.forbiddenHints === 'boolean', '禁手点提示开关不对');
+    const defaults: SiteConfig['defaults'] = {
+      ...(d as object),
+      teamSizes: [d.teamSizes[0] as number, d.teamSizes[1] as number],
+      ruleKey: def.key,
+      hostColor: d.hostColor,
+      minutes: d.minutes,
+      moveSeconds: d.moveSeconds,
+      incrementSeconds: d.incrementSeconds,
+      undoLimit: d.undoLimit,
+      chatMode: d.chatMode,
+      autoStartInvite: d.autoStartInvite,
+      startCountdown: d.startCountdown,
+      forbiddenHints: d.forbiddenHints,
+    };
+
+    need(isObj(raw.bots), '机器人设置格式不对');
+    const b = raw.bots;
+    need(
+      Array.isArray(b.levels) && b.levels.every((l) => (BOT_LEVELS as readonly unknown[]).includes(l)),
+      '机器人难度只能是 1–5',
+    );
+    const levels = BOT_LEVELS.filter((l) => (b.levels as unknown[]).includes(l));
+    need(levels.length >= 1, '至少要开放一个机器人难度');
+    need(levels.includes(b.defaultLevel as never), '机器人默认难度必须是开放的难度之一');
+    need(typeof b.analysis === 'boolean', '局面分析开关不对');
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis };
+
+    need(isObj(raw.texts), '文案格式不对');
+    const t = raw.texts;
+    need(isStr(t.slogan, 60), '首页标语最多 60 字');
+    need(isStr(t.watermark, 40), '水印最多 40 字');
+    need(isObj(t.announcement), '公告格式不对');
+    const a = t.announcement;
+    need(isInt(a.version, 0, 1_000_000), '公告版本号不对');
+    need(isStr(a.title, 40), '公告标题最多 40 字');
+    need(isStr(a.body, 2000), '公告正文最多 2000 字');
+    const texts: SiteConfig['texts'] = {
+      ...(t as object),
+      slogan: t.slogan.trim(),
+      watermark: t.watermark.trim(),
+      announcement: { ...(a as object), version: a.version, title: a.title.trim(), body: a.body },
+    };
+
+    return { ok: true, config: { ...(raw as object), rules, defaults, options, bots, texts } };
+  } catch (e) {
+    if (e instanceof Bad) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+/** 修改记录里的一句话摘要：哪几块变了 */
+export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
+  const parts: string[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(before.rules, after.rules)) {
+    const bk = new Map(before.rules.map((r) => [r.key, r]));
+    const ak = new Set(after.rules.map((r) => r.key));
+    const added = after.rules.filter((r) => !bk.has(r.key)).map((r) => r.name);
+    const removed = before.rules.filter((r) => !ak.has(r.key)).map((r) => r.name);
+    const changed = after.rules.filter((r) => bk.has(r.key) && !same(bk.get(r.key), r)).map((r) => r.name);
+    const bits = [
+      added.length ? `新增 ${added.join('、')}` : '',
+      removed.length ? `删除 ${removed.join('、')}` : '',
+      changed.length ? `修改 ${changed.join('、')}` : '',
+    ].filter(Boolean);
+    parts.push(`规则${bits.length ? '（' + bits.join('；') + '）' : '（调整顺序）'}`);
+  }
+  if (!same(before.defaults, after.defaults)) parts.push('默认设置');
+  if (!same(before.options, after.options)) parts.push('可选项');
+  if (!same(before.bots, after.bots)) parts.push('机器人');
+  if (!same(before.texts, after.texts)) {
+    parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
+  }
+  return parts.length ? `改了：${parts.join('、')}` : '没有变化';
+}
