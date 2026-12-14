@@ -215,3 +215,15 @@ select.adm-input { padding-right: 6px; }
 @container (max-width: 620px) {
   .adm-steps-wrap { grid-template-columns: minmax(0, 1fr); }
 }
+/* 开局名称：每个开局一行，左边棋形小图，右边名称、开关和介绍 */
+.op-group { margin-top: 14px; }
+.op-group-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 6px; font-size: 15px; }
+.op-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-top: 1px solid #ebe5d9; }
+.op-row.off .op-shape, .op-row.off .op-main { opacity: .5; }
+.op-shape { flex: none; border-radius: 6px; }
+.op-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.op-line { display: flex; align-items: center; gap: 10px; }
+.op-code { width: 30px; flex: none; color: #8a8478; font-size: 12px; font-variant-numeric: tabular-nums; }
+.op-name { width: 140px; flex: none; font-weight: 700; }
+.op-intro { width: 100%; box-sizing: border-box; font-size: 13px; }
+.op-line .grow { flex: 1; }

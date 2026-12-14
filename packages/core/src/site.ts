@@ -7,7 +7,7 @@ import { BOT_LEVELS, type BotLevel } from './bot.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS } from './ruleSteps.ts';
-import { STANDARD_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
+import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
  * 图解小棋盘：只画中心 n×n（默认 9×9），坐标以天元为 (0,0)，x 向右、y 向下，范围 -4..4。
@@ -55,6 +55,8 @@ export type HostColor = 'random' | 'black' | 'white';
 export interface SiteConfig {
   /** 标准及自定义前三手开局名称和介绍 */
   openingLabels: OpeningLabel[];
+  /** 开局标注的数据版本：2 起默认带四种妖刀；低于 2 的旧配置读入时补上一次 */
+  openingLabelsVersion?: number;
   balancedWinrate: { min: number; max: number };
   /** 只读：GET /api/site 时附带的平衡开局库条数（不保存） */
   balancedCounts?: { freestyle: number; renju: number };
@@ -102,7 +104,8 @@ export interface SiteConfig {
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
-  openingLabels: STANDARD_OPENING_LABELS,
+  openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
+  openingLabelsVersion: 2,
   balancedWinrate: { min: 0.46, max: 0.54 },
   rules: RULE_CHOICES.map((c) => ({
     key: c.key,
@@ -148,12 +151,23 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
 };
 
+/** 旧配置里的开局标注：占位介绍换成现在的默认介绍；版本 1 补上四种妖刀（之后删了就不再加） */
+function upgradeOpeningLabels(list: OpeningLabel[], version: number): OpeningLabel[] {
+  const out = list.map((x) => {
+    const def = STANDARD_OPENING_LABELS.find((y) => y.id === x.id);
+    return def && (!x.intro || PLACEHOLDER_OPENING_INTRO.test(x.intro)) ? { ...x, intro: def.intro } : x;
+  });
+  if (version < 2) for (const y of YAODAO_OPENING_LABELS) if (!out.some((x) => x.id === y.id)) out.push(structuredClone(y));
+  return out;
+}
+
 /** 补齐旧版本存下的配置里缺少的字段（按层合并，数组整体替换）。 */
 export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const d = DEFAULT_SITE_CONFIG;
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
   return {
-    openingLabels: Array.isArray(r.openingLabels) ? r.openingLabels : d.openingLabels,
+    openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
+    openingLabelsVersion: 2,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
       ? [...r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju') && !r.rules!.some((x) => x.key === y.key))]

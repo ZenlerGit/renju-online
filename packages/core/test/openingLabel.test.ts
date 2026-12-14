@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchOpeningLabel, STANDARD_OPENING_LABELS, type OpeningLabel } from '../src/index.ts';
+import { DEFAULT_SITE_CONFIG, matchOpeningLabel, normalizeSiteConfig, STANDARD_OPENING_LABELS, type OpeningLabel } from '../src/index.ts';
 
 const mv = (pts: [number, number][]) => pts.map(([x, y], i) => ({ x, y, stone: i % 2 === 0 ? ('black' as const) : ('white' as const) }));
 
@@ -29,5 +29,26 @@ describe('开局名识别', () => {
     const moved = mv([[3, 3], [3, 4], [4, 4], [2, 2], [5, 5]]);
     expect(matchOpeningLabel(moved, labels)).toBeNull();
     expect(matchOpeningLabel(moved, [{ ...custom, anywhere: true }])?.name).toBe('妖刀');
+  });
+});
+
+describe('妖刀和旧配置升级', () => {
+  it('默认带四种妖刀，形状各不相同，都能认出来', () => {
+    const labels = DEFAULT_SITE_CONFIG.openingLabels;
+    expect(labels.filter((l) => l.id.startsWith('yaodao-'))).toHaveLength(4);
+    // 直指妖刀之二：黑 1 天元，白 2 正上方，黑 3 往上三路偏一路；换个方向摆也认
+    expect(matchOpeningLabel(mv([[7, 7], [7, 6], [8, 4]]), labels)?.id).toBe('yaodao-d2');
+    expect(matchOpeningLabel(mv([[7, 7], [8, 7], [10, 8]]), labels)?.id).toBe('yaodao-d2');
+    expect(matchOpeningLabel(mv([[7, 7], [8, 6], [7, 4]]), labels)?.id).toBe('yaodao-i2');
+  });
+  it('旧配置：占位介绍换成新介绍，改过的介绍不动；只补一次妖刀', () => {
+    const old = STANDARD_OPENING_LABELS.map((l, i) => ({ ...l, intro: i === 0 ? '我自己写的' : `直指开局（${i + 1}）。黑方第一手为中心，白方第二手在相邻点。` }));
+    const up = normalizeSiteConfig({ openingLabels: old });
+    expect(up.openingLabels[0]!.intro).toBe('我自己写的');
+    expect(up.openingLabels[3]!.intro).toContain('直指 4 号');
+    expect(up.openingLabels.filter((l) => l.id.startsWith('yaodao-'))).toHaveLength(4);
+    // 存过新版本（妖刀被删了）：不再补
+    const deleted = normalizeSiteConfig({ openingLabels: old, openingLabelsVersion: 2 });
+    expect(deleted.openingLabels.some((l) => l.id.startsWith('yaodao-'))).toBe(false);
   });
 });

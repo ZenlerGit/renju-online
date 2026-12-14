@@ -869,16 +869,27 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   return (
     <div class="adm-stack">
       <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">匹配前三手，支持旋转、镜像和平移</span></div>
-        <div class="adm-stack" style={{ gap: '10px' }}>
-          {standards.map((label) => (
-            <div key={label.id} class="adm-card adm-pad" style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 0.7fr) minmax(150px, 1fr) auto', gap: '10px', alignItems: 'center' }}>
-              <input class="adm-input" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
-              <input class="adm-input" aria-label={`${label.name}介绍`} value={label.intro} maxLength={500} placeholder="开局介绍" onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLInputElement).value))} />
-              <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
-            </div>
-          ))}
-        </div>
+        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">黑 1 在天元时按前三手识别，旋转、镜像都认</span></div>
+        <p class="adm-hint">对局第 3 手落下时，棋盘中间浮出开局名，之后停在棋盘左下角，点开能看介绍。复盘、历史对局、分享页也显示。</p>
+        {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
+          <div key={prefix} class="op-group">
+            <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
+            {standards.filter((x) => x.id.startsWith(prefix)).map((label) => (
+              <div key={label.id} class={`op-row${label.enabled ? '' : ' off'}`}>
+                <OpeningShape pattern={label.pattern} />
+                <div class="op-main">
+                  <div class="op-line">
+                    <span class="op-code">{label.id.replace('direct-', 'D').replace('indirect-', 'I')}</span>
+                    <input class="adm-input op-name" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
+                    <span class="grow" />
+                    <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
+                  </div>
+                  <textarea class="adm-input adm-textarea op-intro" rows={3} aria-label={`${label.name}介绍`} maxLength={500} placeholder="开局介绍（点开角标时显示）" value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
       </section>
       <section class="adm-card adm-pad">
         <div class="adm-row-between"><h2 class="adm-h2">自定义开局（{customs.length}）</h2><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
@@ -914,6 +925,24 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
         {poolMessage ? <p class="adm-hint" role="status">{poolMessage}</p> : null}
       </section>
     </div>
+  );
+}
+
+/** 小棋盘上画出开局棋形（按顺序标号），至少 5×5，大的棋形自动放大范围 */
+export function OpeningShape({ pattern, size = 64 }: { pattern: OpeningLabel['pattern']; size?: number }) {
+  const r = Math.max(2, ...pattern.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
+  const n = r * 2 + 1, pad = 6, cell = (size - pad * 2) / (n - 1), at = (v: number) => pad + (v + r) * cell;
+  return (
+    <svg class="op-shape" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`棋形：${pattern.length} 手`}>
+      <rect width={size} height={size} rx="6" fill="#e6c08a" />
+      {Array.from({ length: n }, (_, i) => <path key={i} d={`M${pad} ${pad + i * cell}H${size - pad}M${pad + i * cell} ${pad}V${size - pad}`} stroke="#9a7444" stroke-width=".7" />)}
+      {pattern.map(([x, y, stone], i) => (
+        <g key={i}>
+          <circle cx={at(x)} cy={at(y)} r={cell * 0.44} fill={stone === 'black' ? '#1c1b19' : '#fff'} stroke="#1c1b19" stroke-width={stone === 'black' ? 0 : 0.8} />
+          <text x={at(x)} y={at(y) + cell * 0.17} text-anchor="middle" font-size={cell * 0.48} font-weight="700" fill={stone === 'black' ? '#fff' : '#1c1b19'}>{i + 1}</text>
+        </g>
+      ))}
+    </svg>
   );
 }
 
