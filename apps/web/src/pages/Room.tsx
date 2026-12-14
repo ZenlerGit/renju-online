@@ -249,7 +249,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const allReady = filled === allSeats.length && allSeats.every((s) => s?.ready);
   const myReady = !!(mySeat && room.seats[mySeat.team][mySeat.seat]?.ready);
   const myName = getNickname();
-  const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? '?';
+  const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? room.spectators.find((m) => m.userId === id)?.nickname ?? '?';
   // 计时：当前行动方的已用时间从 turnStart 算起
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
