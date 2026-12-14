@@ -22,7 +22,7 @@ import '../admin.css';
 
 /**
  * 管理后台（/manage）：只有站长自己用，首页不放入口。
- * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/admin/site）。
+ * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
 type Section = 'rules' | 'defaults' | 'options' | 'texts' | 'log';
@@ -87,7 +87,7 @@ export function AdminPage() {
       document.head.appendChild(meta);
     }
     meta.setAttribute('content', 'noindex, nofollow');
-    void call<{ authed: boolean; configured: boolean }>('GET', '/api/admin/me').then((r) => {
+    void call<{ authed: boolean; configured: boolean }>('GET', '/api/manage/me').then((r) => {
       setConfigured(r.data.configured !== false);
       setAuth(r.ok && r.data.authed ? 'in' : 'out');
     });
@@ -108,7 +108,7 @@ function Login({ configured, onIn }: { configured: boolean; onIn: () => void }) 
     if (!pw || busy) return;
     setBusy(true);
     setErr('');
-    const r = await call('POST', '/api/admin/login', { password: pw });
+    const r = await call('POST', '/api/manage/login', { password: pw });
     setBusy(false);
     if (r.ok) onIn();
     else setErr(r.data.error ?? '登录失败');
@@ -162,7 +162,7 @@ function Console({ onOut }: { onOut: () => void }) {
   const [logTick, setLogTick] = useState(0);
 
   const load = async () => {
-    const r = await call<{ config: SiteConfig }>('GET', '/api/admin/site');
+    const r = await call<{ config: SiteConfig }>('GET', '/api/manage/site');
     if (r.status === 401) return onOut();
     if (!r.ok) return setToast({ kind: 'err', text: r.data.error ?? '读取配置失败' });
     const c = normalizeSiteConfig(r.data.config);
@@ -190,7 +190,7 @@ function Console({ onOut }: { onOut: () => void }) {
   const save = async (next: SiteConfig = draft!) => {
     if (busy) return;
     setBusy(true);
-    const r = await call<{ config: SiteConfig }>('PUT', '/api/admin/site', next);
+    const r = await call<{ config: SiteConfig }>('PUT', '/api/manage/site', next);
     setBusy(false);
     if (r.status === 401) return onOut();
     if (!r.ok) return setToast({ kind: 'err', text: r.data.error ?? '保存失败' });
@@ -204,7 +204,7 @@ function Console({ onOut }: { onOut: () => void }) {
 
   const logout = async () => {
     if (dirty && !confirm('有未保存的修改，确定退出？')) return;
-    await call('POST', '/api/admin/logout');
+    await call('POST', '/api/manage/logout');
     onOut();
   };
 
@@ -1134,7 +1134,7 @@ function LogList({ tick, dirty, onReverted, onError, onOut }: { tick: number; di
   const [rows, setRows] = useState<LogRow[] | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   useEffect(() => {
-    void call<{ log: LogRow[] }>('GET', '/api/admin/log').then((r) => {
+    void call<{ log: LogRow[] }>('GET', '/api/manage/log').then((r) => {
       if (r.status === 401) return onOut();
       if (!r.ok) return onError(r.data.error ?? '读取修改记录失败');
       setRows(r.data.log);
@@ -1144,7 +1144,7 @@ function LogList({ tick, dirty, onReverted, onError, onOut }: { tick: number; di
     const warn = dirty ? '\n\n注意：当前还有未保存的修改，退回后会丢掉。' : '';
     if (!confirm(`退回到 #${row.id}（${fmtTime(row.at)}）这一版？会立即生效，并新增一条记录。${warn}`)) return;
     setBusy(row.id);
-    const r = await call<{ config: SiteConfig }>('POST', `/api/admin/revert/${row.id}`);
+    const r = await call<{ config: SiteConfig }>('POST', `/api/manage/revert/${row.id}`);
     setBusy(null);
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '退回失败');

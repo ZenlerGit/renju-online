@@ -77,7 +77,7 @@ async function api(base: string, method: string, path: string, opts: { body?: un
 }
 
 async function login(ip = `10.2.0.${ipSeq++}`): Promise<string> {
-  const r = await api(BASE, 'POST', '/api/admin/login', { body: { password: PASSWORD }, ip });
+  const r = await api(BASE, 'POST', '/api/manage/login', { body: { password: PASSWORD }, ip });
   expect(r.status).toBe(200);
   expect(r.setCookie).toMatch(/HttpOnly/i);
   expect(r.setCookie).toMatch(/SameSite=Lax/i);
@@ -126,48 +126,48 @@ describe('登录', () => {
   });
 
   it('没登录不能读写后台', async () => {
-    expect((await api(BASE, 'GET', '/api/admin/site')).status).toBe(401);
-    expect((await api(BASE, 'PUT', '/api/admin/site', { body: DEFAULT_SITE_CONFIG })).status).toBe(401);
-    expect((await api(BASE, 'GET', '/api/admin/log')).status).toBe(401);
-    const me = await api(BASE, 'GET', '/api/admin/me');
+    expect((await api(BASE, 'GET', '/api/manage/site')).status).toBe(401);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG })).status).toBe(401);
+    expect((await api(BASE, 'GET', '/api/manage/log')).status).toBe(401);
+    const me = await api(BASE, 'GET', '/api/manage/me');
     expect(me.body).toEqual({ authed: false, configured: true });
   });
 
   it('密码对：发 cookie，me 显示已登录；退出后 cookie 清掉', async () => {
     const cookie = await login();
-    expect((await api(BASE, 'GET', '/api/admin/me', { cookie })).body.authed).toBe(true);
-    expect((await api(BASE, 'GET', '/api/admin/site', { cookie })).status).toBe(200);
-    const out = await api(BASE, 'POST', '/api/admin/logout', { cookie });
+    expect((await api(BASE, 'GET', '/api/manage/me', { cookie })).body.authed).toBe(true);
+    expect((await api(BASE, 'GET', '/api/manage/site', { cookie })).status).toBe(200);
+    const out = await api(BASE, 'POST', '/api/manage/logout', { cookie });
     expect(out.setCookie).toMatch(/Max-Age=0/);
   });
 
   it('伪造或篡改的 cookie 不认', async () => {
     const cookie = await login();
     const forged = cookie.replace(/=(\d+)\./, (_, exp: string) => `=${Number(exp) + 1000}.`);
-    expect((await api(BASE, 'GET', '/api/admin/site', { cookie: forged })).status).toBe(401);
-    expect((await api(BASE, 'GET', '/api/admin/site', { cookie: 'renju_admin=9999999999999.abc' })).status).toBe(401);
+    expect((await api(BASE, 'GET', '/api/manage/site', { cookie: forged })).status).toBe(401);
+    expect((await api(BASE, 'GET', '/api/manage/site', { cookie: 'renju_admin=9999999999999.abc' })).status).toBe(401);
   });
 
   it('密码错返回 401；同一 IP 连错 5 次锁定，锁定期间密码对也不行；别的 IP 不受影响', async () => {
     const ip = '10.9.9.9';
     for (let i = 0; i < 4; i++) {
-      const r = await api(BASE, 'POST', '/api/admin/login', { body: { password: 'wrong' }, ip });
+      const r = await api(BASE, 'POST', '/api/manage/login', { body: { password: 'wrong' }, ip });
       expect(r.status).toBe(401);
       expect(r.body.error).toContain('密码不对');
     }
-    const fifth = await api(BASE, 'POST', '/api/admin/login', { body: { password: 'wrong' }, ip });
+    const fifth = await api(BASE, 'POST', '/api/manage/login', { body: { password: 'wrong' }, ip });
     expect(fifth.status).toBe(429);
-    const locked = await api(BASE, 'POST', '/api/admin/login', { body: { password: PASSWORD }, ip });
+    const locked = await api(BASE, 'POST', '/api/manage/login', { body: { password: PASSWORD }, ip });
     expect(locked.status).toBe(429);
     expect(locked.body.error).toContain('分钟后再试');
     await login('10.9.9.10');
   });
 
   it('没有设置 ADMIN_PASSWORD_HASH 时一律拒绝登录', async () => {
-    const r = await api(NOPW, 'POST', '/api/admin/login', { body: { password: PASSWORD } });
+    const r = await api(NOPW, 'POST', '/api/manage/login', { body: { password: PASSWORD } });
     expect(r.status).toBe(403);
-    expect((await api(NOPW, 'POST', '/api/admin/login', { body: { password: '' } })).status).toBe(403);
-    expect((await api(NOPW, 'GET', '/api/admin/me')).body).toEqual({ authed: false, configured: false });
+    expect((await api(NOPW, 'POST', '/api/manage/login', { body: { password: '' } })).status).toBe(403);
+    expect((await api(NOPW, 'GET', '/api/manage/me')).body).toEqual({ authed: false, configured: false });
   });
 });
 
@@ -192,7 +192,7 @@ describe('保存与校验', () => {
       const cookie = await login();
       const c = clone(await getSite());
       mutate(c);
-      const r = await api(BASE, 'PUT', '/api/admin/site', { body: c, cookie });
+      const r = await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie });
       expect(r.status).toBe(400);
       expect(r.body.error).toContain(msg);
     });
@@ -213,7 +213,7 @@ describe('修改记录、退回、默认值生效', () => {
     c.defaults.hostColor = 'white';
     c.defaults.chatMode = 'split';
     c.texts.slogan = '测试标语';
-    const saved = await api(BASE, 'PUT', '/api/admin/site', { body: c, cookie });
+    const saved = await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie });
     expect(saved.status).toBe(200);
     expect((await getSite()).texts.slogan).toBe('测试标语');
 
@@ -231,35 +231,35 @@ describe('修改记录、退回、默认值生效', () => {
     const own = await roomConfig({ undoLimit: 1, rule: 'freestyle', opening: 'none' });
     expect(own.room!.config).toMatchObject({ undoLimit: 1, rule: 'freestyle', opening: 'none', teamSizes: [2, 3] });
 
-    const log = (await api(BASE, 'GET', '/api/admin/log', { cookie })).body.log as { id: number; summary: string }[];
+    const log = (await api(BASE, 'GET', '/api/manage/log', { cookie })).body.log as { id: number; summary: string }[];
     expect(log[0]!.summary).toContain('默认设置');
     expect(log[0]!.summary).toContain('文案');
-    const one = await api(BASE, 'GET', `/api/admin/log/${log[0]!.id}`, { cookie });
+    const one = await api(BASE, 'GET', `/api/manage/log/${log[0]!.id}`, { cookie });
     expect(one.body.config.defaults.undoLimit).toBe(5);
 
     // 再改一次，然后退回到上一版
     const c2 = clone(c);
     c2.defaults.undoLimit = 0;
-    expect((await api(BASE, 'PUT', '/api/admin/site', { body: c2, cookie })).status).toBe(200);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c2, cookie })).status).toBe(200);
     expect((await roomConfig()).room!.config.undoLimit).toBe(0);
-    const rv = await api(BASE, 'POST', `/api/admin/revert/${log[0]!.id}`, { cookie });
+    const rv = await api(BASE, 'POST', `/api/manage/revert/${log[0]!.id}`, { cookie });
     expect(rv.status).toBe(200);
     expect((await getSite()).defaults.undoLimit).toBe(5);
-    const log2 = (await api(BASE, 'GET', '/api/admin/log', { cookie })).body.log as { summary: string }[];
+    const log2 = (await api(BASE, 'GET', '/api/manage/log', { cookie })).body.log as { summary: string }[];
     expect(log2[0]!.summary).toContain(`退回到 #${log[0]!.id}`);
-    expect((await api(BASE, 'POST', '/api/admin/revert/99999', { cookie })).status).toBe(404);
+    expect((await api(BASE, 'POST', '/api/manage/revert/99999', { cookie })).status).toBe(404);
 
     // 恢复出厂，免得影响别的测试
-    expect((await api(BASE, 'PUT', '/api/admin/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 
   it('停用的规则不能建房', async () => {
     const cookie = await login();
     const c = clone(await getSite());
     c.rules.find((r) => r.key === 'swap2')!.enabled = false;
-    expect((await api(BASE, 'PUT', '/api/admin/site', { body: c, cookie })).status).toBe(200);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(200);
     expect((await roomConfig({ rule: 'freestyle', opening: 'swap2' })).status).toBe(400);
     expect((await roomConfig({ rule: 'freestyle', opening: 'swap1' })).status).toBe(200);
-    expect((await api(BASE, 'PUT', '/api/admin/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });

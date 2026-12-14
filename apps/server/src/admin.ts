@@ -89,11 +89,11 @@ export class Admin {
 
   private cookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    return `${COOKIE}=${encodeURIComponent(value)}; Path=/api/admin; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+    return `${COOKIE}=${encodeURIComponent(value)}; Path=/api/manage; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
   }
 
   /**
-   * 处理 /api/admin/* 和 GET /api/site。不是这些路径返回 false。
+   * 处理 /api/manage/* 和 GET /api/site。不是这些路径返回 false。
    * readBody 由调用方提供（限制大小、解析 JSON）。
    */
   async handle(
@@ -110,9 +110,9 @@ export class Admin {
       json(res, 200, currentSite());
       return true;
     }
-    if (!p.startsWith('/api/admin/')) return false;
+    if (!p.startsWith('/api/manage/')) return false;
 
-    if (m === 'POST' && p === '/api/admin/login') {
+    if (m === 'POST' && p === '/api/manage/login') {
       const now = Date.now();
       const f = this.fails.get(ip);
       if (f && f.lockedUntil > now) {
@@ -138,11 +138,11 @@ export class Admin {
       json(res, locked ? 429 : 401, { error: locked ? '密码错误次数太多，请 10 分钟后再试' : `密码不对（还能再试 ${MAX_FAILS - count} 次）` });
       return true;
     }
-    if (m === 'POST' && p === '/api/admin/logout') {
+    if (m === 'POST' && p === '/api/manage/logout') {
       json(res, 200, { ok: true }, { 'set-cookie': this.cookie(req, '', 0) });
       return true;
     }
-    if (m === 'GET' && p === '/api/admin/me') {
+    if (m === 'GET' && p === '/api/manage/me') {
       json(res, 200, { authed: this.isAuthed(req), configured: !!process.env.ADMIN_PASSWORD_HASH });
       return true;
     }
@@ -152,28 +152,28 @@ export class Admin {
       json(res, 401, { error: '请先登录' });
       return true;
     }
-    if (m === 'GET' && p === '/api/admin/site') {
+    if (m === 'GET' && p === '/api/manage/site') {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
       return true;
     }
-    if (m === 'PUT' && p === '/api/admin/site') {
+    if (m === 'PUT' && p === '/api/manage/site') {
       const body = await readBody(512 * 1024);
       const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
       this.save(res, json, raw, ip);
       return true;
     }
-    if (m === 'GET' && p === '/api/admin/log') {
+    if (m === 'GET' && p === '/api/manage/log') {
       json(res, 200, { log: this.store.listSiteLog(50) });
       return true;
     }
-    const logItem = /^\/api\/admin\/log\/(\d+)$/.exec(p);
+    const logItem = /^\/api\/manage\/log\/(\d+)$/.exec(p);
     if (m === 'GET' && logItem) {
       const row = this.store.getSiteLog(Number(logItem[1]));
       if (!row) json(res, 404, { error: '找不到这条记录' });
       else json(res, 200, { ...row, config: normalizeSiteConfig(row.json), json: undefined });
       return true;
     }
-    const revert = /^\/api\/admin\/revert\/(\d+)$/.exec(p);
+    const revert = /^\/api\/manage\/revert\/(\d+)$/.exec(p);
     if (m === 'POST' && revert) {
       const row = this.store.getSiteLog(Number(revert[1]));
       if (!row) {
