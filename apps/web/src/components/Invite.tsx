@@ -136,6 +136,14 @@ function drawPoster(theme: PosterTheme, roomId: string, config: GameConfig): str
   g.fillStyle = '#6B665C';
   g.font = font(24, 500);
   g.fillText('直接进入房间', qx + box + 6, cy + 142);
+  // 水印：底部居中一行
+  g.fillStyle = theme.sub;
+  g.globalAlpha = 0.75;
+  g.font = font(20, 700);
+  g.textAlign = 'center';
+  g.fillText('赫 兹 出 品 · 必 属 精 品', PW / 2, PH - 11);
+  g.textAlign = 'left';
+  g.globalAlpha = 1;
   return c.toDataURL('image/png');
 }
 
@@ -245,7 +253,7 @@ export function InviteDialog({ roomId, config, onClose }: { roomId: string; conf
 
   return (
     <div class="overlay" onClick={onClose}>
-      <div class="dialog" style={{ width: 'min(360px, 92vw)', gap: '12px', padding: '16px 14px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="邀请好友">
+      <div class="dialog" style={{ width: 'min(360px, 92vw)', gap: '12px', padding: '16px 14px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="邀请好友" data-guide="share-dialog">
         <div class="row">
           <span class="bold grow" style={{ fontSize: '17px', textAlign: 'left' }}>
             邀请好友
@@ -266,10 +274,10 @@ export function InviteDialog({ roomId, config, onClose }: { roomId: string; conf
             <span key={i} style={{ width: '6px', height: '6px', borderRadius: '50%', background: i === theme ? 'var(--ink)' : 'var(--line-strong)' }} />
           ))}
         </div>
-        <button class="btn" onClick={async () => setNote((await copyText(inviteText(roomId, config))) ? '已复制，粘贴给好友就行' : '复制失败，请长按海报保存后发送')}>
+        <button class="btn" data-guide="share-copy" onClick={async () => setNote((await copyText(inviteText(roomId, config))) ? '已复制，粘贴给好友就行' : '复制失败，请长按海报保存后发送')}>
           复制链接
         </button>
-        <button class="btn btn-primary" style={{ minHeight: '50px' }} onClick={share}>
+        <button class="btn btn-primary" style={{ minHeight: '50px' }} onClick={share} data-guide="share-send">
           <ShareIcon />
           分享
         </button>

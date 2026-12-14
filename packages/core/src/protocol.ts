@@ -225,6 +225,8 @@ export interface RoomView {
   /** 被禁言的人 */
   muted: string[];
   gamesPlayed: number;
+  /** 全员准备后自动开局的时刻（服务端时间）；没有倒计时为 null */
+  startAt: number | null;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }

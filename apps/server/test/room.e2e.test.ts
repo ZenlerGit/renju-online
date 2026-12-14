@@ -108,8 +108,8 @@ class Player {
   }
 
   /** 等到房间快照满足条件（最多 3 秒） */
-  async until(pred: (r: RoomView) => boolean, what = '条件'): Promise<RoomView> {
-    const deadline = Date.now() + 3000;
+  async until(pred: (r: RoomView) => boolean, what = '条件', ms = 3000): Promise<RoomView> {
+    const deadline = Date.now() + ms;
     while (!(this.room && pred(this.room))) {
       if (Date.now() > deadline) throw new Error(`${this.userId} 等待超时：${what}；最后错误 ${this.errors.join(',')}`);
       await new Promise<void>((ok) => {
@@ -313,10 +313,35 @@ describe('房主、座位与连接', () => {
     await a.untilChat((m) => m.text.includes('路人乙 坐到了乙队 1 号位'), '入座消息');
     await a.untilChat((m) => m.text.includes('路人乙 进入了房间'), '进入消息');
 
+    // 房主在观战席、有人坐下：房主交给座位上的人
+    await b.until((r) => r.hostId === uid('o2'), '房主跟座位走');
+    await a.untilChat((m) => m.text.includes('房主交给了 路人乙'), '转交消息');
+
     a.send({ t: 'leave' });
-    const r = await b.until((r) => r.hostId === uid('o2'), '房主转交');
-    expect(r.spectators.find((s) => s.userId === uid('o1'))).toBeUndefined();
+    const r = await b.until((r) => !r.spectators.some((s) => s.userId === uid('o1')), '离开');
+    expect(r.hostId).toBe(uid('o2'));
     await b.untilChat((m) => m.text.includes('房主甲 离开了房间'), '离开消息');
+    b.close();
+  });
+
+  it('座位上的人都准备好：3 秒倒计时后自动开局，取消准备就停', async () => {
+    const id = await createRoom('cd1');
+    const a = await Player.join(id, 'cd1');
+    const b = await Player.join(id, 'cd2');
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    b.send({ t: 'sit', team: 1, seat: 0 });
+    await a.until((r) => r.seats.flat().every((s) => !!s));
+    a.send({ t: 'ready', ready: true });
+    b.send({ t: 'ready', ready: true });
+    await a.until((r) => r.startAt !== null, '开始倒计时');
+    b.send({ t: 'ready', ready: false });
+    await a.until((r) => r.startAt === null, '取消准备停止倒计时');
+    b.send({ t: 'ready', ready: true });
+    const r = await a.until((r) => r.startAt !== null, '重新倒计时');
+    expect(r.startAt! - r.now).toBeGreaterThan(2000);
+    const g = await a.until((r) => r.status === 'playing', '自动开局', 6000);
+    expect(g.startAt).toBeNull();
+    a.close();
     b.close();
   });
 

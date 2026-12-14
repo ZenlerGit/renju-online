@@ -65,6 +65,8 @@ import {
 } from '@renju/core';
 
 /** 局面分析：每次算多久、给几个候选、同一房间两次之间至少隔多久 */
+/** 全员准备后倒计时多久开局 */
+export const START_COUNTDOWN_MS = 3_000;
 const ANALYZE_MS = 10_000;
 const ANALYZE_NBEST = 3;
 const ANALYZE_COOLDOWN_MS = 3_000;
@@ -150,6 +152,9 @@ export class Room {
   private muted = new Set<string>();
   private lastChatAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
+  /** 全员准备后的开局倒计时：到点时刻；没有倒计时为 null */
+  private startAt: number | null = null;
+  private startTimer: NodeJS.Timeout | null = null;
   private lastActive = Date.now();
   private readonly store: Store;
   private readonly engine: EngineService;
@@ -412,7 +417,57 @@ export class Room {
     this.begin();
   }
 
+  /** 能自动开局：没在对局、座位坐满、至少一个真人，座位上的真人都在线且已准备 */
+  private canAutoBegin(): boolean {
+    if (this.game) return false;
+    const seated = [...this.seats[0], ...this.seats[1]];
+    if (seated.some((s) => !s)) return false;
+    const humans = seated.filter((s) => !isBotId(s)) as string[];
+    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn);
+  }
+
+  private clearCountdown(): void {
+    if (this.startTimer) clearTimeout(this.startTimer);
+    this.startTimer = null;
+    this.startAt = null;
+  }
+
+  /** 条件满足就开始 3 秒倒计时，条件不再满足（有人取消准备、起身、掉线）就停 */
+  private updateCountdown(): void {
+    if (!this.canAutoBegin()) return this.clearCountdown();
+    if (this.startTimer) return;
+    this.startAt = Date.now() + START_COUNTDOWN_MS;
+    this.startTimer = setTimeout(() => {
+      this.startTimer = null;
+      this.startAt = null;
+      if (this.canAutoBegin()) this.begin();
+      this.broadcast();
+    }, START_COUNTDOWN_MS);
+  }
+
+  /**
+   * 房主跟着座位走：准备阶段房主不在下棋的座位上、而座位上有在线的真人，就把房主交给座位上的人
+   * （甲1、乙1、甲2…），这样加 AI、改设置总在正在下的人手里。座位上没人时房主留在原处。
+   */
+  private hostFollowSeats(): void {
+    if (this.game || this.seatOf(this.hostId)) return;
+    const max = Math.max(this.seats[0].length, this.seats[1].length);
+    for (let i = 0; i < max; i++) {
+      for (const t of [0, 1] as const) {
+        const id = this.seats[t][i];
+        if (!id || isBotId(id) || !this.members.get(id)?.conn) continue;
+        const old = this.hostId;
+        this.hostId = id;
+        this.persist();
+        this.system(`房主交给了 ${this.nick(id)}（${this.nick(old)} 不在座位上）`);
+        this.members.get(old)?.conn?.send({ t: "notice", text: `你不在座位上，房主交给了 ${this.nick(id)}，由他加 AI、改设置` });
+        return;
+      }
+    }
+  }
+
   private begin(): void {
+    this.clearCountdown();
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
@@ -950,6 +1005,8 @@ export class Room {
   // ---------- 快照 ----------
 
   broadcast(): void {
+    this.hostFollowSeats();
+    this.updateCountdown();
     const room = this.view();
     // 认输请求只给本队看：对方和观众收到的快照里没有它
     const r = this.request;
@@ -991,6 +1048,7 @@ export class Room {
       review: this.reviewView(),
       muted: [...this.muted],
       gamesPlayed: this.gamesPlayed,
+      startAt: this.startAt,
       now: Date.now(),
     };
   }

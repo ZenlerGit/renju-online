@@ -28,7 +28,8 @@ import { useOpeningInput } from '../components/Opening.tsx';
 import { ReviewPanel } from '../components/Review.tsx';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
-import { InviteDialog, inviteTitle } from '../components/Invite.tsx';
+import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
+import { AnalysisArt, Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -102,6 +103,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const chatOpenRef = useRef(false);
   const [unread, setUnread] = useState(0);
   const [recent, setRecent] = useState<ChatMessage[]>([]);
+  // 新手引导：第一次进房间（准备阶段）自动出现一次；右下角 ? 可以重看
+  const [guideOn, setGuideOn] = useState(false);
+  const guideAuto = useRef(false);
+  // 第一次轮到自己下时的落子提示
+  const [tapTip, setTapTip] = useState(() => !guideSeen('tap'));
   const [hintsOn, setHintsOn] = useState(getForbiddenHints());
   const [muted, setMutedState] = useState(isMuted());
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
@@ -156,6 +162,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
+
+  useEffect(() => {
+    if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room')) return;
+    guideAuto.current = true;
+    setGuideOn(true);
+  }, [room?.status]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -172,7 +184,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const myTurn = !!turn && turn.userId === me;
   const isHost = room?.hostId === me;
   const request = room?.request ?? null;
-  const clientNow = useTicker(playing || !!request);
+  const clientNow = useTicker(playing || !!request || !!room?.startAt);
   // 开局阶段的输入（摆子、选颜色、打点、选点）
   const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?');
   const serverNow = clientNow - skew.current;
@@ -297,6 +309,46 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setSheet('member');
   };
 
+  // 下过一手就算学会了点两下落子
+  const tapRef = useRef(false);
+  if (myTurn && tapTip && !opening) tapRef.current = true;
+  else if (tapRef.current && !myTurn) {
+    tapRef.current = false;
+    if (tapTip) {
+      markGuideSeen('tap');
+      window.setTimeout(() => setTapTip(false));
+    }
+  }
+
+  // 引导最后一步：放一句示范气泡和一条示范弹幕
+  const demoChat = () => {
+    const at = Date.now();
+    const someone = allSeats.find((st) => st && st.userId !== me && !st.bot)?.userId ?? allSeats.find((st) => st)?.userId ?? me;
+    const demo: ChatMessage[] = [
+      { id: -1 - (at % 100000) * 2, channel: 'public', userId: someone, nickname: nameOf(someone), text: '这步下得妙 👍', at, gameId: null },
+      { id: -2 - (at % 100000) * 2, channel: 'public', userId: 'guide-demo', nickname: '路过的观众', text: '加油加油！', at, gameId: null },
+    ];
+    setRecent((old) => [...old, ...demo]);
+    window.setTimeout(() => setRecent((old) => old.filter((m) => !demo.includes(m))), SAY_MS);
+  };
+  const wechat = inWeChat();
+  const guideSteps: GuideStep[] = [
+    { target: 'share', chapter: '分享', title: '把房间分享给朋友', onEnter: () => setSheet('none'), body: <>点右上角「分享」，可以发<b>链接</b>，也可以发<b>海报</b>。朋友点开链接、或长按海报识别二维码，就直接进到这个房间。</> },
+    { target: ['share-copy', 'share-send'], union: true, chapter: '分享', title: '链接还是海报，随你选', onEnter: () => setSheet('invite'), body: <>海报两边的 <b>‹ ›</b> 换样式，一共 4 种。<br /><b>分享</b>：把海报图片直接发出去。<br /><b>复制链接</b>：复制一句邀请文字和链接，粘贴到群里就行。</> },
+    ...(wechat
+      ? ([
+          { target: 'wechat-menu', chapter: '分享', title: '在微信里：点右上角 ···', onEnter: () => setSheet('none'), body: <>点右上角 <b>···</b>，选<b>「发送给朋友」</b>，挑好友或群就发出去了，对方收到的是一张带标题的卡片。</>, art: <WeChatMenuArt pick="send" /> },
+          { target: 'wechat-menu', chapter: '分享', title: '收成浮窗，下次一点就回来', body: <>等朋友的时候想去聊天？点 <b>···</b> 选<b>「浮窗」</b>，房间会收在微信里。回微信后点浮窗，直接回到这个房间，不用再翻聊天记录找链接。</>, art: <WeChatMenuArt pick="float" /> },
+        ] as GuideStep[])
+      : []),
+    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => (setSheet('none'), setReviewOpen(false)), body: <>点空位 <b>+</b> 坐下，点自己的头像起身。头像右下角的 ✓ 表示已准备。</>, art: <HostNote>点「+ AI」给任意一队加机器人，点机器人左上角的 × 移除；点顶部的规则摘要改对局设置。房主去观战时，这些会自动交给座位上的人。</HostNote> },
+    { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', onEnter: () => setReviewOpen(false), body: <>人到齐后，每人点自己队里的<b>「准备」</b>。所有人都准备好，3 秒后自动开局，不用等谁点开始。倒计时里点「取消准备」可以叫停。</> },
+    { target: 'review', chapter: '复盘', title: '复盘和历史对局', onEnter: () => setReviewOpen(true), body: <>下完后点开<b>复盘位</b>坐上去，一步步回看刚才那局。坐上去后点<b>「历史对局」</b>，还能打开这个房间里以前下完的每一局。你在复盘位上操作，其他人点开就能跟着看。</> },
+    { target: 'review', chapter: '复盘', title: '让 AI 分析局面', onEnter: () => setReviewOpen(true), body: <>翻到想看的那一手，点<b>「局面分析」</b>，约 10 秒出结果。棋盘上<b style={{ color: '#1a7f4b' }}>绿底</b>的是最佳点，其他圈里是胜率；「看后续变化」演示 AI 推荐的下法。</>, art: <AnalysisArt /> },
+    { target: 'chat', chapter: '聊天', title: '打开聊天', onEnter: () => setReviewOpen(false), body: <>点这里打开聊天，有新消息会显示红点。昵称在顶栏，点一下就能改。</> },
+    { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像或名字旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
+  ];
+
   const hint = !mySeat
     ? '你在观战席，点空位坐下就能参加'
     : filled < allSeats.length
@@ -304,10 +356,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ? `等待好友加入：还差 ${allSeats.length - filled} 人，坐满自动开局`
         : `等待坐满：还差 ${allSeats.length - filled} 个座位`
       : !allReady
-        ? '等待所有人准备'
-        : isHost
-          ? '全员已准备，可以开始了'
-          : '全员已准备，等房主开始';
+        ? `还差 ${allSeats.filter((st) => st && !st.ready).length} 人准备，都准备好就自动开局`
+        : '都准备好了，马上开局';
+  // 全员准备后的开局倒计时（秒）
+  const startLeft = room.startAt ? Math.max(0, Math.ceil((room.startAt - serverNow) / 1000)) : null;
 
   return (
     <div class="page">
@@ -347,7 +399,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </span>
           )}
         </div>
-        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat}>
+        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat} data-guide="chat">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z" />
           </svg>
@@ -368,7 +420,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {muted ? <path d="M17 9l5 6M22 9l-5 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
           </svg>
         </button>
-        <button class="btn btn-sm btn-primary" style={{ flex: 'none', minHeight: '34px', padding: '0 11px' }} onClick={() => setSheet('invite')}>
+        <button class="btn btn-sm btn-primary" style={{ flex: 'none', minHeight: '34px', padding: '0 11px' }} onClick={() => setSheet('invite')} data-guide="share">
           分享
         </button>
       </div>
@@ -378,7 +430,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {!playing ? (
         <>
           {/* 两队并排一行；人多了座位在卡片里换行 */}
-          <div class="teams">
+          <div class="teams" data-guide="teams">
             {([0, 1] as const).map((t) => {
               const row = room.seats[t];
               const firstEmpty = row.findIndex((x) => !x);
@@ -427,7 +479,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     ))}
                   </div>
                   {mySeat?.team === t && !waitAuto ? (
-                    <button class={`btn btn-sm btn-block ${myReady ? 'btn-ok-soft' : 'btn-ok'}`} style={{ minHeight: '36px' }} onClick={() => send({ t: 'ready', ready: !myReady })}>
+                    <button class={`btn btn-sm btn-block ${myReady ? 'btn-ok-soft' : 'btn-ok'}`} style={{ minHeight: '36px' }} onClick={() => send({ t: 'ready', ready: !myReady })} data-guide="ready">
                       {myReady ? '取消准备' : '准备'}
                     </button>
                   ) : null}
@@ -436,18 +488,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
             })}
           </div>
 
-          {/* 状态和“开始对局”跟着页面走，不固定在底部 */}
-          <div class="row" style={{ margin: '8px 16px 0', minHeight: '36px' }}>
-            <span class="small muted grow">{hint}</span>
-            {isHost && !waitAuto ? (
-              <button class="btn btn-sm btn-primary" style={{ minHeight: '36px', flex: 'none' }} disabled={!allReady} onClick={() => send({ t: 'start' })}>
-                开始对局
-              </button>
-            ) : null}
-          </div>
+          {/* 状态跟着页面走，不固定在底部；都准备好后 3 秒自动开局，不需要谁点开始 */}
+          {startLeft !== null ? (
+            <div class="start-countdown" role="status" aria-live="polite" data-guide="status">
+              <span class="bold grow">都准备好了，{startLeft} 秒后开局</span>
+              <span class="num" style={{ fontSize: '20px', fontWeight: 900 }}>{startLeft}</span>
+            </div>
+          ) : (
+            <div class="row" style={{ margin: '8px 16px 0', minHeight: '36px' }} data-guide="status">
+              <span class="small muted grow">{hint}</span>
+            </div>
+          )}
 
           {/* 复盘位：谁在复盘一眼能看到，点一下展开 / 收起复盘 */}
-          <button class="review-seat" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>
+          <button class="review-seat" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)} data-guide="review">
             <span class={`review-seat-circle${room.review?.by ? '' : ' empty'}`} aria-hidden="true">
               {room.review?.by ? Array.from(room.review.by === me ? myName : nameOf(room.review.by))[0] : '复'}
             </span>
@@ -477,7 +531,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : (
         <>
           {/* 每队最多两行：棋子颜色 + 队名 + 剩余局时 / 队员 */}
-          <div class="teams">
+          <div class="teams" data-guide="teams">
             {([0, 1] as const).map((t) => {
               const active = turn?.team === t;
               const black = game!.colors[t] === 'black';
@@ -499,7 +553,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       const say = sayOf(id);
                       return (
                         <span key={id} style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%' }}>
-                          {say ? <span class="say" key={say}>{say}</span> : null}
+                          {say ? <span class="say say-side" key={say}>{say}</span> : null}
                           <button
                             class="tiny"
                             disabled={!isHost || id === me}
@@ -618,6 +672,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 ) : null}
               </div>
             )}
+            {myTurn && tapTip && !opening ? (
+              <div class="tap-tip" role="note">
+                点一下出现红圈，<b>再点同一处</b>才落子；点别处可以换位置。
+                <div class="row" style={{ justifyContent: 'flex-end', marginTop: '6px' }}>
+                  <button
+                    onClick={() => {
+                      markGuideSeen('tap');
+                      setTapTip(false);
+                    }}
+                  >
+                    知道了
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <Spectators room={room} me={me} onTap={openMember} />
         </>
@@ -625,7 +694,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (
-        <div class="danmaku-layer" aria-hidden="true">
+        <div class="danmaku-layer" aria-hidden="true" style={guideOn ? { zIndex: 210 } : undefined}>
           {danmaku.map((m) => (
             <span key={m.id} class="danmaku" style={{ top: `${(m.id % 3) * 32}px` }}>
               <b>{m.userId === me ? '我' : m.nickname}</b>：{m.text}
@@ -676,6 +745,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
       )}
 
+
+      <div class="watermark">赫兹出品 · 必属精品</div>
+
+      {!playing && !guideOn ? (
+        <button class="guide-replay" aria-label="新手引导" onClick={() => setGuideOn(true)}>
+          ?
+        </button>
+      ) : null}
+      {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
 
       {sheet === 'settings' ? <SettingsSheet config={room.config} onClose={() => setSheet('none')} onSave={(patch) => send({ t: 'config', patch })} /> : null}
 
@@ -1020,7 +1098,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <Stepper label="步时" unit="秒" value={c.clock.moveSeconds} min={5} max={999} step={5} onChange={(v) => setClock({ moveSeconds: v })} />
           <Stepper label="每步加秒" unit="秒" value={c.clock.incrementSeconds} min={0} max={999} onChange={(v) => setClock({ incrementSeconds: v })} />
         </div>
-        <span class="tiny muted">坐满后全员准备，房主点开始。悔棋每队每局 {c.undoLimit} 次，聊天为一个频道。</span>
+        <span class="tiny muted">坐满后全员准备，3 秒后自动开局。悔棋每队每局 {c.undoLimit} 次，聊天为一个频道。</span>
       </div>
     </div>
   );

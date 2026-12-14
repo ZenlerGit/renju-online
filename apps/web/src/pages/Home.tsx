@@ -3,6 +3,7 @@ import { Fragment } from 'preact';
 import { getRule, MAX_TEAM_SIZE, OPENINGS, RULE_CHOICES, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
+import { Guide, guideSeen, type GuideStep } from '../components/Guide.tsx';
 
 type Filter = 'all' | 'waiting' | 'playing';
 
@@ -57,6 +58,14 @@ export function Home() {
     }
   };
 
+  // 新手引导：第一次打开首页自动出现，页面底部「新手指引」可以重看
+  const [guideOn, setGuideOn] = useState(() => !guideSeen('home'));
+  const guideSteps: GuideStep[] = [
+    { target: 'create', chapter: '建房', title: '创建房间', onEnter: () => setShowCreate(false), body: <>想和朋友下，就点这里建一个房间。建好后把链接发给朋友，对方点开就能坐下。</> },
+    { target: ['create-rules', 'create-size'], union: true, chapter: '建房', title: '选好怎么下', onEnter: () => setShowCreate(true), body: <><b>规则</b>：有没有禁手、用哪种开局，选中后下面有一句说明。<b>人数</b>：每队几个人，默认 1 对 1。再往下是先后手和局时。<br />拿不准就直接点「创建房间」，默认就能下，进房后房主还能改。</> },
+    { target: 'join', chapter: '加入', title: '加入朋友的房间', onEnter: () => setShowCreate(false), body: <>朋友发来的链接直接点开就行；也可以在这里输入 6 位房间号。下面「开放房间」里能看到正在下的局，进去就能观战。</> },
+  ];
+
   const canJoin = /^\d{6}$/.test(roomNo);
   const shown = (rooms ?? []).filter((r) => filter === 'all' || r.status === filter);
 
@@ -70,7 +79,7 @@ export function Home() {
         </div>
       </header>
 
-      <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={() => setShowCreate(true)} disabled={creating}>
+      <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={() => setShowCreate(true)} disabled={creating} data-guide="create">
         <span class="stack" style={{ gap: '4px', alignItems: 'flex-start' }}>
           <span style={{ fontSize: '20px' }}>{creating ? '正在创建…' : '创建房间'}</span>
           <span class="small" style={{ fontWeight: 400, color: '#d8d3c8' }}>
@@ -86,6 +95,7 @@ export function Home() {
 
       <form
         class="stack"
+        data-guide="join"
         style={{ gap: '8px' }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -183,6 +193,12 @@ export function Home() {
           </a>
         ))}
       </section>
+
+      <button class="small" style={{ border: 'none', background: 'none', color: 'var(--ok)', textDecoration: 'underline', alignSelf: 'center', minHeight: '32px' }} onClick={() => setGuideOn(true)}>
+        新手指引
+      </button>
+      <div class="watermark" style={{ padding: 0 }}>赫兹出品 · 必属精品</div>
+      {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
     </div>
   );
 }
@@ -245,7 +261,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             取消
           </button>
         </div>
-        <div class="stack" style={{ gap: '6px' }}>
+        <div class="stack" style={{ gap: '6px' }} data-guide="create-rules">
           <label for="create-rule" class="bold" style={{ fontSize: '13px' }}>
             规则
           </label>
@@ -265,7 +281,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           </span>
         </div>
         {/* 人数一行：甲队 几人 对 乙队 几人，默认 1 对 1 */}
-        <div class="row" style={{ gap: '8px' }}>
+        <div class="row" style={{ gap: '8px' }} data-guide="create-size">
           <span class="bold" style={{ fontSize: '13px', flex: 'none' }}>
             人数
           </span>
