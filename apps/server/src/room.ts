@@ -165,6 +165,8 @@ export class Room {
   private lastActive = Date.now();
   /** 最近一次真人操作（进房、落子、聊天、入座、改设置、点“我还在”…）；机器人落子不算。闲置解散看它 */
   lastHuman = Date.now();
+  /** 从什么时候起没有真人在线（有人在线时为 null）；房间管理器用来判断空房间解散 */
+  emptySince: number | null = null;
   /** 已经写进数据库的 lastHuman（隔一分钟以上才写一次） */
   savedHuman = 0;
   /** 闲置解散预告：到这个时间还没人操作就解散；null 表示没在预告 */

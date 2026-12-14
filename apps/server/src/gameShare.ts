@@ -48,7 +48,9 @@ export function handleGameShare(
   const m = GAME_PATH.exec(url.pathname);
   if (!m) return false;
   const rec = store.getGame(m[1]!);
-  const shared = rec ? toSharedGame(rec, store.roomExists(rec.roomId)) : null;
+  // 房间已解散的，回放页不显示“进入原房间”
+  const open = !!rec && store.roomExists(rec.roomId) && !store.getMeta(`roomClosed:${rec.roomId}`);
+  const shared = rec ? toSharedGame(rec, open) : null;
   if (!shared) json(res, 404, { error: 'not-found' });
   else json(res, 200, { game: shared });
   return true;

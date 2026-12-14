@@ -44,4 +44,64 @@ describe('房间闲置解散（默认 60 分钟）', () => {
     expect(rooms.get(room.id)).toBeNull();
     rooms.stop();
   });
+
+  it('人全走了（或只剩机器人）：2 分钟内回来房间还在，满 2 分钟就解散', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const store = new Store(':memory:');
+    const rooms = new RoomManager(store);
+    const room = rooms.create('host-3333')!;
+    room.join('host-3333', '房主', conn());
+    room.addBot('host-3333', 1, 0, 1);
+    room.leave('host-3333');
+    // 1 分半回来（比如切出去发邀请）
+    vi.advanceTimersByTime(90_000);
+    room.join('host-3333', '房主', conn());
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(rooms.get(room.id)).toBe(room);
+    // 再走，2 分钟后解散
+    room.leave('host-3333');
+    vi.advanceTimersByTime(2 * 60_000 + 10_000);
+    expect(rooms.get(room.id)).toBeNull();
+    rooms.stop();
+  });
+
+  it('对局中不解散：没有真人在线也不解散', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const store = new Store(':memory:');
+    const rooms = new RoomManager(store);
+    const room = rooms.create('host-4444', { clock: { gameSeconds: 999 * 60, moveSeconds: 999 } })!;
+    room.join('host-4444', '房主', conn());
+    room.join('guest-4444', '客人', conn());
+    room.sit('host-4444', 0, 0);
+    room.sit('guest-4444', 1, 0);
+    room.setReady('host-4444', true);
+    room.setReady('guest-4444', true);
+    room.start('host-4444');
+    // 全员准备后可能有开局倒计时
+    vi.advanceTimersByTime(35_000);
+    expect(room.status).toBe('playing');
+    room.leave('host-4444');
+    room.leave('guest-4444');
+    // 远超“空房间 2 分钟”，但还在步时之内
+    vi.advanceTimersByTime(15 * 60_000);
+    expect(room.status).toBe('playing');
+    expect(rooms.get(room.id)).toBe(room);
+    rooms.stop();
+  });
+
+  it('服务重启后：空了超过 2 分钟的房间不能再进', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const store = new Store(':memory:');
+    const a = new RoomManager(store);
+    const room = a.create('host-5555')!;
+    room.join('host-5555', '房主', conn());
+    room.leave('host-5555');
+    vi.advanceTimersByTime(10_000);
+    a.stop();
+    // 新的管理器（相当于重启），房间不在内存里
+    vi.advanceTimersByTime(3 * 60_000);
+    const b = new RoomManager(store);
+    expect(b.get(room.id)).toBeNull();
+    b.stop();
+  });
 });

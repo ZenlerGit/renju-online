@@ -24,8 +24,9 @@ function markAnnounceSeen(v: number): void {
 
 type Filter = 'all' | 'waiting' | 'playing';
 
-function goRoom(id: string) {
-  location.href = `/r/${id}`; // 整页跳转，保证转发的是房间链接
+/** byId：输入房间号进的。房间已解散时，输入房间号不显示历史对局（只有点链接才显示） */
+function goRoom(id: string, byId = false) {
+  location.href = `/r/${id}${byId ? '?via=id' : ''}`; // 整页跳转，保证转发的是房间链接
 }
 
 function timeLabel(at: number): string {
@@ -129,7 +130,7 @@ export function Home() {
         style={{ gap: '8px' }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (canJoin) goRoom(roomNo);
+          if (canJoin) goRoom(roomNo, true);
         }}
       >
         <label for="roomNo" class="bold" style={{ fontSize: '14px' }}>

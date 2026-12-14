@@ -37,6 +37,7 @@ import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { AnalysisArt, Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { RoomHistory } from '../components/RoomHistory.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -98,6 +99,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [fatal, setFatal] = useState<string | null>(null);
+  // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
+  const [showHistory, setShowHistory] = useState(false);
+  // 记下是不是输入房间号进的，然后把地址栏里的 ?via=id 去掉（微信里转发的是地址栏链接）
+  const byId = useMemo(() => {
+    const v = new URLSearchParams(location.search).get('via') === 'id';
+    if (v) history.replaceState(null, '', location.pathname);
+    return v;
+  }, []);
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   const [showNumbers, setShowNumbers] = useState(false);
@@ -155,7 +164,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
       },
-      onFatal: (reason) =>
+      onFatal: (reason) => {
+        if ((reason === 'no-room' || reason === 'closed') && !byId) setShowHistory(true);
         setFatal(
           {
             'no-room': '房间不存在或已解散',
@@ -164,7 +174,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
             replaced: '你在另一个页面打开了这个房间，这里已断开',
             version: '页面版本过旧，请刷新',
           }[reason],
-        ),
+        );
+      },
     });
     client.current = c;
     return () => c.stop();
@@ -263,6 +274,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div class="page" style={{ justifyContent: 'center', alignItems: 'center', padding: '24px', gap: '16px', textAlign: 'center' }}>
         <h1 style={{ margin: 0, fontSize: '22px' }}>{fatal}</h1>
         <span class="muted">房间 {roomId}</span>
+        {showHistory ? <RoomHistory roomId={roomId} /> : null}
         <a class="btn btn-primary" href="/">
           回到首页，新开一局
         </a>
