@@ -473,7 +473,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   : myTurn
                   ? (p) => {
                       if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
-                      setPreview(p);
+                      // 点一下出预览圈，再点同一个点就落子；点别处就把圈挪过去。禁手点必须按“确定”。
+                      const same = preview && preview.x === p.x && preview.y === p.y;
+                      const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
+                      if (same && !forbidden && !(request && request.kind !== 'resign')) {
+                        send({ t: 'move', x: p.x, y: p.y });
+                        setPreview(null);
+                      } else setPreview(p);
                     }
                   : undefined
               }
@@ -486,7 +492,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
             ) : preview && myTurn ? (
               <div class="card row" style={{ padding: '8px 8px 8px 14px' }}>
                 <span class="grow">
-                  落子于 <b>{toCoord(preview)}</b>？
+                  {previewForbidden ? (
+                    <>
+                      落子于 <b>{toCoord(preview)}</b>？
+                    </>
+                  ) : (
+                    <>
+                      再点一次 <b>{toCoord(preview)}</b> 落子
+                    </>
+                  )}
                   {previewForbidden ? (
                     <span class="small" style={{ display: 'block', color: '#c2272d', fontWeight: 700 }}>
                       这是禁手（{FORBIDDEN_NAMES[previewForbidden.kind]}），落下即判负
@@ -510,7 +524,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </div>
             ) : (
               <div class="row">
-                <span class="small muted grow">{myTurn ? '点棋盘选位置，再点“确定”落子' : mySeat ? '等待对方落子' : '观战中'}</span>
+                <span class="small muted grow">{myTurn ? '点棋盘选位置，再点一次同一处落子' : mySeat ? '等待对方落子' : '观战中'}</span>
                 {mySeat ? (
                   <>
                     <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!myTeamTurn || !!request || undoLeftMine === 0 || stones.length - 2 < (game?.openingMoves ?? 0)} onClick={() => send({ t: 'undo' })}>

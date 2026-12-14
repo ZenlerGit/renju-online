@@ -140,15 +140,11 @@ export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hin
       ))}
       {last && !showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r="3" fill="#e5484d" /> : null}
       {preview ? (
-        <circle
-          cx={at(preview.x)}
-          cy={at(preview.y)}
-          r={10.5}
-          fill={preview.stone === 'black' ? '#1c1b19' : '#ffffff'}
-          stroke="#1c1b19"
-          stroke-width="1"
-          opacity="0.55"
-        />
+        <g key={`p${preview.x}-${preview.y}`} class="board-preview">
+          {/* 预览：半透明棋子 + 外圈（轻微呼吸），再点同一处落子 */}
+          <circle cx={at(preview.x)} cy={at(preview.y)} r={10.5} fill={preview.stone === 'black' ? '#1c1b19' : '#ffffff'} stroke="#1c1b19" stroke-width="1" opacity="0.5" />
+          <circle class="board-preview-ring" cx={at(preview.x)} cy={at(preview.y)} r={14} fill="none" stroke="#c2272d" stroke-width="2" />
+        </g>
       ) : null}
     </svg>
   );

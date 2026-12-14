@@ -27,6 +27,7 @@
 body { margin: 0; background: var(--paper); }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; }
 a { color: inherit; text-decoration: none; }
 
@@ -79,7 +80,7 @@ a { color: inherit; text-decoration: none; }
 .bottombar { position: sticky; bottom: 0; margin-top: auto; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 
 .board-wrap { padding: 8px 16px 0; }
-.board { display: block; width: 100%; height: auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; border-radius: 6px; }
+.board { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; outline: none; user-select: none; -webkit-user-select: none; border-radius: 6px; }
 
 .turnbar { margin: 10px 16px 0; padding: 10px 14px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; color: #fff; font-weight: 700; }
 
@@ -101,3 +102,9 @@ a { color: inherit; text-decoration: none; }
 .seat-c-label { max-width: 58px; font-size: 12px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seat-c-remove { position: absolute; left: 0; top: -6px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--card); background: #b42318; display: flex; align-items: center; justify-content: center; padding: 0; }
 .review-toggle { min-height: 52px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--card); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; font-size: 15px; font-weight: 700; color: var(--ink); text-align: left; }
+
+/* 落子预览圈：出现时放大一下，然后轻微呼吸 */
+.board-preview-ring { transform-box: fill-box; transform-origin: center; animation: preview-in 0.16s ease-out, preview-pulse 1.2s ease-in-out 0.16s infinite; }
+@keyframes preview-in { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes preview-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .board-preview-ring { animation: none; } }
