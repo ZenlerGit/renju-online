@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, OPENINGS, RULE_CHOICES, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { Fragment } from 'preact';
+import { getRule, MAX_TEAM_SIZE, OPENINGS, RULE_CHOICES, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 
@@ -224,13 +225,14 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [minutes, setMinutes] = useState(10);
   const [step, setStep] = useState(60);
   const [inc, setInc] = useState(5);
+  const [sizes, setSizes] = useState<[number, number]>([1, 1]);
   const choice = RULE_CHOICES.find((c) => c.key === key)!;
   // 有开局规则时，颜色由开局过程决定，这里只选先后手
   const colorName = choice.opening === 'none' ? { random: '随机执色', black: '房主执黑', white: '房主执白' } : { random: '随机先手', black: '房主先手', white: '房主后手' };
   const submit = () => {
     // 房主进房后坐甲队；甲队是否先手由执色决定
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
-    onCreate({ teamSizes: [1, 1], rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: true });
+    onCreate({ teamSizes: sizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: true });
   };
   return (
     <div class="overlay" onClick={onClose}>
@@ -262,6 +264,37 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             {choice.desc}
           </span>
         </div>
+        {/* 人数一行：甲队 几人 对 乙队 几人，默认 1 对 1 */}
+        <div class="row" style={{ gap: '8px' }}>
+          <span class="bold" style={{ fontSize: '13px', flex: 'none' }}>
+            人数
+          </span>
+          {([0, 1] as const).map((t) => (
+            <Fragment key={t}>
+              {t === 1 ? (
+                <span class="muted" style={{ flex: 'none' }}>
+                  对
+                </span>
+              ) : null}
+              <select
+                class="input bold grow"
+                style={{ height: '40px', padding: '0 10px', fontSize: '15px' }}
+                aria-label={t === 0 ? '甲队人数' : '乙队人数'}
+                value={String(sizes[t])}
+                onChange={(e) => {
+                  const n = Number((e.currentTarget as HTMLSelectElement).value);
+                  setSizes((old) => (t === 0 ? [n, old[1]] : [old[0], n]));
+                }}
+              >
+                {Array.from({ length: MAX_TEAM_SIZE }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={String(n)}>
+                    {t === 0 ? '甲队' : '乙队'} {n} 人
+                  </option>
+                ))}
+              </select>
+            </Fragment>
+          ))}
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px' }}>
           <Field id="create-color" label={choice.opening === 'none' ? '房主执色' : '房主先后手'} value={color} onChange={setColor} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} />
           <Field id="create-game" label="每方局时" value={minutes} onChange={setMinutes} options={MINUTES.map((m) => [m, `${m} 分钟`])} />
@@ -269,13 +302,13 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <Field id="create-inc" label="每步加秒" value={inc} onChange={setInc} options={INC_SECONDS.map((v) => [v, v === 0 ? '不加' : `${v} 秒`])} />
         </div>
         <span class="small muted">
-          {choice.group === choice.name ? choice.name : `${choice.group} · ${choice.name}`} · 每方 {minutes} 分钟 · 步时 {step} 秒 · {inc ? `每步加 ${inc} 秒` : '不加秒'} · {colorName[color]}
+          {sizes[0]}v{sizes[1]} · {choice.group === choice.name ? choice.name : `${choice.group} · ${choice.name}`} · 每方 {minutes} 分钟 · 步时 {step} 秒 · {inc ? `每步加 ${inc} 秒` : '不加秒'} · {colorName[color]}
         </span>
         <button class="btn btn-accent" style={{ minHeight: '52px' }} disabled={creating} onClick={submit}>
           {creating ? '正在创建…' : '创建房间'}
         </button>
         <span class="tiny muted" style={{ textAlign: 'center' }}>
-          1 对 1 · 好友点链接就入座，坐满自动开局 · 多人组队进房后改
+          好友点链接就入座，坐满自动开局 · 进房后也能改
         </span>
       </div>
     </div>
