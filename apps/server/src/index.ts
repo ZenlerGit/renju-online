@@ -140,12 +140,12 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { games });
     }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
-    if (req.method === 'POST' && url.pathname === '/api/analyze') {
+    if (req.method === 'POST' && url.pathname === '/api/games/analyze') {
       if (!analyzeLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '分析次数太多，过一会儿再试' });
       const r = analyzeJobs.submit(await readBody(req));
       return r.ok ? json(res, 200, r.job) : json(res, r.error === 'busy' ? 503 : 400, { error: r.error, message: r.message });
     }
-    const analyzePath = /^\/api\/analyze\/([\w-]{1,64})$/.exec(url.pathname);
+    const analyzePath = /^\/api\/games\/analyze\/([\w-]{1,64})$/.exec(url.pathname);
     if (req.method === 'GET' && analyzePath) {
       const job = analyzeJobs.get(analyzePath[1]!);
       return job ? json(res, 200, job) : json(res, 404, { error: 'not-found', message: '分析结果已过期' });

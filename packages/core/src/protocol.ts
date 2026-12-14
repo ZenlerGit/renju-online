@@ -273,7 +273,8 @@ export function isRoomId(s: unknown): s is string {
 }
 
 /**
- * 个人局面分析（不进房间）：POST /api/analyze 提交，GET /api/analyze/:id 查进度。
+ * 个人局面分析（不进房间）：POST /api/games/analyze 提交，GET /api/games/analyze/:id 查进度。
+ * （挂在 /api/games 下：线上 nginx 只把 /api/rooms、site、games、manage 转给五子棋。）
  * 小游戏的“AI 分析次数”就是用在这里；全服排队，一次算一个，人多时每个人少算几秒。
  */
 export interface AnalyzeRequest {

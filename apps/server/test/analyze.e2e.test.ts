@@ -44,9 +44,9 @@ afterAll(() => {
   }
 });
 
-const post = (body: unknown) => fetch(`${BASE}/api/analyze`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (body: unknown) => fetch(`${BASE}/api/games/analyze`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-describe('个人局面分析 /api/analyze', () => {
+describe('个人局面分析 /api/games/analyze', () => {
   it('提交后能查到结果', async () => {
     const r = await post({ rule: 'freestyle', moves: [{ x: 7, y: 7 }, { x: 8, y: 8 }] });
     expect(r.status).toBe(200);
@@ -55,7 +55,7 @@ describe('个人局面分析 /api/analyze', () => {
     let view = job;
     for (let i = 0; i < 20 && view.status !== 'done'; i++) {
       await new Promise((ok) => setTimeout(ok, 100));
-      view = (await (await fetch(`${BASE}/api/analyze/${job.id}`)).json()) as AnalyzeJobView;
+      view = (await (await fetch(`${BASE}/api/games/analyze/${job.id}`)).json()) as AnalyzeJobView;
     }
     expect(view.status).toBe('done');
     expect(view.points.length).toBeGreaterThan(0);
@@ -77,6 +77,6 @@ describe('个人局面分析 /api/analyze', () => {
   });
 
   it('查不存在的任务', async () => {
-    expect((await fetch(`${BASE}/api/analyze/xxx`)).status).toBe(404);
+    expect((await fetch(`${BASE}/api/games/analyze/xxx`)).status).toBe(404);
   });
 });
