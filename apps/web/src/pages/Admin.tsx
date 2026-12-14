@@ -3,6 +3,8 @@ import type { ComponentChildren } from 'preact';
 import {
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
+  MINIGAME_ENTRIES,
+  type MinigameEntry,
   DEFAULT_SITE_CONFIG,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
@@ -518,6 +520,7 @@ function RuleEditor({ rule, isDefault, onChange, onBack }: { rule: SiteRule; isD
                   options={[
                     ['无禁手', '无禁手'],
                     ['有禁手', '有禁手'],
+                    ['趣味', '趣味'],
                   ]}
                   onChange={(v) => up((r) => (r.group = v))}
                 />
@@ -529,6 +532,8 @@ function RuleEditor({ rule, isDefault, onChange, onBack }: { rule: SiteRule; isD
                   options={[
                     ['freestyle', '无禁手（freestyle）'],
                     ['renju', '有禁手（renju）'],
+                    ['reverse', '反向五子棋（reverse）'],
+                    ['six', '连六（six）'],
                   ]}
                   onChange={(v) => up((r) => (r.rule = v))}
                 />
@@ -1089,6 +1094,39 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
+          </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">微信小游戏</h2>
+        <p class="small muted">只影响小游戏，网页版不受影响。</p>
+        <div class="adm-form">
+          <Field label="首页入口" wide group>
+            <div class="adm-chips">
+              {(Object.keys(MINIGAME_ENTRIES) as MinigameEntry[]).map((k) => (
+                <button key={k} class={`adm-chip${c.minigame.entries[k] ? ' on' : ''}`} aria-pressed={c.minigame.entries[k]} onClick={() => set((x) => {x.minigame.entries[k] = !x.minigame.entries[k];})}>
+                  {MINIGAME_ENTRIES[k]}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label="可选规则" wide group>
+            <div class="adm-chips">
+              {c.rules.map((r) => (
+                <button key={r.key} class={`adm-chip${c.minigame.rules.includes(r.key) ? ' on' : ''}`} aria-pressed={c.minigame.rules.includes(r.key)} onClick={() => set((x) => {const has = x.minigame.rules.includes(r.key); x.minigame.rules = has ? x.minigame.rules.filter((k) => k !== r.key) : x.rules.filter((y) => y.key === r.key || x.minigame.rules.includes(y.key)).map((y) => y.key);})}>
+                  {r.name}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label="机器人难度" wide group>
+            <div class="adm-chips">
+              {BOT_LEVELS.map((lv) => (
+                <button key={lv} class={`adm-chip${c.minigame.botLevels.includes(lv) ? ' on' : ''}`} aria-pressed={c.minigame.botLevels.includes(lv)} onClick={() => set((x) => {const has = x.minigame.botLevels.includes(lv); x.minigame.botLevels = BOT_LEVELS.filter((l) => (l === lv ? !has : x.minigame.botLevels.includes(l)));})}>
+                  {`${lv} · ${BOT_LEVEL_NAMES[lv]}`}
+                </button>
+              ))}
+            </div>
           </Field>
         </div>
       </section>

@@ -4,7 +4,7 @@
  * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
  */
 import { BOT_LEVELS, type BotLevel } from './bot.ts';
-import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import { RULE_CHOICES, type ChatMode, type OpeningId, type RuleGroup } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS } from './ruleSteps.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
@@ -37,7 +37,7 @@ export interface RuleStep {
 export interface SiteRule {
   /** 唯一键；出厂规则与 RULE_CHOICES 的 key 相同 */
   key: string;
-  group: '无禁手' | '有禁手';
+  group: RuleGroup;
   name: string;
   rule: RuleId;
   opening: OpeningId;
@@ -103,6 +103,21 @@ export interface SiteConfig {
     /** 首页公告弹窗：version 变了就对所有人再弹一次；title 为空则不弹公告，只在第一次来时弹欢迎 */
     announcement: { version: number; title: string; body: string };
   };
+  /** 微信小游戏单独的配置，和网页版互不影响 */
+  minigame: MinigameConfig;
+}
+
+/** 小游戏首页的功能入口 */
+export const MINIGAME_ENTRIES = { vsBot: '人机对战', puzzles: '残局挑战', study: '棋谱学习', rank: '排行榜', rules: '规则说明' } as const;
+export type MinigameEntry = keyof typeof MINIGAME_ENTRIES;
+
+export interface MinigameConfig {
+  /** 首页入口开关；关掉的入口不显示 */
+  entries: Record<MinigameEntry, boolean>;
+  /** 小游戏里能选的规则（规则 key）；和网页版的“启用”分开 */
+  rules: string[];
+  /** 小游戏里能加的机器人难度 */
+  botLevels: BotLevel[];
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
@@ -116,7 +131,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rule: c.rule,
     opening: c.opening,
     desc: c.desc,
-    enabled: true,
+    // 趣味规则网页版默认不开，后台可以打开
+    enabled: c.group !== '趣味',
     steps: RULE_STEPS[c.key] ?? [],
     showForbidden: c.rule === 'renju',
   })),
@@ -143,6 +159,11 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
   },
   bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true },
+  minigame: {
+    entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
+    rules: RULE_CHOICES.map((c) => c.key),
+    botLevels: [1, 2, 3, 4],
+  },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -173,12 +194,17 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     openingLabelsVersion: 2,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
-      ? [...r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju') && !r.rules!.some((x) => x.key === y.key))]
+      ? [...r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
       : d.rules,
     defaults: { ...d.defaults, ...r.defaults },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
+    minigame: {
+      ...d.minigame,
+      ...r.minigame,
+      entries: { ...d.minigame.entries, ...r.minigame?.entries },
+    },
   };
 }
 
@@ -196,4 +222,10 @@ export function selectableRules(site: SiteConfig): SiteRule[] {
 /** 房间设置（规则 + 开局）对应的站点规则；找不到时退回同组合的第一条 */
 export function siteRuleOf(site: SiteConfig, c: { rule: RuleId; opening: OpeningId }): SiteRule | undefined {
   return site.rules.find((x) => x.rule === c.rule && x.opening === c.opening);
+}
+
+/** 某一端能选的规则：网页版看“启用”，小游戏看 minigame.rules */
+export function clientRules(site: SiteConfig, client: 'web' | 'minigame'): SiteRule[] {
+  const all = selectableRules({ ...site, rules: site.rules.map((r) => ({ ...r, enabled: true })) });
+  return client === 'web' ? all.filter((r) => r.enabled) : all.filter((r) => site.minigame.rules.includes(r.key));
 }

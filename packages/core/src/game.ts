@@ -44,7 +44,7 @@ export interface PlacedMove extends Point {
 
 export type GameResult =
   /** forbidden：禁手判负时是哪种禁手 */
-  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout'; forbidden?: ForbiddenKind }
+  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout' | 'gave-five'; forbidden?: ForbiddenKind }
   | { kind: 'draw'; reason: 'board-full' | 'agreed' };
 
 export interface Turn {
@@ -314,6 +314,8 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   let result: GameResult | null = null;
   if (forbidden) result = { kind: 'win', winner: otherTeam(turn.team), reason: 'forbidden', forbidden };
   else if (rule.isWin(board, x, y, turn.stone)) result = { kind: 'win', winner: turn.team, reason: 'five' };
+  // 反向五子棋：自己连五判负
+  else if (rule.loses?.(board, x, y, turn.stone)) result = { kind: 'win', winner: otherTeam(turn.team), reason: 'gave-five' };
   else if (board.isFull()) result = { kind: 'draw', reason: 'board-full' };
 
   return { ...state, board, moves, pointers, actions, clock: { remaining, turnStart: action.at }, result };

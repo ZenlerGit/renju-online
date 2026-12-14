@@ -25,6 +25,7 @@ import { closeEngine, sharedEngine } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare } from './gameShare.ts';
+import { AnalyzeJobs } from './analyze.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -38,6 +39,8 @@ const rooms = new RoomManager(store);
 const admin = new Admin(store);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
+const analyzeLimiter = new RateLimiter(60, 60 * 60_000); // 个人局面分析：每个网络每小时最多 60 次
+const analyzeJobs = new AnalyzeJobs(sharedEngine);
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
 
@@ -106,10 +109,10 @@ const server = createServer(async (req, res) => {
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; config?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
-      const room = rooms.create(body.userId, patch);
+      const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
       if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
       return json(res, 200, { roomId: room.id });
     }
@@ -137,6 +140,16 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { games });
     }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
+    if (req.method === 'POST' && url.pathname === '/api/analyze') {
+      if (!analyzeLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '分析次数太多，过一会儿再试' });
+      const r = analyzeJobs.submit(await readBody(req));
+      return r.ok ? json(res, 200, r.job) : json(res, r.error === 'busy' ? 503 : 400, { error: r.error, message: r.message });
+    }
+    const analyzePath = /^\/api\/analyze\/([\w-]{1,64})$/.exec(url.pathname);
+    if (req.method === 'GET' && analyzePath) {
+      const job = analyzeJobs.get(analyzePath[1]!);
+      return job ? json(res, 200, job) : json(res, 404, { error: 'not-found', message: '分析结果已过期' });
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET') return await serveStatic(req, res);
     json(res, 404, { error: 'not found' });

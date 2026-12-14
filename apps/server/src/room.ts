@@ -63,6 +63,7 @@ import {
   positionToBoard,
   type RuleId,
   type BalancedOpening,
+  botLevelsForRule,
 } from '@renju/core';
 
 /** 局面分析：每次算多久、给几个候选、同一房间两次之间至少隔多久 */
@@ -359,7 +360,10 @@ export class Room {
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat]) return 'seat-taken';
-    if (!currentSite().bots.levels.includes(level)) return 'bot-level-off';
+    const site = currentSite();
+    if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
+    // 趣味规则只有简易算法的三档
+    if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
     this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
@@ -656,7 +660,8 @@ export class Room {
     if (last) {
       const board = positionToBoard(pos);
       const color = moves.length % 2 === 1 ? 'black' : 'white';
-      if (getRule(rv.rule).isWin(board, last.x, last.y, color)) return 'position-over';
+      const rule = getRule(rv.rule);
+      if (rule.isWin(board, last.x, last.y, color) || rule.loses?.(board, last.x, last.y, color)) return 'position-over';
     }
     if (pos.stones.length >= 15 * 15) return 'position-over';
     rv.lastAnalyzeAt = now;
@@ -666,11 +671,12 @@ export class Room {
     // 复盘换了一局、或复盘结束后，结果就不要了
     const alive = () => this.review === rv && rv.tree.gameId === tree.gameId && rv.analyses.includes(entry);
     this.engine
-      .deepAnalyze(pos, { timeMs: ANALYZE_MS, nbest: ANALYZE_NBEST }, {
+      .deepAnalyze(pos, { timeMs: ANALYZE_MS, minTimeMs: 3_000, nbest: ANALYZE_NBEST }, {
         queued: (ahead) => {
           entry.ahead = ahead;
         },
-        started: () => {
+        started: (timeMs) => {
+          entry.seconds = Math.round(timeMs / 100) / 10;
           entry.status = 'running';
           entry.ahead = 0;
           entry.startedAt = Date.now();
@@ -961,7 +967,7 @@ export class Room {
     this.request = null;
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     const r = this.game!.result!;
-    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时' }[r.reason];
+    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${TEAM_NAMES[r.winner]}获胜（${why}）`;
     this.gamesPlayed += 1;
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始

@@ -109,7 +109,7 @@ describe('引擎服务', () => {
     expect((await s.botMove(pos([P(7, 7)]), 1)).engine).toBe('simple');
     s.close();
   });
-  it('高级用 Rapfi；分析结果缓存', async () => {
+  it('困难用 Rapfi；分析结果缓存', async () => {
     let calls = 0;
     const s = new EngineService({ rapfi: new RapfiEngineWith('ok'), log: () => calls++ });
     expect((await s.botMove(pos([P(7, 7)]), 4)).engine).toBe('rapfi');
@@ -120,19 +120,24 @@ describe('引擎服务', () => {
     expect(calls).toBe(0);
     s.close();
   });
-  it('初级在接近的候选里随机，但必胜时不随机', async () => {
+  it('入门、简单、中等只用简易算法；困难只在胜率差不多的点里随机', async () => {
     const s = new EngineService({ rapfi: new RapfiEngineWith('ok'), random: () => 0.99 });
-    const m = await s.botMove(pos([P(7, 7)]), 2);
+    for (const lv of [1, 2, 3] as const) expect((await s.botMove(pos([P(7, 7)]), lv)).engine).toBe('simple');
+    // 假引擎的三个候选胜率 0.7 / 0.6 / 0.5，差得多，困难也只走最好的
+    const m = await s.botMove(pos([P(7, 7)]), 4);
     expect(m.engine).toBe('rapfi');
-    expect(m.winrate).toBeLessThan(0.7);
+    expect(m.winrate).toBeCloseTo(0.7);
     s.close();
-    const s2 = new EngineService({ rapfi: new RapfiEngineWith('mate'), random: () => 0.99 });
-    expect((await s2.botMove(pos([P(7, 7)]), 2)).winrate).toBeCloseTo(0.7);
-    s2.close();
+  });
+  it('趣味规则不用强引擎，困难、大师也退回简易算法', async () => {
+    const s = new EngineService({ rapfi: new RapfiEngineWith('ok') });
+    expect((await s.botMove(positionFromMoves('six', [P(7, 7)]), 5)).engine).toBe('simple');
+    expect((await s.analyze(positionFromMoves('reverse', [P(7, 7)]))).engine).toBe('simple');
+    s.close();
   });
   it('Rapfi 给出不合法的点就换简易 AI', async () => {
     const s = new EngineService({ rapfi: new RapfiEngineWith('illegal'), log: () => undefined });
-    const m = await s.botMove(pos([P(7, 7)]), 4);
+    const m = await s.botMove(pos([P(7, 7)]), 5);
     expect(m.engine).toBe('simple');
     expect(m.move).not.toEqual(P(7, 7));
     s.close();

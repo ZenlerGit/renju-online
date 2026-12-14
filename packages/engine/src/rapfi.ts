@@ -50,7 +50,7 @@ export class RapfiEngine implements Engine {
 
   private setup(pos: Position, timeMs: number, maxNodes = 0): string[] {
     return [
-      `INFO rule ${RULE_CODE[pos.rule]}`,
+      `INFO rule ${RULE_CODE[pos.rule] ?? 0}`,
       `INFO timeout_turn ${Math.max(10, Math.round(timeMs))}`,
       `INFO max_node ${Math.max(0, Math.round(maxNodes))}`,
     ];

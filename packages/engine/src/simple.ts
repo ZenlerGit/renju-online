@@ -7,7 +7,7 @@ import type { Analysis, Candidate, Engine, SuggestResult } from './types.ts';
  * 用途：入门难度机器人；Rapfi 不可用时的兜底。
  */
 
-const SCORE = {
+export const SCORE = {
   five: 10_000_000,
   openFour: 500_000,
   four: 20_000,
@@ -48,7 +48,7 @@ function lineScore(board: Board, x: number, y: number, dx: number, dy: number, s
   return openEnds > 0 ? SCORE.one : 0;
 }
 
-function pointScore(board: Board, x: number, y: number, stone: Stone): number {
+export function pointScore(board: Board, x: number, y: number, stone: Stone): number {
   let total = 0;
   let strong = 0; // 活三及以上的方向数，两个以上就是双杀
   for (const [dx, dy] of DIRECTIONS) {
@@ -61,7 +61,7 @@ function pointScore(board: Board, x: number, y: number, stone: Stone): number {
 }
 
 /** 已有棋子周围两格内的空点；空棋盘返回天元。 */
-function candidatePoints(board: Board): Point[] {
+export function candidatePoints(board: Board): Point[] {
   const out: Point[] = [];
   const n = board.size;
   for (let y = 0; y < n; y++) {

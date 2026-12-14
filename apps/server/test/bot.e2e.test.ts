@@ -146,7 +146,7 @@ describe('机器人补位', { timeout: 20000 }, () => {
     await host.untilError('bad-request');
     host.send({ t: 'addBot', team: 0, seat: 1, level: 3 });
     const r = await host.until((r) => !!r.seats[0][1]?.bot);
-    expect(r.seats[0][1]).toMatchObject({ bot: 3, nickname: '机器人·中级', ready: true, online: true });
+    expect(r.seats[0][1]).toMatchObject({ bot: 3, nickname: '机器人·中等', ready: true, online: true });
     expect(r.hostId).toBe('hostuser-1');
     host.send({ t: 'removeBot', team: 0, seat: 1 });
     await host.until((r) => r.seats[0][1] === null, '移除机器人');
@@ -185,7 +185,8 @@ describe('机器人补位', { timeout: 20000 }, () => {
   });
 
   it('机器人会挡冲四、会赢；一局结束后机器人留在座位上', async () => {
-    const { host } = await hostVsBot(1);
+    // 入门会偶尔看漏，简单起一定挡
+    const { host } = await hostVsBot(2);
     // 黑（房主）在第 0 行连下，机器人应挡住
     let r = host.room!;
     for (let x = 0; x < 4; x++) {
@@ -203,7 +204,7 @@ describe('机器人补位', { timeout: 20000 }, () => {
     if (blackRow) expect(whiteAt(4, 0)).toBe(true);
     host.send({ t: 'resign' });
     r = await host.until((v) => v.status === 'waiting', '认输结束');
-    expect(r.seats[1][0]?.bot).toBe(1);
+    expect(r.seats[1][0]?.bot).toBe(2);
     host.ws.close();
   });
 

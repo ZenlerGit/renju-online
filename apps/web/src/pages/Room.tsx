@@ -10,6 +10,8 @@ import {
   toCoord,
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
+  RULE_GROUPS,
+  botLevelsForRule,
   type ConfigPatch,
   type GameConfig,
   type GameResult,
@@ -86,7 +88,7 @@ function forbiddenPoints(g: GameView): (Point & { kind: ForbiddenKind })[] {
 function resultText(g: GameView): { title: string; sub: string } {
   const r = g.result as GameResult;
   if (r.kind === 'draw') return { title: '和棋', sub: r.reason === 'board-full' ? '棋盘下满' : '双方同意和棋' };
-  const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时' }[r.reason];
+  const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时', 'gave-five': '对方连成五子' }[r.reason];
   return { title: `${TEAM_NAMES[r.winner]}获胜`, sub: `${why} · 共 ${g.moves.length} 手` };
 }
 
@@ -812,7 +814,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </span>
             <span class="small muted">选难度，机器人坐到这一队第一个空位</span>
             <div class="row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-              {BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv)).map((lv) => (
+              {BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv) && botLevelsForRule(room.config.rule).includes(lv)).map((lv) => (
                 <button
                   key={lv}
                   class="chip"
@@ -1135,7 +1137,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
             规则
             <RuleHelpButton rule={c.rule} opening={c.opening} />
           </span>
-          {(['无禁手', '有禁手'] as const).map((g) => (
+          {RULE_GROUPS.map((g) => (
             <div key={g} class="stack" style={{ gap: '6px' }}>
               <span class="tiny bold">{g}</span>
               <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>

@@ -271,3 +271,31 @@ export function sanitizeNickname(raw: unknown): string | null {
 export function isRoomId(s: unknown): s is string {
   return typeof s === 'string' && /^\d{6}$/.test(s);
 }
+
+/**
+ * 个人局面分析（不进房间）：POST /api/analyze 提交，GET /api/analyze/:id 查进度。
+ * 小游戏的“AI 分析次数”就是用在这里；全服排队，一次算一个，人多时每个人少算几秒。
+ */
+export interface AnalyzeRequest {
+  rule: RuleId;
+  /** 从第一手开始，黑白交替 */
+  moves: Point[];
+}
+
+export interface AnalyzeJobView {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  /** 排队时前面还有几个 */
+  ahead: number;
+  /** 开始计算的时刻（服务端时间） */
+  startedAt: number | null;
+  /** 这次实际算几秒（排队的人多时会少于 10 秒） */
+  seconds: number;
+  points: AnalysisPoint[];
+  /** 是否来自强力引擎（false 时是简易 AI，只给排序，不估胜率） */
+  strong: boolean;
+  /** 失败原因 */
+  error?: string;
+  /** 服务端现在的时间，客户端用来算倒计时 */
+  now: number;
+}

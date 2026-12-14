@@ -2,7 +2,8 @@ import { BOARD_SIZE, inBoard, type Point, type Position, type RuleId } from '@re
 import type { Candidate } from './types.ts';
 
 /** Piskvork / Rapfi 协议里的规则编号 */
-export const RULE_CODE: Record<RuleId, number> = { freestyle: 0, renju: 4 };
+/** 强引擎认识的规则；趣味规则不在这里（不会交给强引擎） */
+export const RULE_CODE: Partial<Record<RuleId, number>> = { freestyle: 0, renju: 4 };
 
 const MATE = 30000;
 

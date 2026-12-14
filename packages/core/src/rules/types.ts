@@ -1,6 +1,6 @@
 import type { Board, Stone } from '../board.ts';
 
-export type RuleId = 'freestyle' | 'renju';
+export type RuleId = 'freestyle' | 'renju' | 'reverse' | 'six';
 
 export type ForbiddenKind = 'double-three' | 'double-four' | 'overline';
 
@@ -19,4 +19,8 @@ export interface RuleSet {
   forbidden(board: Board, x: number, y: number, stone: Stone): ForbiddenKind | null;
   /** 棋子已放在 (x,y) 后，是否获胜。 */
   isWin(board: Board, x: number, y: number, stone: Stone): boolean;
+  /** 棋子已放在 (x,y) 后，下这手的一方是否因此判负（反向五子棋：连五判负）。 */
+  loses?(board: Board, x: number, y: number, stone: Stone): boolean;
+  /** 强引擎（Rapfi）会不会这套规则；不会的只能用简易 AI 的难度，也不能做强引擎分析 */
+  readonly strongEngine: boolean;
 }

@@ -1,4 +1,5 @@
 import { BOARD_SIZE, getRule, positionToBoard, type Point, type Position } from '@renju/core';
+import { localAnalyze, localMove } from './local.ts';
 import { RapfiEngine, type RapfiOptions } from './rapfi.ts';
 import { SimpleEngine } from './simple.ts';
 import { EngineError, type Analysis, type BotLevel, type Candidate, type Engine, type SuggestResult } from './types.ts';
@@ -28,24 +29,28 @@ export interface EngineServiceOptions {
   log?: (msg: string) => void;
 }
 
-/** 各难度的做法。time 为期望思考时间（毫秒）。 */
-export const BOT_LEVEL_SETTINGS: Record<BotLevel, { name: string; time: number; nbest: number; tolerance: number; simple?: number }> = {
-  1: { name: '入门', time: 0, nbest: 1, tolerance: 0, simple: 0.5 },
-  2: { name: '初级', time: 200, nbest: 4, tolerance: 0.2 },
-  3: { name: '中级', time: 400, nbest: 3, tolerance: 0.06 },
-  4: { name: '高级', time: 1000, nbest: 1, tolerance: 0 },
-  5: { name: '大师', time: 2500, nbest: 1, tolerance: 0 },
+/**
+ * 各难度的做法。local：用简易算法（见 local.ts，任何规则都能用）；
+ * 否则用强引擎，time 为思考时间（毫秒），在和最佳点胜率差不超过 tolerance 的 nbest 个点里随机。
+ * 规则强引擎不会、或强引擎不可用时，4–5 级退回简易算法的“中等”。
+ */
+export const BOT_LEVEL_SETTINGS: Record<BotLevel, { name: string; time: number; nbest: number; tolerance: number; local?: true }> = {
+  1: { name: '入门', time: 0, nbest: 1, tolerance: 0, local: true },
+  2: { name: '简单', time: 0, nbest: 1, tolerance: 0, local: true },
+  3: { name: '中等', time: 0, nbest: 1, tolerance: 0, local: true },
+  4: { name: '困难', time: 200, nbest: 3, tolerance: 0.05 },
+  5: { name: '大师', time: 1500, nbest: 1, tolerance: 0 },
 };
 
 /** 局面分析的进度回调 */
 export interface DeepHooks {
   /** 入队时调用：前面还有几个 */
   queued?: (ahead: number) => void;
-  /** 轮到它、开始计算时调用 */
-  started?: () => void;
+  /** 轮到它、开始计算时调用；timeMs 是这次实际算多久 */
+  started?: (timeMs: number) => void;
 }
 
-type DeepJob = { pos: Position; timeMs: number; nbest: number; hooks: DeepHooks; resolve: (a: Analysis) => void; reject: (e: unknown) => void };
+type DeepJob = { pos: Position; timeMs: number; minTimeMs: number; nbest: number; hooks: DeepHooks; resolve: (a: Analysis) => void; reject: (e: unknown) => void };
 
 type Job<T> = { priority: number; run: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 
@@ -109,8 +114,8 @@ export class EngineService {
   async botMove(pos: Position, level: BotLevel, maxTimeMs?: number): Promise<SuggestResult> {
     const cfg = BOT_LEVEL_SETTINGS[level];
     const time = Math.max(50, Math.min(cfg.time, maxTimeMs ?? Infinity));
-    if (cfg.simple !== undefined || !this.strongAvailable) {
-      return this.simpleMove(pos, cfg.simple ?? 0);
+    if (cfg.local || !this.strongAvailable || !getRule(pos.rule).strongEngine) {
+      return this.localBotMove(pos, cfg.local ? level : 3);
     }
     try {
       const res = await this.enqueue(0, async () => {
@@ -131,7 +136,7 @@ export class EngineService {
     } catch (e) {
       this.fail(e);
     }
-    return this.simpleMove(pos, 0);
+    return this.localBotMove(pos, 3);
   }
 
   /** 复盘分析：前 nbest 个候选点。结果缓存。Rapfi 不可用时用简易 AI 的排序。 */
@@ -145,7 +150,7 @@ export class EngineService {
       return hit;
     }
     let result: Analysis | null = null;
-    if (this.strongAvailable) {
+    if (this.strongAvailable && getRule(pos.rule).strongEngine) {
       if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
         const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest }));
@@ -158,7 +163,7 @@ export class EngineService {
         this.fail(e);
       }
     }
-    result ??= await this.simple.analyze(pos, { nbest });
+    result ??= await localAnalyze(pos, nbest);
     if (result.engine !== 'simple') {
       this.cache.set(key, result);
       if (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
@@ -175,19 +180,20 @@ export class EngineService {
    * 局面分析（复盘里点一次算一次）：默认算 10 秒，给出前 nbest 个候选点。
    * 全服一次只算一个，其余排队；同一局面算过直接用缓存。Rapfi 不可用时退回简易 AI（engine 为 simple）。
    */
-  async deepAnalyze(pos: Position, opts: { timeMs?: number; nbest?: number } = {}, hooks: DeepHooks = {}): Promise<Analysis> {
+  async deepAnalyze(pos: Position, opts: { timeMs?: number; minTimeMs?: number; nbest?: number } = {}, hooks: DeepHooks = {}): Promise<Analysis> {
     const nbest = opts.nbest ?? 3;
     const timeMs = opts.timeMs ?? 10_000;
+    const minTimeMs = Math.min(timeMs, opts.minTimeMs ?? timeMs);
     const key = `${positionKey(pos)}|deep${nbest}`;
     const hit = this.cache.get(key);
     if (hit) return hit;
-    if (!this.deepFactory || !this.strongAvailable) return this.simple.analyze(pos, { nbest });
+    if (!this.deepFactory || !this.strongAvailable || !getRule(pos.rule).strongEngine) return localAnalyze(pos, nbest);
     if (this.deepQueue.length >= this.maxQueuedDeep) throw new EngineError('unavailable', '现在分析的人太多，稍后再试');
     let result: Analysis | null = null;
     try {
       const a = await new Promise<Analysis>((resolve, reject) => {
         hooks.queued?.(this.deepPending);
-        this.deepQueue.push({ pos, timeMs, nbest, hooks, resolve, reject });
+        this.deepQueue.push({ pos, timeMs, minTimeMs, nbest, hooks, resolve, reject });
         void this.deepDrain();
       });
       a.candidates = a.candidates.filter((c) => this.legal(pos, c.move)).map((c) => this.markWin(pos, c));
@@ -195,7 +201,7 @@ export class EngineService {
     } catch (e) {
       this.log(`局面分析出错：${e instanceof Error ? e.message : String(e)}`);
     }
-    if (!result) return this.simple.analyze(pos, { nbest });
+    if (!result) return localAnalyze(pos, nbest);
     this.cache.set(key, result);
     if (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
     return result;
@@ -210,8 +216,10 @@ export class EngineService {
       const job = this.deepQueue.shift()!;
       try {
         this.deep ??= this.deepFactory!();
-        job.hooks.started?.();
-        job.resolve(await this.deep.analyze(job.pos, { timeMs: job.timeMs, nbest: job.nbest }));
+        // 后面排队的人多时少算一点：每多一个人少 1.5 秒，不少于 minTimeMs
+        const time = Math.max(job.minTimeMs, job.timeMs - 1500 * this.deepQueue.length);
+        job.hooks.started?.(time);
+        job.resolve(await this.deep.analyze(job.pos, { timeMs: time, nbest: job.nbest }));
       } catch (e) {
         // 进程出了问题就扔掉，下次重新启动
         if (this.deep !== this.strong) this.deep?.close();
@@ -243,8 +251,8 @@ export class EngineService {
     this.queue = [];
   }
 
-  private simpleMove(pos: Position, randomness: number): SuggestResult {
-    const move = this.simple.pick(pos, randomness);
+  private localBotMove(pos: Position, level: BotLevel): SuggestResult {
+    const move = localMove(pos, level, this.random);
     if (!move) throw new EngineError('no-move', '没有可走的点');
     return { move, engine: this.simple.id };
   }

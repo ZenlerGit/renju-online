@@ -35,9 +35,10 @@ export class RoomManager {
    * patch：建房时选的设置（规则、先手、局时等），非法值忽略；没选的项用后台的默认设置。
    * 选了后台停用的规则返回 null。
    */
-  create(hostId: string, patch: ConfigPatch = {}): Room | null {
+  create(hostId: string, patch: ConfigPatch = {}, client: 'web' | 'minigame' = 'web'): Room | null {
     const site = currentSite();
     const config = applyConfigPatch(siteDefaultConfig(site), patch);
+    if (client === 'minigame') config.client = 'minigame';
     if (!isRuleComboEnabled(config, site)) return null;
     // 约战房坐满自动开局：后台关掉时一律不自动开
     if (!site.defaults.autoStartInvite) config.autoStart = false;

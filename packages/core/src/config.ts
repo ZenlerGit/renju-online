@@ -1,5 +1,5 @@
 import type { RuleId } from './rules/index.ts';
-import { getRule } from './rules/index.ts';
+import { getRule, RULE_IDS } from './rules/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -49,6 +49,8 @@ export interface GameConfig {
   undoLimit: number;
   /** 坐满自动开局：最后一个空位有人坐下时直接开始，不用准备（约战房默认开） */
   autoStart: boolean;
+  /** 哪一端建的房间：决定能换成哪些规则（网页版看后台“启用”，小游戏看小游戏的规则列表）。没有就是网页版 */
+  client?: 'web' | 'minigame';
   /** 高级设置：对局中棋手禁言（下棋的人不能发言、看不到聊天，只看系统提示；观众不受影响）。默认关 */
   silencePlayers?: boolean;
 }
@@ -90,13 +92,15 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
       clampInt(patch.teamSizes[1], 1, MAX_TEAM_SIZE, base.teamSizes[1]),
     ];
   }
-  if (patch.rule === 'freestyle' || patch.rule === 'renju') {
+  if (typeof patch.rule === 'string' && RULE_IDS.includes(patch.rule)) {
     if (getRule(patch.rule).available) next.rule = patch.rule;
   }
   if (patch.opening) {
     const op = OPENINGS.find((o) => o.id === patch.opening);
     if (op?.available) next.opening = op.id;
   }
+  // 趣味规则没有开局流程（开局流程按标准五子棋设计）
+  if (!getRule(next.rule).strongEngine) next.opening = 'none';
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
   if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
@@ -114,12 +118,16 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
 }
 
 /**
- * 建房和对局设置里的“规则”选项：分无禁手、有禁手两组，每项是规则 + 开局的组合。
+ * 建房和对局设置里的“规则”选项：分无禁手、有禁手、趣味三组，每项是规则 + 开局的组合。
  * 有开局规则的只显示开局名（RIF 本身就是有禁手）。
  */
+/** 规则分组；趣味规则只能用简易 AI 的难度 */
+export type RuleGroup = '无禁手' | '有禁手' | '趣味';
+export const RULE_GROUPS: RuleGroup[] = ['无禁手', '有禁手', '趣味'];
+
 export interface RuleChoice {
   key: string;
-  group: '无禁手' | '有禁手';
+  group: RuleGroup;
   /** 短名：组内显示、房间顶栏摘要都用它 */
   name: string;
   rule: RuleId;
@@ -138,6 +146,8 @@ export const RULE_CHOICES: RuleChoice[] = [
   { key: 'yamaguchi', group: '有禁手', name: '山口', rule: 'renju', opening: 'yamaguchi', desc: '有禁手。先手摆前三手并说好第五手打几个点，对方可交换；第五手按点数提交，对方选一个。' },
   { key: 'taraguchi10', group: '有禁手', name: '塔拉山口 10', rule: 'renju', opening: 'taraguchi10', desc: '有禁手。前四手每手之后都可交换；第五手提交 10 个点，对方选一个。' },
   { key: 'soosorv8', group: '有禁手', name: '索索夫 8', rule: 'renju', opening: 'soosorv8', desc: '有禁手。前三手后可交换，第四手后可再交换；第五手最多打 8 个点，对方选一个。' },
+  { key: 'reverse', group: '趣味', name: '反向五子棋', rule: 'reverse', opening: 'none', desc: '谁先连成五子谁输，想办法逼对方连五。没有禁手。' },
+  { key: 'six', group: '趣味', name: '连六', rule: 'six', opening: 'none', desc: '连成六子才算赢，五子不算。没有禁手。' },
 ];
 
 /** 当前设置对应的选项（旧房间里“无禁手 + RIF”这类组合按开局名找） */

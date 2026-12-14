@@ -4,7 +4,10 @@ import {
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
+  MINIGAME_ENTRIES,
   OPENINGS,
+  RULE_GROUPS,
+  RULE_IDS,
   defaultConfig,
   normalizeSiteConfig,
   type GameConfig,
@@ -15,6 +18,8 @@ import {
   type OpeningLabel,
   type SiteRule,
   type StepBoard,
+  type MinigameEntry,
+  type RuleGroup,
 } from '@renju/core';
 import type { Store } from './db.ts';
 
@@ -70,15 +75,16 @@ export function siteDefaultConfig(site: SiteConfig = current): GameConfig {
  * 这个规则 + 开局组合能不能用：有启用的站点规则完全对得上；
  * 或者有开局规则时，按开局名对得上（和 ruleChoiceOf 一致，“无禁手 + RIF”这类组合算 RIF）。
  */
-export function isRuleComboEnabled(c: { rule: RuleId; opening: OpeningId }, site: SiteConfig = current): boolean {
-  return site.rules.some((r) => r.enabled && r.opening === c.opening && (r.rule === c.rule || c.opening !== 'none'));
+export function isRuleComboEnabled(c: { rule: RuleId; opening: OpeningId; client?: 'web' | 'minigame' }, site: SiteConfig = current): boolean {
+  // 网页版建的房间看“启用”，小游戏建的房间看小游戏的规则列表
+  const on = (r: SiteRule) => (c.client === 'minigame' ? site.minigame.rules.includes(r.key) : r.enabled);
+  return site.rules.some((r) => on(r) && r.opening === c.opening && (r.rule === c.rule || c.opening !== 'none'));
 }
 
 // ---------- 校验 ----------
 
 export type SiteCheck = { ok: true; config: SiteConfig } | { ok: false; error: string };
 
-const RULE_IDS: RuleId[] = ['freestyle', 'renju'];
 const OPENING_IDS = OPENINGS.map((o) => o.id);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
@@ -145,8 +151,8 @@ function checkRule(r: unknown, i: number): SiteRule {
   const name = typeof r.name === 'string' ? r.name.trim() : '';
   need(name && [...name].length <= 20, `${where}：名称不能为空，最多 20 字`);
   const at = `规则“${name}”`;
-  need(r.group === '无禁手' || r.group === '有禁手', `${at}：分组只能是“无禁手”或“有禁手”`);
-  need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 freestyle 或 renju`);
+  need(RULE_GROUPS.includes(r.group as RuleGroup), `${at}：分组只能是“无禁手”“有禁手”或“趣味”`);
+  need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 ${RULE_IDS.join('、')}`);
   need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不在可选列表中`);
   need(isStr(r.desc, 60), `${at}：一句话说明最多 60 字`);
   need(typeof r.enabled === 'boolean', `${at}：启用开关不对`);
@@ -156,7 +162,7 @@ function checkRule(r: unknown, i: number): SiteRule {
     ...(r as object),
     key: r.key,
     name,
-    group: r.group,
+    group: r.group as RuleGroup,
     rule: r.rule as RuleId,
     opening: r.opening as OpeningId,
     desc: r.desc,
@@ -297,7 +303,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       announcement: { ...(a as object), version: a.version, title: a.title.trim(), body: a.body },
     };
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts } };
+    const m = isObj(raw.minigame) ? raw.minigame : {};
+    need(m.entries === undefined || isObj(m.entries), '小游戏入口开关格式不对');
+    const entries = { ...DEFAULT_SITE_CONFIG.minigame.entries };
+    for (const k of Object.keys(MINIGAME_ENTRIES) as MinigameEntry[]) {
+      const v = (m.entries as Record<string, unknown> | undefined)?.[k];
+      need(v === undefined || typeof v === 'boolean', `小游戏入口“${MINIGAME_ENTRIES[k]}”开关不对`);
+      if (typeof v === 'boolean') entries[k] = v;
+    }
+    need(m.rules === undefined || (Array.isArray(m.rules) && m.rules.every((k) => typeof k === 'string')), '小游戏规则列表格式不对');
+    const mRules = m.rules === undefined ? DEFAULT_SITE_CONFIG.minigame.rules : (m.rules as string[]).filter((k) => rules.some((r) => r.key === k));
+    need(m.botLevels === undefined || (Array.isArray(m.botLevels) && m.botLevels.every((l) => (BOT_LEVELS as readonly unknown[]).includes(l))), '小游戏机器人难度只能是 1–5');
+    const mLevels = m.botLevels === undefined ? DEFAULT_SITE_CONFIG.minigame.botLevels : BOT_LEVELS.filter((l) => (m.botLevels as unknown[]).includes(l));
+    const minigame: SiteConfig['minigame'] = { entries, rules: [...new Set(mRules)], botLevels: mLevels };
+
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -326,6 +346,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.defaults, after.defaults)) parts.push('默认设置');
   if (!same(before.options, after.options)) parts.push('可选项');
   if (!same(before.bots, after.bots)) parts.push('机器人');
+  if (!same(before.minigame, after.minigame)) parts.push('小游戏');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

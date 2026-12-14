@@ -10,6 +10,7 @@ export const renju: RuleSet = {
   id: 'renju',
   name: '有禁手',
   available: true,
+  strongEngine: true,
   forbidden(board, x, y, stone) {
     return stone === 'black' ? blackForbidden(board, x, y) : null;
   },

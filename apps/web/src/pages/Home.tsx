@@ -6,7 +6,7 @@ import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { useSite } from '../site.ts';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
-import { selectableRules, type SiteConfig } from '@renju/core';
+import { RULE_GROUPS, selectableRules, type SiteConfig } from '@renju/core';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -342,7 +342,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             <span class="tiny muted">不懂点 ? 看图解</span>
           </div>
           <select id="create-rule" class="input bold" value={key} onChange={(e) => setKey((e.currentTarget as HTMLSelectElement).value)}>
-            {(['无禁手', '有禁手'] as const).map((g) => (
+            {RULE_GROUPS.map((g) => (
               <optgroup key={g} label={g}>
                 {rules.filter((c) => c.group === g).map((c) => (
                   <option key={c.key} value={c.key}>
