@@ -18,6 +18,8 @@ interface Props {
   playing: boolean;
   me: string;
   muted: boolean;
+  /** 对局中棋手禁言：不能发、看不到聊天 */
+  silenced?: boolean;
   /** 正在进行的对局 id：只有这局里发的消息按“观众 / 玩家”频道显示 */
   gameId: string | null;
   onSend: (channel: ChatChannel, text: string) => void;
@@ -40,7 +42,8 @@ function time(at: number): string {
 }
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, onSend, onModeChange, bare }: Props) {
+export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, bare }: Props) {
+  const muted = mutedByHost || !!silenced;
   const channels = writableChannels(mode, role, playing);
   const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
   const [text, setText] = useState('');
@@ -159,7 +162,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted, gameId, on
           class="input grow"
           style={{ height: '40px', fontSize: '15px' }}
           maxLength={CHAT_MAX_LENGTH}
-          placeholder={muted ? '你已被房主禁言' : `发到${channelName(channel, mode, playing)}频道`}
+          placeholder={silenced ? '对局中房主关闭了棋手聊天' : muted ? '你已被房主禁言' : `发到${channelName(channel, mode, playing)}频道`}
           aria-label="聊天内容"
           disabled={muted}
           value={text}

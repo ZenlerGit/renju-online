@@ -61,6 +61,8 @@ export type ErrorCode =
   | 'not-ready'
   | 'in-game'
   | 'room-full'
+  | 'banned'
+  | 'players-silenced'
   | 'not-your-turn'
   | 'occupied'
   | 'out-of-board'

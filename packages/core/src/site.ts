@@ -56,6 +56,8 @@ export interface SiteConfig {
   /** 标准及自定义前三手开局名称和介绍 */
   openingLabels: OpeningLabel[];
   balancedWinrate: { min: number; max: number };
+  /** 只读：GET /api/site 时附带的平衡开局库条数（不保存） */
+  balancedCounts?: { freestyle: number; renju: number };
   /** 规则（按显示顺序） */
   rules: SiteRule[];
   defaults: {
@@ -161,6 +163,17 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     bots: { ...d.bots, ...r.bots },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
   };
+}
+
+/** 建房和房间设置里能选的规则：启用的；平衡开局库为空时不列平衡规则 */
+export function selectableRules(site: SiteConfig): SiteRule[] {
+  const c = site.balancedCounts;
+  return site.rules.filter((r) => {
+    if (!r.enabled) return false;
+    if (c && r.opening === 'balancedFree') return c.freestyle > 0;
+    if (c && r.opening === 'balancedRenju') return c.renju > 0;
+    return true;
+  });
 }
 
 /** 房间设置（规则 + 开局）对应的站点规则；找不到时退回同组合的第一条 */

@@ -107,7 +107,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 聊天收成顶栏图标：关着的时候数未读，新消息在说话人头上冒气泡，不在座位上的人发的就飘弹幕
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
-  const [unread, setUnread] = useState(false);
+  const [unread, setUnread] = useState(0);
   const [recent, setRecent] = useState<ChatMessage[]>([]);
   // 新手引导：第一次进房间（准备阶段）自动出现一次；右下角 ? 可以重看
   const [guideOn, setGuideOn] = useState(false);
@@ -148,7 +148,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 历史记录（进房、重连）不冒泡
         const said = reset ? [] : msgs.filter((m) => m.userId !== null);
         if (!said.length) return;
-        if (!chatOpenRef.current && said.some((m) => m.userId !== me)) setUnread(true);
+        if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me).length);
         setRecent((old) => [...old, ...said].slice(-8));
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
@@ -177,7 +177,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
-    setUnread(false);
+    setUnread(0);
   };
   const closeChat = () => {
     chatOpenRef.current = false;
@@ -230,9 +230,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
     lastMoves.current = game ? { game: game.id, n: moveCount } : null;
   }, [game?.id, moveCount]);
 
-  // 轮到我时提示音
+  // 轮到我时提示音；多人队伍里状态条一直脉动，点棋盘（或状态条）后停
+  const [turnAck, setTurnAck] = useState(false);
   useEffect(() => {
-    if (myTurn && !wasMyTurn.current) playTurn();
+    if (myTurn && !wasMyTurn.current) {
+      playTurn();
+      setTurnAck(false);
+    }
     wasMyTurn.current = myTurn;
   }, [myTurn]);
 
@@ -411,11 +415,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <RuleHelpButton class="rh-btn-sm" rule={shownConfig.rule} opening={shownConfig.opening} />
           </div>
         </div>
-        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? '聊天，有新消息' : '聊天'} onClick={openChat} data-guide="chat">
+        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat} data-guide="chat">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z" />
           </svg>
-          {unread ? <span class="unread" aria-hidden="true" /> : null}
+          {unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
         </button>
         <button
           class="icon-btn"
@@ -539,6 +543,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           ) : null}
           <Spectators room={room} me={me} onTap={openMember} />
+          <ChatPeek messages={chat} unread={unread} silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers} onOpen={openChat} nameOf={(id, nick) => (id === me ? '我' : nick)} />
         </>
       ) : (
         <>
@@ -585,7 +590,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </div>
 
           {turn ? (
-            <div class="turnbar" style={{ background: TEAM_COLOR[turn.team] }}>
+            <div
+              class={`turnbar${myTurn && !turnAck && (game?.roster[turn.team].length ?? 0) > 1 ? ' turn-pulse' : ''}`}
+              style={{ background: TEAM_COLOR[turn.team], ['--pulse' as string]: TEAM_COLOR[turn.team] }}
+              onClick={() => setTurnAck(true)}
+            >
               <span>
                 {myTurn ? '轮到你了' : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.opening ? '开局' : turn.stone === 'black' ? '黑' : '白'}）
               </span>
@@ -601,8 +610,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           ) : null}
 
-          <div class="board-wrap">
-            <OpeningBadge label={openingLabel} animate={game?.moves.length === 3} />
+          <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
+            <OpeningBadge label={openingLabel} animate={!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)} />
             <Board
               stones={stones}
               showNumbers={showNumbers}
@@ -702,6 +711,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             ) : null}
           </div>
           <Spectators room={room} me={me} onTap={openMember} />
+          <ChatPeek messages={chat} unread={unread} silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers} onOpen={openChat} nameOf={(id, nick) => (id === me ? '我' : nick)} />
         </>
       )}
 
@@ -735,6 +745,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               playing={playing}
               me={me}
               muted={room.muted.includes(me)}
+              silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}
             />
@@ -1089,6 +1100,10 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
   const set = (patch: Partial<GameConfig>) => setC({ ...c, ...patch });
   const setClock = (patch: Partial<GameConfig['clock']>) => setC({ ...c, clock: { ...c.clock, ...patch } });
   const choice = ruleChoiceOf(c);
+  const [adv, setAdv] = useState(false);
+  const counts = useSite().balancedCounts;
+  // 平衡开局库还是空的：先不列这条规则（当前就是它时照常显示）
+  const usable = (x: (typeof RULE_CHOICES)[number]) => !counts || choice.key === x.key || (x.opening === 'balancedFree' ? counts.freestyle > 0 : x.opening === 'balancedRenju' ? counts.renju > 0 : true);
   return (
     <div class="overlay" onClick={onClose}>
       <div class="sheet" onClick={(e) => e.stopPropagation()}>
@@ -1099,6 +1114,8 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <button
             class="btn btn-sm btn-primary"
             onClick={() => {
+              // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
+              if (!!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
               onSave({ teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock });
               onClose();
             }}
@@ -1120,7 +1137,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
             <div key={g} class="stack" style={{ gap: '6px' }}>
               <span class="tiny bold">{g}</span>
               <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-                {RULE_CHOICES.filter((x) => x.group === g).map((x) => (
+                {RULE_CHOICES.filter((x) => x.group === g && usable(x)).map((x) => (
                   <button key={x.key} class={`chip${choice.key === x.key ? ' on' : ''}`} aria-pressed={choice.key === x.key} onClick={() => set({ rule: x.rule, opening: x.opening })}>
                     {x.name}
                   </button>
@@ -1139,6 +1156,21 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <Stepper label="每步加秒" unit="秒" value={c.clock.incrementSeconds} min={0} max={999} onChange={(v) => setClock({ incrementSeconds: v })} />
         </div>
         <span class="tiny muted">坐满后全员准备，3 秒后自动开局。悔棋每队每局 {c.undoLimit} 次，聊天为一个频道。</span>
+        {/* 高级设置：默认收起，放在最下面，不显眼 */}
+        <button class="adv-toggle" aria-expanded={adv} onClick={() => setAdv(!adv)}>
+          高级设置 <span aria-hidden="true">{adv ? '▲' : '▼'}</span>
+        </button>
+        {adv ? (
+          <div class="adv-box">
+            <label class="adv-row">
+              <span class="grow stack" style={{ gap: '2px' }}>
+                <span class="bold" style={{ fontSize: '14px' }}>对局中棋手禁言</span>
+                <span class="tiny muted" style={{ lineHeight: 1.5 }}>开了以后，对局中下棋的人不能发言，也看不到任何聊天，只看系统提示；观众照常聊。防止场外指导。</span>
+              </span>
+              <input type="checkbox" class="switch" checked={!!c.silencePlayers} onChange={(e) => set({ silencePlayers: (e.currentTarget as HTMLInputElement).checked })} />
+            </label>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -1193,5 +1225,32 @@ function RenameDialog({
         </div>
       </form>
     </div>
+  );
+}
+
+/** 观战席下面：最近 3 条聊天，带未读数；点一下打开聊天（打开就算已读） */
+function ChatPeek({ messages, unread, silenced, onOpen, nameOf }: { messages: ChatMessage[]; unread: number; silenced: boolean; onOpen: () => void; nameOf: (id: string, nick: string) => string }) {
+  const last = messages.filter((m) => m.userId !== null).slice(-3);
+  return (
+    <button class="chat-peek" onClick={onOpen} aria-label={unread ? `聊天，${unread} 条新消息，点开查看` : '打开聊天'}>
+      <span class="chat-peek-head">
+        <b>聊天</b>
+        {unread ? <span class="chat-peek-badge num">{unread > 99 ? '99+' : unread}</span> : null}
+        <span class="grow" />
+        <span class="tiny muted">{unread ? '有新消息 ›' : '展开 ›'}</span>
+      </span>
+      {silenced ? (
+        <span class="small muted">对局中房主关闭了棋手聊天，结束后可以看到</span>
+      ) : last.length === 0 ? (
+        <span class="small muted">还没有人说话，点这里打个招呼</span>
+      ) : (
+        last.map((m, i) => (
+          <span key={m.id} class={`chat-peek-line${unread && i >= last.length - Math.min(unread, 3) ? ' new' : ''}`}>
+            <b>{nameOf(m.userId!, m.nickname)}</b>
+            <span class="chat-peek-text">{m.text}</span>
+          </span>
+        ))
+      )}
+    </button>
   );
 }

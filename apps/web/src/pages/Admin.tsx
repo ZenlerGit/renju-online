@@ -882,7 +882,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
       </section>
       <section class="adm-card adm-pad">
         <div class="adm-row-between"><h2 class="adm-h2">自定义开局（{customs.length}）</h2><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
-        <p class="adm-hint">在棋盘上依次摆黑、白、黑三手。保存后，任意位置出现相同形状（含 8 种旋转和镜像）都会标注。</p>
+        <p class="adm-hint">中间那颗是黑 1。在小棋盘上按顺序点出白 2、黑 3……最多 8 手，点已有的子可以拿掉。旋转、镜像后的同一形状都会认出来，你只要摆其中一种。</p>
         {customs.length === 0 ? <p class="adm-muted">还没有自定义开局。</p> : null}
         {customs.map((label) => (
           <div key={label.id} class="adm-card adm-pad" style={{ display: 'grid', gridTemplateColumns: '140px minmax(0, 1fr) auto', gap: '16px', alignItems: 'start', marginTop: '12px' }}>
@@ -891,6 +891,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
               <Field label="开局名称"><input class="adm-input" value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} /></Field>
               <Field label="开局介绍" wide><textarea class="adm-input adm-textarea" rows={3} maxLength={500} value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} /></Field>
               <Field label="启用标注"><Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} /></Field>
+              <Field label="棋盘任意位置都算" hint="关着时黑 1 必须下在天元"><Toggle on={!!label.anywhere} label="任意位置都算" onChange={(v) => update(label.id, (x) => (v ? (x.anywhere = true) : delete x.anywhere))} /></Field>
             </div>
             <button class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => remove(label.id)}>删除</button>
           </div>
@@ -925,12 +926,13 @@ function PatternEditor({ pattern, onChange }: { pattern: OpeningLabel['pattern']
     const exists = stones.findIndex((p) => p[0] === dx && p[1] === dy);
     let next = stones.map((p) => [...p] as OpeningLabel['pattern'][number]);
     if (exists >= 0) next.splice(exists, 1);
-    else if (next.length < 2) next.push([dx, dy, next.length === 0 ? 'white' : 'black']);
-    next = next.map((p, i) => [p[0], p[1], i === 0 ? 'white' : 'black']);
+    else if (next.length < 7) next.push([dx, dy, 'white']);
+    // 第一手黑棋在原点，之后按摆放顺序白、黑交替
+    next = next.map((p, i) => [p[0], p[1], i % 2 === 0 ? 'white' : 'black']);
     onChange([[0, 0, 'black'], ...next]);
   };
   return (
-    <svg viewBox="0 0 120 120" role="img" aria-label="自定义开局前三手棋盘" style={{ width: '140px', maxWidth: '100%', background: '#e6c08a', borderRadius: '8px', touchAction: 'manipulation' }} onClick={(e) => {
+    <svg viewBox="0 0 120 120" role="img" aria-label="自定义开局棋形" style={{ width: '140px', maxWidth: '100%', background: '#e6c08a', borderRadius: '8px', touchAction: 'manipulation' }} onClick={(e) => {
       const box = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
       const x = Math.max(0, Math.min(8, Math.round(((e.clientX - box.left) / box.width * 120 - 12) / 12)));
       const y = Math.max(0, Math.min(8, Math.round(((e.clientY - box.top) / box.height * 120 - 12) / 12)));

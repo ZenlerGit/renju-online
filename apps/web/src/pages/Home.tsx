@@ -6,7 +6,7 @@ import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { useSite } from '../site.ts';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
-import type { SiteConfig } from '@renju/core';
+import { selectableRules, type SiteConfig } from '@renju/core';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -292,7 +292,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const site = useSite();
   const d = site.defaults;
   const o = site.options;
-  const rules = site.rules.filter((r) => r.enabled);
+  const rules = selectableRules(site);
   const [key, setKey] = useState(d.ruleKey);
   const [color, setColor] = useState<HostColor>(d.hostColor);
   const [minutes, setMinutes] = useState(d.minutes);

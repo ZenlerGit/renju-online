@@ -57,7 +57,9 @@ function forbiddenOf(moves: Point[]): Point[] {
 /**
  * 复盘（房间里没有对局时）：复盘位上的人操作，所有人实时看到；观众可以“自己看”，在本地副本上操作，不影响别人。
  */
-export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hintsOn }: Props) {
+export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) {
+  // 复盘默认显示手数（和对局里的“手数”开关分开）
+  const [showNumbers, setShowNumbers] = useState(true);
   const site = useSite();
   const analysisOn = site.bots.analysis;
   const live = room.review;
@@ -251,6 +253,9 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
             </button>
             <button class="btn btn-sm" disabled={!canOperate} aria-label="跳到结尾" onClick={() => act(reviewEnd, { op: 'last' })}>
               ⏭
+            </button>
+            <button class={`btn btn-sm${showNumbers ? ' btn-primary' : ''}`} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
+              手数
             </button>
           </div>
           {live && !own && analysisOn ? (

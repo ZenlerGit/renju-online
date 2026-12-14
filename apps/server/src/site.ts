@@ -193,13 +193,16 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(isStr(item.name, 30) && item.name.trim(), `${at}名称不能为空，最多 30 字`);
       need(isStr(item.intro, 500), `${at}介绍最多 500 字`);
       need(typeof item.enabled === 'boolean', `${at}启用状态不对`);
-      need(Array.isArray(item.pattern) && item.pattern.length === 3, `${at}必须由前三手组成`);
+      need(Array.isArray(item.pattern) && item.pattern.length >= 3 && item.pattern.length <= 8, `${at}要摆 3～8 手`);
       const pattern = item.pattern.map((stone) => {
         need(Array.isArray(stone) && isInt(stone[0], -14, 14) && isInt(stone[1], -14, 14) && (stone[2] === 'black' || stone[2] === 'white'), `${at}棋子坐标或颜色不对`);
         return [stone[0], stone[1], stone[2]] as [number, number, 'black' | 'white'];
       });
-      need(pattern[0]![0] === 0 && pattern[0]![1] === 0 && pattern[0]![2] === 'black', `${at}第一手必须为原点黑棋`);
-      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern };
+      need(pattern[0]![0] === 0 && pattern[0]![1] === 0, `${at}第一手必须在原点`);
+      need(pattern.every((p, k) => p[2] === (k % 2 === 0 ? 'black' : 'white')), `${at}要黑白交替，从黑棋开始`);
+      need(new Set(pattern.map((p) => `${p[0]},${p[1]}`)).size === pattern.length, `${at}有两颗子摆在了同一个点`);
+      need(item.anywhere === undefined || typeof item.anywhere === 'boolean', `${at}位置设置不对`);
+      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(item.anywhere ? { anywhere: true } : {}) };
     });
     const bw = raw.balancedWinrate ?? DEFAULT_SITE_CONFIG.balancedWinrate;
     need(isObj(bw) && typeof bw.min === 'number' && Number.isFinite(bw.min) && bw.min >= 0 && bw.min < 1 && typeof bw.max === 'number' && Number.isFinite(bw.max) && bw.max > 0 && bw.max <= 1 && bw.min < bw.max, '平衡开局胜率范围不正确');
@@ -292,7 +295,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       announcement: { ...(a as object), version: a.version, title: a.title.trim(), body: a.body },
     };
 
-    return { ok: true, config: { ...(raw as object), openingLabels, balancedWinrate, rules, defaults, options, bots, texts } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

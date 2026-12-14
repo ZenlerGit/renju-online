@@ -146,6 +146,8 @@ export class Room {
   private members = new Map<string, Member>();
   private seats: [(string | null)[], (string | null)[]];
   private ready = new Set<string>();
+  /** 被房主请出房间的人：这个房间不能再进 */
+  private banned = new Set<string>();
   private game: GameState | null = null;
   private meta: GameMeta | null = null;
   private lastGame: GameView | null = null;
@@ -227,6 +229,7 @@ export class Room {
       existing.offlineSince = null;
       existing.nickname = nickname;
     } else {
+      if (this.banned.has(userId)) return 'banned';
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
       this.members.set(userId, { userId, nickname, conn, joinedAt: Date.now(), offlineSince: null });
       this.system(`${nickname} 进入了房间`);
@@ -378,8 +381,19 @@ export class Room {
 
   setConfig(userId: string, patch: ConfigPatch): Result {
     if (userId !== this.hostId) return 'not-host';
-    // 只改聊天模式：对局中也允许（只影响之后发的消息），也不需要大家重新准备
+    // 只改「棋手禁言」：随时可改，不用重新准备；改完所有人重新拿一次聊天记录
     const keys = Object.keys(patch);
+    if (keys.length === 1 && keys[0] === 'silencePlayers') {
+      const on = patch.silencePlayers === true;
+      if (on !== !!this.config.silencePlayers) {
+        this.config = { ...this.config, silencePlayers: on };
+        this.persist();
+        this.system(on ? '房主开启了“对局中棋手禁言”：对局中下棋的人不能发言、看不到聊天' : '房主关闭了“对局中棋手禁言”');
+        for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
+      }
+      return undefined;
+    }
+    // 只改聊天模式：对局中也允许（只影响之后发的消息），也不需要大家重新准备
     if (keys.length === 1 && keys[0] === 'chatMode') {
       const next = applyConfigPatch(this.config, patch).chatMode;
       if (next !== this.config.chatMode) {
@@ -513,6 +527,8 @@ export class Room {
     this.saveGame();
     this.schedule();
     this.system(`第 ${this.meta.number} 局开始${picked ? ` · ${picked.name}（黑方胜率 ${(picked.blackWinrate * 100).toFixed(1)}%）` : ''}`);
+    // 棋手禁言：下棋的人的聊天记录清掉，只剩系统提示
+    if (this.config.silencePlayers) for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
     this.botTurn(); // 机器人执先时直接开始思考
     return undefined;
   }
@@ -981,6 +997,7 @@ export class Room {
     m.conn?.send({ t: 'kicked' });
     m.conn?.close();
     this.removeMember(target);
+    this.banned.add(target); // 被请出的人这个房间不能再进
     this.system(`房主请 ${m.nickname} 离开了房间`);
     return undefined;
   }
@@ -1032,6 +1049,7 @@ export class Room {
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastChatAt.get(userId) ?? 0) < CHAT_INTERVAL_MS) return 'rate-limit';
+    if (this.playerSilenced(userId)) return 'players-silenced';
     const mode = this.config.chatMode;
     if (!writableChannels(mode, this.roleOf(userId), !!this.game).includes(channel)) return 'bad-channel';
     this.lastChatAt.set(userId, now);
@@ -1057,7 +1075,14 @@ export class Room {
     return (this.game && teamOfUser(this.game, userId)) ?? 'spectator';
   }
 
+  /** 对局中、开了棋手禁言、这个人在这局对局里 */
+  private playerSilenced(userId: string): boolean {
+    return !!this.game && !!this.config.silencePlayers && teamOfUser(this.game, userId) !== null;
+  }
+
   private canRead(msg: ChatMessage, userId: string): boolean {
+    // 棋手禁言：对局中只看系统提示
+    if (msg.userId !== null && this.playerSilenced(userId)) return false;
     const mode = this.config.chatMode;
     return canReadChat(msg, mode, this.roleOf(userId), this.meta?.id ?? null);
   }

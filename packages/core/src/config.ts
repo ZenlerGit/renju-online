@@ -49,6 +49,8 @@ export interface GameConfig {
   undoLimit: number;
   /** 坐满自动开局：最后一个空位有人坐下时直接开始，不用准备（约战房默认开） */
   autoStart: boolean;
+  /** 高级设置：对局中棋手禁言（下棋的人不能发言、看不到聊天，只看系统提示；观众不受影响）。默认关 */
+  silencePlayers?: boolean;
 }
 
 export const MAX_TEAM_SIZE = 9;
@@ -98,6 +100,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
   if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
+  if (typeof patch.silencePlayers === 'boolean') next.silencePlayers = patch.silencePlayers;
   if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {
     // 必须是有限值：最小 1 分钟 / 5 秒 / 0 秒

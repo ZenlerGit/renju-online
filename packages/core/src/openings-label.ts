@@ -7,8 +7,10 @@ export interface OpeningLabel {
   name: string;
   intro: string;
   enabled: boolean;
-  /** 相对第一手的棋子坐标；匹配时自动忽略平移并检查旋转、镜像。 */
+  /** 按落子顺序、相对第一手的棋子坐标（第一手是原点黑棋）；3–8 手。匹配时检查 8 种旋转和镜像。 */
   pattern: OpeningPatternStone[];
+  /** true：第一手在棋盘任何位置都算；默认 false（第一手必须在天元） */
+  anywhere?: boolean;
 }
 
 const direct = [
@@ -27,24 +29,39 @@ export const STANDARD_OPENING_LABELS: OpeningLabel[] = [
   ...indirect.map(([name, wx, wy, bx, by], i) => ({ id: `indirect-${i + 1}`, kind: 'standard' as const, name, intro: `间接开局（${i + 1}）。黑方第一手为中心，按前三手形状识别。`, enabled: true, pattern: [[0, 0, 'black'], [wx, wy, 'white'], [bx, by, 'black']] as OpeningPatternStone[] })),
 ];
 
+export const OPENING_PATTERN_MIN = 3;
+export const OPENING_PATTERN_MAX = 8;
+const CENTER = 7;
+
 function transforms(x: number, y: number): [number, number][] {
   return [[x, y], [-y, x], [-x, -y], [y, -x], [-x, y], [x, -y], [y, x], [-y, -x]];
 }
 
-/** 按前 3 手匹配开局；形状支持 8 种对称，也可平移到棋盘任意位置。 */
-export function matchOpeningLabel(moves: readonly { x: number; y: number; stone: Stone }[], labels: readonly OpeningLabel[]): OpeningLabel | null {
-  if (moves.length < 3) return null;
+function matches(moves: readonly { x: number; y: number; stone: Stone }[], label: OpeningLabel): boolean {
+  const n = label.pattern.length;
+  if (n < OPENING_PATTERN_MIN || moves.length < n) return false;
   const first = moves[0]!;
-  const actual = moves.slice(0, 3).map((m) => ({ x: m.x - first.x, y: m.y - first.y, stone: m.stone }));
-  for (const label of labels) {
-    if (!label.enabled || label.pattern.length !== 3) continue;
-    for (let t = 0; t < 8; t++) {
-      const expected = label.pattern.map(([x, y, stone]) => {
-        const [tx, ty] = transforms(x, y)[t]!;
-        return { x: tx, y: ty, stone };
-      });
-      if (actual.every((m) => expected.some((p) => p.x === m.x && p.y === m.y && p.stone === m.stone))) return label;
-    }
+  if (!label.anywhere && (first.x !== CENTER || first.y !== CENTER)) return false;
+  const actual = new Set(moves.slice(0, n).map((m) => `${m.x - first.x},${m.y - first.y},${m.stone}`));
+  for (let t = 0; t < 8; t++) {
+    if (label.pattern.every(([x, y, stone]) => {
+      const [tx, ty] = transforms(x, y)[t]!;
+      return actual.has(`${tx},${ty},${stone}`);
+    })) return true;
   }
-  return null;
+  return false;
+}
+
+/**
+ * 开局名：看前几手的形状（不管落子先后、8 种旋转镜像都算）。
+ * 多条都对得上时取手数最多的那条（比如自定义的 5 手妖刀优先于它前 3 手的标准开局）。
+ */
+export function matchOpeningLabel(moves: readonly { x: number; y: number; stone: Stone }[], labels: readonly OpeningLabel[]): OpeningLabel | null {
+  let best: OpeningLabel | null = null;
+  for (const label of labels) {
+    if (!label.enabled) continue;
+    if (best && label.pattern.length <= best.pattern.length) continue;
+    if (matches(moves, label)) best = label;
+  }
+  return best;
 }

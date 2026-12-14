@@ -119,7 +119,8 @@ export class Admin {
     const p = url.pathname;
     const m = req.method;
     if (m === 'GET' && p === '/api/site') {
-      json(res, 200, currentSite());
+      // 平衡开局库是空的就先不让选那条规则（库在后台「开局名称」里生成）
+      json(res, 200, { ...currentSite(), balancedCounts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length } });
       return true;
     }
     if (!p.startsWith('/api/manage/')) return false;

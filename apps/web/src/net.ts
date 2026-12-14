@@ -66,6 +66,7 @@ export class RoomClient {
           break;
         case 'error':
           if (msg.code === 'no-room' || msg.code === 'version') return this.fatal(msg.code);
+          if (msg.code === 'banned') return this.fatal('kicked');
           this.ev.onError(msg.message, msg.code);
           break;
         case 'chat':

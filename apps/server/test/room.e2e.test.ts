@@ -598,3 +598,51 @@ describe('复盘（端到端）', () => {
     [a, b, w].forEach((p) => p.close());
   });
 });
+
+describe('房主请下座位、请出后不能再进、对局中棋手禁言', () => {
+  it('请下座位：人回到观战席还在房间；请出后再进被拒', async () => {
+    const id = await createRoom('k1');
+    const a = await Player.join(id, 'k1', '房主');
+    const b = await Player.join(id, 'k2', '路人');
+    a.send({ t: 'config', patch: { teamSizes: [1, 2] } });
+    await a.until((r) => r.seats[1].length === 2, '乙队 2 人');
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    await a.until((r) => r.seats[0][0]?.userId === a.userId, '房主入座');
+    b.send({ t: 'sit', team: 1, seat: 0 });
+    await a.until((r) => r.seats[1][0]?.userId === b.userId, 'b 入座');
+    a.send({ t: 'unseat', userId: b.userId });
+    const r = await a.until((r) => !r.seats[1][0], 'b 被请下');
+    expect(r.spectators.some((s) => s.userId === b.userId)).toBe(true);
+    expect(b.fatal).toBeNull();
+    a.send({ t: 'kick', userId: b.userId });
+    await a.until((r) => !r.spectators.some((s) => s.userId === b.userId), 'b 被请出');
+    const again = new Player('k2', '路人');
+    await expect(again.connect(id)).rejects.toThrow();
+    expect(again.errors).toContain('banned');
+    again.close();
+    a.close();
+    b.close();
+  });
+
+  it('开了棋手禁言：对局中棋手不能发、看不到观众的话；观众照常', async () => {
+    const id = await createRoom('m1');
+    const a = await Player.join(id, 'm1', '甲');
+    const b = await Player.join(id, 'm2', '乙');
+    const w = await Player.join(id, 'm3', '观众');
+    a.send({ t: 'config', patch: { silencePlayers: true } });
+    await a.untilChat((m) => m.text.includes('棋手禁言'), '开启提示');
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    b.send({ t: 'sit', team: 1, seat: 0 });
+    a.send({ t: 'ready', ready: true });
+    b.send({ t: 'ready', ready: true });
+    await a.until((r) => r.status === 'playing', '开局', 8000);
+    a.send({ t: 'chat', channel: 'public', text: '下这里' });
+    await a.untilError('players-silenced');
+    w.send({ t: 'chat', channel: 'public', text: '观众说话' });
+    await w.untilChat((m) => m.text === '观众说话', '观众自己看到');
+    await new Promise((ok) => setTimeout(ok, 300));
+    expect(a.chat.some((m) => m.text === '观众说话')).toBe(false);
+    expect(b.chat.some((m) => m.text === '观众说话')).toBe(false);
+    [a, b, w].forEach((p) => p.close());
+  });
+});
