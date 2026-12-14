@@ -218,25 +218,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
     wasMyTurn.current = myTurn;
   }, [myTurn]);
 
-  // 标题：轮到我时提示；页面在后台时闪烁。平时和邀请文案同一句（微信转发卡片用它做标题）
+  // 标题始终是邀请文案，对局中也不变：在微信里点“···”分享时，卡片标题就取它。轮到谁靠提示音和棋盘上方的提示条
   const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 五子棋联机`;
   useEffect(() => {
-    const base = titleBase;
-    if (!myTurn) {
-      document.title = base;
-      return;
-    }
-    let on = true;
-    document.title = '【轮到你了】五子棋联机';
-    const id = window.setInterval(() => {
-      on = !on || !document.hidden;
-      document.title = on ? '【轮到你了】五子棋联机' : '【　　　　】五子棋联机';
-    }, 1000);
-    return () => {
-      window.clearInterval(id);
-      document.title = base;
-    };
-  }, [myTurn, titleBase]);
+    document.title = titleBase;
+  }, [titleBase]);
 
   useEffect(() => {
     if (!myTurn) setPreview(null);
