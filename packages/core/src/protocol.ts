@@ -1,6 +1,6 @@
 import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
-import type { Stone } from './board.ts';
+import type { Point, Stone } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
@@ -77,6 +77,10 @@ export type ErrorCode =
   | 'opening'
   | 'not-reviewer'
   | 'no-game'
+  /** 局面分析：本房间已有一个在算，或刚算完要等几秒 */
+  | 'analysis-busy'
+  /** 局面分析：这一局面已经分出胜负 */
+  | 'position-over'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -127,7 +131,8 @@ export interface GameView {
 /**
  * 复盘操作。
  * sit：坐上复盘位（空着时任何人可坐；房主可以直接换成自己）；leave：自己下来；kick：房主让复盘位上的人下来；
- * load：复盘某一局（gameId 为 null 时是空棋盘摆谱）；其余为复盘位上的人操作棋盘。
+ * load：复盘某一局（gameId 为 null 时是空棋盘摆谱）；analyze：让 AI 分析当前局面（约 10 秒）；
+ * 其余为复盘位上的人操作棋盘。
  */
 export type ReviewOp =
   | { op: 'sit' }
@@ -136,7 +141,36 @@ export type ReviewOp =
   | { op: 'load'; gameId: string | null }
   | { op: 'play'; x: number; y: number }
   | { op: 'back' | 'forward' | 'first' | 'last' }
-  | { op: 'jump'; node: number };
+  | { op: 'jump'; node: number }
+  | { op: 'analyze' };
+
+/** 局面分析的一个候选点。winrate 是“轮到走的一方”的胜率（0–1）。 */
+export interface AnalysisPoint {
+  x: number;
+  y: number;
+  winrate: number;
+  /** 算出必胜（正数）或必败（负数）：还要几手 */
+  mate?: number;
+  /** 引擎预想的后续变化（从这个点开始） */
+  pv: Point[];
+}
+
+/** 复盘里某个局面的分析 */
+export interface ReviewAnalysis {
+  /** 复盘树上的哪个节点 */
+  node: number;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  /** 排队时前面还有几个 */
+  ahead: number;
+  /** 开始计算的时刻（服务端时间），用来显示倒计时 */
+  startedAt: number | null;
+  /** 预计计算秒数 */
+  seconds: number;
+  /** 按好坏排序，第一个是最佳点 */
+  points: AnalysisPoint[];
+  /** 是否来自强力引擎（false 时是简易 AI，仅供参考） */
+  strong: boolean;
+}
 
 /** 直播中的复盘棋盘 */
 export interface ReviewView {
@@ -145,6 +179,8 @@ export interface ReviewView {
   /** 复盘的是第几局；空棋盘为 null */
   gameNumber: number | null;
   tree: ReviewState;
+  /** 这棵树上已经分析过 / 正在分析的局面 */
+  analyses: ReviewAnalysis[];
 }
 
 /** 本房间历史对局列表的一项（GET /api/rooms/:id/games） */

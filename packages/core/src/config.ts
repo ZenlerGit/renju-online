@@ -105,3 +105,48 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   }
   return next;
 }
+
+/**
+ * 建房和对局设置里的“规则”选项：分无禁手、有禁手两组，每项是规则 + 开局的组合。
+ * 有开局规则的只显示开局名（RIF 本身就是有禁手）。
+ */
+export interface RuleChoice {
+  key: string;
+  group: '无禁手' | '有禁手';
+  /** 短名：组内显示、房间顶栏摘要都用它 */
+  name: string;
+  rule: RuleId;
+  opening: OpeningId;
+  desc: string;
+}
+
+export const RULE_CHOICES: RuleChoice[] = [
+  { key: 'freestyle', group: '无禁手', name: '无禁手', rule: 'freestyle', opening: 'none', desc: '双方无禁手；五连或长连即获胜。' },
+  { key: 'swap1', group: '无禁手', name: '一手交换', rule: 'freestyle', opening: 'swap1', desc: '双方无禁手。先手方摆好前三颗，对方选择执黑或执白，再正常对弈。' },
+  { key: 'swap2', group: '无禁手', name: 'Swap2', rule: 'freestyle', opening: 'swap2', desc: '双方无禁手。先手方摆三颗；对方可选执黑、执白，或再摆两颗把选择权交回。' },
+  { key: 'renju', group: '有禁手', name: '有禁手', rule: 'renju', opening: 'none', desc: '黑棋不能下三三、四四、长连；白棋无限制，五连或长连即获胜。' },
+  { key: 'rif', group: '有禁手', name: 'RIF', rule: 'renju', opening: 'rif', desc: '有禁手。黑方摆前三手，白方可交换；黑第五手打两个点，白方选一个。' },
+  { key: 'yamaguchi', group: '有禁手', name: '山口', rule: 'renju', opening: 'yamaguchi', desc: '有禁手。先手摆前三手并说好第五手打几个点，对方可交换；第五手按点数提交，对方选一个。' },
+  { key: 'taraguchi10', group: '有禁手', name: '塔拉山口 10', rule: 'renju', opening: 'taraguchi10', desc: '有禁手。前四手每手之后都可交换；第五手提交 10 个点，对方选一个。' },
+  { key: 'soosorv8', group: '有禁手', name: '索索夫 8', rule: 'renju', opening: 'soosorv8', desc: '有禁手。前三手后可交换，第四手后可再交换；第五手最多打 8 个点，对方选一个。' },
+];
+
+/** 当前设置对应的选项（旧房间里“无禁手 + RIF”这类组合按开局名找） */
+export function ruleChoiceOf(c: { rule: RuleId; opening: OpeningId }): RuleChoice {
+  return (
+    RULE_CHOICES.find((x) => x.rule === c.rule && x.opening === c.opening) ??
+    RULE_CHOICES.find((x) => x.opening === c.opening && c.opening !== 'none') ??
+    RULE_CHOICES.find((x) => x.rule === c.rule && x.opening === 'none')!
+  );
+}
+
+/** 房间顶栏、分享文案里的一句话摘要：“RIF · 局时 15 分钟” */
+export function configSummary(c: GameConfig): string {
+  const m = c.clock.gameSeconds / 60;
+  return `${ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
+}
+
+/** 几对几：“1v1”“2v3” */
+export function versusLabel(c: GameConfig): string {
+  return `${c.teamSizes[0]}v${c.teamSizes[1]}`;
+}

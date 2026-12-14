@@ -16,6 +16,8 @@ interface Props {
   marks?: readonly Point[];
   /** 开局阶段：待确认的子（半透明）或打点（stone 为 null 时画空心圈），label 为圈里的字 */
   ghosts?: readonly (Point & { stone: Stone | null; label?: string })[];
+  /** 局面分析的候选点：rank 0 为最佳点（醒目），text 为圈里的字（胜率） */
+  hints?: readonly (Point & { rank: number; text: string })[];
 }
 
 const M = 22; // 边距（放坐标）
@@ -28,7 +30,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, ghosts }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hints }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -119,6 +121,21 @@ export function Board({ stones, onPick, preview, showNumbers, marks, ghosts }: P
               {g.label}
             </text>
           ) : null}
+        </g>
+      ))}
+      {hints?.map((h) => (
+        <g key={`h${h.x}-${h.y}`}>
+          <circle
+            cx={at(h.x)}
+            cy={at(h.y)}
+            r={10.5}
+            fill={h.rank === 0 ? '#1a6440' : 'rgba(255,255,255,0.85)'}
+            stroke={h.rank === 0 ? '#ffffff' : '#1a6440'}
+            stroke-width={h.rank === 0 ? 1.6 : 1.4}
+          />
+          <text x={at(h.x)} y={at(h.y) + 3.2} font-size="8.5" font-weight="700" text-anchor="middle" fill={h.rank === 0 ? '#ffffff' : '#1a6440'}>
+            {h.text}
+          </text>
         </g>
       ))}
       {last && !showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r="3" fill="#e5484d" /> : null}

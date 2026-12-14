@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
+import { configSummary, versusLabel, type GameConfig } from '@renju/core';
 
 export const inviteUrl = (roomId: string) => `${location.origin}/r/${roomId}`;
-export const inviteText = (roomId: string) => `⚫⚪ 来下五子棋！房间号 ${roomId}\n👉 点开直接加入：${inviteUrl(roomId)}`;
 
-const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
+/** 邀请标题：复制的文案第一行、微信卡片标题（document.title）、海报上的字都用这一句 */
+export const inviteTitle = (roomId: string, config: GameConfig) => `来下五子棋${versusLabel(config)}！房间 ${roomId} · ${configSummary(config)}`;
+export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle(roomId, config)}\n点开直接加入：${inviteUrl(roomId)}`;
+
+export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
 
 /** 复制到剪贴板；不支持 clipboard API 的内置浏览器退回到 execCommand */
 export async function copyText(text: string): Promise<boolean> {
@@ -29,136 +33,231 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 等待区的邀请卡：房间号放大显示，一键复制或打开分享弹窗 */
-export function InviteCard({ roomId, autoStart, onShare }: { roomId: string; autoStart: boolean; onShare: () => void }) {
-  const [note, setNote] = useState('');
-  return (
-    <div
-      class="card stack"
-      style={{
-        margin: '14px 16px 0',
-        padding: '14px',
-        gap: '10px',
-        alignItems: 'center',
-        textAlign: 'center',
-      }}
-    >
-      <span class="tiny muted">房间号</span>
-      <span class="bold num" style={{ fontSize: '30px', letterSpacing: '6px', lineHeight: 1 }}>
-        {roomId}
-      </span>
-      <div class="row" style={{ alignSelf: 'stretch', gap: '8px' }}>
-        <button class="btn grow" onClick={async () => setNote((await copyText(roomId)) ? '房间号已复制' : `复制失败，房间号是 ${roomId}`)}>
-          复制房间号
-        </button>
-        <button class="btn btn-primary grow" onClick={onShare}>
-          分享 / 复制链接
-        </button>
-      </div>
-      <span class="tiny muted">{note || (autoStart ? '把链接或房间号发给好友，好友进来就自动开局' : '把链接或房间号发给好友')}</span>
-    </div>
-  );
+// ---------- 海报 ----------
+
+interface PosterTheme {
+  name: string;
+  bg: string;
+  ink: string;
+  sub: string;
+  grid: string | null;
+  black: string;
+  white: string;
 }
 
-/** 分享弹窗：房间号、邀请链接、二维码、邀请文案，各自一键复制 */
-export function InviteDialog({ roomId, onClose }: { roomId: string; onClose: () => void }) {
-  const url = inviteUrl(roomId);
-  const [note, setNote] = useState('链接可以粘贴到聊天软件，也可以让好友扫码');
-  const qr = useMemo(() => {
-    const q = qrcode(0, 'M');
-    q.addData(url);
-    q.make();
-    return q.createDataURL(6, 2); // 用图片：微信里可以长按识别
-  }, [url]);
-  const copy = async (text: string, done: string) => setNote((await copyText(text)) ? done : '复制失败，请长按上面的文字手动复制');
+const THEMES: PosterTheme[] = [
+  { name: '棋盘木色', bg: '#E9C98E', ink: '#3A2A10', sub: '#6B4E1E', grid: 'rgba(107,78,30,0.28)', black: '#1C1B19', white: '#FBF8F1' },
+  { name: '墨夜金', bg: '#17161A', ink: '#E8D3A2', sub: '#B9A57A', grid: null, black: '#3A3940', white: '#F4EFE3' },
+  { name: '极简黑白', bg: '#FFFFFF', ink: '#1C1B19', sub: '#6B665C', grid: null, black: '#1C1B19', white: '#F0ECE3' },
+  { name: '松石绿', bg: '#2F5D4A', ink: '#F5F2EB', sub: '#CFE3D8', grid: 'rgba(245,242,235,0.12)', black: '#1C1B19', white: '#F5F2EB' },
+];
+
+const PW = 540;
+const PH = 864;
+
+/** 画一张邀请海报（PNG data URL）。二维码就是房间链接本身。 */
+function drawPoster(theme: PosterTheme, roomId: string, config: GameConfig): string {
+  const c = document.createElement('canvas');
+  c.width = PW;
+  c.height = PH;
+  const g = c.getContext('2d')!;
+  const font = (size: number, weight = 700) => `${weight} ${size}px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+  g.fillStyle = theme.bg;
+  g.fillRect(0, 0, PW, PH);
+  if (theme.grid) {
+    g.strokeStyle = theme.grid;
+    g.lineWidth = 2;
+    for (let i = 54; i < PW; i += 54) {
+      g.beginPath();
+      g.moveTo(i, 0);
+      g.lineTo(i, PH);
+      g.stroke();
+    }
+    for (let i = 54; i < PH; i += 54) {
+      g.beginPath();
+      g.moveTo(0, i);
+      g.lineTo(PW, i);
+      g.stroke();
+    }
+  }
+  // 几颗装饰棋子
+  const stone = (x: number, y: number, color: string) => {
+    g.beginPath();
+    g.arc(x, y, 24, 0, Math.PI * 2);
+    g.fillStyle = color;
+    g.fill();
+    if (color === theme.white && theme.bg === '#FFFFFF') {
+      g.strokeStyle = '#D6CFC0';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+  };
+  stone(PW - 66, 324, theme.black);
+  stone(PW - 120, 378, theme.white);
+  stone(PW - 66, 432, theme.white);
+  stone(PW - 174, 324, theme.black);
+
+  // 最显眼的：“五子棋 2v3”
+  g.fillStyle = theme.ink;
+  g.textBaseline = 'alphabetic';
+  g.font = font(116, 900);
+  g.fillText('五子棋', 40, 190);
+  g.font = font(150, 900);
+  g.fillText(versusLabel(config), 36, 340);
+
+  // 小字：房间号、规则、局时
+  g.fillStyle = theme.sub;
+  g.font = font(26, 500);
+  g.fillText(`房间 ${roomId}`, 42, 420);
+  g.fillText(configSummary(config), 42, 460);
+
+  // 二维码卡片
+  const q = qrcode(0, 'M');
+  q.addData(inviteUrl(roomId));
+  q.make();
+  const n = q.getModuleCount();
+  const box = 220;
+  const cx = 40;
+  const cy = PH - 40 - box - 20;
+  g.fillStyle = '#FFFFFF';
+  g.beginPath();
+  // 旧版内置浏览器没有 roundRect，就画直角
+  if (g.roundRect) g.roundRect(cx - 4, cy, PW - 2 * (cx - 4), box + 20, 22);
+  else g.rect(cx - 4, cy, PW - 2 * (cx - 4), box + 20);
+  g.fill();
+  const cell = Math.floor((box - 16) / n);
+  const qx = cx + 10;
+  const qy = cy + 10 + Math.floor((box - cell * n) / 2);
+  g.fillStyle = '#1C1B19';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(qx + k * cell, qy + r * cell, cell, cell);
+  g.fillStyle = '#1C1B19';
+  g.font = font(30, 700);
+  g.fillText('长按识别二维码', qx + box + 6, cy + 100);
+  g.fillStyle = '#6B665C';
+  g.font = font(24, 500);
+  g.fillText('直接进入房间', qx + box + 6, cy + 142);
+  return c.toDataURL('image/png');
+}
+
+function dataUrlToFile(url: string, name: string): File {
+  const [head, body] = url.split(',');
+  const mime = /data:([^;]+)/.exec(head!)?.[1] ?? 'image/png';
+  const bin = atob(body!);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: mime });
+}
+
+const ShareIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 3v12M7 8l5-5 5 5" />
+    <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </svg>
+);
+
+/**
+ * 分享弹窗：海报（可左右换样式）、浅色“复制链接”（文案 + 链接）、深色“分享”。
+ * 浏览器里“分享”调起系统分享，发出去是海报图片；微信里改为引导：右上角发送给朋友，或长按海报发图。
+ */
+export function InviteDialog({ roomId, config, onClose }: { roomId: string; config: GameConfig; onClose: () => void }) {
+  const [theme, setTheme] = useState(0);
+  const [note, setNote] = useState('');
+  const [guide, setGuide] = useState(false);
+  const posters = useMemo(() => THEMES.map((t) => drawPoster(t, roomId, config)), [roomId, config.teamSizes[0], config.teamSizes[1], config.rule, config.opening, config.clock.gameSeconds]);
+  const poster = posters[theme]!;
+
+  const share = async () => {
+    if (inWeChat()) {
+      setGuide(true);
+      return;
+    }
+    const file = dataUrlToFile(poster, `五子棋-房间${roomId}.png`);
+    const text = inviteText(roomId, config);
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: inviteTitle(roomId, config), text });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: inviteTitle(roomId, config), text, url: inviteUrl(roomId) });
+        return;
+      }
+    } catch (e) {
+      if ((e as DOMException)?.name === 'AbortError') return; // 用户自己取消
+    }
+    // 电脑浏览器等不支持系统分享：复制文案，并提示可以长按 / 右键保存海报
+    setNote((await copyText(text)) ? '这里不能直接分享，已复制邀请文案；海报可以长按或右键保存' : '这里不能直接分享，请长按或右键保存海报');
+  };
+
+  if (guide) return <WeChatGuide poster={poster} onClose={() => setGuide(false)} />;
+
+  const arrow = (dir: -1 | 1) => (
+    <button
+      class="icon-btn"
+      style={{ margin: 0, flex: 'none' }}
+      aria-label={dir < 0 ? '上一张海报' : '下一张海报'}
+      onClick={() => setTheme((theme + dir + THEMES.length) % THEMES.length)}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d={dir < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
+      </svg>
+    </button>
+  );
 
   return (
     <div class="overlay" onClick={onClose}>
-      <div class="dialog" style={{ width: 'min(360px, 92vw)', textAlign: 'left', gap: '12px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="邀请好友对弈">
-        <div class="row" style={{ alignItems: 'flex-start' }}>
-          <div class="stack grow" style={{ gap: '2px' }}>
-            <span class="bold" style={{ fontSize: '17px' }}>
-              邀请好友对弈
-            </span>
-            <span class="tiny muted">点链接或输入房间号就能加入</span>
-          </div>
-          <button class="icon-btn" aria-label="关闭" onClick={onClose}>
+      <div class="dialog" style={{ width: 'min(360px, 92vw)', gap: '12px', padding: '16px 14px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="邀请好友">
+        <div class="row">
+          <span class="bold grow" style={{ fontSize: '17px', textAlign: 'left' }}>
+            邀请好友
+          </span>
+          <button class="icon-btn" style={{ marginRight: '-10px' }} aria-label="关闭" onClick={onClose}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>
         </div>
-
-        {inWeChat() ? (
-          <div
-            class="small"
-            style={{
-              padding: '8px 10px',
-              borderRadius: '10px',
-              background: 'var(--ok-bg)',
-              color: 'var(--ok)',
-            }}
-          >
-            在微信里：点右上角 ··· 发送给朋友，对方点卡片直接进房间
-          </div>
-        ) : null}
-
-        <div class="stack" style={{ gap: '6px' }}>
-          <span class="tiny muted">房间号</span>
-          <div class="row" style={{ gap: '8px' }}>
-            <span
-              class="input grow bold num"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                fontSize: '18px',
-                letterSpacing: '4px',
-                userSelect: 'all',
-              }}
-            >
-              {roomId}
-            </span>
-            <button class="btn btn-sm" style={{ height: '44px' }} onClick={() => copy(roomId, '房间号已复制')}>
-              复制房间号
-            </button>
-          </div>
+        <div class="row" style={{ gap: '2px', justifyContent: 'center' }}>
+          {arrow(-1)}
+          <img src={poster} alt={`邀请海报（${THEMES[theme]!.name}）：${inviteTitle(roomId, config)}，长按识别二维码进入`} style={{ width: 'min(220px, 58vw)', aspectRatio: `${PW} / ${PH}`, borderRadius: '12px', boxShadow: '0 2px 10px rgba(0,0,0,0.12)' }} />
+          {arrow(1)}
         </div>
-
-        <div class="stack" style={{ gap: '6px' }}>
-          <span class="tiny muted">邀请链接</span>
-          <div class="row" style={{ gap: '8px' }}>
-            <span
-              class="input grow small"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                overflow: 'hidden',
-                whiteSpace: 'nowrap',
-                textOverflow: 'ellipsis',
-                userSelect: 'all',
-                minWidth: 0,
-              }}
-            >
-              {url}
-            </span>
-            <button class="btn btn-sm btn-primary" style={{ height: '44px' }} onClick={() => copy(url, '邀请链接已复制，可以发到任意聊天软件')}>
-              复制链接
-            </button>
-          </div>
+        <div class="row" style={{ justifyContent: 'center', gap: '6px' }} aria-hidden="true">
+          {THEMES.map((_, i) => (
+            <span key={i} style={{ width: '6px', height: '6px', borderRadius: '50%', background: i === theme ? 'var(--ink)' : 'var(--line-strong)' }} />
+          ))}
         </div>
-
-        <div class="row card" style={{ gap: '12px', padding: '10px' }}>
-          <img src={qr} alt={`房间 ${roomId} 的邀请二维码`} width={120} height={120} style={{ imageRendering: 'pixelated', flex: 'none' }} />
-          <span class="small muted">好友扫码打开邀请链接，也可以直接输入房间号。</span>
-        </div>
-
-        <button class="btn" onClick={() => copy(inviteText(roomId), '房间号和链接已复制，粘贴给好友就行')}>
-          复制邀请文案
+        <button class="btn" onClick={async () => setNote((await copyText(inviteText(roomId, config))) ? '已复制，粘贴给好友就行' : '复制失败，请长按海报保存后发送')}>
+          复制链接
         </button>
-        <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">
+        <button class="btn btn-primary" style={{ minHeight: '50px' }} onClick={share}>
+          <ShareIcon />
+          分享
+        </button>
+        <span class="tiny" style={{ color: 'var(--ok)', minHeight: '16px' }} aria-live="polite">
           {note}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** 微信里点“分享”：屏幕变暗，箭头指向右上角；下面放海报，长按可以直接发图 */
+function WeChatGuide({ poster, onClose }: { poster: string; onClose: () => void }) {
+  return (
+    <div class="overlay" style={{ background: 'rgba(10,10,10,0.82)', flexDirection: 'column', alignItems: 'center', color: '#fff' }} onClick={onClose} role="dialog" aria-label="在微信里分享">
+      <svg width="90" height="110" viewBox="0 0 90 110" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ alignSelf: 'flex-end', marginRight: '18px', marginTop: '6px' }}>
+        <path d="M10 104C20 60 40 30 78 10" />
+        <path d="M58 8l20 2-4 19" />
+      </svg>
+      <span class="bold" style={{ fontSize: '19px', marginTop: '4px' }}>
+        点右上角 ··· 发送给朋友或群
+      </span>
+      <span style={{ fontSize: '15px', marginTop: '8px', color: '#ddd' }}>也可以长按下方海报，发送图片</span>
+      <img src={poster} alt="邀请海报，长按可以发送或识别二维码" style={{ width: 'min(230px, 60vw)', marginTop: '22px', borderRadius: '12px' }} onClick={(e) => e.stopPropagation()} />
+      <span class="small" style={{ marginTop: '16px', color: '#bbb' }}>
+        点任意处关闭
+      </span>
     </div>
   );
 }

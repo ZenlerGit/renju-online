@@ -57,7 +57,29 @@ import {
   type ReviewOp,
   type ReviewState,
   type ReviewView,
+  type ReviewAnalysis,
+  reviewMoves,
+  getRule,
+  positionToBoard,
+  type RuleId,
 } from '@renju/core';
+
+/** 局面分析：每次算多久、给几个候选、同一房间两次之间至少隔多久 */
+const ANALYZE_MS = 10_000;
+const ANALYZE_NBEST = 3;
+const ANALYZE_COOLDOWN_MS = 3_000;
+/** 一棵复盘树最多保留多少个局面的分析结果 */
+const ANALYSES_KEPT = 30;
+
+interface ReviewBoard {
+  by: string | null;
+  gameNumber: number | null;
+  tree: ReviewState;
+  /** 复盘的这一局用的规则（决定引擎按有禁手还是无禁手算） */
+  rule: RuleId;
+  analyses: ReviewAnalysis[];
+  lastAnalyzeAt: number;
+}
 import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
 import { sharedEngine } from './engine.ts';
@@ -123,7 +145,7 @@ export class Room {
   private lastGame: GameView | null = null;
   private request: PendingRequest | null = null;
   /** 复盘棋盘：只在没有对局时存在；新对局开始时清除（分支不保存） */
-  private review: { by: string | null; gameNumber: number | null; tree: ReviewState } | null = null;
+  private review: ReviewBoard | null = null;
   private chat: ChatMessage[] = [];
   private muted = new Set<string>();
   private lastChatAt = new Map<string, number>();
@@ -358,7 +380,8 @@ export class Room {
       return undefined;
     }
     if (this.game) return 'in-game';
-    this.config = applyConfigPatch(this.config, patch);
+    // 房主在房间里改过设置，就按“全员准备后房主开始”
+    this.config = { ...applyConfigPatch(this.config, patch), autoStart: false };
     for (const t of [0, 1] as const) {
       const size = this.config.teamSizes[t];
       const row = this.seats[t];
@@ -420,7 +443,7 @@ export class Room {
         if (rv?.by === userId) return undefined;
         if (rv?.by && this.members.get(rv.by)?.conn && !isHost) return 'seat-taken';
         if (rv) rv.by = userId;
-        else this.review = { by: userId, ...this.reviewOfLatest() };
+        else this.review = { by: userId, ...this.reviewOfLatest(), analyses: [], lastAnalyzeAt: 0 };
         this.system(`${this.nick(userId)} 坐上了复盘位`);
         return undefined;
       }
@@ -439,6 +462,8 @@ export class Room {
         if (op.gameId === null) {
           rv.tree = createReview(null, []);
           rv.gameNumber = null;
+          rv.rule = this.config.rule;
+          rv.analyses = [];
           return undefined;
         }
         const rec = this.store.listGames(this.id, 200).find((g) => g.id === op.gameId);
@@ -446,8 +471,13 @@ export class Room {
         const g = replay(rec.config, rec.roster, rec.actions, rec.startedAt);
         rv.tree = createReview(rec.id, g.moves);
         rv.gameNumber = rec.number;
+        rv.rule = rec.config.rule;
+        rv.analyses = [];
         return undefined;
       }
+      case 'analyze':
+        if (rv?.by !== userId) return 'not-reviewer';
+        return this.analyzeReview(rv);
       default: {
         if (rv?.by !== userId) return 'not-reviewer';
         const t = rv.tree;
@@ -467,14 +497,70 @@ export class Room {
   }
 
   /** 默认复盘刚结束的一局；房间还没下过棋就是空棋盘 */
-  private reviewOfLatest(): { gameNumber: number | null; tree: ReviewState } {
+  private reviewOfLatest(): { gameNumber: number | null; tree: ReviewState; rule: RuleId } {
     const g = this.lastGame;
-    return g ? { gameNumber: g.number, tree: createReview(g.id, g.moves) } : { gameNumber: null, tree: createReview(null, []) };
+    return g
+      ? { gameNumber: g.number, tree: createReview(g.id, g.moves), rule: g.config.rule }
+      : { gameNumber: null, tree: createReview(null, []), rule: this.config.rule };
+  }
+
+  /**
+   * 局面分析：把复盘棋盘当前局面交给 AI 算约 10 秒，给出最佳点和另外两个候选点的胜率。
+   * 本房间同时只算一个；全服排队（见 EngineService.deepAnalyze）。结果随房间快照广播，所有人看到。
+   */
+  private analyzeReview(rv: ReviewBoard): Result {
+    const node = rv.tree.cursor;
+    const known = rv.analyses.find((a) => a.node === node);
+    if (known && known.status !== 'failed') return undefined;
+    if (rv.analyses.some((a) => a.status === 'queued' || a.status === 'running')) return 'analysis-busy';
+    const now = Date.now();
+    if (now - rv.lastAnalyzeAt < ANALYZE_COOLDOWN_MS) return 'analysis-busy';
+    const moves = reviewMoves(rv.tree, node);
+    const pos = positionFromMoves(rv.rule, moves);
+    const last = moves[moves.length - 1];
+    if (last) {
+      const board = positionToBoard(pos);
+      const color = moves.length % 2 === 1 ? 'black' : 'white';
+      if (getRule(rv.rule).isWin(board, last.x, last.y, color)) return 'position-over';
+    }
+    if (pos.stones.length >= 15 * 15) return 'position-over';
+    rv.lastAnalyzeAt = now;
+    const entry: ReviewAnalysis = { node, status: 'queued', ahead: 0, startedAt: null, seconds: ANALYZE_MS / 1000, points: [], strong: true };
+    rv.analyses = [...rv.analyses.filter((a) => a.node !== node), entry].slice(-ANALYSES_KEPT);
+    const tree = rv.tree;
+    // 复盘换了一局、或复盘结束后，结果就不要了
+    const alive = () => this.review === rv && rv.tree.gameId === tree.gameId && rv.analyses.includes(entry);
+    this.engine
+      .deepAnalyze(pos, { timeMs: ANALYZE_MS, nbest: ANALYZE_NBEST }, {
+        queued: (ahead) => {
+          entry.ahead = ahead;
+        },
+        started: () => {
+          entry.status = 'running';
+          entry.ahead = 0;
+          entry.startedAt = Date.now();
+          if (alive()) this.broadcast();
+        },
+      })
+      .then((a) => {
+        entry.status = 'done';
+        entry.strong = a.engine !== 'simple';
+        entry.points = a.candidates.map((c) => ({ x: c.move.x, y: c.move.y, winrate: c.winrate, mate: c.mate, pv: c.pv.slice(0, 12) }));
+      })
+      .catch((e) => {
+        entry.status = 'failed';
+        console.warn(`房间 ${this.id} 局面分析失败`, e instanceof Error ? e.message : e);
+      })
+      .finally(() => {
+        rv.lastAnalyzeAt = Date.now();
+        if (alive()) this.broadcast();
+      });
+    return undefined;
   }
 
   private reviewView(): ReviewView | null {
     const r = this.review;
-    return r && !this.game ? { by: r.by, gameNumber: r.gameNumber, tree: r.tree } : null;
+    return r && !this.game ? { by: r.by, gameNumber: r.gameNumber, tree: r.tree, analyses: r.analyses } : null;
   }
 
   // ---------- 对局中 ----------
@@ -743,7 +829,8 @@ export class Room {
     const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${TEAM_NAMES[r.winner]}获胜（${why}）`;
     this.gamesPlayed += 1;
-    this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam) }; // 再来一局交换先后手
+    // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
+    this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam), autoStart: false };
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
     for (const t of [0, 1] as const) {
       this.seats[t] = this.seats[t].map((id) => (id && (this.members.has(id) || isBotId(id)) ? id : null));

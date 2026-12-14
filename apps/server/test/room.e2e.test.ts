@@ -553,6 +553,17 @@ describe('复盘（端到端）', () => {
     w.send({ t: 'review', op: { op: 'load', gameId: games[0]!.id } });
     r = await a.until((r) => r.review!.gameNumber === 1 && r.review!.tree.nodes.length === 4, '载入历史对局');
 
+    // 局面分析：只有复盘位能点，结果大家都看到（测试环境没有 Rapfi，用简易 AI，标记为非强力引擎）
+    b.send({ t: 'review', op: { op: 'analyze' } });
+    await b.untilError('not-reviewer');
+    w.send({ t: 'review', op: { op: 'back' } });
+    w.send({ t: 'review', op: { op: 'analyze' } });
+    r = await a.until((r) => r.review!.analyses.some((x) => x.status === 'done'), '分析结果');
+    const an = r.review!.analyses[0]!;
+    expect(an.node).toBe(r.review!.tree.cursor);
+    expect(an.points.length).toBeGreaterThan(0);
+    expect(an.strong).toBe(false);
+
     // 新对局开始，复盘结束
     for (const p of [a, b]) p.send({ t: 'ready', ready: true });
     await a.until((r) => r.seats.flat().every((s) => s?.ready));

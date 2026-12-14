@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, listRules, OPENINGS, type ConfigPatch, type OpeningId, type OpenRoomSummary, type RuleId } from '@renju/core';
+import { getRule, OPENINGS, RULE_CHOICES, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 
@@ -188,19 +188,49 @@ export function Home() {
 
 type HostColor = 'random' | 'black' | 'white';
 const MINUTES = [3, 5, 10, 15, 20, 30];
+const STEP_SECONDS = [15, 30, 45, 60, 90, 120];
+const INC_SECONDS = [0, 2, 3, 5, 10];
 
-/** 建房面板：选规则、开局、房主执色、每方局时；约战房坐满自动开局 */
+/** 一个带标题的下拉框（建房面板里的 2×2 字段） */
+function Field<T extends string | number>({ id, label, value, options, onChange }: { id: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div class="stack" style={{ gap: '6px' }}>
+      <label for={id} class="bold" style={{ fontSize: '13px' }}>
+        {label}
+      </label>
+      <select
+        id={id}
+        class="input bold"
+        value={String(value)}
+        onChange={(e) => {
+          const raw = (e.currentTarget as HTMLSelectElement).value;
+          onChange((typeof value === 'number' ? Number(raw) : raw) as T);
+        }}
+      >
+        {options.map(([v, text]) => (
+          <option key={String(v)} value={String(v)}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** 建房面板：选规则（下面跟一句说明）、房主执色和三种时间；约战房坐满自动开局 */
 function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
-  const [rule, setRule] = useState<RuleId>('freestyle');
-  const [opening, setOpening] = useState<OpeningId>('none');
+  const [key, setKey] = useState('freestyle');
   const [color, setColor] = useState<HostColor>('random');
   const [minutes, setMinutes] = useState(10);
+  const [step, setStep] = useState(60);
+  const [inc, setInc] = useState(5);
+  const choice = RULE_CHOICES.find((c) => c.key === key)!;
   // 有开局规则时，颜色由开局过程决定，这里只选先后手
-  const colorName = opening === 'none' ? { random: '随机执色', black: '房主执黑', white: '房主执白' } : { random: '随机先手', black: '房主先手', white: '房主后手' };
+  const colorName = choice.opening === 'none' ? { random: '随机执色', black: '房主执黑', white: '房主执白' } : { random: '随机先手', black: '房主先手', white: '房主后手' };
   const submit = () => {
     // 房主进房后坐甲队；甲队是否先手由执色决定
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
-    onCreate({ teamSizes: [1, 1], rule, opening, firstTeam, clock: { gameSeconds: minutes * 60 }, autoStart: true });
+    onCreate({ teamSizes: [1, 1], rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: true });
   };
   return (
     <div class="overlay" onClick={onClose}>
@@ -213,54 +243,39 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             取消
           </button>
         </div>
-        <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">规则</span>
-          <div class="row" style={{ flexWrap: 'wrap' }}>
-            {listRules()
-              .filter((r) => r.available)
-              .map((r) => (
-                <button key={r.id} class={`chip${rule === r.id ? ' on' : ''}`} onClick={() => setRule(r.id)}>
-                  {r.name}
-                </button>
-              ))}
-          </div>
-          <select class="input" value={opening} onChange={(e) => setOpening((e.currentTarget as HTMLSelectElement).value as OpeningId)} aria-label="开局规则">
-            {OPENINGS.filter((o) => o.available).map((o) => (
-              <option key={o.id} value={o.id}>
-                开局规则：{o.name}
-              </option>
+        <div class="stack" style={{ gap: '6px' }}>
+          <label for="create-rule" class="bold" style={{ fontSize: '13px' }}>
+            规则
+          </label>
+          <select id="create-rule" class="input bold" value={key} onChange={(e) => setKey((e.currentTarget as HTMLSelectElement).value)}>
+            {(['无禁手', '有禁手'] as const).map((g) => (
+              <optgroup key={g} label={g}>
+                {RULE_CHOICES.filter((c) => c.group === g).map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.name === g ? g : `${g} · ${c.name}`}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
+          <span class="small muted" style={{ lineHeight: 1.5 }}>
+            {choice.desc}
+          </span>
         </div>
-        <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">{opening === 'none' ? '房主执色' : '房主先后手'}</span>
-          <div class="row" style={{ flexWrap: 'wrap' }}>
-            {(['random', 'black', 'white'] as HostColor[]).map((c) => (
-              <button key={c} class={`chip${color === c ? ' on' : ''}`} onClick={() => setColor(c)}>
-                {colorName[c]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">每方局时</span>
-          <div class="row" style={{ flexWrap: 'wrap' }}>
-            {MINUTES.map((m) => (
-              <button key={m} class={`chip${minutes === m ? ' on' : ''}`} onClick={() => setMinutes(m)}>
-                {m} 分钟
-              </button>
-            ))}
-          </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px' }}>
+          <Field id="create-color" label={choice.opening === 'none' ? '房主执色' : '房主先后手'} value={color} onChange={setColor} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} />
+          <Field id="create-game" label="每方局时" value={minutes} onChange={setMinutes} options={MINUTES.map((m) => [m, `${m} 分钟`])} />
+          <Field id="create-step" label="步时" value={step} onChange={setStep} options={STEP_SECONDS.map((v) => [v, `${v} 秒`])} />
+          <Field id="create-inc" label="每步加秒" value={inc} onChange={setInc} options={INC_SECONDS.map((v) => [v, v === 0 ? '不加' : `${v} 秒`])} />
         </div>
         <span class="small muted">
-          1 对 1 · {getRule(rule).name}
-          {opening !== 'none' ? ` · ${OPENINGS.find((o) => o.id === opening)?.name}` : ''} · 每方 {minutes} 分钟 · {colorName[color]}
+          {choice.group === choice.name ? choice.name : `${choice.group} · ${choice.name}`} · 每方 {minutes} 分钟 · 步时 {step} 秒 · {inc ? `每步加 ${inc} 秒` : '不加秒'} · {colorName[color]}
         </span>
-        <button class="btn btn-primary" style={{ minHeight: '52px' }} disabled={creating} onClick={submit}>
+        <button class="btn btn-accent" style={{ minHeight: '52px' }} disabled={creating} onClick={submit}>
           {creating ? '正在创建…' : '创建房间'}
         </button>
         <span class="tiny muted" style={{ textAlign: 'center' }}>
-          好友点开链接就入座，坐满自动开局 · 多人组队可在房间里改
+          1 对 1 · 好友点链接就入座，坐满自动开局 · 多人组队进房后改
         </span>
       </div>
     </div>

@@ -18,6 +18,8 @@ import {
   type Point,
   type MemberView,
   type ReviewOp,
+  type ReviewAnalysis,
+  toCoord,
   type ReviewState,
   type RoomView,
   type Stone,
@@ -92,6 +94,35 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
   const leaves = tree ? reviewLeaves(tree) : [];
   const depth = tree ? reviewDepth(tree) : 0;
 
+  // 局面分析：只看直播棋盘（自己看时不显示）；结果所有人都能看到
+  const analyses = live?.analyses ?? [];
+  const an: ReviewAnalysis | undefined = !own && live ? analyses.find((a) => a.node === live.tree.cursor) : undefined;
+  const pending = analyses.some((a) => a.status === 'queued' || a.status === 'running');
+  const [pvOn, setPvOn] = useState(false);
+  const side = depth % 2 === 0 ? '黑' : '白';
+  const pct = (w: number) => `${Math.round(w * 100)}%`;
+  const verdict = (p: { winrate: number; mate?: number }) =>
+    p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`;
+  const done = an?.status === 'done' ? an : undefined;
+  const hints = done ? done.points.map((p, i) => ({ x: p.x, y: p.y, rank: i, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') })) : undefined;
+  const pvGhosts =
+    done && pvOn && done.points[0]
+      ? done.points[0].pv.slice(1, 9).map((p, i) => ({ x: p.x, y: p.y, stone: ((depth + 1 + i) % 2 === 0 ? 'black' : 'white') as Stone, label: String(i + 2) }))
+      : undefined;
+  // 计算中：倒计时（用本机时间从看到“计算中”算起）
+  const [runningSince, setRunningSince] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (an?.status !== 'running') {
+      setRunningSince(null);
+      return;
+    }
+    setRunningSince(Date.now());
+    const t = window.setInterval(() => setTick((x) => x + 1), 500);
+    return () => window.clearInterval(t);
+  }, [an?.status, an?.node]);
+  const secsLeft = an && runningSince ? Math.max(0, Math.ceil(an.seconds - (Date.now() - runningSince) / 1000)) : 0;
+
   return (
     <div class="card stack" style={{ margin: '14px 16px 0', padding: '12px 14px', gap: '8px' }}>
       <div class="row" style={{ flexWrap: 'wrap' }}>
@@ -152,6 +183,8 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
             stones={stonesOf(moves)}
             showNumbers={showNumbers}
             marks={marks}
+            hints={hints}
+            ghosts={pvGhosts}
             onPick={canOperate ? (p) => act((t) => reviewPlay(t, p), { op: 'play', x: p.x, y: p.y }) : undefined}
           />
           <div class="row" style={{ gap: '6px' }}>
@@ -171,6 +204,41 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
               ⏭
             </button>
           </div>
+          {live && !own ? (
+            <div class="stack" style={{ gap: '6px' }}>
+              {isReviewer ? (
+                <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={pending || !!done} onClick={() => op({ op: 'analyze' })}>
+                  {done ? '已分析这个局面' : pending ? '分析中…' : '局面分析（AI 算约 10 秒）'}
+                </button>
+              ) : null}
+              {an?.status === 'queued' ? <span class="small muted" aria-live="polite">排队中{an.ahead > 0 ? `，前面还有 ${an.ahead} 个` : '…'}</span> : null}
+              {an?.status === 'running' ? <span class="small muted" aria-live="polite">AI 正在分析…{secsLeft > 0 ? ` 约 ${secsLeft} 秒` : ' 马上好'}</span> : null}
+              {an?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>分析失败，可以再点一次</span> : null}
+              {done ? (
+                <div class="stack" style={{ gap: '4px' }} aria-live="polite">
+                  {done.points.map((p, i) => (
+                    <div key={i} class="row small" style={{ gap: '8px' }}>
+                      <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : 'var(--muted)' }}>
+                        {i === 0 ? '最佳' : `候选 ${i}`}
+                      </span>
+                      <span class="bold num" style={{ width: '36px' }}>
+                        {toCoord(p)}
+                      </span>
+                      <span class="grow">{verdict(p)}</span>
+                    </div>
+                  ))}
+                  <div class="row" style={{ gap: '8px' }}>
+                    {done.points[0] && done.points[0].pv.length > 1 ? (
+                      <button class={`chip btn-sm${pvOn ? ' on' : ''}`} style={{ minHeight: '30px' }} aria-pressed={pvOn} onClick={() => setPvOn(!pvOn)}>
+                        后续变化
+                      </button>
+                    ) : null}
+                    <span class="tiny muted grow">{done.strong ? `轮到${side}走 · 胜率是${side}方的` : 'AI 引擎暂时不可用，这是简易估算，仅供参考'}</span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {leaves.length > 1 ? (
             <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
               <span class="tiny muted">分支：</span>

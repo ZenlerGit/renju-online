@@ -171,6 +171,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'opening-symmetric': '打点之间不能互相对称',
   'not-reviewer': '只有复盘位上的人能操作复盘棋盘',
   'no-game': '找不到这一局',
+  'analysis-busy': '正在分析，稍等几秒再点',
+  'position-over': '这个局面已经分出胜负，不用分析了',
 };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
