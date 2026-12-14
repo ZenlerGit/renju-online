@@ -30,7 +30,7 @@ type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'texts' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
-  { id: 'openings', name: '开局名称', desc: '管理 26 种标准开局和自定义前三手开局标注' },
+  { id: 'openings', name: '开局名称', desc: '26 种标准开局和自定义开局（如妖刀）的名称、棋形和介绍' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
@@ -879,7 +879,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
                 <OpeningShape pattern={label.pattern} />
                 <div class="op-main">
                   <div class="op-line">
-                    <span class="op-code">{label.id.replace('direct-', 'D').replace('indirect-', 'I')}</span>
+                    <span class="op-code">{label.id.replace('indirect-', 'I').replace('direct-', 'D')}</span>
                     <input class="adm-input op-name" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
                     <span class="grow" />
                     <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
@@ -900,7 +900,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
             <PatternEditor pattern={label.pattern} onChange={(pattern) => update(label.id, (x) => (x.pattern = pattern))} />
             <div class="adm-form">
               <Field label="开局名称"><input class="adm-input" value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} /></Field>
-              <Field label="开局介绍" wide><textarea class="adm-input adm-textarea" rows={3} maxLength={500} value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} /></Field>
+              <Field label="开局介绍" wide><textarea class="adm-input adm-textarea" rows={6} maxLength={500} value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} /></Field>
               <Field label="启用标注"><Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} /></Field>
               <Field label="棋盘任意位置都算" hint="关着时黑 1 必须下在天元"><Toggle on={!!label.anywhere} label="任意位置都算" onChange={(v) => update(label.id, (x) => (v ? (x.anywhere = true) : delete x.anywhere))} /></Field>
             </div>
@@ -929,9 +929,10 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
 }
 
 /** 小棋盘上画出开局棋形（按顺序标号），至少 5×5，大的棋形自动放大范围 */
-export function OpeningShape({ pattern, size = 64 }: { pattern: OpeningLabel['pattern']; size?: number }) {
+export function OpeningShape({ pattern, size = 72 }: { pattern: OpeningLabel['pattern']; size?: number }) {
   const r = Math.max(2, ...pattern.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
-  const n = r * 2 + 1, pad = 6, cell = (size - pad * 2) / (n - 1), at = (v: number) => pad + (v + r) * cell;
+  // 边上留半格多一点，边线上的子不会被裁掉
+  const n = r * 2 + 1, cell = size / (n - 1 + 1.2), pad = cell * 0.6, at = (v: number) => pad + (v + r) * cell;
   return (
     <svg class="op-shape" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`棋形：${pattern.length} 手`}>
       <rect width={size} height={size} rx="6" fill="#e6c08a" />
