@@ -158,17 +158,17 @@ export function Guide({ name, steps, chapters, finishLabel, onClose }: { name: s
         {step.art}
         <div class="row" style={{ gap: '8px', marginTop: '12px' }}>
           <span class="grow">
-            {last ? null : (
-              <button class="guide-skip" onClick={close}>
-                跳过
+            {i > 0 ? (
+              <button class="guide-back" onClick={() => setI(i - 1)}>
+                ‹ 上一步
               </button>
-            )}
+            ) : null}
           </span>
-          {i > 0 ? (
-            <button class="btn btn-sm" style={{ minHeight: '36px' }} onClick={() => setI(i - 1)}>
-              上一步
+          {last ? null : (
+            <button class="btn btn-sm guide-skip" onClick={close}>
+              跳过引导
             </button>
-          ) : null}
+          )}
           <button class="btn btn-sm btn-ok" style={{ minHeight: '36px' }} onClick={next}>
             {last ? finishLabel : '下一步'}
           </button>
