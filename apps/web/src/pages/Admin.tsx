@@ -860,7 +860,11 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   };
   const standards = c.openingLabels.filter((x) => x.kind === 'standard');
   const customs = c.openingLabels.filter((x) => x.kind === 'custom');
-  const add = () => set((site) => site.openingLabels.push({ id: `custom-${Date.now()}`, kind: 'custom', name: '新开局', intro: '', enabled: true, pattern: [[0, 0, 'black'], [0, -1, 'white'], [1, -1, 'black']] }));
+  // 新开局放在自定义开局最上面，不用翻到底找
+  const add = () => set((site) => {
+    const first = site.openingLabels.findIndex((x) => x.kind === 'custom');
+    site.openingLabels.splice(first < 0 ? site.openingLabels.length : first, 0, { id: `custom-${Date.now()}`, kind: 'custom', name: '新开局', intro: '', enabled: true, anywhere: true, pattern: [[0, 0, 'black'], [0, -1, 'white'], [1, -1, 'black']] });
+  });
   const update = (id: string, f: (label: OpeningLabel) => void) => set((site) => {
     const label = site.openingLabels.find((x) => x.id === id);
     if (label) f(label);
