@@ -51,11 +51,11 @@ afterAll(() => {
 let ipSeq = 1;
 /** 服务端要求身份至少 8 位 */
 const uid = (s: string) => `test-user-${s}`;
-async function createRoom(userId: string): Promise<string> {
+async function createRoom(userId: string, config?: Record<string, unknown>): Promise<string> {
   const res = await fetch(`${BASE}/api/rooms`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.0.0.${ipSeq++}` },
-    body: JSON.stringify({ userId: uid(userId) }),
+    body: JSON.stringify({ userId: uid(userId), config }),
   });
   expect(res.status).toBe(200);
   return ((await res.json()) as { roomId: string }).roomId;
@@ -266,6 +266,36 @@ describe('房间流程（端到端）', () => {
     b.send({ t: 'answer', accept: true });
     const r = await a.until((r) => r.status === 'waiting');
     expect(r.game!.result).toMatchObject({ kind: 'draw' });
+    a.close();
+    b.close();
+  });
+});
+
+describe('约战房：建房带设置、坐满自动开局', () => {
+  it('建房时的规则、先手、局时生效；第二人坐下立即开局，不用准备', async () => {
+    const id = await createRoom('q1', { rule: 'renju', firstTeam: 1, clock: { gameSeconds: 300 }, autoStart: true, bogus: 1 });
+    const a = await Player.join(id, 'q1', '房主');
+    expect(a.room!.config).toMatchObject({ rule: 'renju', firstTeam: 1, autoStart: true, clock: { gameSeconds: 300 } });
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    await a.until((r) => r.seats[0][0]?.userId === uid('q1'));
+    expect(a.room!.status).toBe('waiting');
+    const b = await Player.join(id, 'q2', '好友');
+    b.send({ t: 'sit', team: 1, seat: 0 });
+    const r = await a.until((r) => r.status === 'playing', '坐满自动开局');
+    // 乙队先手：好友执黑先走
+    expect(r.game!.turn!.userId).toBe(uid('q2'));
+    a.close();
+    b.close();
+  });
+
+  it('没开自动开局的房间坐满后仍要准备', async () => {
+    const id = await createRoom('q3');
+    const a = await Player.join(id, 'q3', '甲');
+    const b = await Player.join(id, 'q4', '乙');
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    b.send({ t: 'sit', team: 1, seat: 0 });
+    const r = await a.until((r) => r.seats.flat().every((s) => !!s));
+    expect(r.status).toBe('waiting');
     a.close();
     b.close();
   });

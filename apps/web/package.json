@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@renju/core": "*",
-    "preact": "^10.24.0"
+    "preact": "^10.24.0",
+    "qrcode-generator": "^1.5.2"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.9.0",

@@ -13,6 +13,7 @@ import {
   sanitizeNickname,
   sanitizeChat,
   type ClientMessage,
+  type ConfigPatch,
   type ErrorCode,
   type ServerMessage,
 } from '@renju/core';
@@ -102,9 +103,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; config?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
-      const room = rooms.create(body.userId);
+      const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
+      const room = rooms.create(body.userId, patch);
       return json(res, 200, { roomId: room.id });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { defaultConfig, type OpenRoomSummary } from '@renju/core';
+import { applyConfigPatch, defaultConfig, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import type { Store } from './db.ts';
 import { Room } from './room.ts';
 
@@ -15,11 +15,12 @@ export class RoomManager {
     this.sweeper.unref();
   }
 
-  create(hostId: string): Room {
+  /** patch：建房时选的设置（规则、先手、局时等），非法值忽略 */
+  create(hostId: string, patch: ConfigPatch = {}): Room {
     let id: string;
     do id = String(randomInt(100000, 1000000));
     while (this.rooms.has(id) || this.store.roomExists(id));
-    const row = { id, hostId, config: defaultConfig(), gamesPlayed: 0, createdAt: Date.now() };
+    const row = { id, hostId, config: applyConfigPatch(defaultConfig(), patch), gamesPlayed: 0, createdAt: Date.now() };
     this.store.insertRoom(row);
     const room = new Room(row, this.store, null);
     this.rooms.set(id, room);

@@ -300,6 +300,7 @@ export class Room {
     row[seat] = userId;
     this.ready.delete(userId);
     if (moved) this.system(`${this.nick(userId)} 坐到了${TEAM_NAMES[team]} ${seat + 1} 号位`);
+    if (moved) this.maybeAutoStart();
     return undefined;
   }
 
@@ -321,6 +322,7 @@ export class Room {
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
     this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
+    this.maybeAutoStart();
     return undefined;
   }
 
@@ -374,6 +376,20 @@ export class Room {
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return 'not-seated';
     if (seated.some((s) => !isBotId(s) && !this.ready.has(s!))) return 'not-ready';
+    this.begin();
+    return undefined;
+  }
+
+  /** 坐满自动开局：设置里开了、刚坐满、座位上的真人都在线，就直接开始（不用准备） */
+  private maybeAutoStart(): void {
+    if (!this.config.autoStart || this.game) return;
+    const seated = [...this.seats[0], ...this.seats[1]];
+    if (seated.some((s) => !s)) return;
+    if (seated.some((s) => !isBotId(s) && !this.members.get(s!)?.conn)) return;
+    this.begin();
+  }
+
+  private begin(): void {
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
@@ -386,7 +402,6 @@ export class Room {
     this.schedule();
     this.system(`第 ${this.meta.number} 局开始`);
     this.botTurn(); // 机器人执先时直接开始思考
-    return undefined;
   }
 
   // ---------- 复盘 ----------

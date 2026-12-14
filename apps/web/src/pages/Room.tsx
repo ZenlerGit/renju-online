@@ -28,6 +28,7 @@ import { useOpeningInput } from '../components/Opening.tsx';
 import { ReviewPanel } from '../components/Review.tsx';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
+import { InviteCard, InviteDialog } from '../components/Invite.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -170,6 +171,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => unlockAudio(), []);
 
+  // 约战房（坐满自动开局）：第一次进来时如果有空位，按轮流顺序直接坐下，好友点开链接就能开下
+  useEffect(() => {
+    if (!room || room.status !== 'waiting' || !room.config.autoStart) return;
+    const key = `renju.autosat.${roomId}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    if (room.seats.flat().some((s) => s?.userId === me)) return;
+    const n = Math.max(room.seats[0].length, room.seats[1].length);
+    for (let i = 0; i < n; i++)
+      for (const t of [0, 1] as const)
+        if (i < room.seats[t].length && !room.seats[t][i]) {
+          send({ t: 'sit', team: t, seat: i });
+          return;
+        }
+  }, [room]);
+
   // 落子音效：同一局里手数增加时响一下（进房间、悔棋、换局不响）
   const moveCount = game?.moves.length ?? 0;
   useEffect(() => {
@@ -206,6 +223,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     if (!myTurn) setPreview(null);
   }, [myTurn]);
+
+  // 好友进来、对局开始了：收起分享弹窗
+  useEffect(() => {
+    if (playing) setSheet((cur) => (cur === 'invite' ? 'none' : cur));
+  }, [playing]);
 
   if (fatal) {
     return (
@@ -266,7 +288,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hint = !mySeat
     ? '你在观战席，点空位坐下就能参加'
     : filled < allSeats.length
-      ? `等待坐满：还差 ${allSeats.length - filled} 个座位`
+      ? room.config.autoStart
+        ? `等待好友加入：还差 ${allSeats.length - filled} 人，坐满自动开局`
+        : `等待坐满：还差 ${allSeats.length - filled} 个座位`
       : !allReady
         ? '等待所有人准备'
         : isHost
@@ -308,17 +332,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <button class="chip btn-sm" onClick={() => setShowNumbers(!showNumbers)}>
             {showNumbers ? '隐藏手数' : '显示手数'}
           </button>
-        ) : (
-          <button class="chip btn-sm" onClick={() => setSheet('invite')}>
-            邀请好友
-          </button>
-        )}
+        ) : null}
+        <button class="icon-btn" aria-label="邀请好友" title="邀请好友" onClick={() => setSheet('invite')}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+            <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+          </svg>
+        </button>
       </div>
 
       {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {!playing ? (
         <>
+          {filled < allSeats.length ? <InviteCard roomId={room.id} autoStart={room.config.autoStart} onShare={() => setSheet('invite')} /> : null}
           <div class="card row pad" style={{ margin: '14px 16px 0', padding: '12px 14px' }}>
             <div class="stack grow" style={{ gap: '2px' }}>
               <span class="tiny muted">本局设置 · 房主 {room.seats.flat().find((s) => s?.userId === room.hostId)?.nickname ?? room.spectators.find((s) => s.userId === room.hostId)?.nickname ?? '（不在线）'}</span>
@@ -540,6 +567,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <span class="small muted" style={{ textAlign: 'center' }}>
             {hint}
           </span>
+          {/* 约战房还没坐满：坐满会自动开局，不需要准备和开始按钮 */}
+          {room.config.autoStart && filled < allSeats.length ? null : (
           <div class="row">
             {mySeat ? (
               <button class={`btn grow ${myReady ? 'btn-ok-soft' : 'btn-ok'}`} style={{ height: '48px' }} onClick={() => send({ t: 'ready', ready: !myReady })}>
@@ -552,6 +581,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </button>
             ) : null}
           </div>
+          )}
           <button class="tiny muted" style={{ border: 'none', background: 'none', minHeight: '28px' }} onClick={() => setSheet('rename')}>
             我的昵称：{myName}（点击修改）
           </button>
@@ -561,7 +591,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {sheet === 'settings' ? <SettingsSheet config={room.config} onClose={() => setSheet('none')} onSave={(patch) => send({ t: 'config', patch })} /> : null}
 
       {sheet === 'invite' ? (
-        <InviteOverlay roomId={room.id} onClose={() => setSheet('none')} />
+        <InviteDialog roomId={room.id} onClose={() => setSheet('none')} />
       ) : null}
 
       {sheet === 'rename' ? (
@@ -841,7 +871,7 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <button
             class="btn btn-sm btn-primary"
             onClick={() => {
-              onSave({ teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, chatMode: c.chatMode, undoLimit: c.undoLimit });
+              onSave({ teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, chatMode: c.chatMode, undoLimit: c.undoLimit, autoStart: c.autoStart });
               onClose();
             }}
           >
@@ -882,6 +912,17 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
           <Stepper label="每步加秒" unit="秒" value={c.clock.incrementSeconds} min={0} max={999} onChange={(v) => setClock({ incrementSeconds: v })} />
         </div>
         <div class="stack" style={{ gap: '8px' }}>
+          <span class="small muted">开局方式</span>
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            <button class={`chip${c.autoStart ? ' on' : ''}`} onClick={() => set({ autoStart: true })}>
+              坐满自动开局
+            </button>
+            <button class={`chip${!c.autoStart ? ' on' : ''}`} onClick={() => set({ autoStart: false })}>
+              全员准备后房主开始
+            </button>
+          </div>
+        </div>
+        <div class="stack" style={{ gap: '8px' }}>
           <span class="small muted">悔棋（每次撤回双方各一手；请求即消耗，被拒绝也算）</span>
           <Stepper label="每队每局" unit="次" value={c.undoLimit} min={0} max={MAX_UNDO_LIMIT} onChange={(v) => set({ undoLimit: v })} />
         </div>
@@ -895,40 +936,6 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
             ))}
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function InviteOverlay({ roomId, onClose }: { roomId: string; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    const url = `${location.origin}/r/${roomId}`;
-    const text = `⚫⚪ 来下五子棋！房间 ${roomId}\n👉 点击直接加入：${url}`;
-    navigator.clipboard
-      ?.writeText(text)
-      .then(() => setCopied(true))
-      .catch(() => setCopied(false));
-  }, [roomId]);
-  return (
-    <div class="overlay" style={{ background: 'rgba(20,18,15,0.78)', flexDirection: 'column', alignItems: 'flex-end', padding: '8px 18px', color: '#fff' }} onClick={onClose}>
-      <svg width="90" height="90" viewBox="0 0 90 90" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true">
-        <path d="M20 80 C 30 40, 50 25, 78 12" />
-        <path d="M62 10 L78 12 L74 27" />
-      </svg>
-      <div class="stack" style={{ alignSelf: 'stretch', alignItems: 'center', textAlign: 'center', gap: '10px' }}>
-        <span class="bold" style={{ fontSize: '20px' }}>
-          点右上角 ··· 发送给朋友
-        </span>
-        <span class="small" style={{ color: '#e8e3d8' }}>
-          群里点开卡片，直接进入房间 {roomId}
-        </span>
-        <span class="small" style={{ padding: '6px 12px', borderRadius: '999px', background: 'rgba(255,255,255,0.14)' }}>
-          {copied ? '已复制邀请文字，也可以直接粘贴到群里' : `房间链接：${location.origin}/r/${roomId}`}
-        </span>
-        <button class="btn" style={{ marginTop: '12px', background: 'transparent', color: '#fff', borderColor: '#fff', borderRadius: '999px' }} onClick={onClose}>
-          知道了
-        </button>
       </div>
     </div>
   );

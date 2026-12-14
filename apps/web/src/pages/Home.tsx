@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, OPENINGS, type OpenRoomSummary } from '@renju/core';
+import { getRule, listRules, OPENINGS, type ConfigPatch, type OpeningId, type OpenRoomSummary, type RuleId } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 
@@ -40,11 +40,13 @@ export function Home() {
     };
   }, []);
 
-  const create = async () => {
+  const [showCreate, setShowCreate] = useState(false);
+
+  const create = async (config: ConfigPatch) => {
     setCreating(true);
     setError('');
     try {
-      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId() }) });
+      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId(), config }) });
       const data = (await res.json()) as { roomId?: string; error?: string };
       if (!res.ok || !data.roomId) throw new Error(data.error === 'rate-limit' ? '创建太频繁，请稍后再试' : '创建失败，请重试');
       goRoom(data.roomId);
@@ -67,11 +69,11 @@ export function Home() {
         </div>
       </header>
 
-      <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={create} disabled={creating}>
+      <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={() => setShowCreate(true)} disabled={creating}>
         <span class="stack" style={{ gap: '4px', alignItems: 'flex-start' }}>
           <span style={{ fontSize: '20px' }}>{creating ? '正在创建…' : '创建房间'}</span>
           <span class="small" style={{ fontWeight: 400, color: '#d8d3c8' }}>
-            默认 1 对 1 · 无禁手 · 局时 10 分钟
+            选规则、计时和执色，再邀请朋友
           </span>
         </span>
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -79,6 +81,7 @@ export function Home() {
         </svg>
       </button>
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
+      {showCreate ? <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} /> : null}
 
       <form
         class="stack"
@@ -91,6 +94,9 @@ export function Home() {
         <label for="roomNo" class="bold" style={{ fontSize: '14px' }}>
           输入房间号加入
         </label>
+        <span class="tiny muted" style={{ marginTop: '-4px' }}>
+          有空位就直接入座；好友正在对局时，加入后可以观战
+        </span>
         <div class="row">
           <input
             id="roomNo"
@@ -176,6 +182,87 @@ export function Home() {
           </a>
         ))}
       </section>
+    </div>
+  );
+}
+
+type HostColor = 'random' | 'black' | 'white';
+const MINUTES = [3, 5, 10, 15, 20, 30];
+
+/** 建房面板：选规则、开局、房主执色、每方局时；约战房坐满自动开局 */
+function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
+  const [rule, setRule] = useState<RuleId>('freestyle');
+  const [opening, setOpening] = useState<OpeningId>('none');
+  const [color, setColor] = useState<HostColor>('random');
+  const [minutes, setMinutes] = useState(10);
+  // 有开局规则时，颜色由开局过程决定，这里只选先后手
+  const colorName = opening === 'none' ? { random: '随机执色', black: '房主执黑', white: '房主执白' } : { random: '随机先手', black: '房主先手', white: '房主后手' };
+  const submit = () => {
+    // 房主进房后坐甲队；甲队是否先手由执色决定
+    const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
+    onCreate({ teamSizes: [1, 1], rule, opening, firstTeam, clock: { gameSeconds: minutes * 60 }, autoStart: true });
+  };
+  return (
+    <div class="overlay" onClick={onClose}>
+      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+        <div class="row" style={{ justifyContent: 'space-between' }}>
+          <span class="bold" style={{ fontSize: '17px' }}>
+            创建房间
+          </span>
+          <button class="btn btn-sm" style={{ background: 'var(--chip)', border: 'none' }} onClick={onClose}>
+            取消
+          </button>
+        </div>
+        <div class="stack" style={{ gap: '8px' }}>
+          <span class="small muted">规则</span>
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            {listRules()
+              .filter((r) => r.available)
+              .map((r) => (
+                <button key={r.id} class={`chip${rule === r.id ? ' on' : ''}`} onClick={() => setRule(r.id)}>
+                  {r.name}
+                </button>
+              ))}
+          </div>
+          <select class="input" value={opening} onChange={(e) => setOpening((e.currentTarget as HTMLSelectElement).value as OpeningId)} aria-label="开局规则">
+            {OPENINGS.filter((o) => o.available).map((o) => (
+              <option key={o.id} value={o.id}>
+                开局规则：{o.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div class="stack" style={{ gap: '8px' }}>
+          <span class="small muted">{opening === 'none' ? '房主执色' : '房主先后手'}</span>
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            {(['random', 'black', 'white'] as HostColor[]).map((c) => (
+              <button key={c} class={`chip${color === c ? ' on' : ''}`} onClick={() => setColor(c)}>
+                {colorName[c]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="stack" style={{ gap: '8px' }}>
+          <span class="small muted">每方局时</span>
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            {MINUTES.map((m) => (
+              <button key={m} class={`chip${minutes === m ? ' on' : ''}`} onClick={() => setMinutes(m)}>
+                {m} 分钟
+              </button>
+            ))}
+          </div>
+        </div>
+        <span class="small muted">
+          1 对 1 · {getRule(rule).name}
+          {opening !== 'none' ? ` · ${OPENINGS.find((o) => o.id === opening)?.name}` : ''} · 每方 {minutes} 分钟 · {colorName[color]}
+        </span>
+        <button class="btn btn-primary" style={{ minHeight: '52px' }} disabled={creating} onClick={submit}>
+          {creating ? '正在创建…' : '创建房间'}
+        </button>
+        <span class="tiny muted" style={{ textAlign: 'center' }}>
+          好友点开链接就入座，坐满自动开局 · 多人组队可在房间里改
+        </span>
+      </div>
     </div>
   );
 }

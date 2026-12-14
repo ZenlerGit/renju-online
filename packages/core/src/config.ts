@@ -43,6 +43,8 @@ export interface GameConfig {
   chatMode: ChatMode;
   /** 每队每局悔棋次数（请求即消耗，被拒绝也算） */
   undoLimit: number;
+  /** 坐满自动开局：最后一个空位有人坐下时直接开始，不用准备（约战房默认开） */
+  autoStart: boolean;
 }
 
 export const MAX_TEAM_SIZE = 9;
@@ -58,6 +60,7 @@ export function defaultConfig(): GameConfig {
     clock: { gameSeconds: 600, moveSeconds: 60, incrementSeconds: 5 },
     chatMode: 'single',
     undoLimit: 3,
+    autoStart: false,
   };
 }
 
@@ -90,6 +93,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   }
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
+  if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
   if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {
     // 必须是有限值：最小 1 分钟 / 5 秒 / 0 秒
