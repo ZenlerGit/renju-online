@@ -3,7 +3,7 @@
 set -euo pipefail
 
 NODE_VERSION=${NODE_VERSION:-v24.24.0}
-DOMAIN=renju.ccwu.cc
+DOMAIN=herzking.qd.je  # 和门禁卡工坊共用：它的 /admin 与 /api/* 由 nginx 转到 3100，见 nginx-renju.conf
 APP=/opt/renju-online
 
 # 1. 专用的 Node 24，不动系统里其他项目用的 Node
