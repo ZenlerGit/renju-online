@@ -65,7 +65,7 @@ describe('分享对局 GET /api/games/:id', () => {
     expect(game.teams[0]).toEqual({ names: ['小明'], stone: 'black' });
     expect(game.teams[1]).toEqual({ names: ['小红'], stone: 'white' });
     expect(game.result).toEqual({ kind: 'win', winner: 0, reason: 'five' });
-    expect(sharedTitle(game)).toBe('小明 vs 小红 · 黑胜 · 9手 | 五子棋');
+    expect(sharedTitle(game)).toBe('小明 vs 小红 · 黑胜 · 9手 | 五子棋多人混战');
   });
 
   it('返回的数据不含 userId', async () => {

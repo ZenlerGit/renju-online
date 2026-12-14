@@ -9,7 +9,7 @@ export function otherTeam(team: TeamId): TeamId {
   return team === 0 ? 1 : 0;
 }
 
-export type OpeningId = 'none' | 'swap1' | 'swap2' | 'rif' | 'yamaguchi' | 'taraguchi10' | 'soosorv8';
+export type OpeningId = 'none' | 'swap1' | 'swap2' | 'rif' | 'yamaguchi' | 'taraguchi10' | 'soosorv8' | 'balancedFree' | 'balancedRenju';
 
 export const OPENINGS: { id: OpeningId; name: string; available: boolean }[] = [
   { id: 'none', name: '无', available: true },
@@ -19,6 +19,8 @@ export const OPENINGS: { id: OpeningId; name: string; available: boolean }[] = [
   { id: 'yamaguchi', name: '山口', available: true },
   { id: 'taraguchi10', name: '塔拉山口 10', available: true },
   { id: 'soosorv8', name: '索索夫 8', available: true },
+  { id: 'balancedFree', name: '无禁平衡', available: true },
+  { id: 'balancedRenju', name: '有禁平衡', available: true },
 ];
 
 export type ChatMode = 'single' | 'split' | 'team';
@@ -37,6 +39,8 @@ export interface GameConfig {
   teamSizes: [number, number];
   rule: RuleId;
   opening: OpeningId;
+  /** 平衡开局随机抽中的库条目（仅本局设置）。 */
+  balancedOpening?: { id: string; name: string; blackWinrate: number };
   /** 先手方（开局规则的“第一方”，无开局规则时执黑） */
   firstTeam: TeamId;
   clock: ClockConfig;
@@ -122,9 +126,11 @@ export interface RuleChoice {
 
 export const RULE_CHOICES: RuleChoice[] = [
   { key: 'freestyle', group: '无禁手', name: '无禁手', rule: 'freestyle', opening: 'none', desc: '双方无禁手；五连或长连即获胜。' },
+  { key: 'balancedFree', group: '无禁手', name: '无禁平衡', rule: 'freestyle', opening: 'balancedFree', desc: '由引擎筛选平衡开局，开局随机抽取并随机决定执黑方。' },
   { key: 'swap1', group: '无禁手', name: '一手交换', rule: 'freestyle', opening: 'swap1', desc: '双方无禁手。先手方摆好前三颗，对方选择执黑或执白，再正常对弈。' },
   { key: 'swap2', group: '无禁手', name: 'Swap2', rule: 'freestyle', opening: 'swap2', desc: '双方无禁手。先手方摆三颗；对方可选执黑、执白，或再摆两颗把选择权交回。' },
   { key: 'renju', group: '有禁手', name: '有禁手', rule: 'renju', opening: 'none', desc: '黑棋不能下三三、四四、长连；白棋无限制，五连或长连即获胜。' },
+  { key: 'balancedRenju', group: '有禁手', name: '有禁平衡', rule: 'renju', opening: 'balancedRenju', desc: '由引擎筛选平衡开局，开局随机抽取并随机决定执黑方。' },
   { key: 'rif', group: '有禁手', name: 'RIF', rule: 'renju', opening: 'rif', desc: '有禁手。黑方摆前三手，白方可交换；黑第五手打两个点，白方选一个。' },
   { key: 'yamaguchi', group: '有禁手', name: '山口', rule: 'renju', opening: 'yamaguchi', desc: '有禁手。先手摆前三手并说好第五手打几个点，对方可交换；第五手按点数提交，对方选一个。' },
   { key: 'taraguchi10', group: '有禁手', name: '塔拉山口 10', rule: 'renju', opening: 'taraguchi10', desc: '有禁手。前四手每手之后都可交换；第五手提交 10 个点，对方选一个。' },

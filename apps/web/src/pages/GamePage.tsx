@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { sharedResultReason, sharedResultShort, sharedRuleName, sharedTitle, type SharedGame, type SharedTeam } from '@renju/core';
 import { Board } from '../components/Board.tsx';
+import { OpeningBadge } from '../components/OpeningBadge.tsx';
+import { matchOpeningLabel } from '@renju/core';
 import { WeChatMenuArt } from '../components/Guide.tsx';
 import { inWeChat } from '../components/Invite.tsx';
 import { useSite } from '../site.ts';
@@ -78,7 +80,7 @@ export function GamePage({ gameId }: { gameId: string }) {
   const share = async () => {
     if (!game) return;
     if (inWeChat()) return setGuide(true);
-    const out = await shareGame(game.id, null, sharedTitle(game).replace(' | 五子棋', ''));
+    const out = await shareGame(game.id, null, sharedTitle(game).replace(' | 五子棋多人混战', ''));
     if (shareToast[out]) setToast(shareToast[out]);
   };
 
@@ -97,7 +99,7 @@ export function GamePage({ gameId }: { gameId: string }) {
           </a>
         ) : (
           <a class="gp-brand bold" href="/">
-            五子棋
+            五子棋多人混战
           </a>
         )}
         <span class="grow bold gp-topbar-title">棋谱</span>
@@ -141,11 +143,12 @@ export function GamePage({ gameId }: { gameId: string }) {
               <span class="muted"> · {sharedResultReason(game)} · 共 {total} 手</span>
             </div>
             <div class="tiny muted">
-              {sharedRuleName(game)} · 房间 {game.roomId} 第 {game.number} 局 · {dateText(game.endedAt ?? game.startedAt)}
+              {sharedRuleName(game)}{game.openingName ? ` · ${game.openingName}` : ''} · 房间 {game.roomId} 第 {game.number} 局 · {dateText(game.endedAt ?? game.startedAt)}
             </div>
           </div>
 
           <div class="gp-board">
+            <OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />
             <Board stones={game.moves.slice(0, step)} showNumbers={numbers} />
           </div>
 

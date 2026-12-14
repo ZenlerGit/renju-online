@@ -12,6 +12,7 @@ import {
   type RuleId,
   type RuleStep,
   type SiteConfig,
+  type OpeningLabel,
   type SiteRule,
   type StepBoard,
 } from '@renju/core';
@@ -146,7 +147,7 @@ function checkRule(r: unknown, i: number): SiteRule {
   const at = `规则“${name}”`;
   need(r.group === '无禁手' || r.group === '有禁手', `${at}：分组只能是“无禁手”或“有禁手”`);
   need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 freestyle 或 renju`);
-  need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不是已有的 7 种之一`);
+  need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不在可选列表中`);
   need(isStr(r.desc, 60), `${at}：一句话说明最多 60 字`);
   need(typeof r.enabled === 'boolean', `${at}：启用开关不对`);
   need(typeof r.showForbidden === 'boolean', `${at}：禁手图开关不对`);
@@ -179,6 +180,30 @@ function checkNumList(v: unknown, lo: number, hi: number, label: string): number
 export function validateSiteConfig(raw: unknown): SiteCheck {
   try {
     need(isObj(raw), '配置格式不对');
+    const rawLabels = raw.openingLabels ?? DEFAULT_SITE_CONFIG.openingLabels;
+    need(Array.isArray(rawLabels) && rawLabels.length <= 100, '开局标注最多 100 条');
+    const labelIds = new Set<string>();
+    const openingLabels: OpeningLabel[] = rawLabels.map((item, i) => {
+      const at = `第 ${i + 1} 条开局标注`;
+      need(isObj(item), `${at}格式不对`);
+      need(typeof item.id === 'string' && /^[\w-]{1,40}$/.test(item.id), `${at} ID 不对`);
+      need(!labelIds.has(item.id), `${at} ID 重复`);
+      labelIds.add(item.id);
+      need(item.kind === 'standard' || item.kind === 'custom', `${at}类型不对`);
+      need(isStr(item.name, 30) && item.name.trim(), `${at}名称不能为空，最多 30 字`);
+      need(isStr(item.intro, 500), `${at}介绍最多 500 字`);
+      need(typeof item.enabled === 'boolean', `${at}启用状态不对`);
+      need(Array.isArray(item.pattern) && item.pattern.length === 3, `${at}必须由前三手组成`);
+      const pattern = item.pattern.map((stone) => {
+        need(Array.isArray(stone) && isInt(stone[0], -14, 14) && isInt(stone[1], -14, 14) && (stone[2] === 'black' || stone[2] === 'white'), `${at}棋子坐标或颜色不对`);
+        return [stone[0], stone[1], stone[2]] as [number, number, 'black' | 'white'];
+      });
+      need(pattern[0]![0] === 0 && pattern[0]![1] === 0 && pattern[0]![2] === 'black', `${at}第一手必须为原点黑棋`);
+      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern };
+    });
+    const bw = raw.balancedWinrate ?? DEFAULT_SITE_CONFIG.balancedWinrate;
+    need(isObj(bw) && typeof bw.min === 'number' && Number.isFinite(bw.min) && bw.min >= 0 && bw.min < 1 && typeof bw.max === 'number' && Number.isFinite(bw.max) && bw.max > 0 && bw.max <= 1 && bw.min < bw.max, '平衡开局胜率范围不正确');
+    const balancedWinrate: SiteConfig['balancedWinrate'] = { min: bw.min, max: bw.max };
     need(Array.isArray(raw.rules) && raw.rules.length >= 1 && raw.rules.length <= 50, '规则至少 1 条，最多 50 条');
     const rules = raw.rules.map(checkRule);
     const keys = new Set<string>();
@@ -267,7 +292,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       announcement: { ...(a as object), version: a.version, title: a.title.trim(), body: a.body },
     };
 
-    return { ok: true, config: { ...(raw as object), rules, defaults, options, bots, texts } };
+    return { ok: true, config: { ...(raw as object), openingLabels, balancedWinrate, rules, defaults, options, bots, texts } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -291,6 +316,8 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
     ].filter(Boolean);
     parts.push(`规则${bits.length ? '（' + bits.join('；') + '）' : '（调整顺序）'}`);
   }
+  if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
+  if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
   if (!same(before.defaults, after.defaults)) parts.push('默认设置');
   if (!same(before.options, after.options)) parts.push('可选项');
   if (!same(before.bots, after.bots)) parts.push('机器人');

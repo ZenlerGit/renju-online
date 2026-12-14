@@ -15,6 +15,7 @@ import {
   type SiteConfig,
   type SiteRule,
   type StepBoard,
+  type OpeningLabel,
 } from '@renju/core';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { invalidateSite } from '../site.ts';
@@ -25,10 +26,11 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'defaults' | 'options' | 'texts' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'texts' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
+  { id: 'openings', name: '开局名称', desc: '管理 26 种标准开局和自定义前三手开局标注' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
@@ -79,7 +81,7 @@ export function AdminPage() {
   const [configured, setConfigured] = useState(true);
 
   useEffect(() => {
-    document.title = '管理后台 · 五子棋联机';
+    document.title = '管理后台 · 五子棋多人混战';
     let meta = document.querySelector('meta[name="robots"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -121,7 +123,7 @@ function Login({ configured, onIn }: { configured: boolean; onIn: () => void }) 
           <span class="adm-dot w" />
         </div>
         <h1>管理后台</h1>
-        <p class="adm-muted">五子棋联机</p>
+        <p class="adm-muted">五子棋多人混战</p>
         {!configured ? <p class="adm-warn">服务器还没有设置后台密码（ADMIN_PASSWORD_HASH），暂时不能登录。</p> : null}
         <label class="adm-label" for="adm-pw">
           密码
@@ -296,6 +298,7 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
+          {section === 'openings' ? <OpeningLabelsForm c={draft} set={set} /> : null}
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
           {section === 'log' ? (
@@ -841,6 +844,103 @@ function ToolIcon({ t }: { t: Tool }) {
 }
 
 // ---------- 默认设置 ----------
+
+function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
+  const [generating, setGenerating] = useState<'' | 'freestyle' | 'renju'>('');
+  const [poolMessage, setPoolMessage] = useState('');
+  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
+  useEffect(() => { refreshPools(); }, []);
+  const generate = async (rule: 'freestyle' | 'renju') => {
+    if (generating) return;
+    setGenerating(rule); setPoolMessage('正在用 Rapfi 评分…');
+    const r = await call<{ accepted: number; count: number; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 20 });
+    setGenerating(''); setPoolMessage(r.ok ? `本次收录 ${r.data.accepted} 条，库中共 ${r.data.count} 条。` : r.data.error ?? '生成失败');
+    refreshPools();
+  };
+  const standards = c.openingLabels.filter((x) => x.kind === 'standard');
+  const customs = c.openingLabels.filter((x) => x.kind === 'custom');
+  const add = () => set((site) => site.openingLabels.push({ id: `custom-${Date.now()}`, kind: 'custom', name: '新开局', intro: '', enabled: true, pattern: [[0, 0, 'black'], [0, -1, 'white'], [1, -1, 'black']] }));
+  const update = (id: string, f: (label: OpeningLabel) => void) => set((site) => {
+    const label = site.openingLabels.find((x) => x.id === id);
+    if (label) f(label);
+  });
+  const remove = (id: string) => set((site) => (site.openingLabels = site.openingLabels.filter((x) => x.id !== id)));
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">匹配前三手，支持旋转、镜像和平移</span></div>
+        <div class="adm-stack" style={{ gap: '10px' }}>
+          {standards.map((label) => (
+            <div key={label.id} class="adm-card adm-pad" style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 0.7fr) minmax(150px, 1fr) auto', gap: '10px', alignItems: 'center' }}>
+              <input class="adm-input" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
+              <input class="adm-input" aria-label={`${label.name}介绍`} value={label.intro} maxLength={500} placeholder="开局介绍" onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLInputElement).value))} />
+              <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
+            </div>
+          ))}
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between"><h2 class="adm-h2">自定义开局（{customs.length}）</h2><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
+        <p class="adm-hint">在棋盘上依次摆黑、白、黑三手。保存后，任意位置出现相同形状（含 8 种旋转和镜像）都会标注。</p>
+        {customs.length === 0 ? <p class="adm-muted">还没有自定义开局。</p> : null}
+        {customs.map((label) => (
+          <div key={label.id} class="adm-card adm-pad" style={{ display: 'grid', gridTemplateColumns: '140px minmax(0, 1fr) auto', gap: '16px', alignItems: 'start', marginTop: '12px' }}>
+            <PatternEditor pattern={label.pattern} onChange={(pattern) => update(label.id, (x) => (x.pattern = pattern))} />
+            <div class="adm-form">
+              <Field label="开局名称"><input class="adm-input" value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} /></Field>
+              <Field label="开局介绍" wide><textarea class="adm-input adm-textarea" rows={3} maxLength={500} value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} /></Field>
+              <Field label="启用标注"><Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} /></Field>
+            </div>
+            <button class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => remove(label.id)}>删除</button>
+          </div>
+        ))}
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">平衡开局库</h2>
+        <p class="adm-hint">使用服务器 Rapfi 生成并筛选 3–5 手的合法开局。每次生成 20 条，建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再生成开局。</p>
+        <div class="adm-form">
+          <Field label="黑方估算胜率下限" hint="0–100%，例如 46"><input class="adm-input" type="number" min="0" max="100" step="1" value={Math.round(c.balancedWinrate.min * 100)} onInput={(e) => set((site) => (site.balancedWinrate.min = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
+          <Field label="黑方估算胜率上限" hint="需高于下限"><input class="adm-input" type="number" min="1" max="100" step="1" value={Math.round(c.balancedWinrate.max * 100)} onInput={(e) => set((site) => (site.balancedWinrate.max = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
+        </div>
+        <div class="adm-row-between" style={{ marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
+          <span class="small">无禁手库：{poolInfo?.counts.freestyle ?? '…'} 条　·　有禁手库：{poolInfo?.counts.renju ?? '…'} 条　·　Rapfi：{poolInfo ? (poolInfo.engineReady ? '可用' : '不可用') : '检查中'}</span>
+          <span class="row" style={{ gap: '8px' }}>
+            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('freestyle')}>{generating === 'freestyle' ? '生成中…' : '生成无禁平衡'}</button>
+            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('renju')}>{generating === 'renju' ? '生成中…' : '生成有禁平衡'}</button>
+          </span>
+        </div>
+        {poolMessage ? <p class="adm-hint" role="status">{poolMessage}</p> : null}
+      </section>
+    </div>
+  );
+}
+
+function PatternEditor({ pattern, onChange }: { pattern: OpeningLabel['pattern']; onChange: (pattern: OpeningLabel['pattern']) => void }) {
+  const stones = pattern.slice(1);
+  const at = (i: number) => 12 + i * 12;
+  const pick = (x: number, y: number) => {
+    const dx = x - 4, dy = y - 4;
+    if (dx === 0 && dy === 0) return;
+    const exists = stones.findIndex((p) => p[0] === dx && p[1] === dy);
+    let next = stones.map((p) => [...p] as OpeningLabel['pattern'][number]);
+    if (exists >= 0) next.splice(exists, 1);
+    else if (next.length < 2) next.push([dx, dy, next.length === 0 ? 'white' : 'black']);
+    next = next.map((p, i) => [p[0], p[1], i === 0 ? 'white' : 'black']);
+    onChange([[0, 0, 'black'], ...next]);
+  };
+  return (
+    <svg viewBox="0 0 120 120" role="img" aria-label="自定义开局前三手棋盘" style={{ width: '140px', maxWidth: '100%', background: '#e6c08a', borderRadius: '8px', touchAction: 'manipulation' }} onClick={(e) => {
+      const box = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+      const x = Math.max(0, Math.min(8, Math.round(((e.clientX - box.left) / box.width * 120 - 12) / 12)));
+      const y = Math.max(0, Math.min(8, Math.round(((e.clientY - box.top) / box.height * 120 - 12) / 12)));
+      pick(x, y);
+    }}>
+      {Array.from({ length: 9 }, (_, i) => <g key={i}><path d={`M12 ${at(i)}H108 M${at(i)} 12V108`} stroke="#7a5428" stroke-width=".7" /></g>)}
+      {pattern.map(([x, y, stone], i) => <g key={`${x}-${y}`}><circle cx={at(x + 4)} cy={at(y + 4)} r="5" fill={stone === 'black' ? '#171614' : '#fff'} stroke="#5b4a35" /><text x={at(x + 4)} y={at(y + 4) + 2.5} text-anchor="middle" font-size="6" fill={stone === 'black' ? '#fff' : '#222'}>{i + 1}</text></g>)}
+    </svg>
+  );
+}
 
 function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const d = c.defaults;

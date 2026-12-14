@@ -69,15 +69,15 @@ export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hin
       </defs>
       <rect width={SIZE} height={SIZE} fill="#e6c08a" />
       <path d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
-      {/* 水印：上边距里一行淡字，不压在格子上 */}
-      <text x={SIZE / 2} y={14} font-size="8" letter-spacing="3" text-anchor="middle" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
+      {/* 水印：下边距里一行淡字，不压在格子上；坐标字母在上边距 */}
+      <text x={SIZE / 2} y={SIZE - 5} font-size="8" letter-spacing="3" text-anchor="middle" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
         赫兹出品 · 必属精品
       </text>
       {STARS.map(([x, y]) => (
         <circle key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
       ))}
       {Array.from(COLUMN_LETTERS).map((ch, i) => (
-        <text key={`c${i}`} x={at(i)} y={SIZE - 5} font-size="9" text-anchor="middle" fill="#6e4a1e">
+        <text key={`c${i}`} x={at(i)} y={12} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
         </text>
       ))}

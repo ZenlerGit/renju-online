@@ -23,8 +23,11 @@ import {
   type ReviewState,
   type RoomView,
   type Stone,
+  type OpeningLabel,
+  matchOpeningLabel,
 } from '@renju/core';
 import { Board } from './Board.tsx';
+import { OpeningBadge } from './OpeningBadge.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
 
@@ -55,7 +58,8 @@ function forbiddenOf(moves: Point[]): Point[] {
  * 复盘（房间里没有对局时）：复盘位上的人操作，所有人实时看到；观众可以“自己看”，在本地副本上操作，不影响别人。
  */
 export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hintsOn }: Props) {
-  const analysisOn = useSite().bots.analysis;
+  const site = useSite();
+  const analysisOn = site.bots.analysis;
   const live = room.review;
   const [own, setOwn] = useState<ReviewState | null>(null);
   const [history, setHistory] = useState<GameSummary[] | null>(null);
@@ -71,6 +75,20 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
   const fallback = useMemo(() => (last ? createReview(last.id, last.moves) : null), [last?.id, last?.moves.length]);
   const tree = own ?? live?.tree ?? fallback;
   const moves = useMemo(() => (tree ? reviewMoves(tree) : []), [tree]);
+  const [openingFromRecord, setOpeningFromRecord] = useState<OpeningLabel | null>(null);
+  useEffect(() => {
+    if (!tree?.gameId) { setOpeningFromRecord(null); return; }
+    let alive = true;
+    fetch(`/api/games/${encodeURIComponent(tree.gameId)}`).then((r) => r.ok ? r.json() : null).then((data) => {
+      const game = data?.game as { balancedOpening?: { id: string; name: string; blackWinrate: number }; openingName?: string; moves?: { x: number; y: number; stone: Stone }[] } | undefined;
+      if (!alive) return;
+      setOpeningFromRecord(game?.balancedOpening
+        ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] }
+        : game?.moves ? matchOpeningLabel(game.moves, site.openingLabels) : game?.openingName ? { id: `opening-${tree.gameId}`, kind: 'standard', name: game.openingName, intro: '', enabled: true, pattern: [] } : null);
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [tree?.gameId, site.openingLabels]);
+  const reviewOpening = openingFromRecord ?? matchOpeningLabel(stonesOf(moves), site.openingLabels);
   const rule = room.game?.config.rule ?? room.config.rule;
   const marks = useMemo(() => (hintsOn && rule === 'renju' && tree ? forbiddenOf(moves) : []), [moves, hintsOn, rule]);
   const canOperate = !!own || isReviewer;
@@ -194,7 +212,7 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
                 disabled={!isReviewer}
                 onClick={() => (op({ op: 'load', gameId: g.id }), setHistory(null))}
               >
-                第 {g.number} 局 · {g.roster[0].map((id) => g.nicknames[id] ?? '?').join('、')} 对 {g.roster[1].map((id) => g.nicknames[id] ?? '?').join('、')} · {g.moves} 手
+                第 {g.number} 局{g.openingName ? ` · ${g.openingName}` : ''} · {g.roster[0].map((id) => g.nicknames[id] ?? '?').join('、')} 对 {g.roster[1].map((id) => g.nicknames[id] ?? '?').join('、')} · {g.moves} 手
                 {g.result ? ` · ${g.result.kind === 'draw' ? '和棋' : `${TEAM_NAMES[g.result.winner]}胜`}` : ' · 未结束'}
               </button>
               <button class="btn btn-sm" style={{ flex: 'none' }} aria-label={`分享第 ${g.number} 局`} onClick={() => share(g.id, `五子棋 · 第 ${g.number} 局棋谱`)}>
@@ -207,14 +225,17 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, showNumbers, hints
 
       {tree ? (
         <>
-          <Board
-            stones={stonesOf(moves)}
-            showNumbers={showNumbers}
-            marks={marks}
-            hints={hints}
-            ghosts={pvGhosts}
-            onPick={canOperate ? (p) => act((t) => reviewPlay(t, p), { op: 'play', x: p.x, y: p.y }) : undefined}
-          />
+          <div class="review-board-wrap" style={{ position: 'relative' }}>
+            <OpeningBadge label={reviewOpening} />
+            <Board
+              stones={stonesOf(moves)}
+              showNumbers={showNumbers}
+              marks={marks}
+              hints={hints}
+              ghosts={pvGhosts}
+              onPick={canOperate ? (p) => act((t) => reviewPlay(t, p), { op: 'play', x: p.x, y: p.y }) : undefined}
+            />
+          </div>
           <div class="row" style={{ gap: '6px' }}>
             <button class="btn btn-sm" disabled={!canOperate || depth === 0} aria-label="回到开头" onClick={() => act(reviewStart, { op: 'first' })}>
               ⏮

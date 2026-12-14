@@ -44,7 +44,7 @@ export function Home() {
   const recent = getRecentRooms();
 
   useEffect(() => {
-    document.title = '五子棋联机';
+    document.title = '五子棋多人混战';
     let alive = true;
     const load = () =>
       fetch('/api/rooms/open')
@@ -104,7 +104,7 @@ export function Home() {
       <header class="row" style={{ gap: '12px' }}>
         <Logo />
         <div class="stack" style={{ gap: 0 }}>
-          <h1 style={{ margin: 0, fontSize: '24px' }}>五子棋联机</h1>
+          <h1 style={{ margin: 0, fontSize: '24px' }}>五子棋多人混战</h1>
           <span class="small muted">{site.texts.slogan}</span>
         </div>
       </header>
@@ -245,7 +245,7 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
         <div class="row" style={{ gap: '12px' }}>
           <Logo />
           <span id="welcome-title" class="bold" style={{ fontSize: '18px', lineHeight: 1.4 }}>
-            {a.title || '欢迎来下五子棋'}
+            {a.title || '欢迎来到五子棋多人混战'}
           </span>
         </div>
         {a.body ? <div class="welcome-body">{a.body}</div> : null}

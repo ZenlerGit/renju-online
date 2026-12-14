@@ -37,6 +37,10 @@ const FREE3: S[] = [
 ];
 
 export const RULE_STEPS: Record<string, RuleStep[]> = {
+  balancedFree: [
+    { title: '从平衡库抽取开局', text: '房间随机抽取一条由 Rapfi 评分、落在后台胜率范围内的 3–5 手开局。', board: { stones: OPEN3 } },
+    { title: '随机决定执黑方', text: '开局棋子摆好后，系统随机决定哪一队执黑，随后正常轮流下棋。', board: { stones: OPEN4 } },
+  ],
   freestyle: [
     {
       title: '黑棋先下',
@@ -339,5 +343,9 @@ export const RULE_STEPS: Record<string, RuleStep[]> = {
       text: '执白的一方挑一个当第 5 手，其他作废，然后下第 6 手。之后正常轮流，按有禁手规则判胜负。',
       board: { stones: [...OPEN4, [-1, 1, 'b', '5'], [-1, 0, 'w', '6']] },
     },
+  ],
+  balancedRenju: [
+    { title: '从有禁平衡库抽取开局', text: '系统随机摆出一条经过 Rapfi 筛选、并符合后台胜率范围的有禁手开局。', board: { stones: OPEN3 } },
+    { title: '随机决定执黑方', text: '系统随机决定哪一队执黑。之后黑棋禁三三、四四和长连，双方正常轮流下棋。', board: { stones: OPEN4 } },
   ],
 };

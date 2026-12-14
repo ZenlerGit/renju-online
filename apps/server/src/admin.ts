@@ -1,8 +1,10 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { normalizeSiteConfig } from '@renju/core';
+import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
+import { sharedEngine } from './engine.ts';
 
 /**
  * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
@@ -87,6 +89,16 @@ export class Admin {
     return this.checkToken(parseCookies(req)[COOKIE]);
   }
 
+  private readBalanced(rule: RuleId): BalancedOpening[] {
+    try {
+      const raw = this.store.getMeta(`balanced:${rule}`);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed as BalancedOpening[] : [];
+    } catch {
+      return [];
+    }
+  }
+
   private cookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     return `${COOKIE}=${encodeURIComponent(value)}; Path=/api/manage; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
@@ -156,6 +168,52 @@ export class Admin {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/balanced') {
+      json(res, 200, {
+        counts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length },
+        range: currentSite().balancedWinrate,
+        engineReady: sharedEngine().strongAvailable,
+      });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/balanced/generate') {
+      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown };
+      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
+        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+        return true;
+      }
+      const rule = body.rule;
+      const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 20;
+      const engine = sharedEngine();
+      if (!engine.strongAvailable) {
+        json(res, 503, { error: 'Rapfi 引擎当前不可用，无法生成平衡开局库' });
+        return true;
+      }
+      const range = currentSite().balancedWinrate;
+      const pool = this.readBalanced(rule);
+      let accepted = 0;
+      for (let attempt = 0; attempt < count * 6 && accepted < count; attempt++) {
+        const seed = randomBalancedSeed(rule);
+        if (!seed) continue;
+        try {
+          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
+          const best = analysis.candidates[0];
+          if (analysis.engine !== 'rapfi' || !best) continue;
+          const blackWinrate = seed.length % 2 === 0 ? best.winrate : 1 - best.winrate;
+          if (blackWinrate < range.min || blackWinrate > range.max) continue;
+          const key = seed.map((p) => `${p.x},${p.y}`).join(';');
+          if (pool.some((item) => item.stones.map((p) => `${p.x},${p.y}`).join(';') === key)) continue;
+          const id = randomUUID();
+          pool.push({ id, name: `平衡开局 ${pool.length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
+          accepted++;
+        } catch {
+          // 不可分析的候选继续抽样。
+        }
+      }
+      this.store.setMeta(`balanced:${rule}`, JSON.stringify(pool));
+      json(res, 200, { accepted, count: pool.length, range, engineReady: engine.strongAvailable });
+      return true;
+    }
     if (m === 'PUT' && p === '/api/manage/site') {
       const body = await readBody(512 * 1024);
       const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
@@ -196,4 +254,34 @@ export class Admin {
     setCurrentSite(check.config, version);
     json(res, 200, { ok: true, version, logId, config: check.config });
   }
+}
+
+/** 生成 3–5 手、中心 7×7 内且按规则合法的随机候选。 */
+function randomBalancedSeed(rule: RuleId): { x: number; y: number }[] | null {
+  const count = 3 + Math.floor(Math.random() * 3);
+  const points: { x: number; y: number }[] = [];
+  const game = createGame({
+    teamSizes: [1, 1], rule, opening: 'none', firstTeam: 0,
+    clock: { gameSeconds: 600, moveSeconds: 60, incrementSeconds: 0 },
+    chatMode: 'single', undoLimit: 0, autoStart: false,
+  }, [['seed-black'], ['seed-white']], 0);
+  let state = game;
+  for (let i = 0; i < count; i++) {
+    let p: { x: number; y: number } | undefined;
+    for (let tries = 0; tries < 40; tries++) {
+      const candidate = { x: 4 + Math.floor(Math.random() * 7), y: 4 + Math.floor(Math.random() * 7) };
+      if (!points.some((q) => q.x === candidate.x && q.y === candidate.y)) { p = candidate; break; }
+    }
+    if (!p) return null;
+    const turn = currentTurn(state);
+    if (!turn) return null;
+    try {
+      state = applyAction(state, { type: 'move', by: turn.userId, ...p, at: 0 }, false);
+    } catch {
+      return null;
+    }
+    if (state.result) return null;
+    points.push(p);
+  }
+  return points;
 }

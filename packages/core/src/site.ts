@@ -7,6 +7,7 @@ import { BOT_LEVELS, type BotLevel } from './bot.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS } from './ruleSteps.ts';
+import { STANDARD_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
  * 图解小棋盘：只画中心 n×n（默认 9×9），坐标以天元为 (0,0)，x 向右、y 向下，范围 -4..4。
@@ -52,6 +53,9 @@ export interface SiteRule {
 export type HostColor = 'random' | 'black' | 'white';
 
 export interface SiteConfig {
+  /** 标准及自定义前三手开局名称和介绍 */
+  openingLabels: OpeningLabel[];
+  balancedWinrate: { min: number; max: number };
   /** 规则（按显示顺序） */
   rules: SiteRule[];
   defaults: {
@@ -96,6 +100,8 @@ export interface SiteConfig {
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  openingLabels: STANDARD_OPENING_LABELS,
+  balancedWinrate: { min: 0.46, max: 0.54 },
   rules: RULE_CHOICES.map((c) => ({
     key: c.key,
     group: c.group,
@@ -134,7 +140,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     watermark: '赫兹出品 · 必属精品',
     announcement: {
       version: 1,
-      title: '欢迎来下五子棋',
+      title: '欢迎来到五子棋多人混战',
       body: '和朋友联机下五子棋：建个房间把链接发出去，对方点开就能坐下。\n支持禁手和多种开局规则、多人组队、加 AI、观战和复盘。',
     },
   },
@@ -145,7 +151,11 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const d = DEFAULT_SITE_CONFIG;
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
   return {
-    rules: Array.isArray(r.rules) && r.rules.length ? r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule) : d.rules,
+    openingLabels: Array.isArray(r.openingLabels) ? r.openingLabels : d.openingLabels,
+    balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
+    rules: Array.isArray(r.rules) && r.rules.length
+      ? [...r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju') && !r.rules!.some((x) => x.key === y.key))]
+      : d.rules,
     defaults: { ...d.defaults, ...r.defaults },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots },

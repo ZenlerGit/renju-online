@@ -7,8 +7,8 @@ import {
   isRoomId,
   isBotLevel,
   type GameSummary,
-  type GameRecord,
   replay,
+  matchOpeningLabel,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeChat,
@@ -23,7 +23,7 @@ import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine } from './engine.ts';
 import { Admin } from './admin.ts';
-import { loadSiteFromStore } from './site.ts';
+import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare } from './gameShare.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -100,15 +100,6 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
-/** 一局的手数（重放得出：开局、悔棋都算进去）；旧记录重放失败时记 0 */
-function movesOf(g: GameRecord): number {
-  try {
-    return replay(g.config, g.roster, g.actions, g.startedAt).moves.length;
-  } catch {
-    return 0;
-  }
-}
-
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -128,16 +119,21 @@ const server = createServer(async (req, res) => {
     // 本房间历史对局列表（复盘用）
     const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
     if (req.method === 'GET' && gamesPath) {
-      const games: GameSummary[] = store.listGames(gamesPath[1]!, 50).map((g) => ({
-        id: g.id,
-        number: g.number,
-        nicknames: g.nicknames,
-        roster: g.roster,
-        result: g.result,
-        moves: movesOf(g),
-        startedAt: g.startedAt,
-        endedAt: g.endedAt,
-      }));
+      const games: GameSummary[] = store.listGames(gamesPath[1]!, 50).map((g) => {
+        let game: ReturnType<typeof replay> | null = null;
+        try { game = replay(g.config, g.roster, g.actions, g.startedAt); } catch { /* 坏记录也不阻塞其余历史对局 */ }
+        return {
+          id: g.id,
+          number: g.number,
+          nicknames: g.nicknames,
+          roster: g.roster,
+          result: g.result,
+          moves: game?.moves.length ?? 0,
+          startedAt: g.startedAt,
+          endedAt: g.endedAt,
+          openingName: g.config.balancedOpening?.name ?? (game ? matchOpeningLabel(game.moves, currentSite().openingLabels)?.name : undefined),
+        };
+      });
       return json(res, 200, { games });
     }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
@@ -189,6 +185,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'analysis-busy': '正在分析，稍等几秒再点',
   'position-over': '这个局面已经分出胜负，不用分析了',
   'rule-disabled': '这个规则已经停用了，请换一个',
+  'balanced-pool-empty': '平衡开局库暂时为空，请联系管理员生成开局库',
   'analysis-off': '局面分析暂时关闭了',
   'bot-level-off': '这个难度的机器人暂时不开放',
 };
@@ -309,6 +306,9 @@ wss.on('connection', (ws: WebSocket) => {
       case 'kick':
         err = room.kick(userId, String(msg.userId));
         break;
+      case 'unseat':
+        err = room.unseat(userId, String(msg.userId));
+        break;
       case 'substitute':
         err = room.substitute(userId, String(msg.userId), String(msg.by));
         break;
@@ -348,7 +348,7 @@ wss.on('connection', (ws: WebSocket) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`五子棋联机服务已启动：http://${HOST}:${PORT}`);
+  console.log(`五子棋多人混战服务已启动：http://${HOST}:${PORT}`);
 });
 
 const shutdown = () => {

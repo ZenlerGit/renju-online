@@ -19,6 +19,8 @@ export type Roster = [string[], string[]];
 
 export type GameAction =
   | { type: 'move'; by: string; x: number; y: number; at: number }
+  /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
+  | { type: 'balancedSeed'; stones: Point[]; at: number }
   /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
   | { type: 'opening'; by: string; action: OpeningAction; at: number }
   /** 认输（多人时已获队友同意） */
@@ -122,7 +124,7 @@ export function createGame(config: GameConfig, roster: Roster, startedAt = 0): G
     clock: { remaining: [total, total], turnStart: startedAt },
     undoUsed: [0, 0],
     result: null,
-    opening: cfg.opening === 'none' ? null : createOpening(cfg.opening, first),
+    opening: cfg.opening === 'none' || cfg.opening.startsWith('balanced') ? null : createOpening(cfg.opening, first),
     openingMoves: 0,
   };
 }
@@ -189,6 +191,8 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
   switch (action.type) {
     case 'move':
       return applyMove(state, action, strict);
+    case 'balancedSeed':
+      return applyBalancedSeed(state, action);
     case 'opening':
       return applyOpeningAction(state, action, strict);
     case 'resign': {
@@ -221,6 +225,18 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
     case 'undo':
       return applyUndo(state, action, actions, strict);
   }
+}
+
+function applyBalancedSeed(state: GameState, action: Extract<GameAction, { type: 'balancedSeed' }>): GameState {
+  if (!state.config.opening.startsWith('balanced') || state.moves.length || action.stones.length < 3 || action.stones.length > 5) throw new GameError('opening');
+  let seeded = state;
+  for (const p of action.stones) {
+    const turn = currentTurn(seeded);
+    if (!turn) throw new GameError('game-over');
+    seeded = applyMove(seeded, { type: 'move', by: turn.userId, x: p.x, y: p.y, at: action.at }, false);
+    if (seeded.result) throw new GameError('opening');
+  }
+  return { ...seeded, actions: [...state.actions, action], openingMoves: seeded.moves.length };
 }
 
 /** 把从本步开始到 at 的用时记到该队局时上。 */

@@ -5,7 +5,7 @@ import { configSummary, versusLabel, type GameConfig } from '@renju/core';
 export const inviteUrl = (roomId: string) => `${location.origin}/r/${roomId}`;
 
 /** 邀请标题：复制的文案第一行、微信卡片标题（document.title）、海报上的字都用这一句 */
-export const inviteTitle = (roomId: string, config: GameConfig) => `来下五子棋${versusLabel(config)}！房间 ${roomId} · ${configSummary(config)}`;
+export const inviteTitle = (roomId: string, config: GameConfig) => `来下五子棋多人混战 ${versusLabel(config)}！房间 ${roomId} · ${configSummary(config)}`;
 export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle(roomId, config)}\n点开直接加入：${inviteUrl(roomId)}`;
 
 export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
@@ -100,8 +100,8 @@ function drawPoster(theme: PosterTheme, roomId: string, config: GameConfig): str
   // 最显眼的：“五子棋 2v3”
   g.fillStyle = theme.ink;
   g.textBaseline = 'alphabetic';
-  g.font = font(116, 900);
-  g.fillText('五子棋', 40, 190);
+  g.font = font(56, 900);
+  g.fillText('五子棋多人混战', 40, 150);
   g.font = font(150, 900);
   g.fillText(versusLabel(config), 36, 340);
 

@@ -24,6 +24,8 @@ import { RoomClient, type ConnState } from '../net.ts';
 import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
 import { Board } from '../components/Board.tsx';
+import { OpeningBadge } from '../components/OpeningBadge.tsx';
+import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { ReviewPanel } from '../components/Review.tsx';
 import { useSite } from '../site.ts';
@@ -105,7 +107,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 聊天收成顶栏图标：关着的时候数未读，新消息在说话人头上冒气泡，不在座位上的人发的就飘弹幕
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
-  const [unread, setUnread] = useState(0);
+  const [unread, setUnread] = useState(false);
   const [recent, setRecent] = useState<ChatMessage[]>([]);
   // 新手引导：第一次进房间（准备阶段）自动出现一次；右下角 ? 可以重看
   const [guideOn, setGuideOn] = useState(false);
@@ -146,7 +148,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 历史记录（进房、重连）不冒泡
         const said = reset ? [] : msgs.filter((m) => m.userId !== null);
         if (!said.length) return;
-        if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me).length);
+        if (!chatOpenRef.current && said.some((m) => m.userId !== me)) setUnread(true);
         setRecent((old) => [...old, ...said].slice(-8));
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
@@ -175,7 +177,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
-    setUnread(0);
+    setUnread(false);
   };
   const closeChat = () => {
     chatOpenRef.current = false;
@@ -235,7 +237,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [myTurn]);
 
   // 标题始终是邀请文案，对局中也不变：在微信里点“···”分享时，卡片标题就取它。轮到谁靠提示音和棋盘上方的提示条
-  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 五子棋联机`;
+  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 五子棋多人混战`;
   useEffect(() => {
     document.title = titleBase;
   }, [titleBase]);
@@ -270,6 +272,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
 
   const stones = (game?.moves ?? []).map((m) => ({ x: m.x, y: m.y, stone: m.stone }));
+  const openingLabel = game?.config.balancedOpening
+    ? { id: game.config.balancedOpening.id, kind: 'custom' as const, name: game.config.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.config.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] }
+    : game ? matchOpeningLabel(game.moves, site.openingLabels) : null;
   // 有禁手规则、轮到黑棋时，计算禁手点：提示（可在“我的设置”里关闭）和落子确认时的警告都用它
   const blackForbidden = playing && game && turn?.stone === 'black' && game.config.rule === 'renju' ? forbiddenPoints(game) : [];
   const previewForbidden = preview && myTurn ? blackForbidden.find((f) => f.x === preview.x && f.y === preview.y) : undefined;
@@ -406,11 +411,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <RuleHelpButton class="rh-btn-sm" rule={shownConfig.rule} opening={shownConfig.opening} />
           </div>
         </div>
-        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat} data-guide="chat">
+        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? '聊天，有新消息' : '聊天'} onClick={openChat} data-guide="chat">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z" />
           </svg>
-          {unread ? <span class="unread num">{unread > 99 ? '99+' : unread}</span> : null}
+          {unread ? <span class="unread" aria-hidden="true" /> : null}
         </button>
         <button
           class="icon-btn"
@@ -597,6 +602,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           ) : null}
 
           <div class="board-wrap">
+            <OpeningBadge label={openingLabel} animate={game?.moves.length === 3} />
             <Board
               stones={stones}
               showNumbers={showNumbers}
@@ -861,6 +867,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <span class="small muted">对局中的队员不能请出。掉线超过 1 分钟后，可以由观众接替。</span>
               )
             ) : (
+              <>
+              {targetSeat && !playing ? (
+                <button
+                  class="btn btn-block"
+                  onClick={() => {
+                    send({ t: 'unseat', userId: memberTarget.userId });
+                    setSheet('none');
+                  }}
+                >
+                  请下座位（回到观战席）
+                </button>
+              ) : null}
               <button
                 class="btn btn-block"
                 style={{ color: '#b42318' }}
@@ -871,6 +889,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               >
                 请出房间
               </button>
+              </>
             )}
             <button class="btn btn-block" onClick={() => setSheet('none')}>
               取消

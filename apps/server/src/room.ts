@@ -62,6 +62,7 @@ import {
   getRule,
   positionToBoard,
   type RuleId,
+  type BalancedOpening,
 } from '@renju/core';
 
 /** 局面分析：每次算多久、给几个候选、同一房间两次之间至少隔多久 */
@@ -415,13 +416,16 @@ export class Room {
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return 'not-seated';
     if (seated.some((s) => !isBotId(s) && !this.ready.has(s!))) return 'not-ready';
-    this.begin();
-    return undefined;
+    return this.begin();
   }
 
   /** 坐满自动开局：设置里开了、刚坐满、座位上的真人都在线，就直接开始（不用准备） */
   private maybeAutoStart(): void {
     if (!this.config.autoStart || this.game) return;
+    if (this.isBalancedConfig() && this.readBalancedPool().length === 0) {
+      this.members.get(this.hostId)?.conn?.send({ t: 'notice', text: '平衡开局库为空，暂时无法开始；请联系管理员生成对应规则的开局库' });
+      return;
+    }
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return;
     if (seated.some((s) => !isBotId(s) && !this.members.get(s!)?.conn)) return;
@@ -434,7 +438,7 @@ export class Room {
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
-    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn);
+    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
   }
 
   private clearCountdown(): void {
@@ -448,7 +452,7 @@ export class Room {
     if (!this.canAutoBegin()) return this.clearCountdown();
     if (this.startTimer) return;
     const ms = startCountdownMs();
-    if (ms <= 0) return this.begin();
+    if (ms <= 0) { this.begin(); return; }
     this.startAt = Date.now() + ms;
     this.startTimer = setTimeout(() => {
       this.startTimer = null;
@@ -479,20 +483,60 @@ export class Room {
     }
   }
 
-  private begin(): void {
+  private begin(): Result {
+    const pool = this.isBalancedConfig() ? this.readBalancedPool() : [];
+    if (this.isBalancedConfig() && pool.length === 0) {
+      this.system('平衡开局库为空，请房主先到后台生成对应规则的开局');
+      return 'balanced-pool-empty';
+    }
     this.clearCountdown();
+    const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
     const now = Date.now();
-    this.game = createGame(structuredClone(this.config), roster, now);
+    const firstTeam = picked ? (Math.random() < 0.5 ? 0 : 1) : this.config.firstTeam;
+    const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}) };
+    this.game = createGame(config, roster, now);
+    if (picked) {
+      try {
+        this.game = applyAction(this.game, { type: 'balancedSeed', stones: picked.stones.map(({ x, y }) => ({ x, y })), at: now }, false);
+      } catch {
+        this.game = null;
+        this.system('平衡开局数据不合法，本局未能开始');
+        return 'balanced-pool-empty';
+      }
+    }
     this.meta = { id: randomUUID(), number: this.gamesPlayed + 1, nicknames, startedAt: now };
     this.ready.clear();
     this.review = null; // 新对局开始，复盘自动结束
     this.saveGame();
     this.schedule();
-    this.system(`第 ${this.meta.number} 局开始`);
+    this.system(`第 ${this.meta.number} 局开始${picked ? ` · ${picked.name}（黑方胜率 ${(picked.blackWinrate * 100).toFixed(1)}%）` : ''}`);
     this.botTurn(); // 机器人执先时直接开始思考
+    return undefined;
+  }
+
+  private isBalancedConfig(): boolean {
+    return this.config.opening === 'balancedFree' || this.config.opening === 'balancedRenju';
+  }
+
+  private readBalancedPool(): BalancedOpening[] {
+    if (!this.isBalancedConfig()) return [];
+    const rule = this.config.opening === 'balancedFree' ? 'freestyle' : 'renju';
+    try {
+      const raw = this.store.getMeta(`balanced:${rule}`);
+      const pool: unknown = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(pool)) return [];
+      return pool.filter((item): item is BalancedOpening => {
+        if (!item || typeof item !== 'object') return false;
+        const row = item as Partial<BalancedOpening>;
+        if (typeof row.id !== 'string' || typeof row.name !== 'string' || !Array.isArray(row.stones) || row.stones.length < 3 || row.stones.length > 5 || !Number.isFinite(row.blackWinrate)) return false;
+        return row.stones.every((p, i) => Number.isInteger(p.x) && p.x >= 0 && p.x < 15 && Number.isInteger(p.y) && p.y >= 0 && p.y < 15 && p.stone === (i % 2 === 0 ? 'black' : 'white'));
+      });
+    } catch {
+      return [];
+    }
   }
 
   // ---------- 复盘 ----------
@@ -915,6 +959,19 @@ export class Room {
 
   // ---------- 房主管理 ----------
 
+  /** 房主把座位上的真人请回观战席（人还在房间里）。对局中不行。 */
+  unseat(hostId: string, target: string): Result {
+    if (hostId !== this.hostId) return 'not-host';
+    if (target === hostId || isBotId(target)) return 'bad-request';
+    if (this.game) return 'in-game';
+    if (!this.seatOf(target)) return 'not-seated';
+    this.freeSeatOf(target);
+    this.ready.delete(target);
+    this.system(`房主请 ${this.nick(target)} 回到了观战席`);
+    this.members.get(target)?.conn?.send({ t: 'notice', text: '房主请你回到了观战席' });
+    return undefined;
+  }
+
   kick(hostId: string, target: string): Result {
     if (hostId !== this.hostId) return 'not-host';
     if (target === hostId) return 'bad-request';
@@ -924,6 +981,7 @@ export class Room {
     m.conn?.send({ t: 'kicked' });
     m.conn?.close();
     this.removeMember(target);
+    this.system(`房主请 ${m.nickname} 离开了房间`);
     return undefined;
   }
 

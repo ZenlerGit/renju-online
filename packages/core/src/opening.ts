@@ -96,7 +96,7 @@ export function inCenterSquare(p: Point, side: number): boolean {
 const CANONICAL_AREAS = [1, 3, 5];
 
 export function createOpening(id: OpeningId, firstTeam: TeamId): OpeningState {
-  return { id, blackTeam: firstTeam, moves: [], offers: [], count: null, stage: id === 'none' ? 'done' : 'place3', afterColor: 'done', decider: otherTeam(firstTeam) };
+  return { id, blackTeam: firstTeam, moves: [], offers: [], count: null, stage: id === 'none' || id.startsWith('balanced') ? 'done' : 'place3', afterColor: 'done', decider: otherTeam(firstTeam) };
 }
 
 export function openingDone(s: OpeningState): boolean {

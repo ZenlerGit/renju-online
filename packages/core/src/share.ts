@@ -13,6 +13,8 @@ export interface SharedGame {
   /** 本房间第几局 */
   number: number;
   rule: RuleId;
+  balancedOpening?: { id: string; name: string; blackWinrate: number };
+  openingName?: string;
   /** 两队：昵称和执子颜色（颜色由开局决定） */
   teams: [SharedTeam, SharedTeam];
   /** 每一手（含开局阶段），按顺序 */
@@ -58,9 +60,9 @@ export function sharedVersus(g: SharedGame): string {
   return `${side(a)} vs ${side(b)}`;
 }
 
-/** 网页标题（微信 ··· 分享卡片的标题取它）：“A vs B · 黑胜 · 47手 | 五子棋” */
+/** 网页标题（微信 ··· 分享卡片的标题取它）：“A vs B · 黑胜 · 47手 | 五子棋多人混战” */
 export function sharedTitle(g: SharedGame): string {
-  return `${sharedVersus(g)} · ${sharedResultShort(g)} · ${g.moves.length}手 | 五子棋`;
+  return `${sharedVersus(g)} · ${sharedResultShort(g)} · ${g.moves.length}手${g.openingName ? ` · ${g.openingName}` : ''} | 五子棋多人混战`;
 }
 
 export function sharedRuleName(g: SharedGame): string {

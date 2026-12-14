@@ -12,7 +12,7 @@ import type { ReviewState } from './review.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -40,6 +40,8 @@ export type ClientMessage =
   /** 房主：移除座位上的机器人 */
   | { t: 'removeBot'; team: TeamId; seat: number }
   | { t: 'kick'; userId: string }
+  /** 房主：把座位上的真人请回观战席（只在没有对局时） */
+  | { t: 'unseat'; userId: string }
   /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
   | { t: 'substitute'; userId: string; by: string }
   | { t: 'chat'; channel: ChatChannel; text: string }
@@ -83,6 +85,7 @@ export type ErrorCode =
   | 'position-over'
   /** 管理后台停用了这个规则（建房、改设置时） */
   | 'rule-disabled'
+  | 'balanced-pool-empty'
   /** 管理后台关闭了局面分析 */
   | 'analysis-off'
   /** 管理后台没有开放这个难度的机器人 */
@@ -199,6 +202,7 @@ export interface GameSummary {
   moves: number;
   startedAt: number;
   endedAt: number | null;
+  openingName?: string;
 }
 
 export type RequestKind = 'undo' | 'draw' | 'resign';

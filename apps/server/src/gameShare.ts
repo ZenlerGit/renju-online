@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
-import { replay, type GameRecord, type SharedGame, type SharedTeam } from '@renju/core';
+import { matchOpeningLabel, replay, type GameRecord, type SharedGame, type SharedTeam } from '@renju/core';
 import type { Store } from './db.ts';
+import { currentSite } from './site.ts';
 
 /**
  * 分享一盘棋：GET /api/games/:id，给游客的只读页 /g/:id 用。
@@ -24,6 +25,8 @@ export function toSharedGame(g: GameRecord, roomOpen: boolean): SharedGame | nul
     roomId: g.roomId,
     number: g.number,
     rule: g.config.rule,
+    balancedOpening: g.config.balancedOpening,
+    openingName: g.config.balancedOpening?.name ?? matchOpeningLabel(state.moves, currentSite().openingLabels)?.name,
     teams: [team(0), team(1)],
     moves: state.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })),
     result: g.result ?? state.result,
