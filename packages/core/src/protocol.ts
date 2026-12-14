@@ -49,6 +49,8 @@ export type ClientMessage =
   | { t: 'mute'; userId: string; muted: boolean }
   | { t: 'transferHost'; userId: string }
   | { t: 'leave' }
+  /** 点“我还在”：房间闲置解散预告时续期 */
+  | { t: 'alive' }
   | { t: 'ping' };
 
 export type ErrorCode =
@@ -101,6 +103,8 @@ export type ServerMessage =
   | { t: 'kicked' }
   /** 同一身份在别的页面进入了同一房间，本页面被断开 */
   | { t: 'replaced' }
+  /** 房间长时间无人操作，已解散 */
+  | { t: 'closed' }
   | { t: 'pong' }
   /** 一次性提示（如“悔棋被拒绝”），显示后消失 */
   | { t: 'notice'; text: string }
@@ -228,6 +232,8 @@ export interface RoomView {
   /** seats[team][seat]，长度等于该队人数 */
   seats: [(SeatView | null)[], (SeatView | null)[]];
   spectators: MemberView[];
+  /** 闲置解散预告：到这个时间（毫秒时间戳）还没人操作就解散；没有预告时为 null */
+  closeAt?: number | null;
   status: 'waiting' | 'playing';
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;

@@ -1176,6 +1176,14 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
               }
             />
           </Field>
+          <Field label="房间闲置解散" hint="这么久没有真人操作（机器人不算）就解散，解散前 3 分钟提醒；0 表示不解散">
+            <Select
+              label="房间闲置解散"
+              value={o.roomIdleMinutes ?? 60}
+              options={[0, 10, 20, 30, 45, 60, 90, 120, 180, 240, 360].map((n) => [n, n ? `${n} 分钟` : '不解散'])}
+              onChange={(v) => set((x) => (x.options.roomIdleMinutes = v))}
+            />
+          </Field>
         </div>
       </section>
       <section class="adm-card adm-pad">

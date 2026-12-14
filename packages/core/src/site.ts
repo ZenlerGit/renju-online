@@ -85,6 +85,8 @@ export interface SiteConfig {
     incrementSeconds: number[];
     maxTeamSize: number;
     maxUndo: number;
+    /** 房间多少分钟没有真人操作就解散（机器人不算）；0 表示不解散 */
+    roomIdleMinutes: number;
     /** 启用的海报样式（名字，见 Invite.tsx THEMES） */
     posterThemes: string[];
   };
@@ -137,6 +139,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     incrementSeconds: [0, 2, 3, 5, 10],
     maxTeamSize: 9,
     maxUndo: 9,
+    roomIdleMinutes: 60,
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
   },
   bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true },

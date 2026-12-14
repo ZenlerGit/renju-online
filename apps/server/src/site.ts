@@ -223,6 +223,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const o = raw.options;
     need(isInt(o.maxTeamSize, 1, MAX_TEAM_SIZE), `人数上限只能是 1–${MAX_TEAM_SIZE}`);
     need(isInt(o.maxUndo, 0, MAX_UNDO_LIMIT), `悔棋上限只能是 0–${MAX_UNDO_LIMIT}`);
+    need(o.roomIdleMinutes === undefined || isInt(o.roomIdleMinutes, 0, 24 * 60), '房间闲置解散时间只能是 0–1440 分钟');
     need(Array.isArray(o.posterThemes) && o.posterThemes.every((t) => isStr(t, 20)), '海报样式格式不对');
     const options: SiteConfig['options'] = {
       ...(o as object),
@@ -231,6 +232,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       incrementSeconds: checkNumList(o.incrementSeconds, 0, MAX_CLOCK_VALUE, '加秒档位'),
       maxTeamSize: o.maxTeamSize,
       maxUndo: o.maxUndo,
+      roomIdleMinutes: (o.roomIdleMinutes as number | undefined) ?? 60,
       posterThemes: [...new Set(o.posterThemes as string[])],
     };
 

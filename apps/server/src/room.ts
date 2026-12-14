@@ -162,6 +162,12 @@ export class Room {
   private startAt: number | null = null;
   private startTimer: NodeJS.Timeout | null = null;
   private lastActive = Date.now();
+  /** 最近一次真人操作（进房、落子、聊天、入座、改设置、点“我还在”…）；机器人落子不算。闲置解散看它 */
+  lastHuman = Date.now();
+  /** 已经写进数据库的 lastHuman（隔一分钟以上才写一次） */
+  savedHuman = 0;
+  /** 闲置解散预告：到这个时间还没人操作就解散；null 表示没在预告 */
+  closeAt: number | null = null;
   private readonly store: Store;
   private readonly engine: EngineService;
   /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
@@ -1114,6 +1120,28 @@ export class Room {
     }
   }
 
+  /** 真人做了操作：闲置计时清零，取消解散预告 */
+  markActive(): void {
+    this.lastHuman = Date.now();
+    this.closeAt = null;
+  }
+
+  /** 解散预告：房间里的人会看到倒计时和“我还在”按钮 */
+  warnClose(at: number): void {
+    this.closeAt = at;
+    this.system(`房间很久没人操作了，${Math.max(1, Math.round((at - Date.now()) / 60_000))} 分钟后自动解散；随便操作一下就能保留`);
+  }
+
+  /** 解散：通知在线的人，断开连接。房间之后不能再进 */
+  dissolve(): void {
+    this.clearCountdown();
+    for (const m of this.members.values()) {
+      m.conn?.send({ t: 'closed' });
+      m.conn?.close();
+    }
+    this.members.clear();
+  }
+
   view(): RoomView {
     const seatView = (id: string | null): SeatView | null => {
       if (!id) return null;
@@ -1136,6 +1164,7 @@ export class Room {
     return {
       id: this.id,
       hostId: this.hostId,
+      closeAt: this.closeAt,
       config: this.config,
       seats: [this.seats[0].map(seatView), this.seats[1].map(seatView)],
       spectators,

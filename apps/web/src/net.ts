@@ -8,7 +8,7 @@ export interface RoomClientEvents {
   onError(message: string, code: string): void;
   onChat(messages: ChatMessage[], reset: boolean): void;
   /** 无法继续：房间不存在、被请出、在别的页面打开了 */
-  onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version'): void;
+  onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void;
 }
 
 /**
@@ -77,6 +77,7 @@ export class RoomClient {
           break;
         case 'kicked':
         case 'replaced':
+        case 'closed':
           return this.fatal(msg.t);
       }
     };
@@ -89,7 +90,7 @@ export class RoomClient {
     };
   }
 
-  private fatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version'): void {
+  private fatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void {
     this.stop();
     this.ev.onFatal(reason);
   }

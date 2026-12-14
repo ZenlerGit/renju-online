@@ -156,7 +156,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onFatal: (reason) =>
         setFatal(
           {
-            'no-room': '房间不存在',
+            'no-room': '房间不存在或已解散',
+            closed: '房间长时间没人操作，已经解散了',
             kicked: '你被房主请出了房间',
             replaced: '你在另一个页面打开了这个房间，这里已断开',
             version: '页面版本过旧，请刷新',
@@ -441,6 +442,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
       </div>
 
+      <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
       {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {!playing ? (
@@ -596,7 +598,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               onClick={() => setTurnAck(true)}
             >
               <span>
-                {myTurn ? '轮到你了' : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.opening ? '开局' : turn.stone === 'black' ? '黑' : '白'}）
+                {myTurn ? <>轮到<b class="turn-you">你</b>了</> : `轮到 ${nameOf(turn.userId)}`}（{TEAM_NAMES[turn.team]} · {turn.opening ? '开局' : turn.stone === 'black' ? '黑' : '白'}）
               </span>
               <span class="num" style={{ fontSize: '18px', padding: '0 8px', borderRadius: '8px', background: stepLeft < 10_000 ? '#c2272d' : 'rgba(255,255,255,0.18)' }} aria-label="本步剩余时间">
                 {fmt(stepLeft)}
@@ -1252,5 +1254,25 @@ function ChatPeek({ messages, unread, silenced, onOpen, nameOf }: { messages: Ch
         ))
       )}
     </button>
+  );
+}
+
+/** 闲置解散预告：倒计时 + “我还在”。任何操作都会取消预告 */
+function CloseWarning({ at, onAlive }: { at: number | null; onAlive: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!at) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [at]);
+  if (!at) return null;
+  const left = Math.max(0, Math.ceil((at - now) / 1000));
+  return (
+    <div class="close-warn" role="alert">
+      <span class="grow">
+        房间很久没人操作了，<b class="num">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b> 后自动解散
+      </span>
+      <button class="btn btn-sm btn-primary" onClick={onAlive}>我还在</button>
+    </div>
   );
 }

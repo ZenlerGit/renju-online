@@ -250,6 +250,7 @@ wss.on('connection', (ws: WebSocket) => {
       const err = r.join(userId, nickname, conn);
       if (err) return fail(err);
       room = r;
+      room.markActive();
       return room.broadcast();
     }
     if (!room) return fail('bad-request');
@@ -322,11 +323,19 @@ wss.on('connection', (ws: WebSocket) => {
         const ch = msg.channel;
         if (!text || (ch !== 'public' && ch !== 'players' && ch !== 'team0' && ch !== 'team1')) return fail('bad-request');
         err = room.sendChat(userId, ch, text);
-        if (!err) return; // 聊天单独推送，不需要广播房间快照
+        if (!err) {
+          // 聊天单独推送，不需要广播房间快照；正在预告解散时要广播一次，让倒计时消失
+          const warned = room.closeAt !== null;
+          room.markActive();
+          if (warned) room.broadcast();
+          return;
+        }
         break;
       }
       case 'transferHost':
         err = room.transferHost(userId, String(msg.userId));
+        break;
+      case 'alive':
         break;
       case 'leave':
         room.leave(userId);
@@ -337,6 +346,7 @@ wss.on('connection', (ws: WebSocket) => {
         err = 'bad-request';
     }
     if (err) return fail(err);
+    room.markActive();
     room.broadcast();
   };
 
