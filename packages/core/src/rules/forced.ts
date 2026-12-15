@@ -59,6 +59,8 @@ function window5(size: number, sx: number, sy: number, dx: number, dy: number): 
 class Cells {
   readonly size: number;
   readonly c: (Stone | null)[];
+  /** couldFour 的缓存（只在不改动棋盘的一次判断里有效） */
+  readonly near = new Map<Stone, Uint8Array>();
   constructor(board: Board) {
     this.size = board.size;
     this.c = new Array(board.size * board.size);
@@ -119,11 +121,42 @@ function foursThrough(cells: Cells, i: number, s: Stone): FourGroup[] {
   return [...groups.values()];
 }
 
+/**
+ * 快速筛选：空点 i 放 s 以后，有没有可能形成包含 i 的四（或五）。
+ * 成四要同一条线上、i 前后 4 格以内另有至少 3 颗 s；四个方向都不够就肯定不行，省掉逐窗口检查（结果不变，只是快）。
+ * 按 s 的每颗子一次标出整盘，同一次判断里缓存在 cells 上。
+ */
+function couldFour(cells: Cells, i: number, s: Stone): boolean {
+  let mask = cells.near.get(s);
+  if (!mask) {
+    const n = cells.size;
+    const cnt = new Uint8Array(n * n * 4);
+    mask = new Uint8Array(n * n);
+    for (let q = 0; q < n * n; q++) {
+      if (cells.c[q] !== s) continue;
+      const x = q % n;
+      const y = (q - x) / n;
+      DIRECTIONS.forEach(([dx, dy], d) => {
+        for (let k = -4; k <= 4; k++) {
+          const px = x + dx * k;
+          const py = y + dy * k;
+          if (k === 0 || px < 0 || py < 0 || px >= n || py >= n) continue;
+          const j = py * n + px;
+          if (++cnt[j * 4 + d]! >= 3) mask![j] = 1;
+        }
+      });
+    }
+    cells.near.set(s, mask);
+  }
+  return mask[i] === 1;
+}
+
 /** s 走了就连五（或更长）的点 */
 function fiveMoves(cells: Cells, s: Stone): number[] {
   const n = cells.size;
   const out: number[] = [];
   for (const i of cells.empties()) {
+    if (!couldFour(cells, i, s)) continue; // 连五同样要线上另有 4 颗
     const x = i % n;
     const y = Math.floor(i / n);
     for (const [dx, dy] of DIRECTIONS) {
@@ -151,6 +184,7 @@ function fiveMoves(cells: Cells, s: Stone): number[] {
 function openFourMoves(cells: Cells, s: Stone): number[] {
   const out: number[] = [];
   for (const i of cells.empties()) {
+    if (!couldFour(cells, i, s)) continue;
     cells.c[i] = s;
     if (foursThrough(cells, i, s).some((f) => f.completions.size >= 2 && f.stones.includes(i))) out.push(i);
     cells.c[i] = null;
@@ -168,6 +202,7 @@ interface Three {
 function threes(cells: Cells, s: Stone): Three[] {
   const out = new Map<string, Three>();
   for (const i of cells.empties()) {
+    if (!couldFour(cells, i, s)) continue;
     cells.c[i] = s;
     for (const f of foursThrough(cells, i, s)) {
       if (f.completions.size < 2 || !f.stones.includes(i)) continue;
@@ -229,6 +264,7 @@ function blockThreeMoves(cells: Cells, me: Stone, enemy: Stone): number[] {
 function fourMoves(cells: Cells, s: Stone): number[] {
   const out: number[] = [];
   for (const i of cells.empties()) {
+    if (!couldFour(cells, i, s)) continue;
     cells.c[i] = s;
     if (foursThrough(cells, i, s).some((f) => f.stones.includes(i))) out.push(i);
     cells.c[i] = null;

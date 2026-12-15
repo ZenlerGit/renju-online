@@ -42,6 +42,12 @@ function emptyPoints(b: Board): Point[] {
   return out;
 }
 
+/** (x, y) 周围八格里有没有 s 的子 */
+function touches(b: Board, x: number, y: number, s: Stone): boolean {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && b.at(x + dx, y + dy) === s) return true;
+  return false;
+}
+
 function longest(b: Board, p: Point, s: Stone): number {
   let m = 0;
   for (const [dx, dy] of DIRECTIONS) m = Math.max(m, lineLength(b, p.x, p.y, dx, dy, s));
@@ -107,15 +113,30 @@ const reverse: LocalBrain = {
     const b = positionToBoard(pos);
     const me = pos.toMove;
     const opp = otherStone(me);
-    /** who 现在能走的点：有强制着法时只有那几个 */
-    const options = (who: Stone): Point[] => forcedMoves(b, who)?.points ?? emptyPoints(b);
     /** who 能走、并且走了不会自己连五的点有几个 */
     const safeCount = (who: Stone) => {
+      const forcedNow = forcedMoves(b, who);
       let n = 0;
-      for (const p of options(who)) {
-        b.place(p.x, p.y, who);
-        if (longest(b, p, who) < 5) n++;
-        b.remove(p.x, p.y);
+      if (forcedNow) {
+        for (const p of forcedNow.points) {
+          b.place(p.x, p.y, who);
+          if (longest(b, p, who) < 5) n++;
+          b.remove(p.x, p.y);
+        }
+        return n;
+      }
+      // 没有强制着法：空点都能走。连五一定挨着自己的子，所以只有挨着自己子的空点要试，其余直接算安全
+      for (let y = 0; y < b.size; y++) {
+        for (let x = 0; x < b.size; x++) {
+          if (!b.isEmpty(x, y)) continue;
+          if (!touches(b, x, y, who)) {
+            n++;
+            continue;
+          }
+          b.place(x, y, who);
+          if (longest(b, { x, y }, who) < 5) n++;
+          b.remove(x, y);
+        }
       }
       return n;
     };

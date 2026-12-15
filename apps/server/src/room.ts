@@ -119,6 +119,8 @@ const CHAT_INTERVAL_MS = 1000;
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** 机器人每步至少“想”这么久，免得瞬间落子显得突兀 */
 const BOT_MIN_THINK_MS = 600;
+/** 机器人开始思考前先等一下，让上一手的消息先发出去 */
+const BOT_YIELD_MS = 20;
 /** 掉线的人轮到走、步时快用完时，提前这么久交给机器人托管（留出思考时间） */
 const AUTO_RESERVE_MS = 3000;
 
@@ -873,10 +875,11 @@ export class Room {
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
     const pos = positionFromMoves(g.config.rule, g.moves);
     // 开局阶段：机器人按规则自动摆子、不交换、打点、选点（不调用引擎）
-    const think: Promise<{ move: Point } | { opening: OpeningAction }> =
-      g.opening && turn.opening
-        ? Promise.resolve({ opening: autoOpeningAction(g.opening)! })
-        : this.engine.botMove(pos, level, maxTimeMs);
+    // 先让出事件循环：刚才那一手（真人或上一个机器人）的广播先发出去，再开始算。
+    // 简易 AI 是同步计算的，不让开的话要等机器人算完，大家才看到上一手。
+    const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { opening: OpeningAction } =>
+      g.opening && turn.opening ? { opening: autoOpeningAction(g.opening)! } : this.engine.botMove(pos, level, maxTimeMs),
+    );
     think
       .then(async (res) => {
         const wait = BOT_MIN_THINK_MS - (Date.now() - started);
