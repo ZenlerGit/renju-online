@@ -1,0 +1,178 @@
+import { DIRECTIONS, otherStone, type Board, type Point, type Stone } from '../board.ts';
+
+/**
+ * 反向五子棋的强制着法（规则版本 forced-reverse-gomoku/1，来自 D:\zProject\Gomoku 的 README）。
+ *
+ * 每一步的合法点按优先级取第一个非空集合：
+ * 1. 自己能连五（或更长）：必须走，走了就输。
+ * 2. 对手有冲四：必须挡（占任意一个冲四的成五点）。
+ * 3. 自己有活三：必须走成活四。
+ * 4. 对手有活三：必须挡（占任意一个能让它成活四的点）。
+ * 5. 以上都没有：自由落子。
+ *
+ * 棋型：同一方向上同一组四子的成五点有两个是活四、一个是冲四；
+ * 活三 = 试放一子后形成包含这颗新子的活四（含断三）。
+ */
+export type ForcedReason = 'must-five' | 'block-four' | 'make-four' | 'block-three';
+
+export const FORCED_TEXT: Record<ForcedReason, string> = {
+  'must-five': '你已经可以连成五子，必须连五',
+  'block-four': '对手有冲四，必须阻挡',
+  'make-four': '你有活三，必须走成活四',
+  'block-three': '对手有活三，必须阻挡其中一个',
+};
+
+/** 给旁观者 / 对手看的说法（前面接“黑方”“白方”） */
+export const FORCED_TEXT_OTHER: Record<ForcedReason, string> = {
+  'must-five': '已经可以连成五子，必须连五',
+  'block-four': '要挡对方的冲四',
+  'make-four': '有活三，必须走成活四',
+  'block-three': '要挡对方的活三',
+};
+
+export interface ForcedMoves {
+  reason: ForcedReason;
+  points: Point[];
+}
+
+const idx = (x: number, y: number, size: number) => y * size + x;
+
+/** 一组四子（同方向）和它的成五点 */
+interface FourGroup {
+  stones: number[];
+  completions: Set<number>;
+}
+
+/** 以 (sx,sy) 为起点、方向 d 的 5 格窗口；出界返回 null */
+function window5(size: number, sx: number, sy: number, dx: number, dy: number): number[] | null {
+  const ex = sx + dx * 4;
+  const ey = sy + dy * 4;
+  if (sx < 0 || sy < 0 || sx >= size || sy >= size || ex < 0 || ey < 0 || ex >= size || ey >= size) return null;
+  const out: number[] = [];
+  for (let k = 0; k < 5; k++) out.push(idx(sx + dx * k, sy + dy * k, size));
+  return out;
+}
+
+class Cells {
+  readonly size: number;
+  readonly c: (Stone | null)[];
+  constructor(board: Board) {
+    this.size = board.size;
+    this.c = new Array(board.size * board.size);
+    for (let y = 0; y < board.size; y++) for (let x = 0; x < board.size; x++) this.c[idx(x, y, board.size)] = board.at(x, y);
+  }
+  empties(): number[] {
+    const out: number[] = [];
+    this.c.forEach((v, i) => v === null && out.push(i));
+    return out;
+  }
+}
+
+/** 窗口里恰好 4 个 s、1 个空：把它记到对应的四子组里 */
+function addWindow(cells: Cells, w: number[], s: Stone, dir: number, groups: Map<string, FourGroup>): void {
+  let hole = -1;
+  const stones: number[] = [];
+  for (const i of w) {
+    const v = cells.c[i];
+    if (v === s) stones.push(i);
+    else if (v === null) {
+      if (hole >= 0) return;
+      hole = i;
+    } else return;
+  }
+  if (stones.length !== 4 || hole < 0) return;
+  const key = `${dir}:${stones.join(',')}`;
+  const g = groups.get(key) ?? { stones, completions: new Set<number>() };
+  g.completions.add(hole);
+  groups.set(key, g);
+}
+
+/** 全盘 s 的四子组 */
+function fours(cells: Cells, s: Stone): FourGroup[] {
+  const groups = new Map<string, FourGroup>();
+  const n = cells.size;
+  DIRECTIONS.forEach(([dx, dy], dir) => {
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const w = window5(n, x, y, dx, dy);
+        if (w) addWindow(cells, w, s, dir, groups);
+      }
+  });
+  return [...groups.values()];
+}
+
+/** 只看经过 i 的窗口里 s 的四子组（试放一子后用） */
+function foursThrough(cells: Cells, i: number, s: Stone): FourGroup[] {
+  const groups = new Map<string, FourGroup>();
+  const n = cells.size;
+  const x = i % n;
+  const y = Math.floor(i / n);
+  DIRECTIONS.forEach(([dx, dy], dir) => {
+    for (let k = 0; k < 5; k++) {
+      const w = window5(n, x - dx * k, y - dy * k, dx, dy);
+      if (w) addWindow(cells, w, s, dir, groups);
+    }
+  });
+  return [...groups.values()];
+}
+
+/** s 走了就连五（或更长）的点 */
+function fiveMoves(cells: Cells, s: Stone): number[] {
+  const n = cells.size;
+  const out: number[] = [];
+  for (const i of cells.empties()) {
+    const x = i % n;
+    const y = Math.floor(i / n);
+    for (const [dx, dy] of DIRECTIONS) {
+      let len = 1;
+      for (const sign of [1, -1]) {
+        let k = 1;
+        while (true) {
+          const px = x + dx * k * sign;
+          const py = y + dy * k * sign;
+          if (px < 0 || py < 0 || px >= n || py >= n || cells.c[idx(px, py, n)] !== s) break;
+          len++;
+          k++;
+        }
+      }
+      if (len >= 5) {
+        out.push(i);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** s 的活三能升成活四的点（= 试放后形成包含新子的活四） */
+function openFourMoves(cells: Cells, s: Stone): number[] {
+  const out: number[] = [];
+  for (const i of cells.empties()) {
+    cells.c[i] = s;
+    if (foursThrough(cells, i, s).some((f) => f.completions.size >= 2 && f.stones.includes(i))) out.push(i);
+    cells.c[i] = null;
+  }
+  return out;
+}
+
+/** 轮到 stone 时的强制着法；没有强制（自由落子）返回 null */
+export function forcedMoves(board: Board, stone: Stone): ForcedMoves | null {
+  const cells = new Cells(board);
+  const enemy = otherStone(stone);
+  const steps: [ForcedReason, () => number[]][] = [
+    ['must-five', () => fiveMoves(cells, stone)],
+    ['block-four', () => fours(cells, enemy).filter((f) => f.completions.size === 1).flatMap((f) => [...f.completions])],
+    ['make-four', () => openFourMoves(cells, stone)],
+    ['block-three', () => openFourMoves(cells, enemy)],
+  ];
+  for (const [reason, get] of steps) {
+    const set = [...new Set(get())].sort((a, b) => a - b);
+    if (set.length) return { reason, points: set.map((i) => ({ x: i % cells.size, y: Math.floor(i / cells.size) })) };
+  }
+  return null;
+}
+
+/** (x,y) 是否在强制着法里（没有强制时任何空点都行） */
+export function isForcedOk(forced: ForcedMoves | null, x: number, y: number): boolean {
+  return !forced || forced.points.some((p) => p.x === x && p.y === y);
+}

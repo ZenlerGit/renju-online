@@ -2,7 +2,7 @@ import { Board, inBoard, type Point, type Stone } from './board.ts';
 import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { normalizeConfig, otherTeam } from './config.ts';
-import { getRule } from './rules/index.ts';
+import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -95,6 +95,7 @@ export type GameErrorCode =
   | 'out-of-board'
   | 'occupied'
   | 'forbidden'
+  | 'forced'
   | 'not-in-game'
   | 'time-up'
   | 'undo-limit'
@@ -302,6 +303,9 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   if (strict) checkTime(state, action.at);
 
   const rule = getRule(state.config.rule);
+  // 反向五子棋的强制着法：不在合法点里的落子直接拒绝（不判负）
+  const forced = rule.legalMoves?.(state.board, turn.stone) ?? null;
+  if (!isForcedOk(forced, x, y)) throw new GameError('forced', FORCED_TEXT[forced!.reason]);
   const board = state.board.clone();
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   pointers[turn.team] += 1;

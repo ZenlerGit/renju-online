@@ -1,4 +1,5 @@
 import type { Board, Stone } from '../board.ts';
+import type { ForcedMoves } from './forced.ts';
 
 export type RuleId = 'freestyle' | 'renju' | 'reverse' | 'six';
 
@@ -21,6 +22,8 @@ export interface RuleSet {
   isWin(board: Board, x: number, y: number, stone: Stone): boolean;
   /** 棋子已放在 (x,y) 后，下这手的一方是否因此判负（反向五子棋：连五判负）。 */
   loses?(board: Board, x: number, y: number, stone: Stone): boolean;
+  /** 强制着法：轮到 stone 时只能下这些点（反向五子棋）；自由落子返回 null。没有这个方法的规则不限制。 */
+  legalMoves?(board: Board, stone: Stone): ForcedMoves | null;
   /** 强引擎（Rapfi）会不会这套规则；不会的只能用简易 AI 的难度，也不能做强引擎分析 */
   readonly strongEngine: boolean;
 }

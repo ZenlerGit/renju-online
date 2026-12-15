@@ -71,6 +71,8 @@ export type ErrorCode =
   | 'occupied'
   | 'out-of-board'
   | 'forbidden'
+  /** 反向五子棋：这一步不在强制着法里 */
+  | 'forced'
   | 'game-over'
   | 'not-in-game'
   | 'rate-limit'

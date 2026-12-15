@@ -46,9 +46,12 @@ describe('简易算法三档', () => {
     for (const lv of [2, 3] as const) expect(localMove(five, lv, () => 0.5)).toEqual(P(5, 0));
   });
 
-  it('反向五子棋：简单以上不自己连五', () => {
-    const pos = positionFromMoves('reverse', [P(0, 0), P(10, 10), P(1, 0), P(10, 12), P(2, 0), P(12, 10), P(3, 0), P(12, 14)]);
-    // 轮到黑；(4,0) 会让黑连五
-    for (const lv of [2, 3] as const) for (const r of [0, 0.5, 0.99]) expect(localMove(pos, lv, () => r)).not.toEqual(P(4, 0));
+  it('反向五子棋：机器人只走强制着法', () => {
+    // 黑 (7,7)(8,7)(9,7) 活三，轮到白：只能挡 (6,7) 或 (10,7)
+    const three = positionFromMoves('reverse', [P(7, 7), P(0, 14), P(8, 7), P(0, 12), P(9, 7)]);
+    for (const lv of [1, 2, 3] as const) for (const r of [0, 0.5, 0.99]) expect([P(6, 7), P(10, 7)]).toContainEqual(localMove(three, lv, () => r));
+    // 黑已有冲四，轮到黑：必须连五（唯一的合法点）
+    const four = positionFromMoves('reverse', [P(0, 0), P(10, 10), P(1, 0), P(10, 13), P(2, 0), P(13, 10), P(3, 0), P(13, 13)]);
+    for (const lv of [1, 2, 3] as const) expect(localMove(four, lv, () => 0.5)).toEqual(P(4, 0));
   });
 });

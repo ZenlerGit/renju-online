@@ -178,6 +178,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   occupied: '这里已经有棋子了',
   'out-of-board': '超出棋盘',
   forbidden: '禁手',
+  forced: '反向五子棋有强制着法，这里现在不能下',
   'game-over': '对局已经结束',
   'not-in-game': '你不在这局对局中',
   'rate-limit': '操作太频繁，请稍后',

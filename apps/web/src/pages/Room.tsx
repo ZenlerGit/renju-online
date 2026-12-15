@@ -24,7 +24,7 @@ import {
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
 import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
-import { Board as BoardModel, FORBIDDEN_NAMES, type ForbiddenKind } from '@renju/core';
+import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
@@ -84,6 +84,20 @@ function forbiddenPoints(g: GameView): (Point & { kind: ForbiddenKind })[] {
   hintCache.key = key;
   hintCache.points = points;
   return points;
+}
+
+/** 反向五子棋：轮到的一方的强制着法（只在局面变化时重新计算）；自由落子为 null */
+const forcedCache = { key: '', value: null as ForcedMoves | null };
+function forcedFor(g: GameView, stone: 'black' | 'white'): ForcedMoves | null {
+  const rule = getRule(g.config.rule);
+  if (!rule.legalMoves) return null;
+  const key = g.id + ':' + stone + ':' + g.moves.map((m) => m.x * 15 + m.y).join(',');
+  if (forcedCache.key === key) return forcedCache.value;
+  const board = new BoardModel();
+  for (const m of g.moves) board.place(m.x, m.y, m.stone);
+  forcedCache.key = key;
+  forcedCache.value = rule.legalMoves(board, stone);
+  return forcedCache.value;
 }
 
 function resultText(g: GameView): { title: string; sub: string } {
@@ -296,6 +310,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     : game ? matchOpeningLabel(game.moves, site.openingLabels) : null;
   // 有禁手规则、轮到黑棋时，计算禁手点：提示（可在“我的设置”里关闭）和落子确认时的警告都用它
   const blackForbidden = playing && game && turn?.stone === 'black' && game.config.rule === 'renju' ? forbiddenPoints(game) : [];
+  // 反向五子棋的强制着法：所有人都能看到轮到的一方只能下哪几个点
+  const forced = playing && game && turn && !opening ? forcedFor(game, turn.stone) : null;
   const previewForbidden = preview && myTurn ? blackForbidden.find((f) => f.x === preview.x && f.y === preview.y) : undefined;
   const allSeats = [...room.seats[0], ...room.seats[1]];
   const filled = allSeats.filter(Boolean).length;
@@ -649,6 +665,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               stones={stones}
               showNumbers={showNumbers}
               marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
+              allowed={forced?.points}
               ghosts={opening?.ghosts}
               preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
               onPick={
@@ -657,6 +674,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   : myTurn
                   ? (p) => {
                       if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
+                      // 强制着法以外的点不能下
+                      if (forced && !forced.points.some((f) => f.x === p.x && f.y === p.y)) return;
                       // 点一下出预览圈，再点同一个点就落子；点别处就把圈挪过去。禁手点必须按“确定”。
                       const same = preview && preview.x === p.x && preview.y === p.y;
                       const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
@@ -671,6 +690,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </div>
 
           <div style={{ padding: '10px 16px 0', minHeight: '56px' }}>
+            {forced && !preview ? (
+              <div class="small" style={{ color: '#1f7a45', fontWeight: 700, marginBottom: '6px' }}>
+                {myTurn ? FORCED_TEXT[forced.reason] : `强制着法：${turn!.stone === 'black' ? '黑' : '白'}方${FORCED_TEXT_OTHER[forced.reason]}`}（绿圈是能下的点）
+              </div>
+            ) : null}
             {opening ? (
               opening.panel
             ) : preview && myTurn ? (

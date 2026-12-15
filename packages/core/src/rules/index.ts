@@ -5,6 +5,7 @@ import { six } from './six.ts';
 import type { RuleId, RuleSet } from './types.ts';
 
 export * from './types.ts';
+export * from './forced.ts';
 
 const RULES: Record<RuleId, RuleSet> = { freestyle, renju, reverse, six };
 

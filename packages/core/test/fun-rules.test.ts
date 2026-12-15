@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, applyConfigPatch, botLevelsForRule, createGame, currentTurn, defaultConfig, parseCoord, type GameConfig, type GameState, type Roster } from '../src/index.ts';
+import { applyAction, Board, getRule, applyConfigPatch, botLevelsForRule, createGame, currentTurn, defaultConfig, parseCoord, type GameConfig, type GameState, type Roster } from '../src/index.ts';
 
 const cfg = (over: Partial<GameConfig> = {}): GameConfig => ({ ...defaultConfig(), ...over });
 const roster: Roster = [['alice'], ['bob']];
@@ -13,11 +13,16 @@ function play(state: GameState, coords: string[]): GameState {
 }
 
 describe('趣味规则', () => {
-  it('反向五子棋：自己连五判负，长连也输', () => {
-    const s = play(createGame(cfg({ rule: 'reverse' }), roster), ['a1', 'a3', 'b1', 'b3', 'c1', 'c3', 'd1', 'd3', 'e1']);
+  it('反向五子棋：黑走出双活三被逼成活四，最后只能自己连五判负', () => {
+    // 黑 j8 同时成两个活三；白挡掉一个；黑必须把另一个走成活四；白不用挡活四；黑必须连五 → 输
+    const s = play(createGame(cfg({ rule: 'reverse' }), roster), ['h8', 'o15', 'i8', 'o12', 'j9', 'o9', 'j10', 'o6', 'j8', 'g8', 'j11', 'o3', 'j12']);
     expect(s.result).toEqual({ kind: 'win', winner: 1, reason: 'gave-five' });
-    const six = play(createGame(cfg({ rule: 'reverse' }), roster), ['a1', 'a3', 'b1', 'b3', 'c1', 'c3', 'e1', 'e3', 'f1', 'f3', 'd1']);
-    expect(six.result).toMatchObject({ winner: 1, reason: 'gave-five' });
+  });
+
+  it('反向五子棋：长连也算自己连五', () => {
+    const b = new Board();
+    for (const c of ['a1', 'b1', 'c1', 'e1', 'f1', 'd1']) b.place(parseCoord(c)!.x, parseCoord(c)!.y, 'black');
+    expect(getRule('reverse').loses!(b, 3, 14, 'black')).toBe(true);
   });
 
   it('连六：五子不算，六子才赢', () => {

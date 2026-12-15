@@ -14,6 +14,8 @@ interface Props {
   showNumbers?: boolean;
   /** 禁手点提示 */
   marks?: readonly Point[];
+  /** 强制着法（反向五子棋）：只能下这些点，画绿色小圈 */
+  allowed?: readonly Point[];
   /** 开局阶段：待确认的子（半透明）或打点（stone 为 null 时画空心圈），label 为圈里的字 */
   ghosts?: readonly (Point & { stone: Stone | null; label?: string })[];
   /** 局面分析的候选点：rank 0 为最佳点（醒目），text 为圈里的字（胜率） */
@@ -32,7 +34,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hints, altFrom }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -87,6 +89,9 @@ export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hin
         <text key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {BOARD_SIZE - i}
         </text>
+      ))}
+      {allowed?.map((p) => (
+        <circle key={`a${p.x}-${p.y}`} cx={at(p.x)} cy={at(p.y)} r={7} fill="rgba(31,157,85,0.18)" stroke="#1f9d55" stroke-width={1.6} />
       ))}
       {marks?.map((p) => (
         <text key={`m${p.x}-${p.y}`} x={at(p.x)} y={at(p.y) + 6} font-size="18" font-weight="700" text-anchor="middle" fill="#c2272d">

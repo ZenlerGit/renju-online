@@ -1,4 +1,4 @@
-import { DIRECTIONS, getRule, lineLength, otherStone, positionToBoard, type Board, type Point, type Position, type RuleId, type Stone } from '@renju/core';
+import { DIRECTIONS, forcedMoves, getRule, lineLength, otherStone, positionToBoard, type Board, type Point, type Position, type RuleId, type Stone } from '@renju/core';
 import { candidatePoints, rankMoves, SCORE, type ScoredPoint } from './simple.ts';
 import type { Analysis, BotLevel } from './types.ts';
 import { Vcf } from './vcf.ts';
@@ -99,25 +99,29 @@ const six: LocalBrain = {
 };
 
 /**
- * 反向五子棋：连五的一方输。好点 = 自己不连五、并且让对方能安全落子的点尽量少。
- * 对方一个安全点都没有时，这手就是“赢棋”。
+ * 反向五子棋：连五的一方输，并且有强制着法（见 core 的 forced.ts），只能在合法点里挑。
+ * 好点 = 自己不连五、并且让对方的“安全合法点”尽量少；对方一个安全点都没有（只能自己连五）时，这手就是“赢棋”。
  */
 const reverse: LocalBrain = {
   rank(pos) {
     const b = positionToBoard(pos);
     const me = pos.toMove;
     const opp = otherStone(me);
+    /** who 现在能走的点：有强制着法时只有那几个 */
+    const options = (who: Stone): Point[] => forcedMoves(b, who)?.points ?? emptyPoints(b);
+    /** who 能走、并且走了不会自己连五的点有几个 */
     const safeCount = (who: Stone) => {
       let n = 0;
-      for (const p of emptyPoints(b)) {
+      for (const p of options(who)) {
         b.place(p.x, p.y, who);
         if (longest(b, p, who) < 5) n++;
         b.remove(p.x, p.y);
       }
       return n;
     };
+    const forced = forcedMoves(b, me);
     const near = candidatePoints(b);
-    const pool = near.length ? near : emptyPoints(b);
+    const pool = forced ? forced.points : near.length ? near : emptyPoints(b);
     const out: ScoredPoint[] = [];
     for (const p of pool) {
       b.place(p.x, p.y, me);
@@ -127,10 +131,8 @@ const reverse: LocalBrain = {
       // 对方一个安全点都没有：这手等于赢了
       const score = bad ? -1e9 : theirs === 0 ? 1e6 : 1000 - theirs + safeCount(me) * 0.2;
       b.remove(p.x, p.y);
-      if (!bad) out.push({ ...p, score });
+      out.push({ ...p, score });
     }
-    // 只剩自杀点时，也得走一个
-    if (!out.length) for (const p of emptyPoints(b)) out.push({ ...p, score: -1e9 });
     return out.sort((a, c) => c.score - a.score);
   },
   wins(pos) {
@@ -139,14 +141,7 @@ const reverse: LocalBrain = {
   },
   threats: () => [],
   suicides(pos) {
-    const b = positionToBoard(pos);
-    const out: Point[] = [];
-    for (const p of emptyPoints(b)) {
-      b.place(p.x, p.y, pos.toMove);
-      if (longest(b, p, pos.toMove) >= 5) out.push(p);
-      b.remove(p.x, p.y);
-    }
-    return out;
+    return this.rank(pos).filter((p) => p.score <= -1e9);
   },
   danger: Infinity,
   vcf: false,
