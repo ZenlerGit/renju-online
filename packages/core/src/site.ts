@@ -230,7 +230,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     openingLabelsVersion: 2,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
-      ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
+      ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
       : d.rules,
     defaults: { ...d.defaults, ...r.defaults },
     options: { ...d.options, ...r.options },
@@ -269,7 +269,7 @@ export function clientRules(site: SiteConfig, client: 'web' | 'minigame'): SiteR
 }
 
 /** 后台存的规则图解比出厂旧：换成出厂的图解和一句话说明 */
-function upgradeSteps(r: SiteRule, def: SiteRule | undefined): SiteRule {
-  if (!def || (r.stepsVersion ?? 1) >= (def.stepsVersion ?? 1)) return r;
+function upgradeSteps(r: SiteRule, saved: number | undefined, def: SiteRule | undefined): SiteRule {
+  if (!def || (saved ?? 1) >= (def.stepsVersion ?? 1)) return r;
   return { ...r, steps: def.steps, desc: def.desc, stepsVersion: def.stepsVersion };
 }
