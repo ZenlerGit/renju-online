@@ -329,7 +329,17 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     }
     const web: SiteConfig['web'] = { features };
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web } };
+    const aw = isObj(raw.away) ? raw.away : {};
+    const away = { ...DEFAULT_SITE_CONFIG.away } as Record<string, unknown>;
+    for (const [k, v] of Object.entries(aw)) if (k in away) away[k] = v;
+    need(isInt(away.seatSeconds, 5, 3600), '掉线回到观战席的时间只能是 5–3600 秒');
+    need(isInt(away.leaveSeconds, 5, 3600), '掉线移出房间的时间只能是 5–3600 秒');
+    need((away.leaveSeconds as number) >= (away.seatSeconds as number), '移出房间的时间不能比回到观战席早');
+    need(isInt(away.autoSeconds, 5, 3600), '掉线托管的时间只能是 5–3600 秒');
+    for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–5');
+    need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
+
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'] } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -359,6 +369,8 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.options, after.options)) parts.push('可选项');
   if (!same(before.bots, after.bots)) parts.push('机器人');
   if (!same(before.minigame, after.minigame)) parts.push('小游戏');
+  if (!same(before.web, after.web)) parts.push('网页功能开关');
+  if (!same(before.away, after.away)) parts.push('掉线与托管');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

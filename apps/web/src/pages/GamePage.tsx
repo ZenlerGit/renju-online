@@ -153,7 +153,7 @@ export function GamePage({ gameId }: { gameId: string }) {
 
           {study ? (
             <div class="gp-controls">
-              <StudyBoard initial={study} rule={game.rule} hasGame roomId={game.roomId} extra={<button class="btn btn-sm" onClick={() => setStudy(null)}>回到回放</button>} />
+              <StudyBoard initial={study} rule={game.rule} hasGame roomId={game.roomId} autoAt={game.moves.map((m) => !!m.auto)} extra={<button class="btn btn-sm" onClick={() => setStudy(null)}>回到回放</button>} />
             </div>
           ) : (<>
           <div class="gp-board">
@@ -171,6 +171,7 @@ export function GamePage({ gameId }: { gameId: string }) {
               </button>
               <span class="small num grow" style={{ textAlign: 'center' }}>
                 第 {step} / {total} 手
+                {game.moves[step - 1]?.auto ? <span class="auto-tag">托管</span> : null}
               </span>
               <button class="btn btn-sm" disabled={step >= total} aria-label="前进" onClick={() => go(step + 1)}>
                 ▶

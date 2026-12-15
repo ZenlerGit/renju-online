@@ -328,6 +328,12 @@ function Console({ onOut }: { onOut: () => void }) {
 
 // ---------- 小部件 ----------
 
+/** 掉线时间的选项（当前值不在档位里也列出来） */
+function secOpts(cur: number): [number, string][] {
+  const list = [...new Set([15, 30, 45, 60, 90, 120, 180, 300, 600, cur])].sort((a, b) => a - b);
+  return list.map((n) => [n, n % 60 === 0 ? `${n / 60} 分钟` : `${n} 秒`]);
+}
+
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} class={`adm-switch${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
@@ -1096,6 +1102,36 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
+          </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">掉线与托管</h2>
+        <p class="small muted">掉线的人头像上显示“掉线”和倒计时。托管只在本队有队友时才有；1 对 1 掉线照常超时判负。托管期间的悔棋、和棋由队友回应，机器人不回答。</p>
+        <div class="adm-form">
+          <Field label="没开局时掉线，回到观战席" hint="掉线马上取消准备；到时间还没回来就从座位上下来">
+            <Select label="掉线回到观战席" value={c.away.seatSeconds} options={secOpts(c.away.seatSeconds)} onChange={(v) => set((x) => { x.away.seatSeconds = v; x.away.leaveSeconds = Math.max(x.away.leaveSeconds, v); })} />
+          </Field>
+          <Field label="掉线移出房间" hint="从掉线时算起；对局中的棋手不移出。移出后房间没解散的话，点链接还能回来">
+            <Select label="掉线移出房间" value={c.away.leaveSeconds} options={secOpts(c.away.leaveSeconds).filter(([n]) => n >= c.away.seatSeconds)} onChange={(v) => set((x) => (x.away.leaveSeconds = v))} />
+          </Field>
+          <Field label="对局中掉线，机器人托管" hint="最多等这么久；轮到他走而步时更短时，快超时就托管">
+            <Select label="掉线托管" value={c.away.autoSeconds} options={secOpts(c.away.autoSeconds)} onChange={(v) => set((x) => (x.away.autoSeconds = v))} />
+          </Field>
+          <Field label="掉线托管的难度">
+            <Select label="掉线托管难度" value={c.away.autoLevel} options={BOT_LEVELS.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])} onChange={(v) => set((x) => (x.away.autoLevel = v))} />
+          </Field>
+          <Field label="允许自己点“托管”">
+            <Toggle on={c.away.manual} label="允许自己点托管" onChange={(v) => set((x) => (x.away.manual = v))} />
+          </Field>
+          <Field label="自己托管的难度">
+            <Select label="自己托管难度" value={c.away.manualLevel} options={BOT_LEVELS.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])} onChange={(v) => set((x) => (x.away.manualLevel = v))} />
+          </Field>
+          <Field label="高级托管（暂不对外）" hint="开了以后，对局中点“托管”可以选更强的机器人；以后接看广告 / 付费">
+            <Toggle on={c.away.premium} label="高级托管" onChange={(v) => set((x) => (x.away.premium = v))} />
+          </Field>
+          <Field label="高级托管的难度">
+            <Select label="高级托管难度" value={c.away.premiumLevel} options={BOT_LEVELS.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])} onChange={(v) => set((x) => (x.away.premiumLevel = v))} />
           </Field>
         </div>
       </section>

@@ -68,13 +68,13 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
   const [own, setOwn] = useState<ReviewState | null>(null);
   const [history, setHistory] = useState<GameSummary[] | null>(null);
   // 不在复盘位时点历史对局：在自己的复盘浮层里打开（不影响别人）
-  const [study, setStudy] = useState<{ title: string; tree: ReviewState; rule: RuleId } | null>(null);
+  const [study, setStudy] = useState<{ title: string; tree: ReviewState; rule: RuleId; autoAt?: boolean[] } | null>(null);
   const openStudy = async (g: GameSummary) => {
     try {
       const r = await fetch(`/api/games/${encodeURIComponent(g.id)}`);
-      const data = (await r.json()) as { game?: { moves: Point[]; rule: RuleId } };
+      const data = (await r.json()) as { game?: { moves: (Point & { auto?: true })[]; rule: RuleId } };
       if (!r.ok || !data.game) throw new Error();
-      setStudy({ title: `第 ${g.number} 局 · 复盘`, tree: createReview(g.id, data.game.moves), rule: data.game.rule });
+      setStudy({ title: `第 ${g.number} 局 · 复盘`, tree: createReview(g.id, data.game.moves), rule: data.game.rule, autoAt: data.game.moves.map((m) => !!m.auto) });
       setHistory(null);
     } catch {
       setNote('这局棋打不开，稍后再试');
@@ -327,7 +327,7 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
           ) : null}
           {study ? (
             <StudyOverlay title={study.title} onClose={() => setStudy(null)}>
-              <StudyBoard initial={study.tree} rule={study.rule} hasGame roomId={room.id} />
+              <StudyBoard initial={study.tree} rule={study.rule} hasGame roomId={room.id} autoAt={study.autoAt} />
             </StudyOverlay>
           ) : null}
           <span class="tiny muted">

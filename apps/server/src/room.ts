@@ -131,10 +131,15 @@ const CHAT_INTERVAL_MS = 1000;
 
 /** 悔棋、和棋、认输请求的等待时间；到时无人回应视为拒绝 */
 export const REQUEST_TIMEOUT_MS = 10_000;
-/** 掉线后保留身份的时间 */
-export const OFFLINE_GRACE_MS = 60_000;
 /** 机器人每步至少“想”这么久，免得瞬间落子显得突兀 */
 const BOT_MIN_THINK_MS = 600;
+/** 掉线的人轮到走、步时快用完时，提前这么久交给机器人托管（留出思考时间） */
+const AUTO_RESERVE_MS = 3000;
+
+/** 60 → “1 分钟”，90 → “90 秒” */
+function secondsText(s: number): string {
+  return s % 60 === 0 ? `${s / 60} 分钟` : `${s} 秒`;
+}
 /** 机器人回应悔棋、和棋前的停顿 */
 const BOT_ANSWER_DELAY_MS = 800;
 
@@ -176,6 +181,12 @@ export class Room {
   private readonly engine: EngineService;
   /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
   private botThinking: string | null = null;
+  /** 对局中机器人托管的真人：passive 掉线后自动托管，manual 自己点的 */
+  private auto = new Map<string, { level: BotLevel; kind: 'passive' | 'manual' }>();
+  /** 什么时候坐上座位的（缩减人数时先请最后坐下的人回观战席） */
+  private sitAt = new Map<string, number>();
+  /** 服务器重启后恢复对局的时刻：还没回来的人从这时算掉线 */
+  private restoredAt = 0;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null, engine: EngineService = sharedEngine()) {
     this.store = store;
@@ -205,6 +216,7 @@ export class Room {
       this.seats = [latest.roster[0].slice(), latest.roster[1].slice()];
       // 停机期间不计时：当前这一步从现在重新开始
       this.game = applyAction(this.game, { type: 'resume', at: Date.now() });
+      this.restoredAt = Date.now();
       this.saveGame();
       this.schedule();
     } else if (latest) {
@@ -257,6 +269,9 @@ export class Room {
     if (!m || m.conn !== conn) return;
     m.conn = null;
     m.offlineSince = Date.now();
+    // 不在对局中：马上取消准备，免得人不在也开了局
+    if (!this.game || teamOfUser(this.game, userId) === null) this.ready.delete(userId);
+    else this.schedule(); // 对局中：安排到点托管
     this.touch();
   }
 
@@ -267,6 +282,7 @@ export class Room {
     if (this.game && teamOfUser(this.game, userId) !== null) {
       m.conn = null;
       m.offlineSince = Date.now();
+      this.schedule();
     } else {
       this.removeMember(userId);
       this.system(`${m.nickname} 离开了房间`);
@@ -275,23 +291,94 @@ export class Room {
     this.touch();
   }
 
-  /** 定期清理：掉线超过 60 秒的处理。返回是否有变化。 */
+  /**
+   * 定期清理掉线的人（时间在后台“掉线与托管”里配）。返回是否有变化。
+   * 不在对局中：座位上的人到 seatSeconds 回观战席；到 leaveSeconds 移出房间。对局中的棋手不动，到时间机器人托管（见 checkAway）。
+   */
   sweep(now: number): boolean {
+    const away = currentSite().away;
     let changed = false;
     for (const m of [...this.members.values()]) {
-      if (m.offlineSince === null || now - m.offlineSince < OFFLINE_GRACE_MS) continue;
-      if (this.hostId === m.userId) {
-        changed = this.transferHostAway(m.userId) || changed;
+      if (m.offlineSince === null) continue;
+      const gone = now - m.offlineSince;
+      if (gone < away.seatSeconds * 1000) continue;
+      if (this.hostId === m.userId) changed = this.transferHostAway(m.userId) || changed;
+      if (this.game && teamOfUser(this.game, m.userId) !== null) continue;
+      if (this.seatOf(m.userId)) {
+        this.freeSeatOf(m.userId);
+        this.ready.delete(m.userId);
+        this.system(`${m.nickname} 掉线超过 ${secondsText(away.seatSeconds)}，回到了观战席`);
+        changed = true;
       }
-      const inGame = this.game && teamOfUser(this.game, m.userId) !== null;
-      if (!inGame) {
+      if (gone >= away.leaveSeconds * 1000) {
         this.removeMember(m.userId);
-        this.system(`${m.nickname} 离开了房间（掉线超过 1 分钟）`);
+        this.system(`${m.nickname} 离开了房间（掉线超过 ${secondsText(away.leaveSeconds)}）`);
         changed = true;
       }
     }
+    if (this.checkAway(now)) changed = true;
     if (changed) this.touch();
     return changed;
+  }
+
+  /** 这个棋手掉线后什么时候开始托管；不用托管（在线、已托管、本队只有他一人）为 null */
+  private awayDueAt(id: string): number | null {
+    const g = this.game;
+    if (!g || g.result || isBotId(id) || this.auto.has(id)) return null;
+    const team = teamOfUser(g, id);
+    if (team === null || g.roster[team].length < 2) return null;
+    const m = this.members.get(id);
+    if (m?.conn) return null;
+    const since = m?.offlineSince ?? (this.restoredAt || this.meta?.startedAt || Date.now());
+    let due = since + currentSite().away.autoSeconds * 1000;
+    // 轮到他走而步时更短：快超时就托管，不等满时间
+    const deadline = clockDeadline(g);
+    if (deadline && currentTurn(g)?.userId === id) due = Math.min(due, deadline.at - AUTO_RESERVE_MS);
+    return due;
+  }
+
+  /** 到时间的掉线棋手转为机器人托管。返回是否有变化。 */
+  private checkAway(now: number): boolean {
+    const g = this.game;
+    if (!g || g.result) return false;
+    let changed = false;
+    for (const id of [...g.roster[0], ...g.roster[1]]) {
+      const due = this.awayDueAt(id);
+      if (due === null || now < due) continue;
+      this.auto.set(id, { level: this.autoLevel(currentSite().away.autoLevel), kind: 'passive' });
+      this.system(`${this.nick(id)} 掉线了，机器人开始托管`);
+      changed = true;
+    }
+    if (changed) this.botTurn();
+    return changed;
+  }
+
+  /** 托管难度：趣味规则只有简易算法的几档，取不超过想要难度的最高一档 */
+  private autoLevel(want: BotLevel): BotLevel {
+    const ok = botLevelsForRule(this.config.rule);
+    if (ok.includes(want)) return want;
+    return [...ok].reverse().find((l) => l <= want) ?? ok[0]!;
+  }
+
+  /** 对局中自己开 / 关托管。只在本队不止一人时可以。 */
+  setAuto(userId: string, on: boolean, premium = false): Result {
+    const g = this.game;
+    if (!g) return 'not-in-game';
+    this.tick(Date.now());
+    if (!this.game) return 'game-over';
+    const team = teamOfUser(g, userId);
+    if (team === null || isBotId(userId)) return 'not-in-game';
+    if (!on) {
+      if (this.auto.delete(userId)) this.system(`${this.nick(userId)} 取消了托管，自己接着下`);
+      this.schedule();
+      return undefined;
+    }
+    const away = currentSite().away;
+    if (g.roster[team].length < 2 || !(premium ? away.premium : away.manual)) return 'auto-off';
+    this.auto.set(userId, { level: this.autoLevel(premium ? away.premiumLevel : away.manualLevel), kind: 'manual' });
+    this.system(`${this.nick(userId)} 开启了${premium ? '高级' : ''}托管`);
+    this.botTurn();
+    return undefined;
   }
 
   private removeMember(userId: string): void {
@@ -342,6 +429,7 @@ export class Room {
     const moved = row[seat] !== userId;
     this.freeSeatOf(userId);
     row[seat] = userId;
+    if (moved) this.sitAt.set(userId, Date.now());
     this.ready.delete(userId);
     if (moved) this.system(`${this.nick(userId)} 坐到了${TEAM_NAMES[team]} ${seat + 1} 号位`);
     if (moved) this.maybeAutoStart();
@@ -426,12 +514,7 @@ export class Room {
     if (patched.undoLimit > site.options.maxUndo && patched.undoLimit !== this.config.undoLimit) patched.undoLimit = Math.max(site.options.maxUndo, this.config.undoLimit);
     // 房主在房间里改过设置，就按“全员准备后房主开始”
     this.config = { ...patched, autoStart: false };
-    for (const t of [0, 1] as const) {
-      const size = this.config.teamSizes[t];
-      const row = this.seats[t];
-      for (const extra of row.slice(size)) if (extra) this.ready.delete(extra);
-      this.seats[t] = Array.from({ length: size }, (_, i) => row[i] ?? null);
-    }
+    for (const t of [0, 1] as const) this.shrinkSeats(t, this.config.teamSizes[t]);
     this.ready.clear(); // 设置变了，所有人重新确认
     this.persist();
     return undefined;
@@ -524,6 +607,7 @@ export class Room {
     const now = Date.now();
     const firstTeam = picked ? (Math.random() < 0.5 ? 0 : 1) : this.config.firstTeam;
     const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}) };
+    this.auto.clear();
     this.game = createGame(config, roster, now);
     if (picked) {
       try {
@@ -711,21 +795,31 @@ export class Room {
   // ---------- 对局中 ----------
 
   /** 开局阶段的操作。和落子一样：请求等待回应期间不能操作。 */
-  openingAction(userId: string, action: OpeningAction): Result {
+  openingAction(userId: string, action: OpeningAction, auto = false): Result {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
     if (!this.game) return 'game-over';
     if (this.request && this.request.kind !== 'resign') return 'request-pending';
-    return this.act({ type: 'opening', by: userId, action: sanitizeOpeningAction(action), at: Date.now() });
+    if (!auto) this.backFromAuto(userId);
+    return this.act({ type: 'opening', by: userId, action: sanitizeOpeningAction(action), at: Date.now(), ...(auto ? { auto: true as const } : {}) });
   }
 
-  move(userId: string, x: number, y: number): Result {
+  move(userId: string, x: number, y: number, auto = false): Result {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
     if (!this.game) return 'game-over';
     // 悔棋、和棋等待回应期间谁都不能落子（时间照走）
     if (this.request && this.request.kind !== 'resign') return 'request-pending';
-    return this.act({ type: 'move', by: userId, x, y, at: Date.now() });
+    if (!auto) this.backFromAuto(userId);
+    return this.act({ type: 'move', by: userId, x, y, at: Date.now(), ...(auto ? { auto: true as const } : {}) });
+  }
+
+  /** 托管中的人自己下了一手：算他回来了，取消托管 */
+  private backFromAuto(userId: string): void {
+    const g = this.game;
+    if (!g || !this.auto.has(userId) || currentTurn(g)?.userId !== userId) return;
+    this.auto.delete(userId);
+    this.system(`${this.nick(userId)} 取消了托管，自己接着下`);
   }
 
   /** 认输：单人队立即生效；多人队需要同队在线队员都同意。 */
@@ -788,7 +882,7 @@ export class Room {
   /** 定时检查：超时判负、请求过期。返回是否有变化。 */
   tick(now: number): boolean {
     if (!this.game) return false;
-    let changed = false;
+    let changed = this.checkAway(now);
     const deadline = clockDeadline(this.game);
     if (deadline && now >= deadline.at) {
       this.request = null;
@@ -870,11 +964,13 @@ export class Room {
     const g = this.game;
     if (!g || g.result || !this.meta) return;
     const turn = currentTurn(g);
-    const level = botLevelOf(turn?.userId);
+    const level = botLevelOf(turn?.userId) ?? (turn ? this.auto.get(turn.userId)?.level : undefined) ?? null;
     if (!turn || level === null) return;
+    const auto = !isBotId(turn.userId);
     // 悔棋、和棋等待回应时不能落子；没人在线时不浪费服务器算力
     if (this.request && this.request.kind !== 'resign') return;
-    if (this.onlineCount === 0) return;
+    // 全员掉线、还有人在托管（多人局）就让机器人下完
+    if (this.onlineCount === 0 && this.auto.size === 0) return;
     const key = `${this.meta.id}#${g.actions.length}`;
     if (this.botThinking === key) return;
     this.botThinking = key;
@@ -896,7 +992,8 @@ export class Room {
         this.botThinking = null;
         const cur = this.game;
         if (!cur || !this.meta || `${this.meta.id}#${cur.actions.length}` !== key) return this.botTurn();
-        const err = 'opening' in res ? this.openingAction(turn.userId, res.opening) : this.move(turn.userId, res.move.x, res.move.y);
+        if (auto && !this.auto.has(turn.userId)) return; // 想的时候他取消了托管
+        const err = 'opening' in res ? this.openingAction(turn.userId, res.opening, auto) : this.move(turn.userId, res.move.x, res.move.y, auto);
         if (err && err !== 'request-pending') console.warn(`房间 ${this.id} 机器人落子失败：${err}`);
         this.broadcast();
       })
@@ -938,7 +1035,8 @@ export class Room {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (!this.game) return;
-    const times = [clockDeadline(this.game)?.at, this.request?.expiresAt].filter((t): t is number => t !== undefined);
+    const away = [...this.game.roster[0], ...this.game.roster[1]].map((id) => this.awayDueAt(id) ?? undefined);
+    const times = [clockDeadline(this.game)?.at, this.request?.expiresAt, ...away].filter((t): t is number => t !== undefined);
     if (times.length === 0) return;
     const delay = Math.max(0, Math.min(...times) - Date.now()) + 5;
     this.timer = setTimeout(() => {
@@ -966,6 +1064,7 @@ export class Room {
   }
 
   private endGame(): void {
+    this.auto.clear();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.request = null;
@@ -1028,13 +1127,14 @@ export class Room {
     if (team === null) return 'not-in-game';
     if (isBotId(target)) return 'bad-request';
     const m = this.members.get(target);
-    if (m?.conn || (m && Date.now() - (m.offlineSince ?? 0) < OFFLINE_GRACE_MS)) return 'not-offline';
+    if (m?.conn || (m && Date.now() - (m.offlineSince ?? 0) < currentSite().away.autoSeconds * 1000)) return 'not-offline';
     const sub = this.members.get(by);
     if (!sub?.conn || teamOfUser(this.game, by) !== null) return 'bad-request';
     const seat = this.game.roster[team].indexOf(target);
     const err = this.act({ type: 'substitute', team, seat, from: target, to: by, at: Date.now() });
     if (err) return err;
     this.seats[team][seat] = by;
+    this.auto.delete(target);
     this.meta!.nicknames[by] = sub.nickname;
     if (this.request && (this.request.by === target || this.request.answerers.includes(target))) {
       // 接替者继承回应资格
@@ -1164,6 +1264,7 @@ export class Room {
         online: !!m?.conn,
         offlineSince: m ? m.offlineSince : null,
         ready: this.ready.has(id),
+        ...(this.auto.has(id) ? { auto: this.auto.get(id)!.kind } : {}),
       };
     };
     const seatedIds = new Set([...this.seats[0], ...this.seats[1]].filter(Boolean));
@@ -1246,6 +1347,29 @@ export class Room {
       if (i >= 0) return { team: t, seat: i };
     }
     return null;
+  }
+
+  /**
+   * 改人数：先去掉空座位；还坐不下，先移除机器人，再请最后坐下的人回观战席。
+   * 留下的人按原来的先后顺序往前挪。
+   */
+  private shrinkSeats(t: TeamId, size: number): void {
+    let row: (string | null)[] = this.seats[t];
+    if (row.slice(size).some(Boolean)) {
+      const people = row.filter((id): id is string => !!id);
+      while (people.length > size) {
+        let idx = people.map((id) => isBotId(id)).lastIndexOf(true);
+        if (idx < 0) idx = people.reduce((best, id, i) => ((this.sitAt.get(id) ?? 0) >= (this.sitAt.get(people[best]!) ?? 0) ? i : best), 0);
+        const [gone] = people.splice(idx, 1);
+        if (isBotId(gone)) this.system(`人数减少，移除了${TEAM_NAMES[t]}的${this.nick(gone!)}`);
+        else {
+          this.system(`人数减少，${this.nick(gone!)} 回到了观战席`);
+          this.members.get(gone!)?.conn?.send({ t: 'notice', text: '房主减少了人数，你回到了观战席' });
+        }
+      }
+      row = people;
+    }
+    this.seats[t] = Array.from({ length: size }, (_, i) => row[i] ?? null);
   }
 
   private freeSeatOf(userId: string): void {

@@ -92,7 +92,13 @@ a { color: inherit; text-decoration: none; }
 .seat-c-btn { width: 58px; border: none; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .seat-c-circle { position: relative; width: 44px; height: 44px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; }
 .seat-c-circle.empty { border: 2px dashed #bdb5a4; color: #8a8478; font-size: 22px; font-weight: 400; background: transparent; }
-.seat-c-circle.offline { opacity: 0.45; }
+.seat-c-circle.offline::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.55); }
+/* 掉线：头像上一层“掉线”字样，外圈是倒计时 */
+.seat-c-away { position: absolute; inset: -4px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.seat-c-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.seat-c-ring circle { fill: none; stroke: #d4570f; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 1s linear; }
+.seat-c-away-tag { position: relative; padding: 1px 5px; border-radius: 8px; background: #d4570f; color: #fff; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.auto-bar { padding: 8px 8px 8px 14px; background: #fff4e6; border: 1px solid #f3c48f; }
 .seat-c-badge { position: absolute; border: 2px solid var(--card); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: #fff; }
 .seat-c-badge.host { left: -5px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; background: #c08a1e; }
 .seat-c-badge.ai { right: -7px; top: -4px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); }
@@ -232,3 +238,6 @@ a { color: inherit; text-decoration: none; }
 .study-var { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: 12px; background: #fff1e4; border: 1px solid #f0b98a; color: #7a3a07; font-size: 13px; }
 .study-overlay { position: fixed; inset: 0; z-index: 150; overflow-y: auto; background: var(--paper); }
 .study-overlay > * { max-width: 480px; margin-left: auto; margin-right: auto; }
+
+/* 棋谱里机器人托管下的那一手 */
+.auto-tag { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: #fff4e6; color: #d4570f; border: 1px solid #f3c48f; font-size: 11px; font-weight: 700; }

@@ -107,6 +107,25 @@ export interface SiteConfig {
   minigame: MinigameConfig;
   /** 网页版功能开关 */
   web: { features: Record<WebFeature, boolean> };
+  /** 掉线与托管 */
+  away: AwayConfig;
+}
+
+export interface AwayConfig {
+  /** 不在对局中：座位上的人掉线多少秒后回到观战席 */
+  seatSeconds: number;
+  /** 掉线多少秒后移出房间（从掉线时算起；对局中的棋手不移出） */
+  leaveSeconds: number;
+  /** 对局中掉线多少秒后机器人托管（只在本队不止一人时）；轮到他走而步时更短时，快超时就提前托管 */
+  autoSeconds: number;
+  /** 掉线托管的机器人难度 */
+  autoLevel: BotLevel;
+  /** 允许对局中自己点“托管” */
+  manual: boolean;
+  manualLevel: BotLevel;
+  /** 高级托管（更强的机器人）：暂不对外，开了才显示 */
+  premium: boolean;
+  premiumLevel: BotLevel;
 }
 
 /** 网页版的功能开关（后台“功能开关”里配置；关掉的入口不显示） */
@@ -177,6 +196,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { study: true, studyCode: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -219,6 +239,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
+    away: { ...d.away, ...r.away },
   };
 }
 

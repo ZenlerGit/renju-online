@@ -18,11 +18,12 @@ import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAct
 export type Roster = [string[], string[]];
 
 export type GameAction =
-  | { type: 'move'; by: string; x: number; y: number; at: number }
+  /** auto：机器人托管时替这个人下的 */
+  | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
   | { type: 'balancedSeed'; stones: Point[]; at: number }
   /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
-  | { type: 'opening'; by: string; action: OpeningAction; at: number }
+  | { type: 'opening'; by: string; action: OpeningAction; at: number; auto?: true }
   /** 认输（多人时已获队友同意） */
   | { type: 'resign'; by: string; team: TeamId; at: number }
   /** 悔棋请求的结论。无论是否同意都消耗一次。同意则撤回对方最近一手和本方最近一手。 */
@@ -40,6 +41,8 @@ export interface PlacedMove extends Point {
   stone: Stone;
   team: TeamId;
   by: string;
+  /** 机器人托管时下的 */
+  auto?: true;
 }
 
 export type GameResult =
@@ -269,7 +272,7 @@ function applyOpeningAction(state: GameState, action: Extract<GameAction, { type
   for (const p of opening.moves.slice(state.moves.length)) {
     const stone: Stone = moves.length % 2 === 0 ? 'black' : 'white';
     board.place(p.x, p.y, stone);
-    moves.push({ x: p.x, y: p.y, stone, team: turn.team, by: action.by });
+    moves.push({ x: p.x, y: p.y, stone, team: turn.team, by: action.by, ...(action.auto ? { auto: true as const } : {}) });
   }
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   pointers[turn.team] += 1;
@@ -302,7 +305,7 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   const board = state.board.clone();
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   pointers[turn.team] += 1;
-  const move: PlacedMove = { x, y, stone: turn.stone, team: turn.team, by: action.by };
+  const move: PlacedMove = { x, y, stone: turn.stone, team: turn.team, by: action.by, ...(action.auto ? { auto: true as const } : {}) };
   const actions = [...state.actions, action];
   const remaining = spend(state, turn.team, action.at);
   remaining[turn.team] += state.config.clock.incrementSeconds * 1000;

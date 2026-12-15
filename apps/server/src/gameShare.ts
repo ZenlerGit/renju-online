@@ -28,7 +28,7 @@ export function toSharedGame(g: GameRecord, roomOpen: boolean): SharedGame | nul
     balancedOpening: g.config.balancedOpening,
     openingName: g.config.balancedOpening?.name ?? matchOpeningLabel(state.moves, currentSite().openingLabels)?.name,
     teams: [team(0), team(1)],
-    moves: state.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })),
+    moves: state.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone, ...(m.auto ? { auto: true as const } : {}) })),
     result: g.result ?? state.result,
     startedAt: g.startedAt,
     endedAt: g.endedAt,

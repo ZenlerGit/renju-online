@@ -39,6 +39,8 @@ interface Props {
   roomId?: string | null;
   /** 标题栏右边的额外按钮（如“换一局”） */
   extra?: ComponentChildren;
+  /** 实战里哪几手是机器人托管下的（下标从 0 起） */
+  autoAt?: readonly boolean[];
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
@@ -48,7 +50,7 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 独立复盘（自己看，不影响别人）：前进后退、摆变化、回到实战、AI 分析、复制局面代码。
  * 房间历史对局（浮层）、棋谱分享页“推演”、首页“复盘推演”共用这一个组件。
  */
-export function StudyBoard({ initial, rule, hasGame, roomId, extra }: Props) {
+export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -155,6 +157,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra }: Props) {
         <button class="btn btn-sm" disabled={depth === 0} aria-label="后退" onClick={() => setTree(reviewBack(tree))}>◀</button>
         <span class="small num grow" style={{ textAlign: 'center' }}>
           第 {depth} 手{onMain ? '' : '（变化）'}
+          {onMain && autoAt?.[depth - 1] ? <span class="auto-tag">托管</span> : null}
         </span>
         <button class="btn btn-sm" aria-label="前进" onClick={() => setTree(reviewForward(tree))}>▶</button>
         <button class="btn btn-sm" aria-label="跳到结尾" onClick={() => setTree(reviewEnd(tree))}>⏭</button>

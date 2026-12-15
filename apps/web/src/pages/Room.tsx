@@ -110,7 +110,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   const [showNumbers, setShowNumbers] = useState(false);
-  const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot'>('none');
+  const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
@@ -319,11 +319,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const since = room.seats[t][i]?.offlineSince;
     return since ? Math.floor((serverNow - since) / 1000) : 0;
   };
+  const away = site.away;
+  /** 秒数说法：60 → 1 分钟 */
+  const secText = (s: number) => (s % 60 === 0 ? `${s / 60} 分钟` : `${s} 秒`);
+  /** 掉线倒计时：准备阶段到点回观战席，对局中（有队友）到点托管；不用倒计时为 null */
+  const awayLeft = (st: SeatView | null | undefined, t: TeamId) => {
+    if (!st || st.bot || st.online || !st.offlineSince || st.auto) return null;
+    const inGame = playing && !!game;
+    if (inGame && game!.roster[t].length < 2) return null;
+    const total = inGame ? away.autoSeconds : away.seatSeconds;
+    const left = Math.max(0, Math.ceil(total - (serverNow - st.offlineSince) / 1000));
+    return { left, frac: left / total };
+  };
+  const myAuto = playing && mySeat ? room.seats[mySeat.team][mySeat.seat]?.auto : undefined;
+  const canAuto = playing && !!game && !!mySeat && game.roster[mySeat.team].length > 1;
   const chatMode = room.config.chatMode;
   const chatRole = playing && game ? (game.roster[0].includes(me) ? 0 : game.roster[1].includes(me) ? 1 : 'spectator') : 'spectator';
   const targetInGame = !!(playing && game && memberTarget && (game.roster[0].includes(memberTarget.userId) || game.roster[1].includes(memberTarget.userId)));
   const targetSeat = memberTarget ? room.seats.flat().find((s) => s?.userId === memberTarget.userId) : undefined;
-  const targetReplaceable = targetInGame && !!targetSeat && !targetSeat.online && !!targetSeat.offlineSince && serverNow - targetSeat.offlineSince >= 60_000;
+  const targetReplaceable = targetInGame && !!targetSeat && !targetSeat.online && !!targetSeat.offlineSince && serverNow - targetSeat.offlineSince >= away.autoSeconds * 1000;
   const onlineSpectators = room.spectators.filter((s) => s.online);
   const myTeamTurn = !!turn && !!mySeat && turn.team === mySeat.team;
   const undoLeftMine = game && mySeat ? Math.max(0, game.config.undoLimit - game.undoUsed[mySeat.team]) : 0;
@@ -500,6 +514,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                         team={t}
                         index={i}
                         say={st ? sayOf(st.userId) : undefined}
+                        away={awayLeft(st, t)}
                         canRemove={isHost && !!st?.bot}
                         onRemove={() => send({ t: 'removeBot', team: t, seat: i })}
                         onTap={() => {
@@ -583,6 +598,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     {game!.roster[t].map((id, i) => {
                       const on = active && turn?.seat === i;
                       const online = room.seats[t][i]?.online;
+                      const st = room.seats[t][i];
+                      const left = awayLeft(st, t);
                       const say = sayOf(id);
                       return (
                         <span key={id} style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%' }}>
@@ -594,7 +611,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                             style={{ border: 'none', padding: '1px 8px', borderRadius: '999px', maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', background: on ? TEAM_COLOR[t] : 'var(--chip)', color: on ? '#fff' : online === false ? 'var(--faint)' : 'var(--ink)' }}
                           >
                             {id === me ? '我' : nameOf(id)}
-                            {online === false ? `（掉线${offlineSecs(t, i) >= 60 ? ' 超过 1 分钟' : ''}）` : ''}
+                            {st?.auto ? '（托管）' : online === false ? (left ? `（掉线 ${left.left}秒）` : '（掉线）') : ''}
                           </button>
                         </span>
                       );
@@ -690,8 +707,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </button>
               </div>
             ) : (
+              <div class="stack" style={{ gap: '8px' }}>
+              {myAuto ? (
+                <div class="card row auto-bar" role="status">
+                  <span class="grow">
+                    <b>托管中</b> · 机器人正在替你下棋
+                    <span class="small muted" style={{ display: 'block' }}>悔棋、和棋还是由你和队友决定</span>
+                  </span>
+                  <button class="btn btn-primary btn-sm" style={{ minHeight: '40px' }} onClick={() => send({ t: 'auto', on: false })}>
+                    取消托管
+                  </button>
+                </div>
+              ) : null}
               <div class="row">
-                <span class="small muted grow">{myTurn ? '点两下落子' : mySeat ? '等对方下' : '观战中'}</span>
+                {/* 多了“托管”按钮时一行放不下，提示字省掉（上面的横条已经写了轮到谁） */}
+                <span class="small muted grow">{myAuto || (canAuto && (away.manual || away.premium)) ? '' : myTurn ? '点两下落子' : mySeat ? '等对方下' : '观战中'}</span>
                 <button class={`btn btn-sm${showNumbers ? ' btn-primary' : ''}`} style={{ minHeight: '40px', padding: '0 10px' }} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
                   手数
                 </button>
@@ -706,8 +736,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!!request} onClick={() => setSheet('resign')}>
                       认输
                     </button>
+                    {canAuto && !myAuto && (away.manual || away.premium) ? (
+                      <button class="btn btn-sm" style={{ minHeight: '40px' }} onClick={() => (away.premium ? setSheet('auto') : send({ t: 'auto', on: true }))}>
+                        托管
+                      </button>
+                    ) : null}
                   </>
                 ) : null}
+              </div>
               </div>
             )}
             {myTurn && tapTip && !opening ? (
@@ -875,7 +911,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {targetInGame ? (
               targetReplaceable ? (
                 <div class="stack" style={{ gap: '8px' }}>
-                  <span class="small muted">已掉线超过 1 分钟，选一位在线观众接替他的座位：</span>
+                  <span class="small muted">已掉线超过 {secText(away.autoSeconds)}，选一位在线观众接替他的座位：</span>
                   {onlineSpectators.length === 0 ? <span class="small muted">现在没有在线的观众</span> : null}
                   {onlineSpectators.map((sp) => (
                     <button
@@ -891,7 +927,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   ))}
                 </div>
               ) : (
-                <span class="small muted">对局中的队员不能请出。掉线超过 1 分钟后，可以由观众接替。</span>
+                <span class="small muted">对局中的队员不能请出。掉线超过 {secText(away.autoSeconds)} 后，可以由观众接替。</span>
               )
             ) : (
               <>
@@ -925,6 +961,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
+      {sheet === 'auto' ? (
+        <div class="overlay" onClick={() => setSheet('none')}>
+          <div class="dialog" onClick={(e) => e.stopPropagation()}>
+            <span class="bold" style={{ fontSize: '18px' }}>让机器人替你下</span>
+            <span class="small muted">托管期间你随时可以取消，自己接着下。</span>
+            {away.manual ? (
+              <button class="btn" onClick={() => { send({ t: 'auto', on: true }); setSheet('none'); }}>
+                托管（{BOT_LEVEL_NAMES[away.manualLevel]}）
+              </button>
+            ) : null}
+            <button class="btn btn-primary" onClick={() => { send({ t: 'auto', on: true, premium: true }); setSheet('none'); }}>
+              高级托管（{BOT_LEVEL_NAMES[away.premiumLevel]}）
+            </button>
+          </div>
+        </div>
+      ) : null}
       {sheet === 'resign' ? (
         <div class="overlay" onClick={() => setSheet('none')}>
           <div class="dialog" onClick={(e) => e.stopPropagation()}>
@@ -1017,11 +1069,14 @@ function SeatCircle({
   team,
   index,
   say,
+  away,
   canRemove,
   onRemove,
   onTap,
 }: {
   seat: SeatView | null;
+  /** 掉线倒计时（秒、剩余比例） */
+  away?: { left: number; frac: number } | null;
   mine: boolean;
   host: boolean;
   team: TeamId;
@@ -1046,6 +1101,16 @@ function SeatCircle({
           {!seat ? '+' : seat.bot ? '机' : Array.from(seat.nickname)[0]}
           {host ? <span class="seat-c-badge host">主</span> : null}
           {seat?.bot ? <span class="seat-c-badge ai">AI</span> : null}
+          {seat && !seat.bot && !seat.online ? (
+            <span class="seat-c-away" aria-hidden="true">
+              {away ? (
+                <svg class="seat-c-ring" viewBox="0 0 52 52">
+                  <circle cx="26" cy="26" r="24" pathLength="100" stroke-dasharray={`${away.frac * 100} 100`} />
+                </svg>
+              ) : null}
+              <span class="seat-c-away-tag">掉线{away ? ` ${away.left}` : ''}</span>
+            </span>
+          ) : null}
           {seat && (seat.ready || seat.bot) ? (
             <span class="seat-c-badge ready" aria-hidden="true">
               <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">

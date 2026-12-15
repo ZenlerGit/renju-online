@@ -26,6 +26,8 @@ export type ClientMessage =
   | { t: 'move'; x: number; y: number }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
+  /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
+  | { t: 'auto'; on: boolean; premium?: boolean }
   /** 请求悔棋 / 提和：只能在本队回合，对方任意一人同意即可 */
   | { t: 'undo' }
   | { t: 'draw' }
@@ -94,6 +96,8 @@ export type ErrorCode =
   | 'analysis-off'
   /** 管理后台没有开放这个难度的机器人 */
   | 'bot-level-off'
+  /** 托管不可用（本队只有一人，或后台没开） */
+  | 'auto-off'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -123,6 +127,8 @@ export interface SeatView extends MemberView {
   ready: boolean;
   /** 机器人的难度；真人为 undefined */
   bot?: BotLevel;
+  /** 对局中机器人托管：passive 掉线后自动托管，manual 自己点的 */
+  auto?: 'passive' | 'manual';
 }
 
 export interface GameView {
