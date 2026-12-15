@@ -485,3 +485,14 @@ html, body { overflow-x: clip; }
 .spec-tag { position: absolute; right: -4px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; background: #e0a100; color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff; }
 .spec-name { max-width: 100%; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spec-state { font-size: 10px; color: #b42318; line-height: 1; }
+
+/* 设置弹框：勾选框 / 喇叭 + 文字 */
+.pop .pop-item.pref-item { display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 10px; }
+.pref-check { flex: none; width: 18px; height: 18px; border-radius: 5px; border: 2px solid #b9ad97; display: flex; align-items: center; justify-content: center; color: #fff; transition: background 0.15s, border-color 0.15s; }
+.pref-check svg { opacity: 0; transform: scale(0.4); transition: opacity 0.15s, transform 0.3s var(--spring); }
+.pref-check.on { background: #1f5f3f; border-color: #1f5f3f; }
+.pref-check.on svg { opacity: 1; transform: none; }
+.pref-icon { flex: none; width: 18px; display: flex; justify-content: center; }
+/* 设置弹框按最长那行定宽，右边贴着齿轮 */
+.pop.pref-pop { width: max-content; }
+.pref-pop .pop-item { padding-right: 14px; }

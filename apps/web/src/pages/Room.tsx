@@ -576,24 +576,37 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
         <Presence show={!!prefsAnchor}>{() => (
           <div class="overlay pop-catch" onClick={() => setPrefsAnchor(null)}>
-            <div class="pop" style={popStyle(prefsAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
+            <div class="pop pref-pop" style={prefsAnchor ? { right: `${Math.max(8, window.innerWidth - prefsAnchor.right - 4)}px`, top: `${prefsAnchor.bottom + 6}px` } : undefined} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
               <span class="pop-title">设置</span>
-              <button class="pop-item" role="menuitem" onClick={() => setShowNumbers(!showNumbers)}>
-                {showNumbers ? '隐藏手数' : '显示手数'}
+              <button class="pop-item pref-item" role="menuitemcheckbox" aria-checked={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
+                <span class={`pref-check${showNumbers ? ' on' : ''}`} aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                </span>
+                显示手数
               </button>
-              <button class="pop-item" role="menuitem" onClick={() => setShowCoords(!showCoords)}>
-                {showCoords ? '隐藏棋盘坐标' : '显示棋盘坐标'}
+              <button class="pop-item pref-item" role="menuitemcheckbox" aria-checked={showCoords} onClick={() => setShowCoords(!showCoords)}>
+                <span class={`pref-check${showCoords ? ' on' : ''}`} aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                </span>
+                显示棋盘坐标
               </button>
               <button
-                class="pop-item"
-                role="menuitem"
+                class="pop-item pref-item"
+                role="menuitemcheckbox"
+                aria-checked={!muted}
                 onClick={() => {
                   setMuted(!muted);
                   setMutedState(!muted);
                   if (muted) unlockAudio();
                 }}
               >
-                {muted ? '打开声音' : '关闭声音'}
+                <span class="pref-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 9v6h4l5 4V5L8 9H4z" />
+                    {muted ? <path d="M3 3l18 18" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+                  </svg>
+                </span>
+                声音
               </button>
             </div>
           </div>

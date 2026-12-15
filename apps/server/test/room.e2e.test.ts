@@ -355,9 +355,8 @@ describe('房主、座位与连接', () => {
     await a.untilChat((m) => m.text.includes('路人乙 坐到了乙队 1 号位'), '入座消息');
     await a.untilChat((m) => m.text.includes('路人乙 进入了房间'), '进入消息');
 
-    // 房主在观战席、有人坐下：房主交给座位上的人
-    await b.until((r) => r.hostId === uid('o2'), '房主跟座位走');
-    await a.untilChat((m) => m.text.includes('房主交给了 路人乙'), '转交消息');
+    // 房主和座位无关：别人坐下，房主还是原来的人（1 号位只是队长）
+    expect((await a.until((r) => r.seats[1][0]?.userId === uid('o2'), '入座')).hostId).toBe(uid('o1'));
 
     a.send({ t: 'leave' });
     const r = await b.until((r) => !r.spectators.some((s) => s.userId === uid('o1')), '离开');

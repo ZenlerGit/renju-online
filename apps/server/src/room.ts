@@ -563,27 +563,6 @@ export class Room {
     }, ms);
   }
 
-  /**
-   * 房主跟着座位走：准备阶段房主不在下棋的座位上、而座位上有在线的真人，就把房主交给座位上的人
-   * （甲1、乙1、甲2…），这样加 AI、改设置总在正在下的人手里。座位上没人时房主留在原处。
-   */
-  private hostFollowSeats(): void {
-    if (this.game || this.seatOf(this.hostId)) return;
-    const max = Math.max(this.seats[0].length, this.seats[1].length);
-    for (let i = 0; i < max; i++) {
-      for (const t of [0, 1] as const) {
-        const id = this.seats[t][i];
-        if (!id || isBotId(id) || !this.members.get(id)?.conn) continue;
-        const old = this.hostId;
-        this.hostId = id;
-        this.persist();
-        this.system(`房主交给了 ${this.nick(id)}（${this.nick(old)} 不在座位上）`);
-        this.members.get(old)?.conn?.send({ t: "notice", text: `你不在座位上，房主交给了 ${this.nick(id)}，由他加 AI、改设置` });
-        return;
-      }
-    }
-  }
-
   private begin(): Result {
     const pool = this.isBalancedConfig() ? this.readBalancedPool() : [];
     if (this.isBalancedConfig() && pool.length === 0) {
@@ -1165,7 +1144,6 @@ export class Room {
   // ---------- 快照 ----------
 
   broadcast(): void {
-    this.hostFollowSeats();
     this.updateCountdown();
     const room = this.view();
     // 认输请求只给本队看：对方和观众收到的快照里没有它
