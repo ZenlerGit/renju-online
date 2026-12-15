@@ -6,13 +6,12 @@ import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
 import type { OpeningAction, OpeningErrorCode } from './opening.ts';
-import type { ReviewState } from './review.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -35,8 +34,11 @@ export type ClientMessage =
   | { t: 'answer'; accept: boolean }
   /** 开局阶段的操作（摆子、选颜色、Swap2 选择、打点、选点），由轮到的队员发出 */
   | { t: 'opening'; action: OpeningAction }
-  /** 复盘（只在没有对局时）：见 ReviewOp */
-  | { t: 'review'; op: ReviewOp }
+  /**
+   * 局后摆棋（只在没有对局时，只有座位上的人）：见 FreeOp。
+   * rev 是自己看到的自由棋盘版本号；和服务器当前版本不一样说明别人先动了，这次操作丢掉（错误码 stale）。
+   */
+  | { t: 'free'; op: FreeOp; rev: number }
   /** 房主：在空座位上添加机器人（只能在对局开始前） */
   | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
   /** 房主：移除座位上的机器人 */
@@ -85,7 +87,8 @@ export type ErrorCode =
   | 'not-offline'
   | 'bad-channel'
   | 'opening'
-  | 'not-reviewer'
+  /** 局后摆棋：别人先操作了，这次丢掉 */
+  | 'stale'
   | 'no-game'
   /** 局面分析：本房间已有一个在算，或刚算完要等几秒 */
   | 'analysis-busy'
@@ -151,23 +154,8 @@ export interface GameView {
   openingMoves: number;
 }
 
-/**
- * 复盘操作。
- * sit：坐上复盘位（空着时任何人可坐；房主可以直接换成自己）；leave：自己下来；kick：房主让复盘位上的人下来；
- * load：复盘某一局（gameId 为 null 时是空棋盘摆谱）；analyze：让 AI 分析当前局面（约 10 秒）；
- * 其余为复盘位上的人操作棋盘。
- */
-export type ReviewOp =
-  | { op: 'sit' }
-  | { op: 'leave' }
-  | { op: 'kick' }
-  | { op: 'load'; gameId: string | null }
-  | { op: 'play'; x: number; y: number }
-  | { op: 'back' | 'forward' | 'first' | 'last' }
-  | { op: 'jump'; node: number }
-  /** 回到实战（主线） */
-  | { op: 'main' }
-  | { op: 'analyze' };
+/** 局后摆棋：play 落一子（黑白自动交替），back 退一步，reset 回到终局 */
+export type FreeOp = { op: 'play'; x: number; y: number } | { op: 'back' } | { op: 'reset' };
 
 /** 局面分析的一个候选点。winrate 是“轮到走的一方”的胜率（0–1）。 */
 export interface AnalysisPoint {
@@ -180,32 +168,20 @@ export interface AnalysisPoint {
   pv: Point[];
 }
 
-/** 复盘里某个局面的分析 */
-export interface ReviewAnalysis {
-  /** 复盘树上的哪个节点 */
-  node: number;
-  status: 'queued' | 'running' | 'done' | 'failed';
-  /** 排队时前面还有几个 */
-  ahead: number;
-  /** 开始计算的时刻（服务端时间），用来显示倒计时 */
-  startedAt: number | null;
-  /** 预计计算秒数 */
-  seconds: number;
-  /** 按好坏排序，第一个是最佳点 */
-  points: AnalysisPoint[];
-  /** 是否来自强力引擎（false 时是简易 AI，仅供参考） */
-  strong: boolean;
-}
-
-/** 直播中的复盘棋盘 */
-export interface ReviewView {
-  /** 复盘位上的人；空着为 null */
-  by: string | null;
-  /** 复盘的是第几局；空棋盘为 null */
+/** 局后自由棋盘：上一局下完后留在棋盘上，座位上的人可以接着摆、退一步、回到终局 */
+export interface FreeBoardView {
+  /** 摆的是哪一局（房间还没下过棋为 null，空棋盘） */
+  gameId: string | null;
   gameNumber: number | null;
-  tree: ReviewState;
-  /** 这棵树上已经分析过 / 正在分析的局面 */
-  analyses: ReviewAnalysis[];
+  /** 那一局实际下了几手 */
+  gameMoves: number;
+  /** 当前棋盘：前 kept 手和实战一样，后面是摆出来的变化 */
+  moves: { x: number; y: number; stone: Stone }[];
+  kept: number;
+  /** 版本号：每成功操作一次加 1 */
+  rev: number;
+  /** 最近一次是谁动的（还没人动为 null） */
+  by: string | null;
 }
 
 /** 本房间历史对局列表的一项（GET /api/rooms/:id/games） */
@@ -248,8 +224,8 @@ export interface RoomView {
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;
   request: RequestView | null;
-  /** 复盘棋盘（没有对局时才可能有） */
-  review: ReviewView | null;
+  /** 局后自由棋盘（没有对局时才有） */
+  free: FreeBoardView | null;
   /** 被禁言的人 */
   muted: string[];
   gamesPlayed: number;

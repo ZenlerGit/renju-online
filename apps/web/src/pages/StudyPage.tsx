@@ -68,10 +68,23 @@ export function StudyPage() {
     setLoaded({ tree: createReview(null, moves), rule, hasGame: false, roomId: null, title: `${moves.length} 手` });
   };
 
+  // 从房间“历史对局”点“去复盘”进来：/study?game=对局id&room=房间号，直接载入那一局，左上角回房间
+  const [fromRoom] = useState(() => {
+    const q = new URLSearchParams(location.search);
+    const room = q.get('room');
+    return room && /^\d{6}$/.test(room) ? room : null;
+  });
+  const [loadErr, setLoadErr] = useState('');
+  useEffect(() => {
+    const game = new URLSearchParams(location.search).get('game');
+    if (!game || !/^[\w-]{8,64}$/.test(game)) return;
+    void applyCode(`/g/${game}`).then((err) => setLoadErr(err ? '这局棋打不开，可以回房间再试一次' : ''));
+  }, []);
+
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <a class="gp-brand bold" href="/">‹ 首页</a>
+        <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
         <span class="grow bold gp-topbar-title">复盘推演{loaded.title ? ` · ${loaded.title}` : ''}</span>
       </div>
 
@@ -82,6 +95,7 @@ export function StudyPage() {
         </div>
       ) : (
         <div class="gp-controls">
+          {loadErr ? <div class="small" style={{ color: '#b42318', marginBottom: '8px' }}>{loadErr}</div> : null}
           <div class="row" style={{ gap: '8px', marginBottom: '8px' }}>
             <span class="small bold">规则</span>
             {(['renju', 'freestyle'] as const).map((r) => (
