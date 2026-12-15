@@ -16,58 +16,59 @@ function treeFromMoves(gameId: string | null, moves: Point[]): ReviewState | nul
   return gameId ? createReview(gameId, moves) : t;
 }
 
+const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, hasGame: false, roomId: null, title: '' });
+
 /**
- * 复盘推演（首页入口）：导入一盘棋或一个局面，自己摆变化、让 AI 分析。
- * 导入方式：空棋盘摆谱、粘贴局面代码（或棋谱分享链接）；图片识谱是下一期。
+ * 复盘推演（首页入口）：进来就是空棋盘，自己摆变化、让 AI 分析。
+ * 棋盘下面“局面代码”弹窗：看 / 改当前局面的代码（也能粘贴棋谱分享链接），确定后按代码重新摆。
+ * 图片识谱是下一期，先放一个灰掉的入口。
  */
 export function StudyPage() {
   const site = useSite();
   const f = site.web.features;
-  const [rule, setRule] = useState<RuleId>('renju');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState<Loaded>(() => EMPTY('renju'));
+  const rule = loaded.rule;
 
-  const importCode = async () => {
-    setError('');
-    const text = code.trim();
-    if (!text) return setError('先粘贴局面代码，比如 h8i9j10');
+  /** 局面代码弹窗点确定：成功返回空，失败返回提示 */
+  const applyCode = async (text: string): Promise<string | void> => {
+    if (!text) {
+      setLoaded(EMPTY(rule));
+      return;
+    }
     // 棋谱分享链接：直接载入那一局（实战 + 原规则）
     const link = /\/g\/([\w-]{8,64})/.exec(text);
     if (link) {
-      setBusy(true);
       try {
         const r = await fetch(`/api/games/${encodeURIComponent(link[1]!)}`);
         const data = (await r.json()) as { game?: { id: string; moves: Point[]; rule: RuleId; roomId: string; number: number } };
         if (!r.ok || !data.game) throw new Error();
         const g = data.game;
         setLoaded({ tree: createReview(g.id, g.moves), rule: g.rule, hasGame: true, roomId: g.roomId, title: `房间 ${g.roomId} 第 ${g.number} 局` });
+        return;
       } catch {
-        setError('这个棋谱链接打不开，检查一下是否完整');
-      } finally {
-        setBusy(false);
+        return '这个棋谱链接打不开，检查一下是否完整';
       }
-      return;
     }
+    // 坐标之间可以有空格、逗号等分隔；除此之外还剩字就是写错了
+    const rest = text.replace(/[a-o]\d{1,2}/gi, '').replace(/[\s,，;；、.。\-—>→]+/g, '');
+    if (rest) return `有看不懂的内容：${rest.slice(0, 12)}。列是 a–o，行是 1–15`;
     let moves: Point[];
     try {
       moves = movesFromString(text);
     } catch {
-      return setError('局面代码里有不认识的坐标，列是 a–o，行是 1–15');
+      return '局面代码里有不认识的坐标，列是 a–o，行是 1–15';
     }
-    if (!moves.length) return setError('没读到坐标，局面代码长这样：h8i9j10');
-    const tree = treeFromMoves(null, moves);
-    if (!tree) return setError('局面代码里有重复的落点，检查一下');
-    // 导入的着法当作“实战”，从最后一手开始看
-    setLoaded({ tree: createReview(null, moves), rule, hasGame: true, roomId: null, title: `导入的棋局 · ${moves.length} 手` });
+    if (!moves.length) return '没读到坐标，局面代码长这样：h8i9j10';
+    if (!treeFromMoves(null, moves)) return '局面代码里有重复的落点，检查一下';
+    // 按代码摆好，停在最后一手；代码这一串当作主线
+    setLoaded({ tree: createReview(null, moves), rule, hasGame: false, roomId: null, title: `${moves.length} 手` });
   };
 
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
         <a class="gp-brand bold" href="/">‹ 首页</a>
-        <span class="grow bold gp-topbar-title">复盘推演{loaded ? ` · ${loaded.title}` : ''}</span>
+        <span class="grow bold gp-topbar-title">复盘推演{loaded.title ? ` · ${loaded.title}` : ''}</span>
       </div>
 
       {!f.study ? (
@@ -75,39 +76,29 @@ export function StudyPage() {
           <span class="bold">复盘推演暂未开放</span>
           <a class="btn btn-primary" href="/">回到首页</a>
         </div>
-      ) : loaded ? (
-        <div class="gp-controls">
-          <StudyBoard
-            initial={loaded.tree}
-            rule={loaded.rule}
-            hasGame={loaded.hasGame}
-            roomId={loaded.roomId}
-            extra={<button class="btn btn-sm" onClick={() => setLoaded(null)}>换一局</button>}
-          />
-        </div>
       ) : (
-        <div class="stack" style={{ gap: '14px', padding: '8px 16px 24px' }}>
-          <span class="small muted">导入一盘棋，自己摆变化，让 AI 帮你分析。只在你自己这里，不影响别人。</span>
-          <div class="row" style={{ gap: '8px' }}>
+        <div class="gp-controls">
+          <div class="row" style={{ gap: '8px', marginBottom: '8px' }}>
             <span class="small bold">规则</span>
             {(['renju', 'freestyle'] as const).map((r) => (
-              <button key={r} class={`chip${rule === r ? ' on' : ''}`} aria-pressed={rule === r} onClick={() => setRule(r)}>
+              <button key={r} class={`chip${rule === r ? ' on' : ''}`} aria-pressed={rule === r} disabled={loaded.hasGame} onClick={() => setLoaded((l) => ({ ...l, rule: r }))}>
                 {r === 'renju' ? '有禁手' : '无禁手'}
               </button>
             ))}
+            {loaded.hasGame ? <span class="tiny muted">按原局规则</span> : null}
           </div>
-          <button class="btn btn-primary" style={{ minHeight: '56px' }} onClick={() => setLoaded({ tree: createReview(null, []), rule, hasGame: false, roomId: null, title: '空棋盘' })}>
-            空棋盘摆谱
-          </button>
-          {f.studyCode ? (
-            <div class="card stack" style={{ gap: '8px', padding: '12px 14px' }}>
-              <span class="bold">粘贴局面代码</span>
-              <span class="tiny muted">像 h8i9j10 这样按顺序写的坐标；也可以粘贴棋谱分享链接</span>
-              <textarea class="input" rows={3} value={code} placeholder="h8i9j10…" onInput={(e) => setCode((e.target as HTMLTextAreaElement).value)} />
-              {error ? <span class="small" style={{ color: '#b42318' }}>{error}</span> : null}
-              <button class="btn" disabled={busy} onClick={importCode}>{busy ? '正在载入…' : '导入'}</button>
-            </div>
-          ) : null}
+          <StudyBoard
+            initial={loaded.tree}
+            rule={rule}
+            hasGame={loaded.hasGame}
+            roomId={loaded.roomId}
+            onCode={f.studyCode ? applyCode : undefined}
+            extra={
+              <button class="btn btn-sm" disabled title="图片识谱正在开发">
+                图片识谱（即将上线）
+              </button>
+            }
+          />
         </div>
       )}
       <div class="watermark">{site.texts.watermark}</div>

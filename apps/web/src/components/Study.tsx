@@ -41,6 +41,8 @@ interface Props {
   extra?: ComponentChildren;
   /** 实战里哪几手是机器人托管下的（下标从 0 起） */
   autoAt?: readonly boolean[];
+  /** 有这个时“复制局面代码”换成“局面代码”弹窗，点确定按代码刷新局面；返回错误提示，成功返回空 */
+  onCode?: (text: string) => Promise<string | void>;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
@@ -50,11 +52,11 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 独立复盘（自己看，不影响别人）：前进后退、摆变化、回到实战、AI 分析、复制局面代码。
  * 房间历史对局（浮层）、棋谱分享页“推演”、首页“复盘推演”共用这一个组件。
  */
-export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt }: Props) {
+export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCode }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
-  useEffect(() => setTree(initial), [initial]);
+  const [codeOpen, setCodeOpen] = useState(false);
   const [showNumbers, setShowNumbers] = useState(true);
   const [note, setNote] = useState('');
   const toast = (t: string) => {
@@ -73,6 +75,11 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt }: Pr
   // ---------- AI 分析（个人分析接口：排队、轮询） ----------
   const analysisOn = site.bots.analysis;
   const [results, setResults] = useState<Record<number, Result>>({});
+  // 换了一局：节点编号会重复，分析结果一起清掉
+  useEffect(() => {
+    setTree(initial);
+    setResults({});
+  }, [initial]);
   const node = tree.cursor;
   const res = results[node];
   const polling = useRef<number | null>(null);
@@ -204,12 +211,95 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt }: Pr
       ) : null}
 
       <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-        {features.copyCode ? <button class="btn btn-sm" onClick={copyCode}>复制局面代码</button> : null}
+        {onCode ? <button class="btn btn-sm" onClick={() => setCodeOpen(true)}>局面代码</button> : features.copyCode ? <button class="btn btn-sm" onClick={copyCode}>复制局面代码</button> : null}
         {tree.gameId ? <button class="btn btn-sm" onClick={share}>分享这盘</button> : null}
         {extra}
       </div>
       <span class="tiny muted">点棋盘往下摆（自动黑白交替）；和{main}不同就进入变化，点“回到{main}”接着看原来的。只在你自己这里，不影响别人。</span>
       {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
+      {codeOpen && onCode ? <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode} /> : null}
+    </div>
+  );
+}
+
+/**
+ * 局面代码弹窗：显示当前局面的代码（从第 1 手到现在这一手），可以改；
+ * 全选、复制、粘贴、撤回（撤销上一次修改），确定后按代码刷新局面。
+ */
+function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void; onOk: (text: string) => Promise<string | void> }) {
+  const [text, setText] = useState(code);
+  const [history, setHistory] = useState<string[]>([]);
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // 连着打字算一次修改（停顿 1 秒以上、粘贴才另记一次），撤回时一次退一段
+  const lastEdit = useRef(0);
+  const change = (next: string, typing = false) => {
+    if (next === text) return;
+    const now = Date.now();
+    if (!typing || now - lastEdit.current > 1000) setHistory((h) => [...h.slice(-50), text]);
+    lastEdit.current = typing ? now : 0;
+    setText(next);
+    setMsg(null);
+  };
+  const selectAll = () => {
+    area.current?.focus();
+    area.current?.select();
+  };
+  const copy = async () => {
+    if (!text.trim()) return setMsg({ text: '没有可复制的内容', bad: true });
+    try {
+      await navigator.clipboard.writeText(text);
+      setMsg({ text: '已复制' });
+    } catch {
+      selectAll();
+      setMsg({ text: '浏览器不让直接复制，已全选，长按或 Ctrl+C 复制', bad: true });
+    }
+  };
+  const paste = async () => {
+    try {
+      const t = (await navigator.clipboard.readText()).trim();
+      if (!t) return setMsg({ text: '剪贴板是空的', bad: true });
+      change(t);
+    } catch {
+      area.current?.focus();
+      setMsg({ text: '浏览器不让直接读剪贴板，请长按输入框粘贴', bad: true });
+    }
+  };
+  const undo = () => {
+    const prev = history[history.length - 1];
+    if (prev === undefined) return;
+    setHistory((h) => h.slice(0, -1));
+    lastEdit.current = 0;
+    setText(prev);
+    setMsg(null);
+  };
+  const ok = async () => {
+    setBusy(true);
+    const err = await onOk(text.trim());
+    setBusy(false);
+    if (err) setMsg({ text: err, bad: true });
+    else onClose();
+  };
+  return (
+    <div class="overlay" onClick={onClose}>
+      <div class="dialog" style={{ gap: '10px', width: 'min(420px, 92vw)', textAlign: 'left' }} role="dialog" aria-modal="true" aria-label="局面代码" onClick={(e) => e.stopPropagation()}>
+        <div class="row">
+          <span class="bold grow">局面代码</span>
+          <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
+        </div>
+        <span class="tiny muted">按落子顺序写的坐标，比如 h8i9j10；也可以粘贴棋谱分享链接。改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
+        <textarea ref={area} class="input" rows={4} value={text} placeholder="h8i9j10…" style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
+        {msg ? <span class="small" style={{ color: msg.bad ? '#b42318' : 'var(--ok)' }} aria-live="polite">{msg.text}</span> : null}
+        <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+          <button class="btn btn-sm" onClick={selectAll}>全选</button>
+          <button class="btn btn-sm" onClick={copy}>复制</button>
+          <button class="btn btn-sm" onClick={paste}>粘贴</button>
+          <button class="btn btn-sm" disabled={!history.length} onClick={undo}>撤回</button>
+          <span class="grow" />
+          <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
+        </div>
+      </div>
     </div>
   );
 }
