@@ -205,7 +205,14 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'bot-level-off': '这个难度的机器人暂时不开放',
 };
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
+// 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。
+// 弱网下手数越多越慢就是因为这个。小于 512 字节的消息（pong、出错提示）不压缩。
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  maxPayload: 8 * 1024,
+  perMessageDeflate: { threshold: 512, zlibDeflateOptions: { level: 6, memLevel: 7 }, concurrencyLimit: 10 },
+});
 
 wss.on('connection', (ws: WebSocket) => {
   let userId: string | null = null;
