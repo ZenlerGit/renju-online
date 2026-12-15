@@ -160,7 +160,7 @@ export function GamePage({ gameId }: { gameId: string }) {
 
           {studyOn && studyTree ? (
             <div class="gp-controls">
-              <StudyBoard initial={studyTree} rule={game.rule} hasGame roomId={game.roomId} autoAt={game.moves.map((m) => !!m.auto)} numbers={false} autoplay badge={<OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />} />
+              <StudyBoard initial={studyTree} rule={game.rule} hasGame roomId={game.roomId} autoAt={game.moves.map((m) => !!m.auto)} autoplay badge={<OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />} />
             </div>
           ) : (<>
           <div class="gp-board">
@@ -221,9 +221,6 @@ export function GamePage({ gameId }: { gameId: string }) {
                 进入原房间
               </a>
             ) : null}
-            <a class="btn btn-primary btn-block" href="/">
-              我也来下一盘
-            </a>
           </div>
         </>
       ) : null}

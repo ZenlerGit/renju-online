@@ -235,6 +235,14 @@ a { color: inherit; text-decoration: none; }
 /* 闲置解散预告 */
 .close-warn { margin: 8px 16px 0; padding: 8px 10px 8px 14px; border-radius: 12px; display: flex; align-items: center; gap: 10px; background: #fff4d6; border: 1px solid #f0c56a; color: #6b4a00; font-size: 13px; }
 /* 复盘：变化提示条、房间里的复盘浮层 */
+.study-acts { display: flex; gap: 6px; }
+.study-act { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px 6px; border-radius: 12px; border: 1px solid var(--line, #e2dccf); background: var(--card, #fff); color: var(--ink, #1c1b19); font: inherit; cursor: pointer; }
+.study-act:disabled { opacity: .45; cursor: default; }
+.study-act.on { background: #1c1b19; border-color: #1c1b19; color: #fff; opacity: 1; }
+.study-act-icon { display: flex; }
+.study-act-label { font-size: 11px; line-height: 14px; white-space: nowrap; }
+.study-spin { transform-origin: 12px 12px; animation: study-spin 1s linear infinite; }
+@keyframes study-spin { to { transform: rotate(360deg); } }
 .study-var { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: 12px; background: #fff1e4; border: 1px solid #f0b98a; color: #7a3a07; font-size: 13px; }
 .study-overlay { position: fixed; inset: 0; z-index: 150; overflow-y: auto; background: var(--paper); }
 .study-overlay > * { max-width: 480px; margin-left: auto; margin-right: auto; }

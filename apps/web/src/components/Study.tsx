@@ -180,6 +180,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
     toast(shareToast[out]);
   };
 
+  const atLast = reviewForward(tree).cursor === tree.cursor;
   return (
     <div class="stack study" style={{ gap: '8px' }}>
 
@@ -211,17 +212,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
         </span>
         <button class="btn btn-sm" aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
         <button class="btn btn-sm" aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
-        <button class={`btn btn-sm${showNumbers ? ' btn-primary' : ''}`} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>手数</button>
       </div>
-      {autoplay && onMain ? (
-        <button class={`btn btn-sm${playing ? ' btn-primary' : ''}`} disabled={!playing && reviewForward(tree).cursor === tree.cursor && depth === 0} onClick={() => {
-          if (playing) return setPlaying(false);
-          if (reviewForward(tree).cursor === tree.cursor) setTree(reviewStart(tree)); // 在最后一手：从头播
-          setPlaying(true);
-        }}>
-          {playing ? '暂停' : reviewForward(tree).cursor === tree.cursor ? '从头播放' : '自动播放'}
-        </button>
-      ) : null}
 
       {leaves.length > 1 ? (
         <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
@@ -234,11 +225,38 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
         </div>
       ) : null}
 
-      {analysisOn ? (
+      {/* 功能按钮一行：图标 + 小字 */}
+      <div class="study-acts">
+        {analysisOn ? (
+          <IconAction
+            label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
+            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（约 10 秒）'}
+            on={!!done}
+            disabled={!!running || !!done || moves.length === 0}
+            onClick={analyze}
+            icon={<AiIcon spin={!!running} />}
+          />
+        ) : null}
+        {autoplay && onMain ? (
+          <IconAction
+            label={playing ? '暂停' : atLast ? '从头播' : '播放'}
+            title="沿实战自动往前播"
+            on={playing}
+            disabled={!playing && atLast && depth === 0}
+            onClick={() => {
+              if (playing) return setPlaying(false);
+              if (atLast) setTree(reviewStart(tree)); // 在最后一手：从头播
+              setPlaying(true);
+            }}
+            icon={playing ? <PauseIcon /> : <PlayIcon />}
+          />
+        ) : null}
+        {onCode || features.copyCode ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
+        {tree.gameId ? <IconAction label="分享" title="分享这盘棋" onClick={share} icon={<ShareIcon />} /> : null}
+        {extra}
+      </div>
+      {analysisOn && res ? (
         <div class="stack" style={{ gap: '6px' }}>
-          <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!!running || !!done || moves.length === 0} onClick={analyze}>
-            {done ? '已分析这个局面' : running ? 'AI 分析中…' : moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（约 10 秒）'}
-          </button>
           {running?.status === 'queued' ? <span class="small muted" aria-live="polite">排队中{running.ahead > 0 ? `，前面还有 ${running.ahead} 个` : '…'}</span> : null}
           {running?.status === 'running' ? <span class="small muted" aria-live="polite">AI 正在分析…{secsLeft > 0 ? ` 约 ${secsLeft} 秒` : ' 马上好'}</span> : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
@@ -262,11 +280,6 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
         </div>
       ) : null}
 
-      <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-        {onCode || features.copyCode ? <button class="btn btn-sm" onClick={() => setCodeOpen(true)}>局面代码</button> : null}
-        {tree.gameId ? <button class="btn btn-sm" onClick={share}>分享这盘</button> : null}
-        {extra}
-      </div>
       <span class="tiny muted">在任意一手点棋盘就能接着摆（自动黑白交替）；和{main}不同就进入推演，自己摆的子手数用橙色圈标出，点“回到{main}”清掉。只在你自己这里，不影响别人。</span>
       {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
       {codeOpen ? <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} /> : null}
@@ -373,3 +386,32 @@ export function StudyOverlay({ title, onClose, children }: { title: string; onCl
     </div>
   );
 }
+
+/** 复盘下面一行功能按钮里的一个：上面图标、下面小字 */
+export function IconAction({ icon, label, title, onClick, disabled, on }: { icon: ComponentChildren; label: string; title?: string; onClick: () => void; disabled?: boolean; on?: boolean }) {
+  return (
+    <button class={`study-act${on ? ' on' : ''}`} title={title ?? label} aria-label={title ?? label} disabled={disabled} onClick={onClick}>
+      <span class="study-act-icon" aria-hidden="true">{icon}</span>
+      <span class="study-act-label">{label}</span>
+    </button>
+  );
+}
+
+const svg = (children: ComponentChildren) => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    {children}
+  </svg>
+);
+/** 圆圈里写 AI；分析中转圈 */
+export const AiIcon = ({ spin }: { spin?: boolean }) =>
+  svg(
+    <>
+      <circle cx="12" cy="12" r="10" stroke-dasharray={spin ? '40 23' : undefined} class={spin ? 'study-spin' : undefined} />
+      <text x="12" y="16" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor" stroke="none" font-family="system-ui, sans-serif">AI</text>
+    </>,
+  );
+export const PlayIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 8.5v7l6-3.5z" fill="currentColor" /></>);
+export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 9v6M14 9v6" /></>);
+export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
+export const ShareIcon = () => svg(<><path d="M12 15V3" /><path d="M7 8l5-5 5 5" /><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></>);
+export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

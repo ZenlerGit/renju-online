@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { createReview, movesFromString, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
-import { StudyBoard } from '../components/Study.tsx';
+import { CameraIcon, IconAction, StudyBoard } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
 import type { ImageReadResult } from '../recognize/index.ts';
 import { useSite } from '../site.ts';
@@ -101,7 +101,7 @@ export function StudyPage() {
             extra={
               f.studyImage ? (
                 <>
-                  <button class="btn btn-sm" onClick={() => fileInput.current?.click()}>图片识谱</button>
+                  <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
                     ref={fileInput}
                     type="file"
