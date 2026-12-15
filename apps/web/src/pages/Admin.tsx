@@ -1058,9 +1058,6 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="准备后倒计时" hint="全员准备后几秒开局，0 = 立即">
             <Select label="准备后倒计时" value={d.startCountdown} options={range(0, 30).map((n) => [n, n ? `${n} 秒` : '立即开局'])} onChange={(v) => set((x) => (x.defaults.startCountdown = v))} />
           </Field>
-          <Field label="约战房坐满自动开局" hint="分享链接约的局，人坐满直接开始，不用准备">
-            <Toggle on={d.autoStartInvite} label="约战房坐满自动开局" onChange={(v) => set((x) => (x.defaults.autoStartInvite = v))} />
-          </Field>
           <Field label="禁手点提示" hint="新用户默认打开">
             <Toggle on={d.forbiddenHints} label="禁手点提示默认打开" onChange={(v) => set((x) => (x.defaults.forbiddenHints = v))} />
           </Field>

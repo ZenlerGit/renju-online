@@ -271,21 +271,39 @@ describe('房间流程（端到端）', () => {
   });
 });
 
-describe('约战房：建房带设置、坐满自动开局', () => {
-  it('建房时的规则、先手、局时生效；第二人坐下立即开局，不用准备', async () => {
+describe('约战房：建房带设置、坐满也要准备', () => {
+  it('建房时的规则、先手、局时生效；进房先在观战席，坐满不开局，全员准备才开', async () => {
     const id = await createRoom('q1', { rule: 'renju', firstTeam: 1, clock: { gameSeconds: 300 }, autoStart: true, bogus: 1 });
     const a = await Player.join(id, 'q1', '房主');
-    expect(a.room!.config).toMatchObject({ rule: 'renju', firstTeam: 1, autoStart: true, clock: { gameSeconds: 300 } });
+    expect(a.room!.config).toMatchObject({ rule: 'renju', firstTeam: 1, clock: { gameSeconds: 300 } });
     a.send({ t: 'sit', team: 0, seat: 0 });
     await a.until((r) => r.seats[0][0]?.userId === uid('q1'));
-    expect(a.room!.status).toBe('waiting');
     const b = await Player.join(id, 'q2', '好友');
+    // 进房在观战席，不自动上座
+    expect(b.room!.seats[1][0]).toBeNull();
     b.send({ t: 'sit', team: 1, seat: 0 });
-    const r = await a.until((r) => r.status === 'playing', '坐满自动开局');
+    await a.until((r) => r.seats[1][0]?.userId === uid('q2'));
+    await new Promise((res) => setTimeout(res, 200));
+    expect(a.room!.status).toBe('waiting');
+    a.send({ t: 'ready', ready: true });
+    b.send({ t: 'ready', ready: true });
+    const r = await a.until((r) => r.status === 'playing', '全员准备后开局', 8000);
     // 乙队先手：好友执黑先走
     expect(r.game!.turn!.userId).toBe(uid('q2'));
     a.close();
     b.close();
+  });
+
+  it('约战房 1 对 1 加机器人坐满，房主没准备就不开局', async () => {
+    const id = await createRoom('q5', { autoStart: true });
+    const a = await Player.join(id, 'q5', '房主');
+    a.send({ t: 'sit', team: 0, seat: 0 });
+    await a.until((r) => r.seats[0][0]?.userId === uid('q5'));
+    a.send({ t: 'addBot', team: 1, seat: 0, level: 1 });
+    await a.until((r) => !!r.seats[1][0]?.bot, '机器人入座');
+    await new Promise((res) => setTimeout(res, 200));
+    expect(a.room!.status).toBe('waiting');
+    a.close();
   });
 
   it('没开自动开局的房间坐满后仍要准备', async () => {

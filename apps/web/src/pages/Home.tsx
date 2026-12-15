@@ -297,7 +297,7 @@ function Field<T extends string | number>({ id, label, value, options, onChange 
   );
 }
 
-/** 建房面板：选规则（下面跟一句说明）、房主执色和三种时间；约战房坐满自动开局 */
+/** 建房面板：选规则（下面跟一句说明）、房主执色和三种时间 */
 function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
   const site = useSite();
   const d = site.defaults;
@@ -410,7 +410,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           {creating ? '正在创建…' : '创建房间'}
         </button>
         <span class="tiny muted" style={{ textAlign: 'center' }}>
-          {d.autoStartInvite ? '好友点链接就入座，坐满自动开局 · 进房后也能改' : '好友点链接就能进房 · 进房后也能改'}
+          好友点链接进房，坐下点准备，全员准备后开局 · 进房后也能改设置
         </span>
       </div>
     </div>

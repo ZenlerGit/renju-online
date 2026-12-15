@@ -432,7 +432,6 @@ export class Room {
     if (moved) this.sitAt.set(userId, Date.now());
     this.ready.delete(userId);
     if (moved) this.system(`${this.nick(userId)} 坐到了${TEAM_NAMES[team]} ${seat + 1} 号位`);
-    if (moved) this.maybeAutoStart();
     return undefined;
   }
 
@@ -458,7 +457,6 @@ export class Room {
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
     this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
-    this.maybeAutoStart();
     return undefined;
   }
 
@@ -527,19 +525,6 @@ export class Room {
     if (seated.some((s) => !s)) return 'not-seated';
     if (seated.some((s) => !isBotId(s) && !this.ready.has(s!))) return 'not-ready';
     return this.begin();
-  }
-
-  /** 坐满自动开局：设置里开了、刚坐满、座位上的真人都在线，就直接开始（不用准备） */
-  private maybeAutoStart(): void {
-    if (!this.config.autoStart || this.game) return;
-    if (this.isBalancedConfig() && this.readBalancedPool().length === 0) {
-      this.members.get(this.hostId)?.conn?.send({ t: 'notice', text: '平衡开局库为空，暂时无法开始；请联系管理员生成对应规则的开局库' });
-      return;
-    }
-    const seated = [...this.seats[0], ...this.seats[1]];
-    if (seated.some((s) => !s)) return;
-    if (seated.some((s) => !isBotId(s) && !this.members.get(s!)?.conn)) return;
-    this.begin();
   }
 
   /** 能自动开局：没在对局、座位坐满、至少一个真人，座位上的真人都在线且已准备 */

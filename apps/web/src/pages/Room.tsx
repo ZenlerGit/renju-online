@@ -234,21 +234,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => unlockAudio(), []);
 
-  // 约战房（坐满自动开局）：第一次进来时如果有空位，按轮流顺序直接坐下，好友点开链接就能开下
-  useEffect(() => {
-    if (!room || room.status !== 'waiting' || !room.config.autoStart) return;
-    const key = `renju.autosat.${roomId}`;
-    if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, '1');
-    if (room.seats.flat().some((s) => s?.userId === me)) return;
-    const n = Math.max(room.seats[0].length, room.seats[1].length);
-    for (let i = 0; i < n; i++)
-      for (const t of [0, 1] as const)
-        if (i < room.seats[t].length && !room.seats[t][i]) {
-          send({ t: 'sit', team: t, seat: i });
-          return;
-        }
-  }, [room]);
 
   // 落子音效：同一局里手数增加时响一下（进房间、悔棋、换局不响）
   const moveCount = game?.moves.length ?? 0;
@@ -320,8 +305,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const myName = getNickname();
   const shownConfig = playing && game ? game.config : room.config;
   const summary = `${versusLabel(shownConfig)} · ${configSummary(shownConfig)}`;
-  // 约战房还没坐满：坐满会自动开局，不需要准备和开始按钮
-  const waitAuto = room.config.autoStart && filled < allSeats.length;
   const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? room.spectators.find((m) => m.userId === id)?.nickname ?? '?';
   // 刚说的话：座位上的人显示成头上的气泡，其他人（观众）飘弹幕
   const seatedIds = new Set<string>(playing && game ? [...game.roster[0], ...game.roster[1]] : allSeats.flatMap((st) => (st ? [st.userId] : [])));
@@ -410,9 +393,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hint = !mySeat
     ? '你在观战席，点空位坐下就能参加'
     : filled < allSeats.length
-      ? room.config.autoStart
-        ? `等待好友加入：还差 ${allSeats.length - filled} 人，坐满自动开局`
-        : `等待坐满：还差 ${allSeats.length - filled} 个座位`
+      ? `等待坐满：还差 ${allSeats.length - filled} 个座位`
       : !allReady
         ? `还差 ${allSeats.filter((st) => st && !st.ready).length} 人准备，都准备好就自动开局`
         : '都准备好了，马上开局';
@@ -541,7 +522,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       />
                     ))}
                   </div>
-                  {mySeat?.team === t && !waitAuto ? (
+                  {mySeat?.team === t ? (
                     <button class={`btn btn-sm btn-block ${myReady ? 'btn-ok-soft' : 'btn-ok'}`} style={{ minHeight: '36px' }} onClick={() => send({ t: 'ready', ready: !myReady })} data-guide="ready">
                       {myReady ? '取消准备' : '准备'}
                     </button>
