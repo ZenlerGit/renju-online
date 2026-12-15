@@ -166,7 +166,8 @@ const server = createServer(async (req, res) => {
       const job = analyzeJobs.get(analyzePath[1]!);
       return job ? json(res, 200, job) : json(res, 404, { error: 'not-found', message: '分析结果已过期' });
     }
-    if (req.method === 'POST' && url.pathname === '/api/avatar') {
+    // 上传头像：放在 /api/rooms/ 下，线上 nginx 只把几个固定前缀转给本服务
+    if (req.method === 'POST' && url.pathname === '/api/rooms/avatar') {
       if (!avatarLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '上传太频繁，过一会儿再试' });
       const body = (await readBody(req, Math.ceil(AVATAR_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
       const m = typeof body.data === 'string' ? /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;

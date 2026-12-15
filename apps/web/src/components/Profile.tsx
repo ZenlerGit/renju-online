@@ -135,7 +135,7 @@ async function uploadAvatar(file: File): Promise<string> {
   bmp.close();
   let data = c.toDataURL('image/webp', 0.82);
   if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.85);
-  const r = await fetch('/api/avatar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data }) });
+  const r = await fetch('/api/rooms/avatar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data }) });
   const j = (await r.json().catch(() => ({}))) as { avatar?: string; message?: string };
   if (!r.ok || !j.avatar) throw new Error(j.message ?? '上传失败，换一张试试');
   return j.avatar;
