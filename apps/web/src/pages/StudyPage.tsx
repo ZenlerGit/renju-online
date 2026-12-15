@@ -1,10 +1,12 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { createReview, movesFromString, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
 import { StudyBoard } from '../components/Study.tsx';
+import { Board } from '../components/Board.tsx';
+import type { ImageReadResult } from '../recognize/index.ts';
 import { useSite } from '../site.ts';
 import '../gamepage.css';
 
-type Loaded = { tree: ReviewState; rule: RuleId; hasGame: boolean; roomId: string | null; title: string };
+type Loaded = { tree: ReviewState; rule: RuleId; hasGame: boolean; roomId: string | null; title: string; fakeOrder?: boolean };
 
 /** 一串着法能不能连成一盘：不重复、不出界 */
 function treeFromMoves(gameId: string | null, moves: Point[]): ReviewState | null {
@@ -21,13 +23,15 @@ const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, h
 /**
  * 复盘推演（首页入口）：进来就是空棋盘，自己摆变化、让 AI 分析。
  * 棋盘下面“局面代码”弹窗：看 / 改当前局面的代码（也能粘贴棋谱分享链接），确定后按代码重新摆。
- * 图片识谱是下一期，先放一个灰掉的入口。
+ * “图片识谱”：选一张棋盘截图或照片，认出子和手数，核对后导入（识别代码按需加载）。
  */
 export function StudyPage() {
   const site = useSite();
   const f = site.web.features;
   const [loaded, setLoaded] = useState<Loaded>(() => EMPTY('renju'));
   const rule = loaded.rule;
+  const [image, setImage] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   /** 局面代码弹窗点确定：成功返回空，失败返回提示 */
   const applyCode = async (text: string): Promise<string | void> => {
@@ -93,15 +97,141 @@ export function StudyPage() {
             hasGame={loaded.hasGame}
             roomId={loaded.roomId}
             onCode={f.studyCode ? applyCode : undefined}
+            fakeOrder={loaded.fakeOrder}
             extra={
-              <button class="btn btn-sm" disabled title="图片识谱正在开发">
-                图片识谱（即将上线）
-              </button>
+              f.studyImage ? (
+                <>
+                  <button class="btn btn-sm" onClick={() => fileInput.current?.click()}>图片识谱</button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const el = e.target as HTMLInputElement;
+                      const file = el.files?.[0];
+                      el.value = ''; // 同一张图再选一次也能触发
+                      if (file) setImage(file);
+                    }}
+                  />
+                </>
+              ) : null
             }
           />
+          {image ? (
+            <ImageDialog
+              file={image}
+              onRetry={() => fileInput.current?.click()}
+              onClose={() => setImage(null)}
+              onImport={(moves, title, fakeOrder) => {
+                setLoaded({ tree: createReview(null, moves), rule, hasGame: false, roomId: null, title, fakeOrder });
+                setImage(null);
+              }}
+            />
+          ) : null}
         </div>
       )}
       <div class="watermark">{site.texts.watermark}</div>
     </div>
   );
+}
+
+/** 图片识谱弹窗：识别中 → 原图和认出的棋盘并排给人核对 → 导入 */
+function ImageDialog({ file, onRetry, onClose, onImport }: { file: File; onRetry: () => void; onClose: () => void; onImport: (moves: Point[], title: string, fakeOrder?: boolean) => void }) {
+  const [res, setRes] = useState<ImageReadResult | null>(null);
+  const [err, setErr] = useState('');
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    setRes(null);
+    setErr('');
+    let alive = true;
+    // 识别在主线程跑几秒、页面会卡住：先让“识别中”画出来再开始
+    const t = window.setTimeout(async () => {
+      try {
+        const m = await import('../recognize/index.ts');
+        const r = await m.readBoardImage(file);
+        if (!alive) return;
+        if (r.stones.length < 2) setErr('没在图里找到棋子。请用包含整个棋盘的截图或照片，尽量拍正、拍清楚。');
+        else setRes(r);
+      } catch (e) {
+        if (alive) setErr(e instanceof Error && e.message ? `识别失败：${e.message}` : '识别失败，换一张图试试');
+      }
+    }, 60);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+      URL.revokeObjectURL(u);
+    };
+  }, [file]);
+
+  const fake = res && !res.moves && res.balanced ? fakeOrder(res) : null;
+  return (
+    <div class="overlay" onClick={onClose}>
+      <div class="dialog" style={{ gap: '10px', width: 'min(520px, 94vw)', textAlign: 'left', maxHeight: '92dvh', overflowY: 'auto' }} role="dialog" aria-modal="true" aria-label="图片识谱" onClick={(e) => e.stopPropagation()}>
+        <div class="row">
+          <span class="bold grow">图片识谱</span>
+          <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
+        </div>
+        {!res && !err ? (
+          <div class="stack" style={{ gap: '8px', alignItems: 'center', padding: '12px 0' }} aria-live="polite">
+            {url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '8px', opacity: 0.6 }} /> : null}
+            <span class="bold">正在识别…</span>
+            <span class="tiny muted">一般要几秒，期间页面可能会卡一下</span>
+          </div>
+        ) : null}
+        {err ? (
+          <>
+            <span class="small" style={{ color: '#b42318' }}>{err}</span>
+            <div class="row" style={{ gap: '6px' }}>
+              <span class="grow" />
+              <button class="btn btn-sm" onClick={onClose}>取消</button>
+              <button class="btn btn-sm btn-primary" onClick={onRetry}>换一张图</button>
+            </div>
+          </>
+        ) : null}
+        {res ? (
+          <>
+            <span class="tiny muted">左边是原图，右边是认出来的棋盘。对照一下，没问题再导入；导入后可以在棋盘上接着摆。</span>
+            <div class="row" style={{ gap: '8px', alignItems: 'flex-start' }}>
+              <img src={url} alt="原图" style={{ width: '50%', minWidth: 0, borderRadius: '6px', objectFit: 'contain' }} />
+              <div style={{ width: '50%', minWidth: 0 }}>
+                <Board stones={res.moves ? res.moves.map((m, i) => ({ ...m, stone: i % 2 === 0 ? 'black' : 'white' })) : res.stones} showNumbers={!!res.moves} />
+              </div>
+            </div>
+            <span class="small">{res.note}</span>
+            {!res.moves && !res.balanced ? (
+              <span class="small" style={{ color: '#b42318' }}>黑白子数对不上，摆不成黑白轮流下出来的局面。可能有子认错了，换一张更清楚的图试试。</span>
+            ) : null}
+            {fake ? <span class="tiny muted">没有手序，会按“黑白轮流”随便排一个顺序摆出这个局面：局面是对的，手数不是真的。</span> : null}
+            <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              <button class="btn btn-sm" onClick={onRetry}>换一张图</button>
+              <span class="grow" />
+              <button class="btn btn-sm" onClick={onClose}>取消</button>
+              {res.moves ? (
+                <button class="btn btn-sm btn-primary" onClick={() => onImport(res.moves!, `图片识谱 · ${res.moves!.length} 手`)}>按手序导入</button>
+              ) : fake ? (
+                <button class="btn btn-sm btn-primary" onClick={() => onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}>按局面导入</button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 读不出手序：黑白交替排一个顺序（和 recognize/index.ts 的 movesFromPosition 一样，免得为它提前加载识别代码） */
+function fakeOrder(r: ImageReadResult): Point[] | null {
+  const b = r.stones.filter((s) => s.stone === 'black');
+  const w = r.stones.filter((s) => s.stone === 'white');
+  if (!(b.length === w.length || b.length === w.length + 1)) return null;
+  const out: Point[] = [];
+  b.forEach((s, i) => {
+    out.push({ x: s.x, y: s.y });
+    const o = w[i];
+    if (o) out.push({ x: o.x, y: o.y });
+  });
+  return out;
 }

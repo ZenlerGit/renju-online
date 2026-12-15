@@ -134,6 +134,7 @@ export interface AwayConfig {
 export const WEB_FEATURES = {
   study: '首页“复盘推演”入口',
   studyCode: '复盘推演：粘贴局面代码导入',
+  studyImage: '复盘推演：图片识谱导入',
   historyStudy: '房间历史对局：不在复盘位也能打开复盘',
   sharedStudy: '棋谱分享页：“推演”按钮',
   copyCode: '复盘：复制局面代码',
@@ -198,7 +199,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { study: true, studyCode: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',

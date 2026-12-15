@@ -43,6 +43,8 @@ interface Props {
   autoAt?: readonly boolean[];
   /** 有这个时“复制局面代码”换成“局面代码”弹窗，点确定按代码刷新局面；返回错误提示，成功返回空 */
   onCode?: (text: string) => Promise<string | void>;
+  /** 手序是随便排的（图片识谱只认出局面）：默认不显示手数 */
+  fakeOrder?: boolean;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
@@ -52,7 +54,7 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 独立复盘（自己看，不影响别人）：前进后退、摆变化、回到实战、AI 分析、复制局面代码。
  * 房间历史对局（浮层）、棋谱分享页“推演”、首页“复盘推演”共用这一个组件。
  */
-export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCode }: Props) {
+export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCode, fakeOrder }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -79,6 +81,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
   useEffect(() => {
     setTree(initial);
     setResults({});
+    setShowNumbers(!fakeOrder);
   }, [initial]);
   const node = tree.cursor;
   const res = results[node];
