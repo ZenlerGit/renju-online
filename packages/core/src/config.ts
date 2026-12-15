@@ -146,7 +146,7 @@ export const RULE_CHOICES: RuleChoice[] = [
   { key: 'yamaguchi', group: '有禁手', name: '山口', rule: 'renju', opening: 'yamaguchi', desc: '有禁手。先手摆前三手并说好第五手打几个点，对方可交换；第五手按点数提交，对方选一个。' },
   { key: 'taraguchi10', group: '有禁手', name: '塔拉山口 10', rule: 'renju', opening: 'taraguchi10', desc: '有禁手。前四手每手之后都可交换；第五手提交 10 个点，对方选一个。' },
   { key: 'soosorv8', group: '有禁手', name: '索索夫 8', rule: 'renju', opening: 'soosorv8', desc: '有禁手。前三手后可交换，第四手后可再交换；第五手最多打 8 个点，对方选一个。' },
-  { key: 'reverse', group: '趣味', name: '反向五子棋', rule: 'reverse', opening: 'none', desc: '谁先连成五子谁输。有强制着法：冲四、活三必须挡，自己的活三必须走成活四，用它逼对方连五。' },
+  { key: 'reverse', group: '趣味', name: '反向五子棋', rule: 'reverse', opening: 'none', desc: '谁先连成五子谁输。有强制着法：四必须挡，自己的活三必须走成活四，对方活三要挡或冲四抢先，用它逼对方连五。' },
   { key: 'six', group: '趣味', name: '连六', rule: 'six', opening: 'none', desc: '连成六子才算赢，五子不算。没有禁手。' },
 ];
 

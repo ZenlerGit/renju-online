@@ -14,8 +14,8 @@ function play(state: GameState, coords: string[]): GameState {
 
 describe('趣味规则', () => {
   it('反向五子棋：黑走出双活三被逼成活四，最后只能自己连五判负', () => {
-    // 黑 j8 同时成两个活三；白挡掉一个；黑必须把另一个走成活四；白不用挡活四；黑必须连五 → 输
-    const s = play(createGame(cfg({ rule: 'reverse' }), roster), ['h8', 'o15', 'i8', 'o12', 'j9', 'o9', 'j10', 'o6', 'j8', 'g8', 'j11', 'o3', 'j12']);
+    // 黑 j8 同时成两个活三；白挡掉一个；黑必须把另一个走成活四；白挡活四一头；黑必须连五 → 输
+    const s = play(createGame(cfg({ rule: 'reverse' }), roster), ['h8', 'o15', 'i8', 'o12', 'j9', 'o9', 'j10', 'o6', 'j8', 'g8', 'j11', 'j12', 'j7']);
     expect(s.result).toEqual({ kind: 'win', winner: 1, reason: 'gave-five' });
   });
 
