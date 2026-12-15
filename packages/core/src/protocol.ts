@@ -262,12 +262,24 @@ export function sanitizeNickname(raw: unknown): string | null {
 }
 
 /** 可选的头像：不选就用名字的第一个字 */
-export const AVATARS = ['🐱', '🐶', '🐼', '🦊', '🐯', '🦁', '🐸', '🐵', '🐧', '🐰', '🐨', '🐻', '🐷', '🐮', '🐲', '🦄', '🐳', '🦉', '🐝', '🐢'] as const;
+export const AVATARS = ['🐱', '🐶', '🐼', '🦊', '🐯', '🐸', '🐧', '🐰'] as const;
 
-/** 头像只接受 AVATARS 里的；其他一律当作没选（空字符串） */
+/** 上传的头像：u:十六位十六进制.扩展名，文件在服务器 /avatars/ 下 */
+export const UPLOADED_AVATAR = /^u:[0-9a-f]{16}\.(webp|jpg|png)$/;
+
+/** 头像只接受 AVATARS 里的或上传过的；其他一律当作没选（空字符串） */
 export function sanitizeAvatar(raw: unknown): string {
-  return typeof raw === 'string' && (AVATARS as readonly string[]).includes(raw) ? raw : '';
+  if (typeof raw !== 'string') return '';
+  return (AVATARS as readonly string[]).includes(raw) || UPLOADED_AVATAR.test(raw) ? raw : '';
 }
+
+/** 上传头像的图片地址；不是上传的返回 null */
+export function avatarImage(avatar: string | undefined | null): string | null {
+  return avatar && UPLOADED_AVATAR.test(avatar) ? `/avatars/${avatar.slice(2)}` : null;
+}
+
+/** 上传头像：压缩后的图片最大字节数 */
+export const AVATAR_MAX_BYTES = 48 * 1024;
 
 /** 互动道具（动画在网页里，这里只同步“谁扔给谁、扔的什么”） */
 export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng'] as const;

@@ -265,6 +265,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(typeof d.autoStartInvite === 'boolean', '约战坐满开局开关不对');
     need(isInt(d.startCountdown, 0, 30), '准备后倒计时只能是 0–30 秒');
     need(typeof d.forbiddenHints === 'boolean', '禁手点提示开关不对');
+    for (const k of ['showNumbers', 'showCoords', 'sound'] as const) need(d[k] === undefined || typeof d[k] === 'boolean', '显示默认值开关不对');
     const defaults: SiteConfig['defaults'] = {
       ...(d as object),
       teamSizes: [d.teamSizes[0] as number, d.teamSizes[1] as number],
@@ -278,6 +279,9 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       autoStartInvite: d.autoStartInvite,
       startCountdown: d.startCountdown,
       forbiddenHints: d.forbiddenHints,
+      showNumbers: d.showNumbers !== false,
+      showCoords: d.showCoords !== false,
+      sound: d.sound !== false,
     };
 
     need(isObj(raw.bots), '机器人设置格式不对');

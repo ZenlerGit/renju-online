@@ -11,6 +11,8 @@ import {
   parseCoord,
   replay,
   sanitizeNickname,
+  sanitizeAvatar,
+  avatarImage,
   toCoord,
   type GameAction,
   type GameConfig,
@@ -142,5 +144,12 @@ describe('nicknames', () => {
     expect(sanitizeNickname('一二三四五六七八九十十一十二')).toBe('一二三四五六七八九十十一');
     expect(sanitizeNickname('   ')).toBeNull();
     expect(sanitizeNickname(42)).toBeNull();
+    // 头像：默认里的、上传过的可以；其他（含路径穿越）当没选
+    expect(sanitizeAvatar('🐱')).toBe('🐱');
+    expect(sanitizeAvatar('🐢')).toBe('');
+    expect(sanitizeAvatar('u:0123456789abcdef.webp')).toBe('u:0123456789abcdef.webp');
+    expect(sanitizeAvatar('u:../../etc/passwd')).toBe('');
+    expect(avatarImage('u:0123456789abcdef.jpg')).toBe('/avatars/0123456789abcdef.jpg');
+    expect(avatarImage('🐱')).toBeNull();
   });
 });

@@ -137,7 +137,14 @@ export function ghostAvatar(person: { nickname: string; avatar?: string }, _slot
   g.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;animation:pf-ghost-in .3s cubic-bezier(.3,1.5,.5,1) both, pf-ghost-out .3s ${ms / 1000}s forwards`;
   const circle = document.createElement('div');
   circle.className = 'prop-ghost-circle';
-  circle.textContent = person.avatar || Array.from(person.nickname)[0] || '?';
+  const img = person.avatar && /^u:[0-9a-f]{16}\.(webp|jpg|png)$/.test(person.avatar) ? `/avatars/${person.avatar.slice(2)}` : null;
+  if (img) {
+    const el = document.createElement('img');
+    el.className = 'avatar-img';
+    el.src = img;
+    el.alt = '';
+    circle.appendChild(el);
+  } else circle.textContent = person.avatar || Array.from(person.nickname)[0] || '?';
   if (!person.avatar) circle.classList.add('letter');
   const name = document.createElement('div');
   name.className = 'prop-ghost-name';

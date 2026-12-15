@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { AVATARS, NICKNAME_MAX, sanitizeNickname } from '@renju/core';
-import { getAvatar, getForbiddenHints, getNickname, setAvatar, setForbiddenHints, setNickname } from '../identity.ts';
+import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
+import { getAvatar, getNickname, setAvatar, setNickname } from '../identity.ts';
 import { Presence } from './Presence.tsx';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
@@ -11,7 +11,7 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
       style={{ width: `${size}px`, height: `${size}px`, fontSize: avatar ? `${Math.round(size * 0.58)}px` : `${Math.round(size * 0.44)}px`, background: avatar ? '#fff7e6' : color }}
       aria-hidden="true"
     >
-      {avatar || Array.from(name)[0] || '?'}
+      {avatarImage(avatar) ? <img class="avatar-img" src={avatarImage(avatar)!} alt="" draggable={false} /> : avatar || Array.from(name)[0] || '?'}
     </span>
   );
 }
@@ -49,8 +49,18 @@ export function ProfileButton() {
 function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar: string; onSave: (name: string, avatar: string) => void; onClose: () => void }) {
   const [v, setV] = useState(name);
   const [a, setA] = useState(avatar);
-  const [hints, setHints] = useState(getForbiddenHints());
-  const ok = !!sanitizeNickname(v);
+  const [up, setUp] = useState<'idle' | 'busy' | string>('idle');
+  const ok = !!sanitizeNickname(v) && up !== 'busy';
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUp('busy');
+    try {
+      setA(await uploadAvatar(file));
+      setUp('idle');
+    } catch (e) {
+      setUp(e instanceof Error ? e.message : '上传失败，换一张试试');
+    }
+  };
   return (
     <div class="overlay" onClick={onClose}>
       <form
@@ -84,20 +94,19 @@ function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar
                 <AvatarCircle avatar={x} name="" size={38} />
               </button>
             ))}
+            {avatarImage(a) ? (
+              <button type="button" role="radio" aria-checked={true} class="avatar-pick on" aria-label="我上传的头像">
+                <AvatarCircle avatar={a} name="" size={38} />
+              </button>
+            ) : null}
+            <label class={`avatar-pick avatar-upload${up === 'busy' ? ' busy' : ''}`} aria-label="上传图片做头像">
+              <input type="file" accept="image/*" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void pickFile(i.files?.[0]); i.value = ''; }} />
+              <span>{up === 'busy' ? '…' : '+'}</span>
+              <span class="avatar-upload-text">{up === 'busy' ? '上传中' : '上传'}</span>
+            </label>
           </div>
+          {up !== 'idle' && up !== 'busy' ? <span class="tiny" style={{ color: '#b42318' }}>{up}</span> : <span class="tiny muted">上传的图片会裁成正方形，房间里所有人都能看到</span>}
         </div>
-        <label class="row small" style={{ gap: '8px' }}>
-          <input
-            type="checkbox"
-            checked={hints}
-            onChange={(e) => {
-              const on = (e.currentTarget as HTMLInputElement).checked;
-              setHints(on);
-              setForbiddenHints(on);
-            }}
-          />
-          有禁手的对局里，轮到我下黑棋时标出禁手点
-        </label>
         <div class="row">
           <button type="button" class="btn grow" onClick={onClose}>
             取消
@@ -109,4 +118,25 @@ function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar
       </form>
     </div>
   );
+}
+
+/** 选的图片：居中裁成正方形，缩成 128×128，优先 webp，再上传；返回头像值（u:xxx） */
+async function uploadAvatar(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('只能选图片');
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) throw new Error('这张图片打不开，换一张试试');
+  const side = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 128, 128);
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
+  bmp.close();
+  let data = c.toDataURL('image/webp', 0.82);
+  if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.85);
+  const r = await fetch('/api/avatar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data }) });
+  const j = (await r.json().catch(() => ({}))) as { avatar?: string; message?: string };
+  if (!r.ok || !j.avatar) throw new Error(j.message ?? '上传失败，换一张试试');
+  return j.avatar;
 }

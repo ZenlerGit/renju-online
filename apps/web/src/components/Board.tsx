@@ -24,6 +24,10 @@ interface Props {
   altFrom?: number;
   /** 显示边上的坐标（默认显示） */
   showCoords?: boolean;
+  /** 终局：连成五子的那几颗（画金圈 + 金线） */
+  winLine?: readonly Point[];
+  /** 终局：判负的那一手（禁手），画红叉 */
+  badMove?: Point | null;
 }
 
 const M = 22; // 边距（放坐标）
@@ -36,7 +40,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, showCoords = true }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, showCoords = true, winLine, badMove }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -158,6 +162,27 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       {/* 最后一手：红色小三角；显示手数时数字占了中间，改成红圈 */}
       {last && !showNumbers ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
       {last && showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
+      {winLine && winLine.length >= 2 ? (
+        <g class="win-line" style={{ pointerEvents: 'none' }}>
+          <line
+            class="win-stroke"
+            x1={at(winLine[0]!.x)}
+            y1={at(winLine[0]!.y)}
+            x2={at(winLine[winLine.length - 1]!.x)}
+            y2={at(winLine[winLine.length - 1]!.y)}
+            pathLength={1}
+          />
+          {winLine.map((p, i) => (
+            <circle key={`w${p.x}-${p.y}`} class="win-ring" style={{ animationDelay: `${0.1 + i * 0.07}s` }} cx={at(p.x)} cy={at(p.y)} r={12.2} />
+          ))}
+        </g>
+      ) : null}
+      {badMove ? (
+        <g class="bad-move" style={{ pointerEvents: 'none' }}>
+          <circle cx={at(badMove.x)} cy={at(badMove.y)} r={12.5} fill="none" stroke="#d92d20" stroke-width="2.2" />
+          <path d={`M${at(badMove.x) - 6} ${at(badMove.y) - 6}L${at(badMove.x) + 6} ${at(badMove.y) + 6}M${at(badMove.x) + 6} ${at(badMove.y) - 6}L${at(badMove.x) - 6} ${at(badMove.y) + 6}`} stroke="#d92d20" stroke-width="2.6" stroke-linecap="round" />
+        </g>
+      ) : null}
       {preview ? (
         <g key={`p${preview.x}-${preview.y}`} class="board-preview">
           {/* 预览：半透明棋子 + 外圈（轻微呼吸），再点同一处落子 */}

@@ -22,9 +22,11 @@ import {
   type RoomView,
   type SeatView,
   type TeamId,
+  isBotId,
+  avatarImage,
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getForbiddenHints, getNickname, getUserId, rememberRoom } from '../identity.ts';
+import { getAvatar, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, rememberRoom, setForbiddenHints, setViewPref } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
@@ -37,7 +39,8 @@ import { AvatarCircle } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
+import { applyDefaultSound, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
+import { ResultFx } from '../components/ResultFx.tsx';
 import { ChatPanel } from '../components/Chat.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
@@ -121,11 +124,30 @@ function forcedFor(g: GameView, stone: 'black' | 'white'): ForcedMoves | null {
   return forcedCache.value;
 }
 
-function resultText(g: GameView): { title: string; sub: string } {
+/** 终局时连成五子的那一串（含最后一手）；不是五连结束的返回 undefined */
+function winLineOf(g: GameView): { x: number; y: number }[] | undefined {
+  const r = g.result;
+  if (!r || r.kind !== 'win' || (r.reason !== 'five' && r.reason !== 'gave-five')) return undefined;
+  const last = g.moves[g.moves.length - 1];
+  if (!last) return undefined;
+  const at = new Map(g.moves.map((m) => [m.x * 15 + m.y, m.stone]));
+  const same = (x: number, y: number) => x >= 0 && y >= 0 && x < 15 && y < 15 && at.get(x * 15 + y) === last.stone;
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
+    let a = 0;
+    while (same(last.x - (a + 1) * dx, last.y - (a + 1) * dy)) a++;
+    let b = 0;
+    while (same(last.x + (b + 1) * dx, last.y + (b + 1) * dy)) b++;
+    if (a + b + 1 >= 5) return Array.from({ length: a + b + 1 }, (_, i) => ({ x: last.x + (i - a) * dx, y: last.y + (i - a) * dy }));
+  }
+  return undefined;
+}
+
+/** team 给出队名（小队名），没给用甲队 / 乙队 */
+function resultText(g: GameView, team: (t: TeamId) => string = (t) => TEAM_NAMES[t]): { title: string; sub: string } {
   const r = g.result as GameResult;
   if (r.kind === 'draw') return { title: '和棋', sub: r.reason === 'board-full' ? '棋盘下满' : '双方同意和棋' };
   const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时', 'gave-five': '对方连成五子' }[r.reason];
-  return { title: `${TEAM_NAMES[r.winner]}获胜`, sub: `${why} · 共 ${g.moves.length} 手` };
+  return { title: `${team(r.winner)}获胜`, sub: `${why} · 共 ${g.moves.length} 手` };
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
@@ -146,8 +168,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, []);
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
-  const [showNumbers, setShowNumbers] = useState(false);
-  const [showCoords, setShowCoords] = useState(false);
+  // 手数、坐标、声音：本机记住；没改过的用后台默认
+  const siteDefaults = site.defaults;
+  const [showNumbers, setShowNumbersS] = useState(() => getViewPref('numbers') ?? siteDefaults.showNumbers);
+  const [showCoords, setShowCoordsS] = useState(() => getViewPref('coords') ?? siteDefaults.showCoords);
+  const setShowNumbers = (on: boolean) => {
+    setShowNumbersS(on);
+    setViewPref('numbers', on);
+  };
+  const setShowCoords = (on: boolean) => {
+    setShowCoordsS(on);
+    setViewPref('coords', on);
+  };
+  useEffect(() => {
+    if (getViewPref('numbers') === null) setShowNumbersS(siteDefaults.showNumbers);
+    if (getViewPref('coords') === null) setShowCoordsS(siteDefaults.showCoords);
+    if (!hasForbiddenHintsPref()) setHintsOn(siteDefaults.forbiddenHints);
+    applyDefaultSound(siteDefaults.sound);
+    setMutedState(isMuted());
+  }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints]);
   const [specOpen, setSpecOpen] = useState(false);
   /** 点空位弹出的菜单：哪一队哪个座位 */
   const [seatPick, setSeatPick] = useState<{ team: TeamId; seat: number } | null>(null);
@@ -177,6 +216,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
   const wasMyTurn = useRef(false);
   const [resultFor, setResultFor] = useState<string | null>(null);
+  /** 结算动画正在播的那局；播完才弹结果框 */
+  const [fxFor, setFxFor] = useState<string | null>(null);
   const client = useRef<RoomClient | null>(null);
   const toastTimer = useRef<number>();
   const lastStatus = useRef<RoomView['status'] | null>(null);
@@ -194,7 +235,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname(), avatar: getAvatar() }), {
       onRoom: (r) => {
         // 对局刚结束：弹出结果
-        if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) setResultFor(r.game.id);
+        if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) {
+          setResultFor(r.game.id);
+          setFxFor(r.game.id);
+        }
         lastStatus.current = r.status;
         skew.current = Date.now() - r.now;
         setRoom(r);
@@ -419,23 +463,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const requestLeft = request ? Math.max(0, request.expiresAt - serverNow) : 0;
   const resignMates = game && mySeat ? game.roster[mySeat.team].filter((id) => id !== me && (() => { const st = room.seats[mySeat.team].find((s) => s?.userId === id); return !!st?.online && !st.bot; })()).length : 0;
 
-  // 局后自由棋盘
-  const free = !playing ? room.free ?? null : null;
-  const canFree = !!free && !!mySeat;
-  /** 能点：座位上，且不在别人刚动过的半秒里 */
-  const freeLive = canFree && !freeLock;
-  const freeRule = game?.config.rule ?? room.config.rule;
-  const freeMarks = free && canFree && hintsOn && freeRule === 'renju' && free.moves.length % 2 === 0 ? freeForbidden(free.moves) : undefined;
-  const freeAtEnd = !!free && free.kept === free.gameMoves && free.moves.length === free.gameMoves;
-  const freeCaption = !free
-    ? ''
-    : !free.gameId
-      ? '空棋盘：还没下过棋，可以先摆着玩'
-      : (freeAtEnd
-          ? `第 ${free.gameNumber} 局终局${game?.result && game.id === free.gameId ? ` · ${resultText(game).title}（${resultText(game).sub}）` : ` · 共 ${free.gameMoves} 手`}`
-          : `第 ${free.gameNumber} 局 · 实战 ${free.kept} 手${free.moves.length > free.kept ? ` + 摆了 ${free.moves.length - free.kept} 手` : ''}`) +
-        (free.by ? ` · 刚才是${free.by === me ? '我' : nameOf(free.by)}动的` : '');
-
   /** 队长：1 号位上的真人 */
   const captainOf = (t: TeamId): string | null => {
     const st = room.seats[t][0];
@@ -446,6 +473,35 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const id = captainOf(t);
     return id ? `${Array.from(nameOf(id)).slice(0, 3).join('')}队` : TEAM_NAMES[t];
   };
+  /** 上一局的队名：按那局的 1 号位（座位后来空了也不变）；那局 1 号位是机器人就用现在的队名 */
+  const gameTeamName = (t: TeamId): string => {
+    const id = game?.roster[t][0];
+    return id && !isBotId(id) ? `${Array.from(nameOf(id)).slice(0, 3).join('')}队` : teamName(t);
+  };
+
+  // 局后自由棋盘
+  const free = !playing ? room.free ?? null : null;
+  const canFree = !!free && !!mySeat;
+  /** 能点：座位上，且不在别人刚动过的半秒里 */
+  const freeLive = canFree && !freeLock;
+  const freeRule = game?.config.rule ?? room.config.rule;
+  const freeMarks = free && canFree && hintsOn && freeRule === 'renju' && free.moves.length % 2 === 0 ? freeForbidden(free.moves) : undefined;
+  const freeAtEnd = !!free && free.kept === free.gameMoves && free.moves.length === free.gameMoves;
+  /** 棋盘停在上一局终局：标出五连、挂“已终局” */
+  const endedHere = !!free && freeAtEnd && !!game?.result && game.id === free.gameId;
+  /** 我在这局里是哪队：赢 / 输 / 没下（观众、和棋） */
+  const myGameTeam = game ? (game.roster[0].includes(me) ? 0 : game.roster[1].includes(me) ? 1 : null) : null;
+  const endMood: 'win' | 'lose' | 'neutral' =
+    game?.result?.kind === 'win' && myGameTeam !== null ? (game.result.winner === myGameTeam ? 'win' : 'lose') : 'neutral';
+  const freeCaption = !free
+    ? ''
+    : !free.gameId
+      ? '空棋盘：还没下过棋，可以先摆着玩'
+      : (freeAtEnd
+          ? `第 ${free.gameNumber} 局终局${game?.result && game.id === free.gameId ? ` · ${resultText(game, gameTeamName).title}（${resultText(game).sub}）` : ` · 共 ${free.gameMoves} 手`}`
+          : `第 ${free.gameNumber} 局 · 实战 ${free.kept} 手${free.moves.length > free.kept ? ` + 摆了 ${free.moves.length - free.kept} 手` : ''}`) +
+        (free.by ? ` · 刚才是${free.by === me ? '我' : nameOf(free.by)}动的` : '');
+
   /** 能管这一队的座位（加 AI、移除 AI、请下座位）：房主，或这一队的队长；只在开局前 */
   const canManage = (t: TeamId) => !playing && (isHost || captainOf(t) === me);
   const hostName = nameOf(room.hostId) === '?' ? '' : nameOf(room.hostId);
@@ -593,6 +649,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <button
                 class="pop-item pref-item"
                 role="menuitemcheckbox"
+                aria-checked={hintsOn}
+                onClick={() => {
+                  setHintsOn(!hintsOn);
+                  setForbiddenHints(!hintsOn);
+                }}
+              >
+                <span class={`pref-check${hintsOn ? ' on' : ''}`} aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                </span>
+                显示禁手点
+              </button>
+              <button
+                class="pop-item pref-item"
+                role="menuitemcheckbox"
                 aria-checked={!muted}
                 onClick={() => {
                   setMuted(!muted);
@@ -726,8 +796,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {/* 局后自由棋盘：上一局的终局留在棋盘上，座位上的人接着摆；同时点只认最先到的一下（rev 版本号） */}
           {free ? (
             <>
-              <div class="board-wrap" data-guide="free">
+              <div class={`board-wrap${endedHere ? ' ended' : free.gameId && !freeAtEnd ? ' sandbox' : ''}`} data-guide="free">
+                {endedHere && game ? (
+                  <span class={`board-state ${endMood === 'lose' ? 'lost' : game.result?.kind === 'draw' ? 'drawn' : 'ended'}`}>
+                    已终局 · {endMood === 'win' ? '我方胜' : endMood === 'lose' ? '我方负' : resultText(game, gameTeamName).title}
+                  </span>
+                ) : free.gameId && !freeAtEnd ? (
+                  <span class="board-state sandbox">局后摆棋 · 不计入对局</span>
+                ) : null}
                 <Board
+                  winLine={endedHere && game ? winLineOf(game) : undefined}
+                  badMove={endedHere && game?.result?.kind === 'win' && game.result.reason === 'forbidden' ? game.moves[game.moves.length - 1] : undefined}
                   stones={free.moves}
                   showNumbers={showNumbers}
                   showCoords={showCoords}
@@ -768,6 +847,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : (
         <>
           <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
+            {game ? (
+              <span class="board-state live">
+                <i />
+                对局中 · 第 {game.moves.length + 1} 手
+              </span>
+            ) : null}
             <OpeningBadge label={openingLabel} animate={!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)} />
             <Board
               stones={stones}
@@ -1224,11 +1309,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       )}</Presence>
 
-      <Presence show={!!(resultFor && game?.id === resultFor && game.result)}>{() => game && (
+      {fxFor && game?.id === fxFor && game.result ? (
+        <ResultFx
+          key={fxFor}
+          mood={endMood}
+          title={endMood === 'win' ? '胜利' : endMood === 'lose' ? '惜败' : game.result.kind === 'draw' ? '和棋' : `${gameTeamName(game.result.winner)}胜`}
+          sub={resultText(game).sub}
+          color={game.result.kind === 'win' ? (game.result.winner === 0 ? '#2f6fdb' : '#d92d20') : '#8a7f6c'}
+          onDone={() => setFxFor(null)}
+        />
+      ) : null}
+
+      <Presence show={!!(resultFor && !fxFor && game?.id === resultFor && game.result)}>{() => game && (
         <div class="overlay" onClick={() => setResultFor(null)}>
           <div class="dialog" onClick={(e) => e.stopPropagation()}>
             <span class="bold" style={{ fontSize: '22px' }}>
-              {resultText(game).title}
+              {endMood === 'win' ? '🎉 我方获胜' : endMood === 'lose' ? '我方惜败' : game.result?.kind === 'win' ? `${gameTeamName(game.result.winner)}获胜` : '和棋'}
             </span>
             <span class="small muted">{resultText(game).sub}</span>
             <span class="small">下一局自动交换先后手，{mySeat ? '点“准备”就能再来一局' : '想参加就点空位坐下'}。</span>
@@ -1236,7 +1332,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <button
                 class="btn grow"
                 onClick={async () => {
-                  const out = await shareGame(game.id, roomId, `五子棋对局 · ${resultText(game).title} · 共 ${game.moves.length} 手`);
+                  const out = await shareGame(game.id, roomId, `五子棋对局 · ${resultText(game, gameTeamName).title} · 共 ${game.moves.length} 手`);
                   if (shareToast[out]) flash(shareToast[out]);
                 }}
               >
@@ -1335,7 +1431,7 @@ function SeatAvatar({
               <path d="M1 12V3l5 4 4-6 4 6 5-4v9z" fill="#e0a100" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
             </svg>
           ) : null}
-          {!seat ? '+' : seat.bot ? '机' : seat.avatar ? <span class="sv-emoji">{seat.avatar}</span> : Array.from(seat.nickname)[0]}
+          {!seat ? '+' : seat.bot ? '机' : avatarImage(seat.avatar) ? <img class="avatar-img" src={avatarImage(seat.avatar)!} alt="" draggable={false} /> : seat.avatar ? <span class="sv-emoji">{seat.avatar}</span> : Array.from(seat.nickname)[0]}
           {ready ? (
             <span class="sv-ready" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">

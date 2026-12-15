@@ -1,9 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  AVATAR_MAX_BYTES,
   isRoomId,
   isBotLevel,
   type GameSummary,
@@ -33,6 +35,8 @@ const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const DB_FILE = process.env.DB_FILE ?? resolve(here, '../data/renju.db');
 const WEB_DIST = resolve(here, '../../web/dist');
+/** 用户上传的头像（已在浏览器里压成小图） */
+const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
 const store = new Store(DB_FILE);
 loadSiteFromStore(store);
@@ -42,6 +46,7 @@ sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const analyzeLimiter = new RateLimiter(60, 60 * 60_000); // 个人局面分析：每个网络每小时最多 60 次
 const analyzeJobs = new AnalyzeJobs(sharedEngine);
+const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
 
@@ -67,6 +72,16 @@ function clientIp(req: IncomingMessage): string {
 }
 
 class BadBody extends Error {}
+
+const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
+
+/** 按文件头认图片：只收 webp / jpg / png */
+function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
+  if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
+  return null;
+}
 
 async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   let raw = '';
@@ -150,6 +165,29 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && analyzePath) {
       const job = analyzeJobs.get(analyzePath[1]!);
       return job ? json(res, 200, job) : json(res, 404, { error: 'not-found', message: '分析结果已过期' });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/avatar') {
+      if (!avatarLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '上传太频繁，过一会儿再试' });
+      const body = (await readBody(req, Math.ceil(AVATAR_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
+      const m = typeof body.data === 'string' ? /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;
+      if (!m) return json(res, 400, { error: 'bad-request', message: '图片格式不对' });
+      const bytes = Buffer.from(m[2]!, 'base64');
+      const ext = imageKind(bytes);
+      if (!ext || bytes.length > AVATAR_MAX_BYTES) return json(res, 400, { error: 'bad-request', message: '图片格式不对或太大' });
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+      await mkdir(AVATAR_DIR, { recursive: true });
+      await writeFile(join(AVATAR_DIR, name), bytes);
+      return json(res, 200, { avatar: `u:${name}` });
+    }
+    const avatarPath = /^\/avatars\/([0-9a-f]{16}\.(?:webp|jpg|png))$/.exec(url.pathname);
+    if (req.method === 'GET' && avatarPath) {
+      try {
+        const bytes = await readFile(join(AVATAR_DIR, avatarPath[1]!));
+        res.writeHead(200, { 'content-type': AVATAR_MIME[extname(avatarPath[1]!)]!, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET') return await serveStatic(req, res);

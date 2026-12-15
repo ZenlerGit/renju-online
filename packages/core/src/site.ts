@@ -80,6 +80,12 @@ export interface SiteConfig {
     startCountdown: number;
     /** 新用户默认打开禁手点提示 */
     forbiddenHints: boolean;
+    /** 房间里默认显示手数（玩家自己改过就按他的） */
+    showNumbers: boolean;
+    /** 房间里默认显示棋盘坐标 */
+    showCoords: boolean;
+    /** 默认打开声音 */
+    sound: boolean;
   };
   options: {
     minutes: number[];
@@ -183,6 +189,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     autoStartInvite: true,
     startCountdown: 3,
     forbiddenHints: true,
+    showNumbers: true,
+    showCoords: true,
+    sound: true,
   },
   options: {
     minutes: [3, 5, 10, 15, 20, 30],

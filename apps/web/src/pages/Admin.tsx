@@ -1061,6 +1061,15 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="禁手点提示" hint="新用户默认打开">
             <Toggle on={d.forbiddenHints} label="禁手点提示默认打开" onChange={(v) => set((x) => (x.defaults.forbiddenHints = v))} />
           </Field>
+          <Field label="显示手数" hint="房间棋盘默认显示手数；玩家在设置里改过就按他自己的">
+            <Toggle on={d.showNumbers} label="默认显示手数" onChange={(v) => set((x) => (x.defaults.showNumbers = v))} />
+          </Field>
+          <Field label="显示棋盘坐标" hint="房间棋盘默认显示坐标；玩家改过就按他自己的">
+            <Toggle on={d.showCoords} label="默认显示棋盘坐标" onChange={(v) => set((x) => (x.defaults.showCoords = v))} />
+          </Field>
+          <Field label="声音" hint="默认打开声音；玩家改过就按他自己的">
+            <Toggle on={d.sound} label="默认打开声音" onChange={(v) => set((x) => (x.defaults.sound = v))} />
+          </Field>
         </div>
       </section>
       <section class="adm-card adm-pad">

@@ -79,6 +79,11 @@ export function getForbiddenHints(): boolean {
   return safeGet(KEY_HINTS) !== 'off';
 }
 
+/** 自己设过禁手点提示没有；没设过跟后台默认 */
+export function hasForbiddenHintsPref(): boolean {
+  return safeGet(KEY_HINTS) !== null;
+}
+
 export function setForbiddenHints(on: boolean): void {
   safeSet(KEY_HINTS, on ? 'on' : 'off');
 }
@@ -102,4 +107,14 @@ export function setAvatar(avatar: string): string {
   const clean = sanitizeAvatar(avatar);
   safeSet(KEY_AVATAR, clean);
   return clean;
+}
+
+/** 房间显示偏好（手数、坐标）：记在本机；没改过返回 null，用后台的默认值 */
+export function getViewPref(k: 'numbers' | 'coords'): boolean | null {
+  const v = safeGet(`renju.view.${k}`);
+  return v === 'on' ? true : v === 'off' ? false : null;
+}
+
+export function setViewPref(k: 'numbers' | 'coords', on: boolean): void {
+  safeSet(`renju.view.${k}`, on ? 'on' : 'off');
 }

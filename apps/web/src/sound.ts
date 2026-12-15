@@ -42,6 +42,20 @@ export function unlockAudio(): void {
   window.addEventListener('keydown', once);
 }
 
+/** 玩家自己设过声音开关没有；没设过就跟后台默认 */
+export function hasMutePref(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** 后台默认：只在玩家没设过时生效，不写进本机 */
+export function applyDefaultSound(on: boolean): void {
+  if (!hasMutePref()) muted = !on;
+}
+
 export function isMuted(): boolean {
   return muted;
 }
@@ -104,4 +118,34 @@ export function playTurn(): void {
     osc.start(s);
     osc.stop(s + 0.26);
   });
+}
+
+function tone(a: AudioContext, freq: number, at: number, dur: number, type: OscillatorType, vol: number): void {
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(vol, at + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g).connect(a.destination);
+  o.start(at);
+  o.stop(at + dur + 0.05);
+}
+
+/** 结算：win 上行琶音，lose 下行两声，draw 平稳两声 */
+export function playResult(kind: 'win' | 'lose' | 'draw'): void {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + 0.02;
+  if (kind === 'win') {
+    [523, 659, 784, 1047].forEach((f, i) => tone(a, f, t + i * 0.11, 0.35, 'triangle', 0.16));
+    tone(a, 1568, t + 0.44, 0.6, 'sine', 0.08);
+  } else if (kind === 'lose') {
+    tone(a, 392, t, 0.4, 'triangle', 0.14);
+    tone(a, 311, t + 0.22, 0.7, 'triangle', 0.13);
+  } else {
+    tone(a, 523, t, 0.35, 'triangle', 0.13);
+    tone(a, 523, t + 0.2, 0.5, 'triangle', 0.11);
+  }
 }
