@@ -29,8 +29,6 @@ export function GamePage({ gameId }: { gameId: string }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [numbers, setNumbers] = useState(false);
-  /** 推演：把回放换成能摆变化、能 AI 分析的复盘（从当前这一手开始） */
-  const [study, setStudy] = useState<ReturnType<typeof createReview> | null>(null);
   const [toast, setToast] = useState('');
   const from = useMemo(() => sharedFrom(gameId), [gameId]);
   const [guide, setGuide] = useState(() => !!from?.guide && inWeChat());
@@ -89,6 +87,11 @@ export function GamePage({ gameId }: { gameId: string }) {
   };
 
   const backToRoom = from && game?.roomOpen ? from.roomId : null;
+  // 从关闭房间的历史对局点进来（?back=房间号）：左上角回到那个房间的对局列表
+  const backList = useMemo(() => /^\d{6}$/.exec(new URLSearchParams(location.search).get('back') ?? '')?.[0] ?? null, []);
+  // 棋谱页的复盘：停在链接指定的那一手；点棋盘和实战不同就自动进推演
+  const studyTree = useMemo(() => (game ? reviewBack(createReview(game.id, game.moves), game.moves.length - step) : null), [game]);
+  const studyOn = site.web.features.sharedStudy;
   const go = (n: number) => {
     setPlaying(false);
     setStep(Math.max(0, Math.min(total, n)));
@@ -99,11 +102,15 @@ export function GamePage({ gameId }: { gameId: string }) {
       <div class="topbar gp-topbar">
         {backToRoom ? (
           <a class="btn btn-sm gp-back" href={`/r/${backToRoom}`}>
-            ← 返回房间
+            ‹ 返回房间
+          </a>
+        ) : backList ? (
+          <a class="btn btn-sm gp-back" href={`/r/${backList}`}>
+            ‹ 返回
           </a>
         ) : (
-          <a class="gp-brand bold" href="/">
-            五子棋多人混战
+          <a class="btn btn-sm gp-back" href="/">
+            ‹ 首页
           </a>
         )}
         <span class="grow bold gp-topbar-title">棋谱</span>
@@ -151,9 +158,9 @@ export function GamePage({ gameId }: { gameId: string }) {
             </div>
           </div>
 
-          {study ? (
+          {studyOn && studyTree ? (
             <div class="gp-controls">
-              <StudyBoard initial={study} rule={game.rule} hasGame roomId={game.roomId} autoAt={game.moves.map((m) => !!m.auto)} extra={<button class="btn btn-sm" onClick={() => setStudy(null)}>回到回放</button>} />
+              <StudyBoard initial={studyTree} rule={game.rule} hasGame roomId={game.roomId} autoAt={game.moves.map((m) => !!m.auto)} numbers={false} autoplay badge={<OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />} />
             </div>
           ) : (<>
           <div class="gp-board">
@@ -204,11 +211,6 @@ export function GamePage({ gameId }: { gameId: string }) {
               <button class={`chip btn-sm${numbers ? ' on' : ''}`} aria-pressed={numbers} onClick={() => setNumbers(!numbers)}>
                 显示手数
               </button>
-              {site.web.features.sharedStudy ? (
-                <button class="btn btn-sm btn-primary" onClick={() => (setPlaying(false), setStudy(reviewBack(createReview(game.id, game.moves), total - step)))}>
-                  推演
-                </button>
-              ) : null}
             </div>
           </div>
           </>)}

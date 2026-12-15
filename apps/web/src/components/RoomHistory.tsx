@@ -23,7 +23,7 @@ export function RoomHistory({ roomId }: { roomId: string }) {
         const names = (t: 0 | 1) => g.roster[t].map((id) => g.nicknames[id] ?? '?').join('、');
         const res = r.kind === 'draw' ? '和棋' : `${TEAM_NAMES[r.winner]}胜`;
         return (
-          <a key={g.id} href={`/g/${g.id}`} class="card stack" style={{ gap: '4px', padding: '10px 14px' }}>
+          <a key={g.id} href={`/g/${g.id}?back=${roomId}`} class="card stack" style={{ gap: '4px', padding: '10px 14px' }}>
             <span class="bold">
               第 {g.number} 局 · {res} · {g.moves} 手
             </span>

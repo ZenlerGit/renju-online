@@ -98,23 +98,27 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           ×
         </text>
       ))}
-      {stones.map((s, i) => (
+      {stones.map((s, i) => {
+        // 复盘里自己摆的子（推演）：外面一圈橙色，手数也用橙色，和实战的子一眼分开
+        const alt = altFrom !== undefined && i >= altFrom;
+        return (
         <g key={`${s.x}-${s.y}`}>
           <circle
             cx={at(s.x)}
             cy={at(s.y)}
             r={10.5}
             fill={s.stone === 'black' ? 'url(#g-black)' : 'url(#g-white)'}
-            stroke={s.stone === 'white' ? '#8f887b' : 'none'}
-            stroke-width="0.8"
+            stroke={alt ? '#f08c00' : s.stone === 'white' ? '#8f887b' : 'none'}
+            stroke-width={alt ? 2.2 : 0.8}
           />
           {showNumbers ? (
-            <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={altFrom !== undefined && i >= altFrom ? (s.stone === 'black' ? '#ffb347' : '#d4570f') : s.stone === 'black' ? '#fff' : '#1c1b19'}>
+            <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={alt ? (s.stone === 'black' ? '#ffb347' : '#d4570f') : s.stone === 'black' ? '#fff' : '#1c1b19'} font-style={alt ? 'italic' : undefined}>
               {i + 1}
             </text>
           ) : null}
         </g>
-      ))}
+        );
+      })}
       {ghosts?.map((g) => (
         <g key={`g${g.x}-${g.y}`}>
           <circle
