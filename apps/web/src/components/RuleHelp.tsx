@@ -120,7 +120,7 @@ export function RuleHelpView({ rule, boardSize = 132 }: { rule: SiteRule; boardS
           {hasGhosts ? (
             <span>
               <i class="rh-key-ghost" aria-hidden="true" />
-              虚线圈 = 打点（候选的第 5 手）
+              {rule.rule === 'reverse' ? '虚线圈 = 图里说到的点：✓ 能下，冲 = 冲四，× 下了就输' : '虚线圈 = 打点（候选的第 5 手）'}
             </span>
           ) : null}
           {hasZones ? (

@@ -8,12 +8,12 @@ import { blackForbidden } from '../src/rules/forbidden.ts';
 const inRange = (v: number) => Number.isInteger(v) && v >= -4 && v <= 4;
 
 describe('RULE_STEPS 出厂图解', () => {
-  it('每个规则选项都有 2–6 步', () => {
+  it('每个规则选项都有 2–6 步（反向五子棋是完整玩法介绍，最多 12 步）', () => {
     for (const c of RULE_CHOICES) {
       const steps = RULE_STEPS[c.key];
       expect(steps, c.key).toBeDefined();
       expect(steps!.length, c.key).toBeGreaterThanOrEqual(2);
-      expect(steps!.length, c.key).toBeLessThanOrEqual(6);
+      expect(steps!.length, c.key).toBeLessThanOrEqual(c.key === 'reverse' ? 12 : 6);
     }
     expect(Object.keys(RULE_STEPS).sort()).toEqual(RULE_CHOICES.map((c) => c.key).sort());
   });

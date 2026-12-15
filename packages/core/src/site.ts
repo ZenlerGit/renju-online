@@ -6,7 +6,7 @@
 import { BOT_LEVELS, type BotLevel } from './bot.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId, type RuleGroup } from './config.ts';
 import type { RuleId } from './rules/index.ts';
-import { RULE_STEPS } from './ruleSteps.ts';
+import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -48,6 +48,8 @@ export interface SiteRule {
   steps: RuleStep[];
   /** 说明页底部显示“黑棋禁手”三张图 */
   showForbidden: boolean;
+  /** 图解的出厂版本（见 RULE_STEPS_VERSION）；比出厂低就换成出厂图解 */
+  stepsVersion?: number;
 }
 
 export type HostColor = 'random' | 'black' | 'white';
@@ -165,6 +167,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     // 趣味规则网页版默认不开，后台可以打开
     enabled: c.group !== '趣味',
     steps: RULE_STEPS[c.key] ?? [],
+    stepsVersion: RULE_STEPS_VERSION[c.key] ?? 1,
     showForbidden: c.rule === 'renju',
   })),
   defaults: {
@@ -227,7 +230,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     openingLabelsVersion: 2,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
-      ? [...r.rules.map((x) => ({ ...d.rules.find((y) => y.key === x.key), ...x }) as SiteRule), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
+      ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
       : d.rules,
     defaults: { ...d.defaults, ...r.defaults },
     options: { ...d.options, ...r.options },
@@ -263,4 +266,10 @@ export function siteRuleOf(site: SiteConfig, c: { rule: RuleId; opening: Opening
 export function clientRules(site: SiteConfig, client: 'web' | 'minigame'): SiteRule[] {
   const all = selectableRules({ ...site, rules: site.rules.map((r) => ({ ...r, enabled: true })) });
   return client === 'web' ? all.filter((r) => r.enabled) : all.filter((r) => site.minigame.rules.includes(r.key));
+}
+
+/** 后台存的规则图解比出厂旧：换成出厂的图解和一句话说明 */
+function upgradeSteps(r: SiteRule, def: SiteRule | undefined): SiteRule {
+  if (!def || (r.stepsVersion ?? 1) >= (def.stepsVersion ?? 1)) return r;
+  return { ...r, steps: def.steps, desc: def.desc, stepsVersion: def.stepsVersion };
 }
