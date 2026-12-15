@@ -29,12 +29,12 @@ import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
-import { ReviewPanel } from '../components/Review.tsx';
+import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { useSite } from '../site.ts';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
-import { AnalysisArt, Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
+import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
@@ -86,6 +86,21 @@ function forbiddenPoints(g: GameView): (Point & { kind: ForbiddenKind })[] {
   return points;
 }
 
+/** 局后自由棋盘上黑棋的禁手点（只在棋盘变化时重新计算） */
+const freeHintCache = { key: '', points: [] as Point[] };
+function freeForbidden(moves: readonly (Point & { stone: 'black' | 'white' })[]): Point[] {
+  const key = moves.map((m) => m.x * 15 + m.y).join(',');
+  if (freeHintCache.key === key) return freeHintCache.points;
+  const board = new BoardModel();
+  for (const m of moves) board.place(m.x, m.y, m.stone);
+  const rule = getRule('renju');
+  const points: Point[] = [];
+  for (let y = 0; y < board.size; y++) for (let x = 0; x < board.size; x++) if (board.isEmpty(x, y) && rule.forbidden(board, x, y, 'black')) points.push({ x, y });
+  freeHintCache.key = key;
+  freeHintCache.points = points;
+  return points;
+}
+
 /** 反向五子棋：轮到的一方的强制着法（只在局面变化时重新计算）；自由落子为 null */
 const forcedCache = { key: '', value: null as ForcedMoves | null };
 function forcedFor(g: GameView, stone: 'black' | 'white'): ForcedMoves | null {
@@ -126,7 +141,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [showNumbers, setShowNumbers] = useState(false);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   // 聊天收成顶栏图标：关着的时候数未读，新消息在说话人头上冒气泡，不在座位上的人发的就飘弹幕
@@ -243,6 +258,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
     lastMoves.current = game ? { game: game.id, n: moveCount } : null;
   }, [game?.id, moveCount]);
 
+  // 局后摆棋：别人刚动过棋盘的半秒内，自己的点击不算（免得看到变化的同时手已经点下去，叠成两步）
+  const freeKey = room?.free ? `${room.free.gameId}:${room.free.rev}` : '';
+  const freeBy = room?.free?.by ?? null;
+  const [freeLock, setFreeLock] = useState(false);
+  useEffect(() => {
+    if (!freeKey || !freeBy || freeBy === me) return;
+    setFreeLock(true);
+    const t = window.setTimeout(() => setFreeLock(false), 500);
+    return () => window.clearTimeout(t);
+  }, [freeKey]);
+
   // 轮到我时提示音；多人队伍里状态条一直脉动，点棋盘（或状态条）后停
   const [turnAck, setTurnAck] = useState(false);
   useEffect(() => {
@@ -347,6 +373,23 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const requestLeft = request ? Math.max(0, request.expiresAt - serverNow) : 0;
   const resignMates = game && mySeat ? game.roster[mySeat.team].filter((id) => id !== me && (() => { const st = room.seats[mySeat.team].find((s) => s?.userId === id); return !!st?.online && !st.bot; })()).length : 0;
 
+  // 局后自由棋盘
+  const free = !playing ? room.free ?? null : null;
+  const canFree = !!free && !!mySeat;
+  /** 能点：座位上，且不在别人刚动过的半秒里 */
+  const freeLive = canFree && !freeLock;
+  const freeRule = game?.config.rule ?? room.config.rule;
+  const freeMarks = free && canFree && hintsOn && freeRule === 'renju' && free.moves.length % 2 === 0 ? freeForbidden(free.moves) : undefined;
+  const freeAtEnd = !!free && free.kept === free.gameMoves && free.moves.length === free.gameMoves;
+  const freeCaption = !free
+    ? ''
+    : !free.gameId
+      ? '空棋盘：还没下过棋，可以先摆着玩'
+      : (freeAtEnd
+          ? `第 ${free.gameNumber} 局终局${game?.result && game.id === free.gameId ? ` · ${resultText(game).title}（${resultText(game).sub}）` : ` · 共 ${free.gameMoves} 手`}`
+          : `第 ${free.gameNumber} 局 · 实战 ${free.kept} 手${free.moves.length > free.kept ? ` + 摆了 ${free.moves.length - free.kept} 手` : ''}`) +
+        (free.by ? ` · 刚才是${free.by === me ? '我' : nameOf(free.by)}动的` : '');
+
   const openMember = (s: { userId: string; nickname: string }) => {
     if (!isHost || s.userId === me) return;
     setMemberTarget(s);
@@ -385,11 +428,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           { target: 'wechat-menu', chapter: '分享', title: '收成浮窗，下次一点就回来', body: <>等朋友的时候想去聊天？点 <b>···</b> 选<b>「浮窗」</b>，房间会收在微信里。回微信后点浮窗，直接回到这个房间，不用再翻聊天记录找链接。</>, art: <WeChatMenuArt pick="float" /> },
         ] as GuideStep[])
       : []),
-    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => (setSheet('none'), setReviewOpen(false)), body: <>点空位 <b>+</b> 坐下，点自己的头像起身。头像右下角的 ✓ 表示已准备。</>, art: <HostNote>点「+ AI」给任意一队加机器人，点机器人左上角的 × 移除；点顶部的规则摘要改对局设置。房主去观战时，这些会自动交给座位上的人。</HostNote> },
-    { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', onEnter: () => setReviewOpen(false), body: <>人到齐后，每人点自己队里的<b>「准备」</b>。所有人都准备好，3 秒后自动开局，不用等谁点开始。倒计时里点「取消准备」可以叫停。</> },
-    { target: 'review', chapter: '复盘', title: '复盘和历史对局', onEnter: () => setReviewOpen(true), body: <>下完后点开<b>复盘位</b>坐上去，一步步回看刚才那局。坐上去后点<b>「历史对局」</b>，还能打开这个房间里以前下完的每一局。你在复盘位上操作，其他人点开就能跟着看。</> },
-    { target: 'review', chapter: '复盘', title: '让 AI 分析局面', onEnter: () => setReviewOpen(true), body: <>翻到想看的那一手，点<b>「局面分析」</b>，约 10 秒出结果。棋盘上<b style={{ color: '#1a7f4b' }}>绿底</b>的是最佳点，其他圈里是胜率；「看后续变化」演示 AI 推荐的下法。</>, art: <AnalysisArt /> },
-    { target: 'chat', chapter: '聊天', title: '打开聊天', onEnter: () => setReviewOpen(false), body: <>点这里打开聊天，有新消息会显示红点。昵称在顶栏，点一下就能改。</> },
+    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => setSheet('none'), body: <>点空位 <b>+</b> 坐下，点自己的头像起身。头像右下角的 ✓ 表示已准备。</>, art: <HostNote>点「+ AI」给任意一队加机器人，点机器人左上角的 × 移除；点顶部的规则摘要改对局设置。房主去观战时，这些会自动交给座位上的人。</HostNote> },
+    { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>人到齐后，每人点自己队里的<b>「准备」</b>。所有人都准备好，3 秒后自动开局，不用等谁点开始。倒计时里点「取消准备」可以叫停。</> },
+    { target: 'free', chapter: '复盘', title: '下完了，棋盘还在', body: <>一局下完，终局留在棋盘上。<b>座位上的人</b>可以接着摆变化：点棋盘落子（黑白自动交替），<b>「悔一步」</b>退一步，<b>「回到终局」</b>恢复原样。几个人同时点，只算最先到的那一下。想再来一局，回到座位点<b>「准备」</b>。</> },
+    { target: 'history', chapter: '复盘', title: '历史对局', body: <>点<b>「历史对局」</b>，看这个房间下过的每一局，一步一步前进、后退。点<b>「去复盘」</b>打开复盘推演，可以摆分支、让 AI 分析、导入图片。</> },
+    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。昵称在顶栏，点一下就能改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像或名字旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
   ];
 
@@ -444,6 +487,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <RuleHelpButton class="rh-btn-sm" rule={shownConfig.rule} opening={shownConfig.opening} />
           </div>
         </div>
+        <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none' }} aria-label="历史对局" onClick={() => setHistoryOpen(true)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+        </button>
         <button class="icon-btn" style={{ margin: 0, width: '32px', flex: 'none', position: 'relative' }} aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'} onClick={openChat} data-guide="chat">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z" />
@@ -547,31 +597,50 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           )}
 
-          {/* 复盘位：谁在复盘一眼能看到，点一下展开 / 收起复盘 */}
-          <button class="review-seat" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)} data-guide="review">
-            <span class={`review-seat-circle${room.review?.by ? '' : ' empty'}`} aria-hidden="true">
-              {room.review?.by ? Array.from(room.review.by === me ? myName : nameOf(room.review.by))[0] : '复'}
-            </span>
-            <span class="stack grow" style={{ gap: '1px', minWidth: 0 }}>
-              <span class="bold" style={{ fontSize: '14px' }}>
-                复盘位{room.review?.by ? `：${room.review.by === me ? '我' : nameOf(room.review.by)}` : ''}
-              </span>
-              <span class="tiny muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {room.review?.by
-                  ? `正在复盘${room.review.gameNumber ? ` 第 ${room.review.gameNumber} 局` : ''}${room.review.by === me ? '' : '，点开一起看'}`
-                  : game?.result
-                    ? `上一局：${resultText(game).title} · ${resultText(game).sub}`
-                    : '空着，可以空棋盘摆谱'}
-              </span>
-            </span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ transform: reviewOpen ? 'rotate(180deg)' : undefined, flex: 'none' }}>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-          {reviewOpen ? (
-            <div style={{ margin: '8px 16px 0' }}>
-              <ReviewPanel room={room} me={me} isHost={isHost} send={send} nameOf={nameOf} showNumbers={showNumbers} hintsOn={hintsOn} />
-            </div>
+          {/* 局后自由棋盘：上一局的终局留在棋盘上，座位上的人接着摆；同时点只认最先到的一下（rev 版本号） */}
+          {free ? (
+            <>
+              <div class="board-wrap" data-guide="free">
+                <Board
+                  stones={free.moves}
+                  showNumbers={showNumbers}
+                  altFrom={free.kept < free.moves.length ? free.kept : undefined}
+                  marks={freeMarks}
+                  onPick={
+                    canFree
+                      ? (p) => {
+                          if (!freeLive) return;
+                          if (free.moves.some((m) => m.x === p.x && m.y === p.y)) return;
+                          send({ t: 'free', op: { op: 'play', x: p.x, y: p.y }, rev: free.rev });
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+              <div class="stack" style={{ padding: '10px 16px 0', gap: '8px' }}>
+                <span class="small" style={{ color: 'var(--muted)' }}>
+                  {freeCaption}
+                </span>
+                <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                  <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!canFree || free.moves.length === 0} onClick={() => freeLive && send({ t: 'free', op: { op: 'back' }, rev: free.rev })}>
+                    悔一步
+                  </button>
+                  {free.gameId ? (
+                    <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!canFree || freeAtEnd} onClick={() => freeLive && send({ t: 'free', op: { op: 'reset' }, rev: free.rev })}>
+                      回到终局
+                    </button>
+                  ) : null}
+                  <button class={`btn btn-sm${showNumbers ? ' btn-primary' : ''}`} style={{ minHeight: '40px', padding: '0 10px' }} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
+                    手数
+                  </button>
+                  <span class="grow" />
+                  <button class="btn btn-sm" style={{ minHeight: '40px' }} onClick={() => setHistoryOpen(true)} data-guide="history">
+                    历史对局
+                  </button>
+                </div>
+                <span class="tiny muted">{mySeat ? '点棋盘接着摆，黑白自动交替；再来一局点上面的「准备」' : '只有座位上的人能在棋盘上摆，你可以跟着看'}</span>
+              </div>
+            </>
           ) : null}
           <Spectators room={room} me={me} onTap={openMember} />
           <ChatPeek messages={chat} unread={unread} silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers} onOpen={openChat} nameOf={(id, nick) => (id === me ? '我' : nick)} />
@@ -785,6 +854,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           ))}
         </div>
       ) : null}
+
+      {historyOpen ? <HistoryDialog roomId={room.id} onClose={() => setHistoryOpen(false)} /> : null}
 
       {chatOpen ? (
         <div class="overlay" onClick={closeChat}>

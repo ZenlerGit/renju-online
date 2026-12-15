@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
+  Board as BoardModel,
   createReview,
+  getRule,
   movesFromString,
   movesToString,
   reviewBack,
@@ -24,9 +26,19 @@ import {
   type Stone,
 } from '@renju/core';
 import { Board } from './Board.tsx';
-import { forbiddenOf } from './Review.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
+
+/** 黑棋禁手点：复盘时照常标出，但不强制 */
+export function forbiddenOf(moves: Point[]): Point[] {
+  if (moves.length % 2 === 1) return [];
+  const board = new BoardModel();
+  moves.forEach((m, i) => board.place(m.x, m.y, i % 2 === 0 ? 'black' : 'white'));
+  const rule = getRule('renju');
+  const out: Point[] = [];
+  for (let y = 0; y < board.size; y++) for (let x = 0; x < board.size; x++) if (board.isEmpty(x, y) && rule.forbidden(board, x, y, 'black')) out.push({ x, y });
+  return out;
+}
 
 const stonesOf = (moves: Point[]) => moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
 

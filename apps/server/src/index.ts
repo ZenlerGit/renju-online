@@ -196,10 +196,10 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'opening-bad-area': '这一手必须下在规定的中心区域内',
   'opening-bad-count': '数量不对',
   'opening-symmetric': '打点之间不能互相对称',
-  'not-reviewer': '只有复盘位上的人能操作复盘棋盘',
+  stale: '别人先动了一步，已按最新棋盘显示',
   'no-game': '找不到这一局',
   'analysis-busy': '正在分析，稍等几秒再点',
-  'position-over': '这个局面已经分出胜负，不用分析了',
+  'position-over': '这个局面已经分出胜负了',
   'rule-disabled': '这个规则已经停用了，请换一个',
   'balanced-pool-empty': '平衡开局库暂时为空，请联系管理员生成开局库',
   'analysis-off': '局面分析暂时关闭了',
@@ -316,8 +316,8 @@ wss.on('connection', (ws: WebSocket) => {
       case 'draw':
         err = room.offerDraw(userId);
         break;
-      case 'review':
-        err = msg.op && typeof msg.op === 'object' && typeof msg.op.op === 'string' ? room.reviewOp(userId, msg.op) : 'bad-request';
+      case 'free':
+        err = msg.op && typeof msg.op === 'object' && typeof msg.op.op === 'string' && Number.isInteger(msg.rev) ? room.freeOp(userId, msg.op, msg.rev) : 'bad-request';
         break;
       case 'opening':
         err = msg.action && typeof msg.action === 'object' ? room.openingAction(userId, msg.action) : 'bad-request';
