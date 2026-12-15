@@ -123,9 +123,9 @@ describe('team rotation', () => {
 });
 
 describe('config patches', () => {
-  it('clamps team sizes to 1–9 and keeps clocks finite', () => {
+  it('clamps team sizes to 1–4 and keeps clocks finite', () => {
     const c = applyConfigPatch(defaultConfig(), { teamSizes: [0, 12], clock: { moveSeconds: 5000, gameSeconds: -1 } });
-    expect(c.teamSizes).toEqual([1, 9]);
+    expect(c.teamSizes).toEqual([1, 4]);
     expect(c.clock.moveSeconds).toBe(999);
     expect(c.clock.gameSeconds).toBe(60);
   });

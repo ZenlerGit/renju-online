@@ -188,7 +188,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     minutes: [3, 5, 10, 15, 20, 30],
     moveSeconds: [15, 30, 45, 60, 90, 120],
     incrementSeconds: [0, 2, 3, 5, 10],
-    maxTeamSize: 9,
+    maxTeamSize: 4,
     maxUndo: 9,
     roomIdleMinutes: 60,
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],

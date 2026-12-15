@@ -39,7 +39,7 @@ export const BOT_LEVEL_SETTINGS: Record<BotLevel, { name: string; time: number; 
   2: { name: '简单', time: 0, nbest: 1, tolerance: 0, local: true },
   3: { name: '中等', time: 0, nbest: 1, tolerance: 0, local: true },
   4: { name: '困难', time: 200, nbest: 3, tolerance: 0.05 },
-  5: { name: '大师', time: 1500, nbest: 1, tolerance: 0 },
+  5: { name: '大师', time: 5000, nbest: 1, tolerance: 0 },
 };
 
 /** 局面分析的进度回调 */

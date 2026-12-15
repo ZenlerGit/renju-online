@@ -59,12 +59,22 @@ describe('clock', () => {
 });
 
 describe('undo', () => {
-  it('needs own turn and at least one own move', () => {
+  it('works on any turn, needs at least one own move', () => {
     const one = play(createGame(cfg(), roster), ['h8']);
-    expect(canRequestUndo(one, 0)).toBe('not-your-turn');
+    expect(canRequestUndo(one, 0)).toBeNull();
     expect(canRequestUndo(one, 1)).toBe('undo-empty');
     const two = play(one, ['h9']);
     expect(canRequestUndo(two, 0)).toBeNull();
+  });
+
+  it('right after own move: removes only that move, same player moves again', () => {
+    const s = play(createGame(cfg(), roster), ['h8', 'h9', 'i8']);
+    const u = applyAction(s, { type: 'undo', by: 'alice', team: 0, accepted: true, at: 0 });
+    expect(u.moves.map((m) => [m.x, m.y])).toEqual([
+      [7, 7],
+      [7, 6],
+    ]);
+    expect(currentTurn(u)!.userId).toBe('alice');
   });
 
   it('removes the opponent move and own move; same player moves again', () => {
@@ -110,7 +120,8 @@ describe('undo', () => {
 describe('draw and replay', () => {
   it('agreed draw ends the game; rejected draw does not', () => {
     const s = play(createGame(cfg(), roster), ['h8']);
-    expect(() => applyAction(s, { type: 'draw', by: 'alice', team: 0, accepted: true, at: 0 })).toThrow(GameError);
+    // 任意回合都能提和：刚下完的一方也行
+    expect(applyAction(s, { type: 'draw', by: 'alice', team: 0, accepted: true, at: 0 }).result).toEqual({ kind: 'draw', reason: 'agreed' });
     const no = applyAction(s, { type: 'draw', by: 'bob', team: 1, accepted: false, at: 0 });
     expect(no.result).toBeNull();
     const yes = applyAction(no, { type: 'draw', by: 'bob', team: 1, accepted: true, at: 0 });

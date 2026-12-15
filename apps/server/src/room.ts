@@ -55,6 +55,7 @@ import {
   type Stone,
   type BalancedOpening,
   botLevelsForRule,
+  configSummary,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，0 = 立即） */
@@ -432,7 +433,7 @@ export class Room {
 
   /** 房主在空座位上添加机器人。机器人始终是“已准备”。 */
   addBot(userId: string, team: TeamId, seat: number, level: BotLevel): Result {
-    if (userId !== this.hostId) return 'not-host';
+    if (!this.canManage(userId, team)) return 'not-host';
     if (this.game) return 'in-game';
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
@@ -443,17 +444,17 @@ export class Room {
     if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
-    this.system(`房主在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
+    this.system(`${this.nick(userId)} 在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
     return undefined;
   }
 
   removeBot(userId: string, team: TeamId, seat: number): Result {
-    if (userId !== this.hostId) return 'not-host';
+    if (!this.canManage(userId, team)) return 'not-host';
     if (this.game) return 'in-game';
     const id = this.seats[team]?.[seat];
     if (!isBotId(id)) return 'bad-request';
     this.seats[team][seat] = null;
-    this.system(`房主移除了${TEAM_NAMES[team]} ${seat + 1} 号位的${this.nick(id!)}`);
+    this.system(`${this.nick(userId)} 移除了${TEAM_NAMES[team]} ${seat + 1} 号位的${this.nick(id!)}`);
     return undefined;
   }
 
@@ -502,6 +503,8 @@ export class Room {
     for (const t of [0, 1] as const) this.shrinkSeats(t, this.config.teamSizes[t]);
     this.ready.clear(); // 设置变了，所有人重新确认
     this.persist();
+    const c = this.config;
+    this.system(`房主修改了规则：${c.teamSizes[0]}v${c.teamSizes[1]} · ${configSummary(c)} · 步时 ${c.clock.moveSeconds} 秒，大家重新准备`);
     return undefined;
   }
 
@@ -729,7 +732,7 @@ export class Room {
     return undefined;
   }
 
-  /** 请求悔棋：本队回合、还有次数。请求即消耗一次。 */
+  /** 请求悔棋：任意回合、还有次数；撤回到本队最近一手。请求即消耗一次。 */
   requestUndo(userId: string): Result {
     const team = this.prepareRequest(userId);
     if (typeof team === 'string') return team;
@@ -739,7 +742,7 @@ export class Room {
     return undefined;
   }
 
-  /** 提和：只能在本队回合。 */
+  /** 提和：任意回合。 */
   offerDraw(userId: string): Result {
     const team = this.prepareRequest(userId);
     if (typeof team === 'string') return team;
@@ -988,16 +991,29 @@ export class Room {
   // ---------- 房主管理 ----------
 
   /** 房主把座位上的真人请回观战席（人还在房间里）。对局中不行。 */
-  unseat(hostId: string, target: string): Result {
-    if (hostId !== this.hostId) return 'not-host';
-    if (target === hostId || isBotId(target)) return 'bad-request';
+  unseat(byId: string, target: string): Result {
+    if (target === byId || isBotId(target)) return 'bad-request';
     if (this.game) return 'in-game';
-    if (!this.seatOf(target)) return 'not-seated';
+    const at = this.seatOf(target);
+    if (!at) return 'not-seated';
+    if (!this.canManage(byId, at.team)) return 'not-host';
+    const who = byId === this.hostId ? '房主' : '队长';
     this.freeSeatOf(target);
     this.ready.delete(target);
-    this.system(`房主请 ${this.nick(target)} 回到了观战席`);
-    this.members.get(target)?.conn?.send({ t: 'notice', text: '房主请你回到了观战席' });
+    this.system(`${who} ${this.nick(byId)} 请 ${this.nick(target)} 回到了观战席`);
+    this.members.get(target)?.conn?.send({ t: 'notice', text: `${who}请你回到了观战席` });
     return undefined;
+  }
+
+  /** 这一队的队长：1 号位上的真人（机器人不算）；没有为 null */
+  captainOf(team: TeamId): string | null {
+    const id = this.seats[team][0];
+    return id && !isBotId(id) ? id : null;
+  }
+
+  /** 能管这一队的座位（加 AI、移除 AI、请下座位）：房主，或这一队的队长 */
+  private canManage(userId: string, team: TeamId): boolean {
+    return userId === this.hostId || this.captainOf(team) === userId;
   }
 
   kick(hostId: string, target: string): Result {
@@ -1106,9 +1122,10 @@ export class Room {
 
   transferHost(hostId: string, target: string): Result {
     if (hostId !== this.hostId) return 'not-host';
-    if (!this.members.has(target)) return 'bad-request';
+    if (!this.members.has(target) || target === hostId) return 'bad-request';
     this.hostId = target;
     this.persist();
+    this.system(`${this.nick(hostId)} 把房主转让给了 ${this.nick(target)}`);
     return undefined;
   }
 

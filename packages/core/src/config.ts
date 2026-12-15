@@ -55,7 +55,8 @@ export interface GameConfig {
   silencePlayers?: boolean;
 }
 
-export const MAX_TEAM_SIZE = 9;
+/** 每队最多 4 人：选手位要排在一行里 */
+export const MAX_TEAM_SIZE = 4;
 export const MAX_CLOCK_VALUE = 999;
 export const MAX_UNDO_LIMIT = 9;
 

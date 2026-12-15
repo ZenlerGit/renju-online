@@ -11,7 +11,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 export type ClientMessage =
   | { t: 'hello'; v: number; userId: string; nickname: string }
@@ -27,7 +27,7 @@ export type ClientMessage =
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
   | { t: 'auto'; on: boolean; premium?: boolean }
-  /** 请求悔棋 / 提和：只能在本队回合，对方任意一人同意即可 */
+  /** 请求悔棋 / 提和：任意回合都行（悔棋撤回到本队最近一手），对方任意一人同意即可 */
   | { t: 'undo' }
   | { t: 'draw' }
   /** 回应当前的请求 */
@@ -39,12 +39,12 @@ export type ClientMessage =
    * rev 是自己看到的自由棋盘版本号；和服务器当前版本不一样说明别人先动了，这次操作丢掉（错误码 stale）。
    */
   | { t: 'free'; op: FreeOp; rev: number }
-  /** 房主：在空座位上添加机器人（只能在对局开始前） */
+  /** 房主或该队队长（1 号位）：在空座位上添加机器人（只能在对局开始前） */
   | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
-  /** 房主：移除座位上的机器人 */
+  /** 房主或该队队长：移除座位上的机器人 */
   | { t: 'removeBot'; team: TeamId; seat: number }
   | { t: 'kick'; userId: string }
-  /** 房主：把座位上的真人请回观战席（只在没有对局时） */
+  /** 房主或该队队长：把座位上的真人请回观战席（只在没有对局时） */
   | { t: 'unseat'; userId: string }
   /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
   | { t: 'substitute'; userId: string; by: string }

@@ -22,6 +22,8 @@ interface Props {
   hints?: readonly (Point & { rank: number; text: string })[];
   /** 复盘的变化：从第几颗子（下标）起是变化，手数用醒目的颜色标出 */
   altFrom?: number;
+  /** 显示边上的坐标（默认显示） */
+  showCoords?: boolean;
 }
 
 const M = 22; // 边距（放坐标）
@@ -34,7 +36,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, showCoords = true }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -80,12 +82,12 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       {STARS.map(([x, y]) => (
         <circle key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
       ))}
-      {Array.from(COLUMN_LETTERS).map((ch, i) => (
+      {showCoords && Array.from(COLUMN_LETTERS).map((ch, i) => (
         <text key={`c${i}`} x={at(i)} y={12} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
         </text>
       ))}
-      {Array.from({ length: BOARD_SIZE }, (_, i) => (
+      {showCoords && Array.from({ length: BOARD_SIZE }, (_, i) => (
         <text key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {BOARD_SIZE - i}
         </text>
@@ -153,7 +155,9 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           </text>
         </g>
       ))}
-      {last && !showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r="3" fill="#e5484d" /> : null}
+      {/* 最后一手：红色小三角；显示手数时数字占了中间，改成红圈 */}
+      {last && !showNumbers ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
+      {last && showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
       {preview ? (
         <g key={`p${preview.x}-${preview.y}`} class="board-preview">
           {/* 预览：半透明棋子 + 外圈（轻微呼吸），再点同一处落子 */}

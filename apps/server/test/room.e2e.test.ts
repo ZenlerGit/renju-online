@@ -254,16 +254,14 @@ describe('房间流程（端到端）', () => {
     p.forEach((x) => x.close());
   });
 
-  it('和棋：只能在本方回合提出，对方同意后和棋', async () => {
+  it('和棋：任意回合都能提出（不轮到自己也行），对方同意后和棋', async () => {
     const id = await createRoom('d1');
     const a = await Player.join(id, 'd1');
     const b = await Player.join(id, 'd2');
     await startGame([a, b], [[0, 0], [1, 0]], a);
     b.send({ t: 'draw' });
-    await b.untilError('not-your-turn');
-    a.send({ t: 'draw' });
-    await b.until((r) => r.request?.kind === 'draw');
-    b.send({ t: 'answer', accept: true });
+    await a.until((r) => r.request?.kind === 'draw' && r.request.by === uid('d2'));
+    a.send({ t: 'answer', accept: true });
     const r = await a.until((r) => r.status === 'waiting');
     expect(r.game!.result).toMatchObject({ kind: 'draw' });
     a.close();
@@ -316,6 +314,30 @@ describe('约战房：建房带设置、坐满也要准备', () => {
     expect(r.status).toBe('waiting');
     a.close();
     b.close();
+  });
+});
+
+describe('队长权限', () => {
+  it('1 号位是队长：能给本队加 AI、请本队队员下座位；管不了另一队', async () => {
+    const id = await createRoom('k1', { teamSizes: [2, 2] });
+    const host = await Player.join(id, 'k1', '房主');
+    host.send({ t: 'sit', team: 0, seat: 0 });
+    await host.until((r) => r.seats[0][0]?.userId === uid('k1'));
+    const cap = await Player.join(id, 'k2', '队长');
+    const mate = await Player.join(id, 'k3', '队员');
+    cap.send({ t: 'sit', team: 1, seat: 0 });
+    mate.send({ t: 'sit', team: 1, seat: 1 });
+    await cap.until((r) => r.seats[1][1]?.userId === uid('k3'));
+    cap.send({ t: 'addBot', team: 0, seat: 1, level: 1 });
+    await cap.untilError('not-host');
+    cap.send({ t: 'unseat', userId: uid('k3') });
+    await cap.until((r) => r.seats[1][1] === null, '队长请队员下座位');
+    cap.send({ t: 'addBot', team: 1, seat: 1, level: 1 });
+    await cap.until((r) => !!r.seats[1][1]?.bot, '队长给本队加 AI');
+    expect(host.room!.hostId).toBe(uid('k1'));
+    host.close();
+    cap.close();
+    mate.close();
   });
 });
 

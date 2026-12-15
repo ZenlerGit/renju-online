@@ -229,6 +229,9 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
 
     need(isObj(raw.options), '可选项格式不对');
     const o = raw.options;
+    // 每队上限从 9 降到了 4：旧配置里更大的值直接按 4 算，不让整份配置失效
+    if (isInt(o.maxTeamSize, 1, 9)) o.maxTeamSize = Math.min(o.maxTeamSize as number, MAX_TEAM_SIZE);
+    if (isObj(raw.defaults) && Array.isArray(raw.defaults.teamSizes)) raw.defaults.teamSizes = raw.defaults.teamSizes.map((n) => (isInt(n, 1, 9) ? Math.min(n as number, o.maxTeamSize as number) : n));
     need(isInt(o.maxTeamSize, 1, MAX_TEAM_SIZE), `人数上限只能是 1–${MAX_TEAM_SIZE}`);
     need(isInt(o.maxUndo, 0, MAX_UNDO_LIMIT), `悔棋上限只能是 0–${MAX_UNDO_LIMIT}`);
     need(o.roomIdleMinutes === undefined || isInt(o.roomIdleMinutes, 0, 24 * 60), '房间闲置解散时间只能是 0–1440 分钟');

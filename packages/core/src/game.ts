@@ -26,7 +26,7 @@ export type GameAction =
   | { type: 'opening'; by: string; action: OpeningAction; at: number; auto?: true }
   /** 认输（多人时已获队友同意） */
   | { type: 'resign'; by: string; team: TeamId; at: number }
-  /** 悔棋请求的结论。无论是否同意都消耗一次。同意则撤回对方最近一手和本方最近一手。 */
+  /** 悔棋请求的结论。无论是否同意都消耗一次。同意则撤回到本方最近一手（含）。 */
   | { type: 'undo'; by: string; team: TeamId; accepted: boolean; at: number }
   /** 和棋请求的结论 */
   | { type: 'draw'; by: string; team: TeamId; accepted: boolean; at: number }
@@ -168,20 +168,29 @@ export function undoLeft(state: GameState, team: TeamId): number {
   return Math.max(0, state.config.undoLimit - state.undoUsed[team]);
 }
 
-/** 现在能否请求悔棋：轮到本队、还有次数、本方已经下过棋。返回错误码或 null。 */
+/**
+ * 悔棋要撤回几手：从最后一手往回数，直到撤掉本队最近的一手（任意回合都能悔）。
+ * 轮到本队时通常是 2 手（对方刚下的 + 本方上一手），本方刚下完是 1 手。本队在开局之后还没下过，返回 0。
+ */
+export function undoCount(state: GameState, team: TeamId): number {
+  for (let i = state.moves.length - 1; i >= state.openingMoves; i--) {
+    if (state.moves[i]!.team === team) return state.moves.length - i;
+  }
+  return 0;
+}
+
+/** 现在能否请求悔棋：任意回合、还有次数、本方在开局之后下过棋。返回错误码或 null。 */
 export function canRequestUndo(state: GameState, team: TeamId): GameErrorCode | null {
   if (state.result) return 'game-over';
-  if (currentTurn(state)!.team !== team) return 'not-your-turn';
   if (undoLeft(state, team) <= 0) return 'undo-limit';
   // 开局阶段的子和操作不能悔
-  if (state.opening || state.moves.length - 2 < state.openingMoves) return 'undo-empty';
+  if (state.opening || undoCount(state, team) === 0) return 'undo-empty';
   return null;
 }
 
-/** 现在能否提和：轮到本队。 */
-export function canOfferDraw(state: GameState, team: TeamId): GameErrorCode | null {
+/** 现在能否提和：任意回合都可以。 */
+export function canOfferDraw(state: GameState, _team: TeamId): GameErrorCode | null {
   if (state.result) return 'game-over';
-  if (currentTurn(state)!.team !== team) return 'not-your-turn';
   return null;
 }
 
@@ -337,21 +346,22 @@ function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' 
   if (!action.accepted) return { ...state, actions, undoUsed };
 
   if (strict) checkTime(state, action.at);
-  // 撤回对方最近一手和本方最近一手；由下那一手的队员重新下。时间不恢复。
+  // 撤回到本队最近一手（含）为止；由下那几手的队员重新下。时间不恢复，这段用时记给当前行动方。
+  const n = undoCount(state, action.team);
   const board = state.board.clone();
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
-  const removed = state.moves.slice(-2);
+  const removed = state.moves.slice(-n);
   for (const m of removed) {
     board.remove(m.x, m.y);
     pointers[m.team] -= 1;
   }
-  const remaining = spend(state, action.team, action.at);
+  const remaining = spend(state, currentTurn(state)!.team, action.at);
   return {
     ...state,
     actions,
     board,
     pointers,
-    moves: state.moves.slice(0, -2),
+    moves: state.moves.slice(0, -n),
     undoUsed,
     clock: { remaining, turnStart: action.at },
   };
