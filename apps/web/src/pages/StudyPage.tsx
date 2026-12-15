@@ -5,6 +5,8 @@ import { Board } from '../components/Board.tsx';
 import type { ImageReadResult } from '../recognize/index.ts';
 import { useSite } from '../site.ts';
 import '../gamepage.css';
+import { pageFxOn, setPageFx } from '../pageFx.ts';
+import { Presence } from '../components/Presence.tsx';
 
 type Loaded = { tree: ReviewState; rule: RuleId; hasGame: boolean; roomId: string | null; title: string; fakeOrder?: boolean };
 
@@ -86,6 +88,7 @@ export function StudyPage() {
       <div class="topbar gp-topbar">
         <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
         <span class="grow bold gp-topbar-title">复盘推演{loaded.title ? ` · ${loaded.title}` : ''}</span>
+        <FxToggle />
       </div>
 
       {!f.study ? (
@@ -132,7 +135,7 @@ export function StudyPage() {
               ) : null
             }
           />
-          {image ? (
+          <Presence show={!!image}>{() => image && (
             <ImageDialog
               file={image}
               onRetry={() => fileInput.current?.click()}
@@ -142,7 +145,7 @@ export function StudyPage() {
                 setImage(null);
               }}
             />
-          ) : null}
+          )}</Presence>
         </div>
       )}
       <div class="watermark">{site.texts.watermark}</div>
@@ -248,4 +251,22 @@ function fakeOrder(r: ImageReadResult): Point[] | null {
     if (o) out.push({ x: o.x, y: o.y });
   });
   return out;
+}
+
+/** 本地对比用：转场动效开关（存在本机） */
+function FxToggle() {
+  const [on, setOn] = useState(pageFxOn());
+  return (
+    <button
+      class={`chip btn-sm${on ? ' on' : ''}`}
+      aria-pressed={on}
+      title="进出复盘页的转场动画，关掉可以对比"
+      onClick={() => {
+        setPageFx(!on);
+        setOn(!on);
+      }}
+    >
+      转场{on ? '开' : '关'}
+    </button>
+  );
 }

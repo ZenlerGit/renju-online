@@ -67,6 +67,7 @@ class Player {
   chat: ChatMessage[] = [];
   errors: string[] = [];
   notices: string[] = [];
+  props: { from: string; to: string; kind: string }[] = [];
   fatal: string | null = null;
   private waiters: (() => void)[] = [];
 
@@ -91,6 +92,7 @@ class Player {
       else if (msg.t === 'chat') this.chat = msg.reset ? msg.messages : [...this.chat, ...msg.messages];
       else if (msg.t === 'error') this.errors.push(msg.code);
       else if (msg.t === 'notice') this.notices.push(msg.text);
+      else if (msg.t === 'prop') this.props.push({ from: msg.from, to: msg.to, kind: msg.kind });
       else if (msg.t === 'kicked' || msg.t === 'replaced') this.fatal = msg.t;
       for (const w of this.waiters.splice(0)) w();
     });
@@ -410,6 +412,34 @@ describe('房主、座位与连接', () => {
     expect(r.status).toBe('playing');
     a.close();
     b2.close();
+  });
+});
+
+describe('互动道具', () => {
+  it('扔给房间里的人，所有人都收到；3 秒一次；不能扔给自己或不在房间的人；禁言的人不能扔', async () => {
+    const id = await createRoom('p1');
+    const a = await Player.join(id, 'p1');
+    const b = await Player.join(id, 'p2');
+    const w = await Player.join(id, 'p3');
+    a.send({ t: 'prop', to: uid('p2'), kind: 'egg' });
+    await w.until(() => w.props.length > 0);
+    expect(w.props[0]).toEqual({ from: uid('p1'), to: uid('p2'), kind: 'egg' });
+    await b.until(() => b.props.length > 0);
+    a.send({ t: 'prop', to: uid('p2'), kind: 'rose' });
+    await a.untilError('rate-limit');
+    b.send({ t: 'prop', to: uid('p2'), kind: 'rose' });
+    await b.untilError('bad-request');
+    b.send({ t: 'prop', to: 'nobody-here', kind: 'rose' });
+    b.send({ t: 'prop', to: uid('p1'), kind: 'bomb' as never });
+    await sleep(200);
+    expect(b.errors.filter((e) => e === 'bad-request').length).toBe(3);
+    a.send({ t: 'mute', userId: uid('p3'), muted: true });
+    await w.until((r) => r.muted.includes(uid('p3')));
+    w.send({ t: 'prop', to: uid('p1'), kind: 'dog' });
+    await w.untilError('muted');
+    a.close();
+    b.close();
+    w.close();
   });
 });
 

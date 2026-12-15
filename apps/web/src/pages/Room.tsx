@@ -24,13 +24,17 @@ import {
   type TeamId,
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getForbiddenHints, getNickname, getUserId, rememberRoom, setForbiddenHints, setNickname } from '../identity.ts';
+import { getAvatar, getForbiddenHints, getNickname, getUserId, rememberRoom } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
+import { Presence, lastTapRect } from '../components/Presence.tsx';
+import { leaveTo } from '../pageFx.ts';
+import { PROP_KINDS, playProp } from '../props/play.ts';
+import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ChatPanel } from '../components/Chat.tsx';
@@ -148,6 +152,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
+  /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
+  const [memberAnchor, setMemberAnchor] = useState<DOMRect | null>(null);
+  const [propsOpen, setPropsOpen] = useState(false);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   // 聊天收成顶栏图标：关着的时候数未读，新消息在说话人头上冒气泡，不在座位上的人发的就飘弹幕
   const [chatOpen, setChatOpen] = useState(false);
@@ -178,7 +185,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     rememberRoom(roomId);
-    const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname() }), {
+    const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname(), avatar: getAvatar() }), {
       onRoom: (r) => {
         // 对局刚结束：弹出结果
         if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) setResultFor(r.game.id);
@@ -188,6 +195,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
       },
       onState: setConn,
       onError: (m) => flash(m),
+      onProp: (from, to, kind) => {
+        const find = (id: string) =>
+          document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`) ?? document.querySelector<HTMLElement>('[data-spec-btn]');
+        playProp(kind, find(from), find(to));
+        if (!isMuted()) propSound(kind);
+      },
       onChat: (msgs, reset) => {
         setChat((old) => (reset ? msgs : [...old, ...msgs].slice(-CHAT_HISTORY * 2)));
         // 历史记录（进房、重连）不冒泡
@@ -435,9 +448,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const canUndoNow = !!(playing && game && mySeat && !turn?.opening && game.moves.slice(game.openingMoves).some((m) => m.team === mySeat.team));
 
   const openMember = (s: { userId: string; nickname: string }) => {
-    if (s.userId === me) return setSheet('rename');
-    const at = room.seats.flatMap((row, t) => row.map((st, i) => (st?.userId === s.userId ? { t: t as TeamId, i } : null))).find(Boolean);
-    if (!isHost && !(at && canManage(at.t))) return;
+    if (s.userId === me) return;
+    // 谁都能点开：里面有扔道具；管理按钮各自按权限显示
+    setMemberAnchor(lastTapRect());
+    setPropsOpen(false);
     setMemberTarget(s);
     setSheet('member');
   };
@@ -453,7 +467,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
       } else send({ t: 'sit', team: t, seat: i });
       return;
     }
-    if (st.bot) return;
     openMember(st);
   };
 
@@ -493,7 +506,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>人到齐后，每人点底部的<b>「准备」</b>。所有人都准备好，3 秒后自动开局，不用等谁点开始。倒计时里点「取消准备」可以叫停。</> },
     { target: 'free', chapter: '复盘', title: '下完了，棋盘还在', body: <>一局下完，终局留在棋盘上。<b>座位上的人</b>可以接着摆变化：点棋盘落子（黑白自动交替），<b>「悔一步」</b>退一步，<b>「回到终局」</b>恢复原样。几个人同时点，只算最先到的那一下。想再来一局，回到座位点<b>「准备」</b>。</> },
     { target: 'history', chapter: '复盘', title: '历史对局', body: <>点<b>「历史对局」</b>，看这个房间下过的每一局，一步一步前进、后退。点<b>「去复盘」</b>打开复盘推演，可以摆分支、让 AI 分析、导入图片。</> },
-    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新 3 条消息显示在棋盘下面。点自己的头像可以改昵称。</> },
+    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新 3 条消息显示在棋盘下面。昵称和头像在首页右上角修改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像或名字旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
   ];
 
@@ -848,11 +861,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>
           历史对局
         </button>
-        <button class="bar-btn" onClick={() => setSpecOpen(true)} aria-label={`观战 ${room.spectators.length} 人，点开查看`}>
+        <button data-spec-btn class={`bar-btn${specOpen ? ' on' : ''}`} onClick={() => setSpecOpen(!specOpen)} aria-expanded={specOpen} aria-label={`观战 ${room.spectators.length} 人，点开查看`}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
           观战 {room.spectators.length}
         </button>
-        <div class="bar-main">
+        <div class="bar-main" key={playing ? "play" : mySeat ? "seat" : "watch"}>
           {playing ? (
             <>
               <button class={`bar-toggle${showNumbers ? ' on' : ''}`} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
@@ -895,9 +908,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
-      {historyOpen ? <HistoryDialog roomId={room.id} onClose={() => setHistoryOpen(false)} /> : null}
+      <Presence show={!!(historyOpen)}>{() => <HistoryDialog roomId={room.id} onClose={() => setHistoryOpen(false)} />}</Presence>
 
-      {chatOpen ? (
+      <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>
           <div class="sheet" style={{ gap: '10px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="聊天">
             <div class="row">
@@ -922,7 +935,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             />
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
       {!playing && !guideOn ? (
         <button class="guide-replay" aria-label="新手引导" onClick={() => setGuideOn(true)}>
@@ -931,30 +944,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
       {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
 
-      {sheet === 'settings' ? <SettingsSheet config={room.config} onClose={() => setSheet('none')} onSave={(patch) => send({ t: 'config', patch })} /> : null}
+      <Presence show={!!(sheet === 'settings')}>{() => <SettingsSheet config={room.config} onClose={() => setSheet('none')} onSave={(patch) => send({ t: 'config', patch })} />}</Presence>
 
-      {sheet === 'invite' ? (
+      <Presence show={!!(sheet === 'invite')}>{() => (
         <InviteDialog roomId={room.id} config={room.config} onClose={() => setSheet('none')} />
-      ) : null}
+      )}</Presence>
 
-      {sheet === 'rename' ? (
-        <RenameDialog
-          current={myName}
-          hints={hintsOn}
-          onHints={(on) => {
-            setForbiddenHints(on);
-            setHintsOn(on);
-          }}
-          onClose={() => setSheet('none')}
-          onSave={(n) => {
-            const clean = setNickname(n);
-            if (clean) send({ t: 'rename', nickname: clean });
-            setSheet('none');
-          }}
-        />
-      ) : null}
-
-      {sheet === 'addBot' && seatPick ? (
+      <Presence show={!!(sheet === 'addBot' && seatPick)}>{() => seatPick && (
         <div class="overlay" onClick={() => setSheet('none')}>
           <div class="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${teamName(seatPick.team)} ${seatPick.seat + 1} 号位`}>
             <span class="bold" style={{ fontSize: '17px' }}>
@@ -990,91 +986,83 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
-      {sheet === 'member' && memberTarget ? (
-        <div class="overlay" onClick={() => setSheet('none')}>
-          <div class="sheet" onClick={(e) => e.stopPropagation()}>
-            <span class="bold" style={{ fontSize: '17px' }}>
-              {memberTarget.nickname}
-            </span>
-            {isHost ? (
-              <button
-                class="btn btn-block"
-                onClick={() => {
-                  send({ t: 'transferHost', userId: memberTarget.userId });
-                  setSheet('none');
-                }}
-              >
-                转让房主给 {memberTarget.nickname}
+      <Presence show={!!(sheet === 'member' && memberTarget)}>{() => memberTarget && (
+        <div class="overlay pop-catch" onClick={() => setSheet('none')}>
+          <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
+            <span class="pop-title">{memberTarget.nickname}</span>
+            {memberTarget.userId !== me ? (
+              <>
+                <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>
+                  <span>扔道具</span>
+                  <span class="pop-peek" aria-hidden="true">{propsOpen ? '▴' : '🌹🥚🐧'}</span>
+                </button>
+                <div class={`pop-fold${propsOpen ? ' open' : ''}`}>
+                  <div class="pop-fold-inner">
+                    <div class="prop-grid" role="group" aria-label={`扔给 ${memberTarget.nickname}`}>
+                      {PROP_KINDS.map((p) => (
+                        <button
+                          key={p.k}
+                          class="prop-pick"
+                          tabIndex={propsOpen ? 0 : -1}
+                          aria-label={p.name}
+                          onClick={() => {
+                            unlockPropSound();
+                            send({ t: 'prop', to: memberTarget.userId, kind: p.k });
+                            setSheet('none');
+                          }}
+                        >
+                          <span class="prop-icon" aria-hidden="true">{p.icon}</span>
+                          <span class="prop-name">{p.name.replace(/^扔/, '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : null}
+            {isHost && !targetSeat?.bot ? (
+              <button class="pop-item" onClick={() => (send({ t: 'transferHost', userId: memberTarget.userId }), setSheet('none'))}>
+                转让房主
               </button>
             ) : null}
-            {targetSeat && !playing && targetTeam !== null && canManage(targetTeam) ? (
-              <button
-                class="btn btn-block"
-                onClick={() => {
-                  send({ t: 'unseat', userId: memberTarget.userId });
-                  setSheet('none');
-                }}
-              >
-                请下座位（回到观战席）
+            {!targetSeat?.bot && targetSeat && !playing && targetTeam !== null && canManage(targetTeam) ? (
+              <button class="pop-item" onClick={() => (send({ t: 'unseat', userId: memberTarget.userId }), setSheet('none'))}>
+                请下座位
               </button>
             ) : null}
-            {isHost ? (
-              <button
-                class="btn btn-block"
-                onClick={() => {
-                  send({ t: 'mute', userId: memberTarget.userId, muted: !room.muted.includes(memberTarget.userId) });
-                  setSheet('none');
-                }}
-              >
+            {isHost && !targetSeat?.bot ? (
+              <button class="pop-item" onClick={() => (send({ t: 'mute', userId: memberTarget.userId, muted: !room.muted.includes(memberTarget.userId) }), setSheet('none'))}>
                 {room.muted.includes(memberTarget.userId) ? '解除禁言' : '禁言'}
               </button>
             ) : null}
-            {isHost && targetInGame ? (
+            {targetSeat?.bot ? null : isHost && targetInGame ? (
               targetReplaceable ? (
-                <div class="stack" style={{ gap: '8px' }}>
-                  <span class="small muted">已掉线超过 {secText(away.autoSeconds)}，选一位在线观众接替他的座位：</span>
-                  {onlineSpectators.length === 0 ? <span class="small muted">现在没有在线的观众</span> : null}
+                <>
+                  <span class="pop-note">掉线超过 {secText(away.autoSeconds)}，选人接替：</span>
+                  {onlineSpectators.length === 0 ? <span class="pop-note">现在没有在线的观众</span> : null}
                   {onlineSpectators.map((sp) => (
-                    <button
-                      key={sp.userId}
-                      class="btn btn-block"
-                      onClick={() => {
-                        send({ t: 'substitute', userId: memberTarget.userId, by: sp.userId });
-                        setSheet('none');
-                      }}
-                    >
+                    <button key={sp.userId} class="pop-item" onClick={() => (send({ t: 'substitute', userId: memberTarget.userId, by: sp.userId }), setSheet('none'))}>
                       由 {sp.userId === me ? '我' : sp.nickname} 接替
                     </button>
                   ))}
-                </div>
-              ) : (
-                <span class="small muted">对局中的队员不能请出。掉线超过 {secText(away.autoSeconds)} 后，可以由观众接替。</span>
-              )
+                </>
+              ) : null
             ) : isHost ? (
-              <button
-                class="btn btn-block"
-                style={{ color: '#b42318' }}
-                onClick={() => {
-                  send({ t: 'kick', userId: memberTarget.userId });
-                  setSheet('none');
-                }}
-              >
+              <button class="pop-item danger" onClick={() => (send({ t: 'kick', userId: memberTarget.userId }), setSheet('none'))}>
                 请出房间
               </button>
             ) : null}
-            <button class="btn btn-block" onClick={() => setSheet('none')}>
-              取消
-            </button>
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
       {/* 观战名单：点底栏“观战 N”展开 */}
-      {specOpen ? (
-        <div class="overlay" onClick={() => setSpecOpen(false)}>
-          <div class="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="观战席">
+      {specOpen ? <div class="drawer-catch" onClick={() => setSpecOpen(false)} /> : null}
+      <div class={`spec-drawer${specOpen ? ' open' : ''}`} aria-hidden={specOpen ? undefined : 'true'}>
+        <div class="spec-drawer-inner">
+          <div class="spec-drawer-body" role="region" aria-label="观战席">
             <span class="bold" style={{ fontSize: '17px' }}>
               观战席 · {room.spectators.length} 人
             </span>
@@ -1090,6 +1078,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     openMember(sp);
                   }}
                 >
+                  {sp.avatar ? `${sp.avatar} ` : ''}
                   {sp.userId === me ? `我（${sp.nickname}）` : sp.nickname}
                   {sp.userId === room.hostId ? ' · 房主' : ''}
                   {room.muted.includes(sp.userId) ? ' · 禁言' : ''}
@@ -1097,11 +1086,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </button>
               ))}
             </div>
-            <span class="tiny muted">{isHost ? '点观众可以转让房主、禁言、请出房间；点自己改昵称' : '点自己可以改昵称'}</span>
+            <span class="tiny muted">{isHost ? '点观众可以转让房主、禁言、请出房间。' : ''}昵称和头像在首页右上角修改</span>
             <div class="row">
-              <button class="btn grow" onClick={() => (setSpecOpen(false), setSheet('rename'))}>
-                改昵称
-              </button>
               {playing && mySeat ? null : (
                 <button
                   class="btn grow"
@@ -1110,7 +1096,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     send({ t: 'leave' });
                     window.setTimeout(() => {
                       client.current?.stop();
-                      location.href = '/';
+                      leaveTo('/');
                     }, 150);
                   }}
                 >
@@ -1118,14 +1104,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </button>
               )}
             </div>
-            <button class="btn btn-block" style={{ background: 'var(--chip)', border: 'none' }} onClick={() => setSpecOpen(false)}>
-              收起
-            </button>
           </div>
         </div>
-      ) : null}
+      </div>
 
-      {sheet === 'auto' ? (
+      <Presence show={!!(sheet === 'auto')}>{() => (
         <div class="overlay" onClick={() => setSheet('none')}>
           <div class="dialog" onClick={(e) => e.stopPropagation()}>
             <span class="bold" style={{ fontSize: '18px' }}>让机器人替你下</span>
@@ -1140,8 +1123,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
           </div>
         </div>
-      ) : null}
-      {sheet === 'resign' ? (
+      )}</Presence>
+      <Presence show={!!(sheet === 'resign')}>{() => (
         <div class="overlay" onClick={() => setSheet('none')}>
           <div class="dialog" onClick={(e) => e.stopPropagation()}>
             <span class="bold" style={{ fontSize: '18px' }}>
@@ -1166,9 +1149,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
-      {resultFor && game?.id === resultFor && game.result ? (
+      <Presence show={!!(resultFor && game?.id === resultFor && game.result)}>{() => game && (
         <div class="overlay" onClick={() => setResultFor(null)}>
           <div class="dialog" onClick={(e) => e.stopPropagation()}>
             <span class="bold" style={{ fontSize: '22px' }}>
@@ -1192,9 +1175,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
-      {request && iAnswer && playing ? (
+      <Presence show={!!(request && iAnswer && playing)}>{() => request && (
         <div class="overlay">
           <div class="dialog num">
             <span class="bold" style={{ fontSize: '18px' }}>
@@ -1218,7 +1201,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           </div>
         </div>
-      ) : null}
+      )}</Presence>
 
       {toast ? <div class="toast">{toast}</div> : null}
     </div>
@@ -1270,15 +1253,16 @@ function SeatAvatar({
       {say ? <span class="say" key={say}>{say}</span> : null}
       <button class="sv-btn" onClick={onTap} aria-label={`${TEAM_NAMES[team]} ${index + 1} 号位：${status}`}>
         <span
+          data-uid={seat?.userId}
           class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}`}
-          style={seat ? { background: seat.bot ? '#4a453d' : color, ['--team' as string]: color, boxShadow: mine && !active ? `0 0 0 2px #fff, 0 0 0 4px #e0a100` : undefined } : undefined}
+          style={seat ? { background: seat.bot ? '#4a453d' : seat.avatar ? '#fff7e6' : color, ['--team' as string]: color, boxShadow: mine && !active ? `0 0 0 2px #fff, 0 0 0 4px #e0a100` : undefined } : undefined}
         >
           {captain ? (
             <svg class="sv-crown" viewBox="0 0 20 13" aria-hidden="true">
               <path d="M1 12V3l5 4 4-6 4 6 5-4v9z" fill="#e0a100" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
             </svg>
           ) : null}
-          {!seat ? '+' : seat.bot ? '机' : Array.from(seat.nickname)[0]}
+          {!seat ? '+' : seat.bot ? '机' : seat.avatar ? <span class="sv-emoji">{seat.avatar}</span> : Array.from(seat.nickname)[0]}
           {ready ? (
             <span class="sv-ready" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
@@ -1403,57 +1387,6 @@ function SettingsSheet({ config, onClose, onSave }: { config: GameConfig; onClos
   );
 }
 
-function RenameDialog({
-  current,
-  hints,
-  onHints,
-  onSave,
-  onClose,
-}: {
-  current: string;
-  hints: boolean;
-  onHints: (on: boolean) => void;
-  onSave: (n: string) => void;
-  onClose: () => void;
-}) {
-  const [advanced, setAdvanced] = useState(false);
-  const [v, setV] = useState(current);
-  return (
-    <div class="overlay" onClick={onClose}>
-      <form
-        class="dialog"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave(v);
-        }}
-      >
-        <label for="nick" class="bold" style={{ fontSize: '17px' }}>
-          我的设置
-        </label>
-        <input id="nick" class="input" maxLength={12} value={v} onInput={(e) => setV((e.currentTarget as HTMLInputElement).value)} />
-        <span class="tiny muted">1–12 个字，可以重名</span>
-        <button type="button" class="tiny muted" style={{ border: 'none', background: 'none', minHeight: '28px' }} aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
-          高级设置 {advanced ? '▲' : '▼'}
-        </button>
-        {advanced ? (
-          <label class="row small" style={{ justifyContent: 'center' }}>
-            <input type="checkbox" checked={hints} onChange={(e) => onHints((e.currentTarget as HTMLInputElement).checked)} />
-            有禁手对局中，轮到我下黑棋时标出禁手点
-          </label>
-        ) : null}
-        <div class="row">
-          <button type="button" class="btn grow" onClick={onClose}>
-            取消
-          </button>
-          <button type="submit" class="btn btn-primary grow">
-            保存
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
 
 /** 闲置解散预告：倒计时 + “我还在”。任何操作都会取消预告 */
 function CloseWarning({ at, onAlive }: { at: number | null; onAlive: () => void }) {
@@ -1473,4 +1406,14 @@ function CloseWarning({ at, onAlive }: { at: number | null; onAlive: () => void 
       <button class="btn btn-sm btn-primary" onClick={onAlive}>我还在</button>
     </div>
   );
+}
+
+/** 成员弹框的位置：贴在头像下方，水平居中对齐头像；下面放不下就放上面。没有位置时放屏幕中间 */
+function popStyle(r: DOMRect | null): Record<string, string> {
+  const W = 216;
+  if (!r) return { left: '50%', top: '30%', transform: 'translateX(-50%)' };
+  const vw = window.innerWidth;
+  const left = Math.max(8, Math.min(vw - W - 8, r.left + r.width / 2 - W / 2));
+  const below = window.innerHeight - r.bottom;
+  return below > 300 || below > r.top ? { left: `${left}px`, top: `${r.bottom + 6}px` } : { left: `${left}px`, bottom: `${window.innerHeight - r.top + 6}px` };
 }

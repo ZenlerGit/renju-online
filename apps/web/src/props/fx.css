@@ -1,0 +1,52 @@
+/* 互动道具的关键帧（由演示板生成，名字加了 pf- 前缀） */
+@keyframes pf-flyIn{0%{translate:-150px 190px}50%{translate:-70px -30px}100%{translate:0 0}}
+@keyframes pf-flySoft{0%{translate:-150px 190px}50%{translate:-80px -10px}100%{translate:0 0}}
+@keyframes pf-flyArc{0%{translate:var(--sx) var(--sy);scale:var(--s0)}50%{translate:var(--mx) var(--my)}100%{translate:0 0;scale:1}}
+@keyframes pf-throwPop{0%{scale:1}25%{scale:.82;translate:0 3px}55%{scale:1.22;translate:6px -6px}100%{scale:1;translate:0 0}}
+@keyframes pf-launch{0%{scale:.4;opacity:1}100%{scale:1.8;opacity:0}}
+@keyframes pf-spin2{from{rotate:0deg}to{rotate:720deg}}
+@keyframes pf-landSquash{0%{scale:1.25 .72}55%{scale:.9 1.12}100%{scale:1 1}}
+@keyframes pf-hopOff{0%{translate:0 0}35%{translate:34px -36px}100%{translate:150px 30px;opacity:0}}
+@keyframes pf-wag{from{rotate:-35deg}to{rotate:15deg}}
+@keyframes pf-bark{0%,100%{translate:0 0;scale:1}40%{translate:0 -5px;scale:1.08 .95}}
+@keyframes pf-mouth{0%,100%{scale:0}30%,70%{scale:1}}
+@keyframes pf-earL{0%,100%{rotate:24deg}40%{rotate:52deg}}
+@keyframes pf-earR{0%,100%{rotate:-24deg}40%{rotate:-52deg}}
+@keyframes pf-flapL{0%,100%{rotate:10deg}50%{rotate:70deg}}
+@keyframes pf-flapR{0%,100%{rotate:-10deg}50%{rotate:-70deg}}
+@keyframes pf-knock{0%,100%{translate:0 0;rotate:0deg}35%{translate:-9px 1px;rotate:-11deg}}
+@keyframes pf-butt{0%,100%{translate:0 0;rotate:0deg}40%{translate:-14px 2px;rotate:-24deg}}
+@keyframes pf-legUp{0%{rotate:0deg}12%,86%{rotate:70deg}100%{rotate:0deg}}
+@keyframes pf-tilt{0%{rotate:0deg}12%,86%{rotate:-8deg}100%{rotate:0deg}}
+@keyframes pf-flow{from{background-position:0 0}to{background-position:0 8px}}
+@keyframes pf-puff{0%{scale:.3;opacity:.9;translate:0 0}100%{scale:1.4;opacity:0;translate:var(--dx) -6px}}
+@keyframes pf-spinIn{from{rotate:0deg}to{rotate:900deg}}
+@keyframes pf-hide{to{opacity:0;visibility:hidden}}
+@keyframes pf-show{from{opacity:0}to{opacity:1}}
+@keyframes pf-fadeEnd{to{opacity:0}}
+@keyframes pf-pop{0%{scale:0}60%{scale:1.2}80%{scale:.92}100%{scale:1}}
+@keyframes pf-rise{0%{opacity:0;translate:0 0;scale:.5}25%{opacity:1;scale:1}100%{opacity:0;translate:0 -60px}}
+@keyframes pf-flinch{0%,100%{scale:1 1;translate:0 0}15%{scale:1.2 .8;translate:0 6px}35%{scale:.92 1.08}50%{translate:-6px 0}65%{translate:6px 0}80%{translate:-3px 0}}
+@keyframes pf-bob{50%{translate:0 -4px}}
+
+@keyframes pf-potIn{0%{translate:-170px 170px;rotate:0deg;opacity:1}100%{translate:0 0;rotate:0deg}}
+@keyframes pf-potPour{0%{rotate:0deg}20%{rotate:-38deg}80%{rotate:-38deg}100%{rotate:0deg}}
+@keyframes pf-potOut{to{translate:60px -80px;opacity:0}}
+@keyframes pf-stream{0%{scale:1 0}15%{scale:1 1}85%{scale:1 1;opacity:1}100%{scale:1 0;opacity:0}}
+@keyframes pf-fill{from{height:0}to{height:18px}}
+@keyframes pf-steam{0%{opacity:0;translate:0 0;scale:.6 .6}30%{opacity:.85}100%{opacity:0;translate:4px -34px;scale:1.2 1.4}}
+
+@keyframes pf-roseLand{0%{scale:1.6}50%{scale:.9}100%{scale:1}}
+@keyframes pf-orbit{to{rotate:360deg}}
+@keyframes pf-glow{0%{scale:.7;opacity:0}40%{opacity:1}100%{scale:1;opacity:1}}
+@keyframes pf-petal{0%{opacity:1;translate:0 0;rotate:0deg}100%{opacity:0;translate:var(--dx) var(--dy);rotate:300deg}}
+
+@keyframes pf-squash{0%{scale:1 1}100%{scale:2 .25;opacity:0}}
+@keyframes pf-splat{0%{scale:.2}55%{scale:1.15}100%{scale:1}}
+@keyframes pf-shellL{to{translate:-44px 70px;rotate:-170deg;opacity:0}}
+@keyframes pf-shellR{to{translate:44px 70px;rotate:170deg;opacity:0}}
+@keyframes pf-drip{from{height:0}to{height:var(--h)}}
+@keyframes pf-burst{0%{scale:.3;opacity:1}100%{scale:1.3;opacity:0}}
+@keyframes pf-spray{0%{opacity:1;translate:0 0}100%{opacity:0;translate:var(--dx) var(--dy)}}
+.prop-layer { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; }
+.prop-stage { position: absolute; width: 229px; height: 240px; transform-origin: 0 0; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; }

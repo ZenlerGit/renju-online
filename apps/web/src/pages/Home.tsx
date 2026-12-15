@@ -5,6 +5,9 @@ import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { useSite } from '../site.ts';
+import { ProfileButton } from '../components/Profile.tsx';
+import { leaveTo } from '../pageFx.ts';
+import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RULE_GROUPS, selectableRules, type SiteConfig } from '@renju/core';
 
@@ -26,7 +29,7 @@ type Filter = 'all' | 'waiting' | 'playing';
 
 /** byId：输入房间号进的。房间已解散时，输入房间号不显示历史对局（只有点链接才显示） */
 function goRoom(id: string, byId = false) {
-  location.href = `/r/${id}${byId ? '?via=id' : ''}`; // 整页跳转，保证转发的是房间链接
+  leaveTo(`/r/${id}${byId ? '?via=id' : ''}`, document.activeElement); // 整页跳转，保证转发的是房间链接
 }
 
 function timeLabel(at: number): string {
@@ -104,10 +107,11 @@ export function Home() {
     <div class="page" style={{ padding: '24px 20px 32px', gap: '22px' }}>
       <header class="row" style={{ gap: '12px' }}>
         <Logo />
-        <div class="stack" style={{ gap: 0 }}>
-          <h1 style={{ margin: 0, fontSize: '24px' }}>五子棋多人混战</h1>
+        <div class="stack grow" style={{ gap: 0, minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: '22px', whiteSpace: 'nowrap' }}>五子棋多人混战</h1>
           <span class="small muted">{site.texts.slogan}</span>
         </div>
+        <ProfileButton />
       </header>
 
       <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={() => setShowCreate(true)} disabled={creating} data-guide="create">
@@ -131,7 +135,7 @@ export function Home() {
         </a>
       ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
-      {showCreate ? <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} /> : null}
+      <Presence show={showCreate}>{() => <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />}</Presence>
 
       <form
         class="stack"
@@ -238,7 +242,7 @@ export function Home() {
         新手指引
       </button>
       <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
-      {welcome ? <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} /> : null}
+      <Presence show={!!welcome}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
     </div>
   );

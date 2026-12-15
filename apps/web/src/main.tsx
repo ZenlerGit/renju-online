@@ -1,5 +1,8 @@
 import { render } from 'preact';
 import './styles.css';
+import { initPageFx } from './pageFx.ts';
+
+initPageFx();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';

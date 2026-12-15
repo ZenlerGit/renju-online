@@ -7,6 +7,8 @@ export interface RoomClientEvents {
   onState(state: ConnState): void;
   onError(message: string, code: string): void;
   onChat(messages: ChatMessage[], reset: boolean): void;
+  /** 有人扔了互动道具 */
+  onProp?(from: string, to: string, kind: string): void;
   /** 无法继续：房间不存在、被请出、在别的页面打开了 */
   onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void;
 }
@@ -21,10 +23,10 @@ export class RoomClient {
   private stopped = false;
   private timer: number | undefined;
   private readonly roomId: string;
-  private readonly identity: () => { userId: string; nickname: string };
+  private readonly identity: () => { userId: string; nickname: string; avatar?: string };
   private readonly ev: RoomClientEvents;
 
-  constructor(roomId: string, identity: () => { userId: string; nickname: string }, ev: RoomClientEvents) {
+  constructor(roomId: string, identity: () => { userId: string; nickname: string; avatar?: string }, ev: RoomClientEvents) {
     this.roomId = roomId;
     this.identity = identity;
     this.ev = ev;
@@ -47,8 +49,8 @@ export class RoomClient {
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
     this.ws = ws;
     ws.onopen = () => {
-      const { userId, nickname } = this.identity();
-      this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname });
+      const { userId, nickname, avatar } = this.identity();
+      this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname, ...(avatar ? { avatar } : {}) });
       this.raw({ t: 'join', roomId: this.roomId });
     };
     ws.onmessage = (e) => {
@@ -71,6 +73,9 @@ export class RoomClient {
           break;
         case 'chat':
           this.ev.onChat(msg.messages, msg.reset);
+          break;
+        case 'prop':
+          this.ev.onProp?.(msg.from, msg.to, msg.kind);
           break;
         case 'notice':
           this.ev.onError(msg.text, 'notice');

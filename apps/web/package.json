@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@renju/core": "*",
+    "motion": "^15.0.3",
     "preact": "^10.24.0",
     "qrcode-generator": "^1.5.2"
   },

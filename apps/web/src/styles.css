@@ -321,3 +321,145 @@ a { color: inherit; text-decoration: none; }
 .bar-toggle.on { background: var(--ink); color: #fff; }
 .room-page .guide-replay { bottom: calc(76px + env(safe-area-inset-bottom)); }
 .room-page .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* ===== 过渡动画：弹窗进出、按钮按下、落子、准备、提示条 ===== */
+@keyframes ov-in { from { background: rgba(20, 18, 15, 0); } }
+@keyframes ov-out { to { background: rgba(20, 18, 15, 0); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes dialog-in { from { transform: scale(0.92); opacity: 0; } }
+@keyframes dialog-out { to { transform: scale(0.95); opacity: 0; } }
+.overlay { animation: ov-in 0.2s ease-out; }
+.overlay > .sheet { animation: sheet-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.overlay > .dialog { animation: dialog-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+/* 包在 Presence 里的弹窗：进出动画由 Motion 弹簧来做，这里的 CSS 动画关掉 */
+.presence { display: contents; }
+.presence.leaving { pointer-events: none; }
+.presence .overlay, .presence .overlay > .sheet, .presence .overlay > .dialog { animation: none; }
+.presence .overlay > .sheet, .presence .overlay > .dialog { will-change: transform, opacity; }
+
+/* 毛玻璃：弹层、对话框、顶栏、底部操作栏；不支持的设备保持纯色 */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .overlay { background: rgba(20, 18, 15, 0.38); }
+  .sheet, .dialog { background: rgba(255, 253, 249, 0.8); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6); box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.6) inset, 0 10px 40px rgba(0, 0, 0, 0.18); }
+  .room-page .topbar, .action-bar { background: rgba(255, 253, 249, 0.72); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
+}
+
+/* 弹簧曲线：先冲过一点再回来（CSS linear() 近似，旧浏览器退回 ease-out） */
+:root { --spring: cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.4%, 1); }
+}
+
+/* 按钮按下轻轻缩一下 */
+.btn, .chip, .bar-go, .bar-toggle, .bar-btn, .game-act, .share-btn, .icon-btn, .sv-btn, .rule-bar.editable { transition: transform 0.5s var(--spring), background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease; -webkit-tap-highlight-color: transparent; }
+.btn:active:not(:disabled), .chip:active:not(:disabled), .bar-go:active:not(:disabled), .bar-toggle:active, .bar-btn:active, .game-act:active:not(:disabled), .share-btn:active, .icon-btn:active, .sv-btn:active, .rule-bar.editable:active { transform: scale(0.93); transition-duration: 0.08s; transition-timing-function: ease-out; }
+
+/* 新落的子从小放大（只给最后一手） */
+@keyframes stone-in { from { transform: scale(0.55); opacity: 0.4; } }
+.stone-new { animation: stone-in 0.42s var(--spring); transform-box: fill-box; transform-origin: center; }
+/* 准备：对号弹出来 */
+@keyframes ready-pop { 0% { transform: scale(0.3); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+.sv-ready { animation: ready-pop 0.32s ease-out; }
+/* 底栏按钮换状态（出战→准备→手数）时淡入 */
+@keyframes fade-up { from { opacity: 0; transform: translateY(6px); } }
+.bar-main > * { animation: fade-up 0.2s ease-out; }
+/* 新消息从上面滑进来 */
+@keyframes msg-in { from { opacity: 0; transform: translateY(-6px); } }
+.recent-line { animation: msg-in 0.22s ease-out; }
+/* 提示条从下面浮上来 */
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.toast { animation: toast-in 0.2s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay, .overlay > .sheet, .overlay > .dialog, .presence.leaving .overlay, .presence.leaving .overlay > .sheet, .presence.leaving .overlay > .dialog,
+  .stone-new, .sv-ready, .bar-main > *, .recent-line, .toast { animation: none; }
+}
+
+/* 观战名单：从底栏上面折叠展开（grid 0fr → 1fr，内容多高展开多高） */
+.drawer-catch { position: fixed; inset: 0; z-index: 4; background: rgba(20, 18, 15, 0.12); animation: ov-in 0.2s ease-out; }
+.spec-drawer { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 5; max-width: 480px; margin: 0 auto; display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.42s cubic-bezier(0.2, 0.85, 0.2, 1); pointer-events: none; }
+.spec-drawer.open { grid-template-rows: 1fr; pointer-events: auto; }
+.spec-drawer-inner { min-height: 0; overflow: hidden; }
+.spec-drawer-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; margin: 0 6px; border-radius: 16px 16px 0 0; background: var(--card); border: 1px solid var(--line); border-bottom: none; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.1); transform: translateY(12px); opacity: 0; transition: transform 0.42s var(--spring), opacity 0.2s ease, visibility 0s 0.42s; visibility: hidden; }
+.spec-drawer.open .spec-drawer-body { transform: none; opacity: 1; visibility: visible; transition: transform 0.42s var(--spring), opacity 0.2s ease, visibility 0s; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .spec-drawer-body { background: rgba(255, 253, 249, 0.8); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+}
+.bar-btn.on, .bar-btn.on svg { color: var(--ink); stroke: var(--team-a); }
+@media (prefers-reduced-motion: reduce) { .spec-drawer, .spec-drawer-body { transition: none; } }
+
+/* 头像 */
+.avatar-circle { flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; line-height: 1; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06) inset; }
+.profile-btn { flex: none; max-width: 42%; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 700; }
+.profile-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
+.avatar-pick { height: 50px; border-radius: 12px; border: 2px solid transparent; background: var(--chip); display: flex; align-items: center; justify-content: center; padding: 0; }
+.avatar-pick.on { border-color: var(--accent); background: #fff; }
+.sv-emoji { font-size: 21px; line-height: 1; }
+.sv-circle .sv-emoji ~ .sv-ready { background: rgba(26, 100, 64, 0.5); }
+
+/* 页面转场（pageFx.ts）：离开 = 各块散开 + 模糊 + 淡出，化成暖色光晕；进入 = 各块依次从模糊、偏移归位 */
+.fx-veil { position: fixed; inset: 0; z-index: 9999; pointer-events: none; opacity: 0; background: radial-gradient(120% 90% at 50% 42%, #fffaf2 0%, #f8e6cf 48%, #f0d2b0 100%); }
+html.fx-leaving .fx-veil { animation: fx-veil-in 0.3s ease-in 0.08s forwards; }
+html.fx-holding .fx-veil { opacity: 1; }
+html.fx-arriving .fx-veil { opacity: 1; animation: fx-veil-out 0.45s ease-out forwards; }
+html.fx-leaving { pointer-events: none; }
+html.fx-leaving, html.fx-arriving, html.fx-leaving body, html.fx-arriving body { overflow-x: hidden; overflow-x: clip; }
+.fx-out { animation: fx-scatter 0.36s cubic-bezier(0.5, 0, 0.75, 0.3) var(--fx-d, 0ms) forwards; }
+.fx-out-plain { animation: fx-fade-out 0.2s ease-in forwards; }
+.fx-in { animation: fx-gather 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) var(--fx-d, 0ms) both; }
+.fx-in-up { animation: fx-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both; }
+@keyframes fx-veil-in { to { opacity: 1; } }
+@keyframes fx-veil-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fx-fade-out { to { opacity: 0; } }
+@keyframes fx-scatter { to { transform: translate(var(--fx-x, 0), var(--fx-y, 0)) scale(var(--fx-s, 0.94)); filter: blur(8px); opacity: 0; } }
+@keyframes fx-gather { from { transform: translateY(14px) scale(1.03); filter: blur(10px); opacity: 0; } }
+@keyframes fx-rise { from { transform: translateY(100%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-out, .fx-in, .fx-in-up, .fx-out-plain, .fx-veil { animation: none !important; } }
+
+/* 所有按钮、可点的卡片：按下快速缩小，松手带一点回弹（弹簧曲线 --spring） */
+button, a.btn, a.card, .chip { transition: transform 0.5s var(--spring), background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, box-shadow 0.2s ease; -webkit-tap-highlight-color: transparent; }
+button:not(:disabled):active, a.btn:active, .chip:not(:disabled):active { transform: scale(0.93); transition-duration: 0.08s; transition-timing-function: ease-out; }
+a.card:active, button.card:active { transform: scale(0.97); transition-duration: 0.08s; transition-timing-function: ease-out; }
+@media (hover: hover) {
+  a.card:hover, button.card:hover { box-shadow: 0 6px 18px rgba(60, 40, 10, 0.1); }
+}
+/* 棋盘上的格子和大块区域不要跟着缩 */
+.board button:active, svg button:active, .avatar-pick:active { transform: none; }
+.avatar-pick { transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.45s var(--spring); }
+.avatar-pick.on { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) { button, a.btn, a.card, .chip { transition: none; } }
+
+/* 互动道具面板（成员菜单里） */
+.prop-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.prop-pick { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 6px; border-radius: 12px; border: 1px solid var(--line); background: #fffaf2; color: var(--ink); }
+.prop-icon { font-size: 26px; line-height: 1; transition: transform 0.4s var(--spring); }
+.prop-pick:active .prop-icon { transform: scale(1.25) rotate(-8deg); transition-duration: 0.1s; }
+@media (max-width: 360px) { .prop-grid { grid-template-columns: repeat(3, 1fr); } }
+
+/* 成员弹框：贴着头像，从头像位置弹出（Presence 负责动画） */
+.overlay.pop-catch { background: transparent; display: block; padding: 0; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .overlay.pop-catch { background: rgba(20, 18, 15, 0.06); } }
+.pop { position: fixed; width: 216px; max-height: 70dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(40, 28, 10, 0.2); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .pop { background: rgba(255, 253, 249, 0.86); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); } }
+.pop-title { padding: 6px 10px 4px; font-size: 13px; font-weight: 700; color: var(--muted, #8a8172); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 10px; border: none; border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; text-align: left; }
+.pop-item:hover, .pop-item.on { background: var(--chip); }
+.pop-item.danger { color: #b42318; }
+.pop-peek { font-size: 13px; letter-spacing: 1px; opacity: 0.9; }
+.pop-note { padding: 6px 10px 2px; font-size: 12px; color: var(--muted, #8a8172); }
+.pop-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.32s cubic-bezier(0.2, 0.85, 0.2, 1); }
+.pop-fold.open { grid-template-rows: 1fr; }
+.pop-fold-inner { min-height: 0; overflow: hidden; }
+.pop .prop-grid { grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px 2px 6px; }
+.pop .prop-pick { padding: 6px 0 4px; border-radius: 10px; opacity: 0; transform: translateY(-6px) scale(0.8); transition: opacity 0.2s ease, transform 0.4s var(--spring); }
+.pop-fold.open .prop-pick { opacity: 1; transform: none; }
+.pop-fold.open .prop-pick:nth-child(2) { transition-delay: 0.03s; }
+.pop-fold.open .prop-pick:nth-child(3) { transition-delay: 0.06s; }
+.pop-fold.open .prop-pick:nth-child(4) { transition-delay: 0.09s; }
+.pop-fold.open .prop-pick:nth-child(5) { transition-delay: 0.12s; }
+.pop-fold.open .prop-pick:nth-child(6) { transition-delay: 0.15s; }
+.pop .prop-icon { font-size: 24px; }
+.prop-name { font-size: 11px; color: var(--muted, #8a8172); }
+@media (prefers-reduced-motion: reduce) { .pop-fold, .pop .prop-pick { transition: none; } }

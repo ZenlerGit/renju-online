@@ -28,6 +28,7 @@ import {
 import { Board } from './Board.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
+import { Presence } from './Presence.tsx';
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
 export function forbiddenOf(moves: Point[]): Point[] {
@@ -294,7 +295,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
 
       <span class="tiny muted">在任意一手点棋盘就能接着摆（自动黑白交替）；和{main}不同就进入推演，自己摆的子手数用橙色圈标出，点“回到{main}”清掉。只在你自己这里，不影响别人。</span>
       {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
-      {codeOpen ? <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} /> : null}
+      <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
     </div>
   );
 }

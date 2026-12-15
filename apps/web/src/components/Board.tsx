@@ -104,7 +104,7 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
         // 复盘里自己摆的子（推演）：外面一圈橙色，手数也用橙色，和实战的子一眼分开
         const alt = altFrom !== undefined && i >= altFrom;
         return (
-        <g key={`${s.x}-${s.y}`}>
+        <g key={`${s.x}-${s.y}`} class={i === stones.length - 1 ? 'stone-new' : undefined}>
           <circle
             cx={at(s.x)}
             cy={at(s.y)}

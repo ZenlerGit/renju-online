@@ -11,6 +11,7 @@ import {
   matchOpeningLabel,
   PROTOCOL_VERSION,
   sanitizeNickname,
+  sanitizeAvatar,
   sanitizeChat,
   type ClientMessage,
   type ConfigPatch,
@@ -219,6 +220,7 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws: WebSocket) => {
   let userId: string | null = null;
   let nickname = '棋手';
+  let avatar = '';
   let room: Room | null = null;
   const msgLimiter = new RateLimiter(30, 5_000);
   let alive = true;
@@ -261,6 +263,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
       userId = msg.userId;
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
+      avatar = sanitizeAvatar(msg.avatar);
       return conn.send({ t: 'welcome', userId });
     }
     if (!userId) return fail('bad-request');
@@ -269,7 +272,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (room) return fail('bad-request');
       const r = isRoomId(msg.roomId) ? rooms.get(msg.roomId) : null;
       if (!r) return fail('no-room');
-      const err = r.join(userId, nickname, conn);
+      const err = r.join(userId, nickname, conn, avatar);
       if (err) return fail(err);
       room = r;
       room.markActive();
@@ -283,7 +286,8 @@ wss.on('connection', (ws: WebSocket) => {
         const n = sanitizeNickname(msg.nickname);
         if (!n) return fail('bad-request');
         nickname = n;
-        err = room.rename(userId, n);
+        if (msg.avatar !== undefined) avatar = sanitizeAvatar(msg.avatar);
+        err = room.rename(userId, n, msg.avatar === undefined ? undefined : avatar);
         break;
       }
       case 'sit':
@@ -357,6 +361,13 @@ wss.on('connection', (ws: WebSocket) => {
         }
         break;
       }
+      case 'prop':
+        err = room.throwProp(userId, String(msg.to), String(msg.kind));
+        if (!err) {
+          room.markActive();
+          return;
+        }
+        break;
       case 'transferHost':
         err = room.transferHost(userId, String(msg.userId));
         break;

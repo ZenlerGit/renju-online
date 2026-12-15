@@ -1,4 +1,4 @@
-import { sanitizeNickname } from '@renju/core';
+import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
 
 /** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
 
@@ -90,3 +90,16 @@ export function hasChosenNickname(): boolean {
   return safeGet(KEY_NAMED) === '1';
 }
 
+
+const KEY_AVATAR = 'renju.avatar';
+
+/** 头像：AVATARS 里的一个；没选过是空字符串（显示名字首字） */
+export function getAvatar(): string {
+  return sanitizeAvatar(safeGet(KEY_AVATAR));
+}
+
+export function setAvatar(avatar: string): string {
+  const clean = sanitizeAvatar(avatar);
+  safeSet(KEY_AVATAR, clean);
+  return clean;
+}

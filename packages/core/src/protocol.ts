@@ -11,12 +11,13 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; userId: string; nickname: string }
+  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
+  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string }
   | { t: 'join'; roomId: string }
-  | { t: 'rename'; nickname: string }
+  | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
   | { t: 'stand' }
   | { t: 'ready'; ready: boolean }
@@ -49,6 +50,8 @@ export type ClientMessage =
   /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
   | { t: 'substitute'; userId: string; by: string }
   | { t: 'chat'; channel: ChatChannel; text: string }
+  /** 互动道具：扔给房间里的某个人（座位上的人、机器人或观众） */
+  | { t: 'prop'; to: string; kind: PropKind }
   /** 房主：禁言 / 解除禁言 */
   | { t: 'mute'; userId: string; muted: boolean }
   | { t: 'transferHost'; userId: string }
@@ -118,11 +121,15 @@ export type ServerMessage =
   /** 一次性提示（如“悔棋被拒绝”），显示后消失 */
   | { t: 'notice'; text: string }
   /** 聊天：reset 为 true 时替换整个列表（进房、对局结束后队内频道公开），否则追加 */
-  | { t: 'chat'; messages: ChatMessage[]; reset: boolean };
+  | { t: 'chat'; messages: ChatMessage[]; reset: boolean }
+  /** 有人扔了互动道具：所有人都播一遍动画 */
+  | { t: 'prop'; from: string; to: string; kind: PropKind };
 
 export interface MemberView {
   userId: string;
   nickname: string;
+  /** 头像（AVATARS 里的一个）；没选为 undefined，显示名字首字 */
+  avatar?: string;
   online: boolean;
   /** 掉线时刻（服务端时间），在线为 null */
   offlineSince: number | null;
@@ -253,6 +260,20 @@ export function sanitizeNickname(raw: unknown): string | null {
   const s = Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, NICKNAME_MAX).join('');
   return s.length > 0 ? s : null;
 }
+
+/** 可选的头像：不选就用名字的第一个字 */
+export const AVATARS = ['🐱', '🐶', '🐼', '🦊', '🐯', '🦁', '🐸', '🐵', '🐧', '🐰', '🐨', '🐻', '🐷', '🐮', '🐲', '🦄', '🐳', '🦉', '🐝', '🐢'] as const;
+
+/** 头像只接受 AVATARS 里的；其他一律当作没选（空字符串） */
+export function sanitizeAvatar(raw: unknown): string {
+  return typeof raw === 'string' && (AVATARS as readonly string[]).includes(raw) ? raw : '';
+}
+
+/** 互动道具（动画在网页里，这里只同步“谁扔给谁、扔的什么”） */
+export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng'] as const;
+export type PropKind = (typeof PROP_KINDS)[number];
+/** 每人扔道具的最短间隔 */
+export const PROP_INTERVAL_MS = 3000;
 
 export function isRoomId(s: unknown): s is string {
   return typeof s === 'string' && /^\d{6}$/.test(s);

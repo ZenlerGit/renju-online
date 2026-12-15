@@ -56,6 +56,9 @@ import {
   type BalancedOpening,
   botLevelsForRule,
   configSummary,
+  PROP_KINDS,
+  PROP_INTERVAL_MS,
+  type PropKind,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，0 = 立即） */
@@ -88,6 +91,7 @@ export interface Conn {
 interface Member {
   userId: string;
   nickname: string;
+  avatar: string;
   conn: Conn | null;
   joinedAt: number;
   offlineSince: number | null;
@@ -229,7 +233,7 @@ export class Room {
 
   // ---------- 进出 ----------
 
-  join(userId: string, nickname: string, conn: Conn): Result {
+  join(userId: string, nickname: string, conn: Conn, avatar = ''): Result {
     const existing = this.members.get(userId);
     if (existing) {
       if (existing.conn && existing.conn !== conn) {
@@ -239,10 +243,11 @@ export class Room {
       existing.conn = conn;
       existing.offlineSince = null;
       existing.nickname = nickname;
+      existing.avatar = avatar;
     } else {
       if (this.banned.has(userId)) return 'banned';
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
-      this.members.set(userId, { userId, nickname, conn, joinedAt: Date.now(), offlineSince: null });
+      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null });
       this.system(`${nickname} 进入了房间`);
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
@@ -401,10 +406,11 @@ export class Room {
 
   // ---------- 准备阶段 ----------
 
-  rename(userId: string, nickname: string): Result {
+  rename(userId: string, nickname: string, avatar?: string): Result {
     const m = this.members.get(userId);
     if (!m) return 'bad-request';
     m.nickname = nickname;
+    if (avatar !== undefined) m.avatar = avatar;
     return undefined;
   }
 
@@ -1086,6 +1092,22 @@ export class Room {
     return undefined;
   }
 
+  private lastPropAt = new Map<string, number>();
+
+  /** 互动道具：只广播“谁扔给谁、扔的什么”，不存档。禁言的人不能扔，每人 3 秒一次。 */
+  throwProp(userId: string, to: string, kind: string): Result {
+    if (!this.members.has(userId)) return 'bad-request';
+    if (!(PROP_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const seated = [...this.seats[0], ...this.seats[1]].some((id) => id === to);
+    if (to === userId || (!seated && !this.members.has(to))) return 'bad-request';
+    if (this.muted.has(userId)) return 'muted';
+    const now = Date.now();
+    if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
+    this.lastPropAt.set(userId, now);
+    for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
+    return undefined;
+  }
+
   /** 系统消息：所有人可见，灰色显示，与对局一起保存。 */
   private system(text: string): void {
     this.postChat({ channel: 'public', userId: null, nickname: '系统', text, at: Date.now(), gameId: null });
@@ -1177,6 +1199,7 @@ export class Room {
         nickname: m?.nickname ?? this.meta?.nicknames[id] ?? '?',
         online: !!m?.conn,
         offlineSince: m ? m.offlineSince : null,
+        ...(m?.avatar ? { avatar: m.avatar } : {}),
         ready: this.ready.has(id),
         ...(this.auto.has(id) ? { auto: this.auto.get(id)!.kind } : {}),
       };
@@ -1185,7 +1208,7 @@ export class Room {
     const spectators: MemberView[] = [...this.members.values()]
       .filter((m) => !seatedIds.has(m.userId))
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map((m) => ({ userId: m.userId, nickname: m.nickname, online: !!m.conn, offlineSince: m.offlineSince }));
+      .map((m) => ({ userId: m.userId, nickname: m.nickname, ...(m.avatar ? { avatar: m.avatar } : {}), online: !!m.conn, offlineSince: m.offlineSince }));
     return {
       id: this.id,
       hostId: this.hostId,
