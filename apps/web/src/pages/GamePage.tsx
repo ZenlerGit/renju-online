@@ -6,6 +6,8 @@ import { matchOpeningLabel } from '@renju/core';
 import { WeChatMenuArt } from '../components/Guide.tsx';
 import { inWeChat } from '../components/Invite.tsx';
 import { useSite } from '../site.ts';
+import { StudyBoard } from '../components/Study.tsx';
+import { createReview, reviewBack } from '@renju/core';
 import { markShareGuideShown, sharedFrom, shareGame, shareToast } from '../shareGame.ts';
 import '../gamepage.css';
 
@@ -27,6 +29,8 @@ export function GamePage({ gameId }: { gameId: string }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [numbers, setNumbers] = useState(false);
+  /** 推演：把回放换成能摆变化、能 AI 分析的复盘（从当前这一手开始） */
+  const [study, setStudy] = useState<ReturnType<typeof createReview> | null>(null);
   const [toast, setToast] = useState('');
   const from = useMemo(() => sharedFrom(gameId), [gameId]);
   const [guide, setGuide] = useState(() => !!from?.guide && inWeChat());
@@ -147,6 +151,11 @@ export function GamePage({ gameId }: { gameId: string }) {
             </div>
           </div>
 
+          {study ? (
+            <div class="gp-controls">
+              <StudyBoard initial={study} rule={game.rule} hasGame roomId={game.roomId} extra={<button class="btn btn-sm" onClick={() => setStudy(null)}>回到回放</button>} />
+            </div>
+          ) : (<>
           <div class="gp-board">
             <OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />
             <Board stones={game.moves.slice(0, step)} showNumbers={numbers} />
@@ -194,8 +203,14 @@ export function GamePage({ gameId }: { gameId: string }) {
               <button class={`chip btn-sm${numbers ? ' on' : ''}`} aria-pressed={numbers} onClick={() => setNumbers(!numbers)}>
                 显示手数
               </button>
+              {site.web.features.sharedStudy ? (
+                <button class="btn btn-sm btn-primary" onClick={() => (setPlaying(false), setStudy(reviewBack(createReview(game.id, game.moves), total - step)))}>
+                  推演
+                </button>
+              ) : null}
             </div>
           </div>
+          </>)}
 
           <div class="gp-actions stack">
             {game.roomOpen && !backToRoom ? (

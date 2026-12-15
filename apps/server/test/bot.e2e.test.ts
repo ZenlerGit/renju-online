@@ -72,7 +72,7 @@ class Client {
 
   static async join(roomId: string, userId: string): Promise<Client> {
     const c = new Client(userId);
-    c.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    c.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { perMessageDeflate: false });
     c.ws.on('message', (data) => {
       const msg = JSON.parse(String(data)) as ServerMessage;
       if (msg.t === 'room') c.room = msg.room;

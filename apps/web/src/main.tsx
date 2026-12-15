@@ -22,6 +22,9 @@ if (/^\/manage\/?$/.test(location.pathname)) {
   // 分享的一盘棋：只读，谁打开都是游客，不经过昵称门
   const gameId = /^\/g\/([\w-]{8,64})/.exec(location.pathname)![1]!;
   void import('./pages/GamePage.tsx').then(({ GamePage }) => render(<GamePage gameId={gameId} />, root));
+} else if (/^\/study\/?$/.test(location.pathname)) {
+  // 复盘推演：自己导入、摆变化、AI 分析；不用起昵称
+  void import('./pages/StudyPage.tsx').then(({ StudyPage }) => render(<StudyPage />, root));
 } else {
   render(
     <NicknameGate>

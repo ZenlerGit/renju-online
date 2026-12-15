@@ -105,7 +105,19 @@ export interface SiteConfig {
   };
   /** 微信小游戏单独的配置，和网页版互不影响 */
   minigame: MinigameConfig;
+  /** 网页版功能开关 */
+  web: { features: Record<WebFeature, boolean> };
 }
+
+/** 网页版的功能开关（后台“功能开关”里配置；关掉的入口不显示） */
+export const WEB_FEATURES = {
+  study: '首页“复盘推演”入口',
+  studyCode: '复盘推演：粘贴局面代码导入',
+  historyStudy: '房间历史对局：不在复盘位也能打开复盘',
+  sharedStudy: '棋谱分享页：“推演”按钮',
+  copyCode: '复盘：复制局面代码',
+} as const;
+export type WebFeature = keyof typeof WEB_FEATURES;
 
 /** 小游戏首页的功能入口 */
 export const MINIGAME_ENTRIES = { vsBot: '人机对战', puzzles: '残局挑战', study: '棋谱学习', rank: '排行榜', rules: '规则说明' } as const;
@@ -164,6 +176,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
+  web: { features: { study: true, studyCode: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -205,6 +218,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       ...r.minigame,
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
+    web: { features: { ...d.web.features, ...r.web?.features } },
   };
 }
 

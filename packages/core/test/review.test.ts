@@ -82,3 +82,36 @@ describe('复盘着法树', () => {
     expect(isValidReview({ gameId: null, nodes: [{ id: 0, parent: null, move: null, children: [], next: null }], cursor: 3 })).toBe(false);
   });
 });
+
+describe('实战与变化', () => {
+  const game = [
+    { x: 7, y: 7 },
+    { x: 8, y: 8 },
+    { x: 9, y: 9 },
+    { x: 6, y: 6 },
+  ];
+  it('退到第 2 手改下，进入变化；回到实战后前进沿实战走', async () => {
+    const { reviewIsMain, reviewBranchPoint, reviewToMain } = await import('../src/review.ts');
+    let s = createReview('g1', game);
+    expect(reviewIsMain(s)).toBe(true);
+    s = reviewBack(s, 2); // 第 2 手
+    s = reviewPlay(s, { x: 1, y: 1 })!;
+    s = reviewPlay(s, { x: 2, y: 2 })!;
+    expect(reviewIsMain(s)).toBe(false);
+    expect(reviewDepth(s, reviewBranchPoint(s))).toBe(2);
+    // 变化里前进后退沿变化
+    s = reviewBack(s);
+    s = reviewForward(s);
+    expect(reviewMoves(s).at(-1)).toEqual({ x: 2, y: 2 });
+    // 回到实战：回到岔出去的第 2 手，之后前进是实战第 3、4 手
+    s = reviewToMain(s);
+    expect(reviewDepth(s)).toBe(2);
+    expect(reviewIsMain(s)).toBe(true);
+    s = reviewForward(s);
+    expect(reviewMoves(s)).toEqual(game.slice(0, 3));
+    s = reviewEnd(s);
+    expect(reviewMoves(s)).toEqual(game);
+    // 变化还在
+    expect(reviewLeaves(s)).toHaveLength(2);
+  });
+});

@@ -5,6 +5,8 @@ import {
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
   MINIGAME_ENTRIES,
+  WEB_FEATURES,
+  type WebFeature,
   OPENINGS,
   RULE_GROUPS,
   RULE_IDS,
@@ -317,7 +319,17 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const mLevels = m.botLevels === undefined ? DEFAULT_SITE_CONFIG.minigame.botLevels : BOT_LEVELS.filter((l) => (m.botLevels as unknown[]).includes(l));
     const minigame: SiteConfig['minigame'] = { entries, rules: [...new Set(mRules)], botLevels: mLevels };
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame } };
+    const w = isObj(raw.web) ? raw.web : {};
+    need(w.features === undefined || isObj(w.features), '网页功能开关格式不对');
+    const features = { ...DEFAULT_SITE_CONFIG.web.features };
+    for (const k of Object.keys(WEB_FEATURES) as WebFeature[]) {
+      const v = (w.features as Record<string, unknown> | undefined)?.[k];
+      need(v === undefined || typeof v === 'boolean', `功能开关“${WEB_FEATURES[k]}”不对`);
+      if (typeof v === 'boolean') features[k] = v;
+    }
+    const web: SiteConfig['web'] = { features };
+
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

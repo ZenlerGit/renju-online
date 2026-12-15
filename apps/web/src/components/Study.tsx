@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import {
+  movesToString,
+  reviewBack,
+  reviewBranchPoint,
+  reviewDepth,
+  reviewEnd,
+  reviewForward,
+  reviewIsMain,
+  reviewJump,
+  reviewLeaves,
+  reviewMoves,
+  reviewPlay,
+  reviewStart,
+  reviewToMain,
+  toCoord,
+  type AnalysisPoint,
+  type AnalyzeJobView,
+  type Point,
+  type ReviewState,
+  type RuleId,
+  type Stone,
+} from '@renju/core';
+import { Board } from './Board.tsx';
+import { forbiddenOf } from './Review.tsx';
+import { shareGame, shareToast } from '../shareGame.ts';
+import { useSite } from '../site.ts';
+
+const stonesOf = (moves: Point[]) => moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
+
+interface Props {
+  /** 初始的着法树（载入对局时原局就是实战） */
+  initial: ReviewState;
+  rule: RuleId;
+  /** 有原局时叫“实战”，空棋盘摆谱叫“主线” */
+  hasGame: boolean;
+  /** 分享这盘用（来自房间的对局才有） */
+  roomId?: string | null;
+  /** 标题栏右边的额外按钮（如“换一局”） */
+  extra?: ComponentChildren;
+}
+
+/** 分析结果：按节点缓存，翻回去还能看 */
+type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 'done'; job: AnalyzeJobView } | { status: 'failed'; message: string };
+
+/**
+ * 独立复盘（自己看，不影响别人）：前进后退、摆变化、回到实战、AI 分析、复制局面代码。
+ * 房间历史对局（浮层）、棋谱分享页“推演”、首页“复盘推演”共用这一个组件。
+ */
+export function StudyBoard({ initial, rule, hasGame, roomId, extra }: Props) {
+  const site = useSite();
+  const features = site.web.features;
+  const [tree, setTree] = useState(initial);
+  useEffect(() => setTree(initial), [initial]);
+  const [showNumbers, setShowNumbers] = useState(true);
+  const [note, setNote] = useState('');
+  const toast = (t: string) => {
+    setNote(t);
+    if (t) window.setTimeout(() => setNote(''), 2500);
+  };
+  const main = hasGame ? '实战' : '主线';
+
+  const moves = useMemo(() => reviewMoves(tree), [tree]);
+  const depth = reviewDepth(tree);
+  const onMain = reviewIsMain(tree);
+  const branchAt = onMain ? depth : reviewDepth(tree, reviewBranchPoint(tree));
+  const leaves = reviewLeaves(tree);
+  const marks = useMemo(() => (rule === 'renju' ? forbiddenOf(moves) : []), [moves, rule]);
+
+  // ---------- AI 分析（个人分析接口：排队、轮询） ----------
+  const analysisOn = site.bots.analysis;
+  const [results, setResults] = useState<Record<number, Result>>({});
+  const node = tree.cursor;
+  const res = results[node];
+  const polling = useRef<number | null>(null);
+  useEffect(() => () => void (polling.current && window.clearTimeout(polling.current)), []);
+  const analyze = async () => {
+    const at = node;
+    const put = (r: Result) => setResults((m) => ({ ...m, [at]: r }));
+    try {
+      const r = await fetch('/api/games/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rule, moves }) });
+      const data = await r.json();
+      if (!r.ok) return put({ status: 'failed', message: data.message ?? '分析失败，可以再点一次' });
+      let job = data as AnalyzeJobView;
+      put({ status: job.status === 'done' ? 'done' : 'queued', job });
+      while (job.status === 'queued' || job.status === 'running') {
+        await new Promise((ok) => (polling.current = window.setTimeout(ok, 1000)));
+        const g = await fetch(`/api/games/analyze/${job.id}`);
+        if (!g.ok) return put({ status: 'failed', message: '分析结果已过期，可以再点一次' });
+        job = (await g.json()) as AnalyzeJobView;
+        put(job.status === 'done' ? { status: 'done', job } : job.status === 'failed' ? { status: 'failed', message: job.error ?? '分析失败，可以再点一次' } : { status: job.status, job });
+      }
+    } catch {
+      put({ status: 'failed', message: '网络不太好，可以再点一次' });
+    }
+  };
+  const side = depth % 2 === 0 ? '黑' : '白';
+  const pct = (w: number) => `${Math.round(w * 100)}%`;
+  const verdict = (p: AnalysisPoint) => (p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`);
+  const done = res?.status === 'done' ? res.job : undefined;
+  const [pvOn, setPvOn] = useState(false);
+  const hints = done ? done.points.map((p, i) => ({ x: p.x, y: p.y, rank: i, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') })) : undefined;
+  const ghosts =
+    done && pvOn && done.points[0]
+      ? done.points[0].pv.slice(1, 9).map((p, i) => ({ x: p.x, y: p.y, stone: ((depth + 1 + i) % 2 === 0 ? 'black' : 'white') as Stone, label: String(i + 2) }))
+      : undefined;
+  const running = res && (res.status === 'queued' || res.status === 'running') ? res.job : null;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => setTick((x) => x + 1), 500);
+    return () => window.clearInterval(t);
+  }, [!!running]);
+  const secsLeft = running?.status === 'running' && running.startedAt ? Math.max(0, Math.ceil(running.seconds - (running.now - running.startedAt) / 1000)) : 0;
+
+  // ---------- 复制局面代码 / 分享 ----------
+  const copyCode = async () => {
+    const code = movesToString(moves);
+    if (!code) return toast('棋盘上还没有子');
+    try {
+      await navigator.clipboard.writeText(code);
+      toast('局面代码已复制');
+    } catch {
+      window.prompt('复制下面的局面代码', code);
+    }
+  };
+  const share = async () => {
+    if (!tree.gameId) return;
+    const out = await shareGame(tree.gameId, roomId ?? null, '五子棋 · 棋谱');
+    toast(shareToast[out]);
+  };
+
+  return (
+    <div class="stack study" style={{ gap: '8px' }}>
+
+      <Board stones={stonesOf(moves)} showNumbers={showNumbers} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain ? undefined : branchAt} onPick={(p) => {
+        const next = reviewPlay(tree, p);
+        if (next) setTree(next);
+      }} />
+
+      {/* 变化提示条放在棋盘下面：出现时棋盘不会往下跳，连续点不会点错位置 */}
+      {!onMain ? (
+        <div class="study-var" role="status">
+          <span class="grow">
+            <b>变化</b> · 第 {branchAt + 1} 手起 · 已摆 {depth - branchAt} 手
+          </span>
+          <button class="btn btn-sm btn-primary" onClick={() => setTree(reviewToMain(tree))}>
+            回到{main}
+          </button>
+        </div>
+      ) : null}
+      <div class="row" style={{ gap: '6px' }}>
+        <button class="btn btn-sm" disabled={depth === 0} aria-label="回到开头" onClick={() => setTree(reviewStart(tree))}>⏮</button>
+        <button class="btn btn-sm" disabled={depth === 0} aria-label="后退" onClick={() => setTree(reviewBack(tree))}>◀</button>
+        <span class="small num grow" style={{ textAlign: 'center' }}>
+          第 {depth} 手{onMain ? '' : '（变化）'}
+        </span>
+        <button class="btn btn-sm" aria-label="前进" onClick={() => setTree(reviewForward(tree))}>▶</button>
+        <button class="btn btn-sm" aria-label="跳到结尾" onClick={() => setTree(reviewEnd(tree))}>⏭</button>
+        <button class={`btn btn-sm${showNumbers ? ' btn-primary' : ''}`} aria-pressed={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>手数</button>
+      </div>
+
+      {leaves.length > 1 ? (
+        <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
+          <span class="tiny muted">分支：</span>
+          {leaves.map((id, i) => (
+            <button key={id} class={`chip${tree.cursor === id ? ' on' : ''}`} style={{ minHeight: '30px', fontSize: '12px' }} onClick={() => setTree(reviewJump(tree, id))}>
+              {i === 0 ? main : `变化 ${i}`}（{reviewDepth(tree, id)} 手）
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {analysisOn ? (
+        <div class="stack" style={{ gap: '6px' }}>
+          <button class="btn btn-sm" style={{ minHeight: '40px' }} disabled={!!running || !!done || moves.length === 0} onClick={analyze}>
+            {done ? '已分析这个局面' : running ? 'AI 分析中…' : moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（约 10 秒）'}
+          </button>
+          {running?.status === 'queued' ? <span class="small muted" aria-live="polite">排队中{running.ahead > 0 ? `，前面还有 ${running.ahead} 个` : '…'}</span> : null}
+          {running?.status === 'running' ? <span class="small muted" aria-live="polite">AI 正在分析…{secsLeft > 0 ? ` 约 ${secsLeft} 秒` : ' 马上好'}</span> : null}
+          {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
+          {done ? (
+            <div class="stack" style={{ gap: '4px' }} aria-live="polite">
+              {done.points.map((p, i) => (
+                <div key={i} class="row small" style={{ gap: '8px' }}>
+                  <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : 'var(--muted)' }}>{i === 0 ? '最佳' : `候选 ${i}`}</span>
+                  <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+                  <span class="grow">{verdict(p)}</span>
+                </div>
+              ))}
+              <div class="row" style={{ gap: '8px' }}>
+                {done.points[0] && done.points[0].pv.length > 1 ? (
+                  <button class={`chip btn-sm${pvOn ? ' on' : ''}`} style={{ minHeight: '30px' }} aria-pressed={pvOn} onClick={() => setPvOn(!pvOn)}>后续变化</button>
+                ) : null}
+                <span class="tiny muted grow">{done.strong ? `轮到${side}走 · 胜率是${side}方的` : 'AI 引擎暂时不可用，这是简易估算，仅供参考'}</span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
+        {features.copyCode ? <button class="btn btn-sm" onClick={copyCode}>复制局面代码</button> : null}
+        {tree.gameId ? <button class="btn btn-sm" onClick={share}>分享这盘</button> : null}
+        {extra}
+      </div>
+      <span class="tiny muted">点棋盘往下摆（自动黑白交替）；和{main}不同就进入变化，点“回到{main}”接着看原来的。只在你自己这里，不影响别人。</span>
+      {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
+    </div>
+  );
+}
+
+/** 房间里的复盘浮层：盖在房间上面，关掉回到房间，人还在房间里 */
+export function StudyOverlay({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => void (document.body.style.overflow = prev);
+  }, []);
+  return (
+    <div class="study-overlay" role="dialog" aria-modal="true" aria-label={title}>
+      <div class="topbar">
+        <button class="btn btn-sm" onClick={onClose}>‹ 返回房间</button>
+        <span class="bold grow" style={{ textAlign: 'center', paddingRight: '64px' }}>{title}</span>
+      </div>
+      <div style={{ padding: '0 16px 24px' }}>{children}</div>
+    </div>
+  );
+}

@@ -121,6 +121,15 @@ export function Home() {
           <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
+      {site.web.features.study ? (
+        <a class="card row" href="/study" style={{ padding: '14px 18px', gap: '12px', textDecoration: 'none', color: 'inherit' }}>
+          <span class="stack grow" style={{ gap: '2px' }}>
+            <span class="bold">复盘推演</span>
+            <span class="tiny muted">导入棋谱或局面代码，摆变化、让 AI 分析</span>
+          </span>
+          <span aria-hidden="true" class="muted">›</span>
+        </a>
+      ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
       {showCreate ? <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} /> : null}
 

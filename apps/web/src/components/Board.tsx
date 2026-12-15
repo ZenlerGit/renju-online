@@ -18,6 +18,8 @@ interface Props {
   ghosts?: readonly (Point & { stone: Stone | null; label?: string })[];
   /** 局面分析的候选点：rank 0 为最佳点（醒目），text 为圈里的字（胜率） */
   hints?: readonly (Point & { rank: number; text: string })[];
+  /** 复盘的变化：从第几颗子（下标）起是变化，手数用醒目的颜色标出 */
+  altFrom?: number;
 }
 
 const M = 22; // 边距（放坐标）
@@ -30,7 +32,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hints }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hints, altFrom }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -102,7 +104,7 @@ export function Board({ stones, onPick, preview, showNumbers, marks, ghosts, hin
             stroke-width="0.8"
           />
           {showNumbers ? (
-            <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={s.stone === 'black' ? '#fff' : '#1c1b19'}>
+            <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={altFrom !== undefined && i >= altFrom ? (s.stone === 'black' ? '#ffb347' : '#d4570f') : s.stone === 'black' ? '#fff' : '#1c1b19'}>
               {i + 1}
             </text>
           ) : null}

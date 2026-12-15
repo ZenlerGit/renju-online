@@ -22,6 +22,7 @@ import {
   toCoord,
   type ReviewState,
   type RoomView,
+  type RuleId,
   type Stone,
   type OpeningLabel,
   matchOpeningLabel,
@@ -30,6 +31,7 @@ import { Board } from './Board.tsx';
 import { OpeningBadge } from './OpeningBadge.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
+import { StudyBoard, StudyOverlay } from './Study.tsx';
 
 interface Props {
   room: RoomView;
@@ -44,7 +46,7 @@ interface Props {
 const stonesOf = (moves: Point[]) => moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
-function forbiddenOf(moves: Point[]): Point[] {
+export function forbiddenOf(moves: Point[]): Point[] {
   if (moves.length % 2 === 1) return [];
   const board = new BoardModel();
   moves.forEach((m, i) => board.place(m.x, m.y, i % 2 === 0 ? 'black' : 'white'));
@@ -65,6 +67,20 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
   const live = room.review;
   const [own, setOwn] = useState<ReviewState | null>(null);
   const [history, setHistory] = useState<GameSummary[] | null>(null);
+  // 不在复盘位时点历史对局：在自己的复盘浮层里打开（不影响别人）
+  const [study, setStudy] = useState<{ title: string; tree: ReviewState; rule: RuleId } | null>(null);
+  const openStudy = async (g: GameSummary) => {
+    try {
+      const r = await fetch(`/api/games/${encodeURIComponent(g.id)}`);
+      const data = (await r.json()) as { game?: { moves: Point[]; rule: RuleId } };
+      if (!r.ok || !data.game) throw new Error();
+      setStudy({ title: `第 ${g.number} 局 · 复盘`, tree: createReview(g.id, data.game.moves), rule: data.game.rule });
+      setHistory(null);
+    } catch {
+      setNote('这局棋打不开，稍后再试');
+      window.setTimeout(() => setNote(''), 2500);
+    }
+  };
   const isReviewer = !!live && live.by === me;
   // 坐上复盘位后不再“自己看”
   useEffect(() => {
@@ -203,7 +219,7 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
               空棋盘摆谱
             </button>
           ) : (
-            <span class="tiny muted">坐上复盘位可以把历史对局摆到棋盘上</span>
+            <span class="tiny muted">{site.web.features.historyStudy ? '点一局在自己这里复盘，不影响别人；坐上复盘位可以摆给大家看' : '坐上复盘位可以把历史对局摆到棋盘上'}</span>
           )}
           {history.length === 0 ? <span class="tiny muted">还没有下完的对局</span> : null}
           {history.map((g) => (
@@ -211,8 +227,8 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
               <button
                 class="chip grow"
                 style={{ textAlign: 'left' }}
-                disabled={!isReviewer}
-                onClick={() => (op({ op: 'load', gameId: g.id }), setHistory(null))}
+                disabled={!isReviewer && !site.web.features.historyStudy}
+                onClick={() => (isReviewer ? (op({ op: 'load', gameId: g.id }), setHistory(null)) : void openStudy(g))}
               >
                 第 {g.number} 局{g.openingName ? ` · ${g.openingName}` : ''} · {g.roster[0].map((id) => g.nicknames[id] ?? '?').join('、')} 对 {g.roster[1].map((id) => g.nicknames[id] ?? '?').join('、')} · {g.moves} 手
                 {g.result ? ` · ${g.result.kind === 'draw' ? '和棋' : `${TEAM_NAMES[g.result.winner]}胜`}` : ' · 未结束'}
@@ -308,6 +324,11 @@ export function ReviewPanel({ room, me, isHost, send, nameOf, hintsOn }: Props) 
                 </button>
               ))}
             </div>
+          ) : null}
+          {study ? (
+            <StudyOverlay title={study.title} onClose={() => setStudy(null)}>
+              <StudyBoard initial={study.tree} rule={study.rule} hasGame roomId={room.id} />
+            </StudyOverlay>
           ) : null}
           <span class="tiny muted">
             {canOperate ? '点棋盘往下摆（自动黑白交替），可以形成新的分支' : live?.by ? '正在直播复盘，可以点“自己看”自己翻' : '坐上复盘位就能操作'}

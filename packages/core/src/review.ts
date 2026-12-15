@@ -121,6 +121,36 @@ export function reviewPlay(s: ReviewState, p: Point, size = BOARD_SIZE): ReviewS
   return { ...s, nodes, cursor: id };
 }
 
+/**
+ * 实战（主线）：从根一路走每个节点的第一个孩子。载入对局时原局就是这条线；
+ * 空棋盘摆谱时，第一次摆出来的那条线算主线。
+ */
+export function reviewIsMain(s: ReviewState, id = s.cursor): boolean {
+  for (let n = s.nodes[id]; n && n.parent !== null; n = s.nodes[n.parent]) {
+    if (s.nodes[n.parent]!.children[0] !== n.id) return false;
+  }
+  return true;
+}
+
+/** 当前变化是从实战的哪一手岔出去的：返回那个实战节点（在实战上时就是自己） */
+export function reviewBranchPoint(s: ReviewState, id = s.cursor): number {
+  let point = id;
+  for (let n = s.nodes[id]; n && n.parent !== null; n = s.nodes[n.parent]) {
+    if (s.nodes[n.parent]!.children[0] !== n.id) point = n.parent;
+  }
+  return point;
+}
+
+/**
+ * 回到实战：光标回到岔出去的那一手，并且以后“前进/后退/到结尾”都沿实战走。
+ * 变化本身保留，还能从分支列表点回去。
+ */
+export function reviewToMain(s: ReviewState): ReviewState {
+  const nodes = cloneNodes(s);
+  for (const n of nodes) if (n.children.length) n.next = n.children[0]!;
+  return { ...s, nodes, cursor: reviewBranchPoint(s) };
+}
+
 /** 所有分支的末端（叶子），第一个是原对局的主线 */
 export function reviewLeaves(s: ReviewState): number[] {
   return s.nodes.filter((n) => n.children.length === 0 && n.parent !== null).map((n) => n.id);

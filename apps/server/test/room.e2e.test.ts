@@ -84,7 +84,7 @@ class Player {
   }
 
   async connect(roomId: string): Promise<void> {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { perMessageDeflate: false });
     this.ws.on('message', (data) => {
       const msg = JSON.parse(String(data)) as ServerMessage;
       if (msg.t === 'room') this.room = msg.room;

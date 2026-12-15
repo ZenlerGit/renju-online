@@ -4,6 +4,8 @@ import {
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
   MINIGAME_ENTRIES,
+  WEB_FEATURES,
+  type WebFeature,
   type MinigameEntry,
   DEFAULT_SITE_CONFIG,
   MAX_TEAM_SIZE,
@@ -1095,6 +1097,17 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
           </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">网页功能开关</h2>
+        <p class="small muted">关掉的入口在网页版里不显示，保存后马上生效（已打开的页面刷新后生效）。</p>
+        <div class="adm-form">
+          {(Object.keys(WEB_FEATURES) as WebFeature[]).map((k) => (
+            <Field key={k} label={WEB_FEATURES[k]}>
+              <Toggle on={c.web.features[k]} label={WEB_FEATURES[k]} onChange={(v) => set((x) => (x.web.features[k] = v))} />
+            </Field>
+          ))}
         </div>
       </section>
       <section class="adm-card adm-pad">

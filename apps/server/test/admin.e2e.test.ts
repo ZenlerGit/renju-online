@@ -100,7 +100,7 @@ async function roomConfig(config?: Record<string, unknown>): Promise<{ status: n
   });
   if (res.status !== 200) return { status: res.status };
   const { roomId } = (await res.json()) as { roomId: string };
-  const ws = new WebSocket(`${BASE.replace('http', 'ws')}/ws`);
+  const ws = new WebSocket(`${BASE.replace("http", "ws")}/ws`, { perMessageDeflate: false });
   await new Promise((ok, fail) => (ws.once('open', ok), ws.once('error', fail)));
   const room = await new Promise<RoomView>((ok, fail) => {
     const t = setTimeout(() => fail(new Error('没收到房间')), 3000);

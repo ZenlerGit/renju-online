@@ -157,6 +157,8 @@ export type ReviewOp =
   | { op: 'play'; x: number; y: number }
   | { op: 'back' | 'forward' | 'first' | 'last' }
   | { op: 'jump'; node: number }
+  /** 回到实战（主线） */
+  | { op: 'main' }
   | { op: 'analyze' };
 
 /** 局面分析的一个候选点。winrate 是“轮到走的一方”的胜率（0–1）。 */

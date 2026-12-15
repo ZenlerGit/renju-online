@@ -52,6 +52,7 @@ import {
   reviewEnd,
   reviewForward,
   reviewJump,
+  reviewToMain,
   reviewPlay,
   reviewStart,
   type ReviewOp,
@@ -629,6 +630,7 @@ export class Room {
         else if (op.op === 'first') next = reviewStart(t);
         else if (op.op === 'last') next = reviewEnd(t);
         else if (op.op === 'jump') next = reviewJump(t, Math.trunc(Number(op.node)));
+        else if (op.op === 'main') next = reviewToMain(t);
         else return 'bad-request';
         if (!next) return 'occupied';
         rv.tree = next;
