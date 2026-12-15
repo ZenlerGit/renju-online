@@ -50,3 +50,9 @@
 @keyframes pf-spray{0%{opacity:1;translate:0 0}100%{opacity:0;translate:var(--dx) var(--dy)}}
 .prop-layer { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; }
 .prop-stage { position: absolute; width: 229px; height: 240px; transform-origin: 0 0; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; }
+.prop-ghost { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 12px; background: var(--card, #fffdf9); }
+.prop-ghost-circle { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; background: #fff7e6; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #e0a100; }
+.prop-ghost-circle.letter { font-size: 14px; font-weight: 800; color: #fff; background: #8a7f6c; }
+.prop-ghost-name { max-width: 100%; padding: 0 2px; font-size: 11px; font-weight: 700; color: var(--ink, #2a2620); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes pf-ghost-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes pf-ghost-out { to { opacity: 0; transform: scale(0.8); } }

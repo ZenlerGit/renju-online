@@ -33,7 +33,8 @@ import { useOpeningInput } from '../components/Opening.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { leaveTo } from '../pageFx.ts';
-import { PROP_KINDS, playProp } from '../props/play.ts';
+import { AvatarCircle } from '../components/Profile.tsx';
+import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
 import { isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
@@ -131,6 +132,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const site = useSite();
   const me = getUserId();
   const [room, setRoom] = useState<RoomView | null>(null);
+  const roomRef = useRef<RoomView | null>(null);
+  roomRef.current = room;
   const [conn, setConn] = useState<ConnState>('connecting');
   const [fatal, setFatal] = useState<string | null>(null);
   // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
@@ -168,6 +171,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [tapTip, setTapTip] = useState(() => !guideSeen('tap'));
   const [hintsOn, setHintsOn] = useState(getForbiddenHints());
   const [muted, setMutedState] = useState(isMuted());
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  /** 顶栏齿轮：打开的设置弹框贴着齿轮显示 */
+  const [prefsAnchor, setPrefsAnchor] = useState<DOMRect | null>(null);
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
   const wasMyTurn = useRef(false);
   const [resultFor, setResultFor] = useState<string | null>(null);
@@ -196,9 +202,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onState: setConn,
       onError: (m) => flash(m),
       onProp: (from, to, kind) => {
-        const find = (id: string) =>
-          document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`) ?? document.querySelector<HTMLElement>('[data-spec-btn]');
-        playProp(kind, find(from), find(to));
+        const seatEl = (id: string) => document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`);
+        // 观众没有座位：在底栏上方临时冒出他的头像
+        const ghost = (id: string, slot: 'target' | 'thrower') => {
+          const sp = roomRef.current?.spectators.find((s) => s.userId === id);
+          return (sp ? ghostAvatar(sp, slot, 3600) : null) ?? document.querySelector<HTMLElement>('[data-spec-btn]');
+        };
+        const toEl = seatEl(to) ?? ghost(to, 'target');
+        const fromEl = seatEl(from) ?? ghost(from, 'thrower');
+        // 临时头像先弹出来，再开始扔
+        const fresh = !seatEl(to) || !seatEl(from);
+        window.setTimeout(() => playProp(kind, fromEl, toEl), fresh ? 260 : 0);
         if (!isMuted()) propSound(kind);
       },
       onChat: (msgs, reset) => {
@@ -524,7 +538,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
     <div class="page room-page">
       {/* 顶栏一行：返回、“xx的房间 · 房间号”、静音、分享 */}
       <div class="topbar room-top">
-        <a class="icon-btn" href="/" aria-label="返回首页" style={{ width: '34px', marginLeft: '-8px', flex: 'none' }}>
+        <a
+          class="icon-btn"
+          href="/"
+          aria-label="返回首页"
+          style={{ width: '34px', marginLeft: '-8px', flex: 'none' }}
+          onClick={(e) => {
+            // 房主离开：先提示房主会转给别人（对局中坐在座位上的不能离开，照常返回、座位保留）
+            const others = [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me && p.online);
+            if (isHost && others && !(playing && mySeat)) {
+              e.preventDefault();
+              setLeaveAsk(true);
+            }
+          }}
+        >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M15 5l-7 7 7 7" />
           </svg>
@@ -535,20 +562,42 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {conn !== 'open' ? <span class="tiny muted"> 重连中…</span> : null}
         </span>
         <button
-          class="icon-btn"
+          class={`icon-btn gear-btn${prefsAnchor ? ' on' : ''}`}
           style={{ margin: 0, width: '34px', flex: 'none' }}
-          aria-label={muted ? '打开声音' : '静音'}
-          aria-pressed={muted}
-          onClick={() => {
-            setMuted(!muted);
-            setMutedState(!muted);
-          }}
+          aria-label="设置"
+          aria-haspopup="menu"
+          aria-expanded={!!prefsAnchor}
+          onClick={(e) => setPrefsAnchor(prefsAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 9v6h4l5 4V5L8 9H4z" />
-            {muted ? <path d="M17 9l5 6M22 9l-5 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
           </svg>
         </button>
+        <Presence show={!!prefsAnchor}>{() => (
+          <div class="overlay pop-catch" onClick={() => setPrefsAnchor(null)}>
+            <div class="pop" style={popStyle(prefsAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
+              <span class="pop-title">设置</span>
+              <button class="pop-item" role="menuitem" onClick={() => setShowNumbers(!showNumbers)}>
+                {showNumbers ? '隐藏手数' : '显示手数'}
+              </button>
+              <button class="pop-item" role="menuitem" onClick={() => setShowCoords(!showCoords)}>
+                {showCoords ? '隐藏棋盘坐标' : '显示棋盘坐标'}
+              </button>
+              <button
+                class="pop-item"
+                role="menuitem"
+                onClick={() => {
+                  setMuted(!muted);
+                  setMutedState(!muted);
+                  if (muted) unlockAudio();
+                }}
+              >
+                {muted ? '打开声音' : '关闭声音'}
+              </button>
+            </div>
+          </div>
+        )}</Presence>
         <button class="share-btn" onClick={() => setSheet('invite')} data-guide="share">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3v12" />
@@ -1066,47 +1115,58 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <span class="bold" style={{ fontSize: '17px' }}>
               观战席 · {room.spectators.length} 人
             </span>
-            <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
+            <div class="spec-grid">
               {room.spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
               {room.spectators.map((sp) => (
                 <button
                   key={sp.userId}
-                  class={`chip btn-sm${sp.online ? '' : ' offline'}`}
-                  style={{ minHeight: '32px' }}
+                  class={`spec-card${sp.online ? '' : ' offline'}`}
+                  aria-label={`${sp.nickname}${sp.userId === room.hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
                   onClick={() => {
                     setSpecOpen(false);
                     openMember(sp);
                   }}
                 >
-                  {sp.avatar ? `${sp.avatar} ` : ''}
-                  {sp.userId === me ? `我（${sp.nickname}）` : sp.nickname}
-                  {sp.userId === room.hostId ? ' · 房主' : ''}
-                  {room.muted.includes(sp.userId) ? ' · 禁言' : ''}
-                  {sp.online ? '' : ' · 离线'}
+                  <span class="spec-avatar">
+                    <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
+                    {sp.userId === room.hostId ? <span class="spec-tag">主</span> : null}
+                  </span>
+                  <span class="spec-name">{sp.userId === me ? '我' : sp.nickname}</span>
+                  {room.muted.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
                 </button>
               ))}
             </div>
-            <span class="tiny muted">{isHost ? '点观众可以转让房主、禁言、请出房间。' : ''}昵称和头像在首页右上角修改</span>
-            <div class="row">
-              {playing && mySeat ? null : (
-                <button
-                  class="btn grow"
-                  style={{ color: '#b42318' }}
-                  onClick={() => {
-                    send({ t: 'leave' });
-                    window.setTimeout(() => {
-                      client.current?.stop();
-                      leaveTo('/');
-                    }, 150);
-                  }}
-                >
-                  离开房间{isHost ? '（房主转给别人）' : ''}
-                </button>
-              )}
-            </div>
+            <span class="tiny muted">点观众可以扔道具{isHost ? '、转让房主、禁言、请出房间' : ''}。昵称和头像在首页右上角修改</span>
           </div>
         </div>
       </div>
+
+      <Presence show={leaveAsk}>{() => (
+        <div class="overlay" onClick={() => setLeaveAsk(false)}>
+          <div class="dialog" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="离开房间">
+            <span class="bold" style={{ fontSize: '18px' }}>离开房间？</span>
+            <span class="small muted">你是房主，离开后房主会自动转给房间里的其他人。</span>
+            <div class="row">
+              <button class="btn grow" onClick={() => setLeaveAsk(false)}>
+                留下
+              </button>
+              <button
+                class="btn btn-primary grow"
+                onClick={() => {
+                  setLeaveAsk(false);
+                  send({ t: 'leave' });
+                  window.setTimeout(() => {
+                    client.current?.stop();
+                    leaveTo('/');
+                  }, 150);
+                }}
+              >
+                离开
+              </button>
+            </div>
+          </div>
+        </div>
+      )}</Presence>
 
       <Presence show={!!(sheet === 'auto')}>{() => (
         <div class="overlay" onClick={() => setSheet('none')}>

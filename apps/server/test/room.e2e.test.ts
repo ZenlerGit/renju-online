@@ -424,6 +424,8 @@ describe('互动道具', () => {
     a.send({ t: 'prop', to: uid('p2'), kind: 'egg' });
     await w.until(() => w.props.length > 0);
     expect(w.props[0]).toEqual({ from: uid('p1'), to: uid('p2'), kind: 'egg' });
+    // 聊天里记一条，扔给观众也一样
+    await w.untilChat((m) => m.userId === null && m.text === 'p1 朝 p2 扔了个鸡蛋 🥚');
     await b.until(() => b.props.length > 0);
     a.send({ t: 'prop', to: uid('p2'), kind: 'rose' });
     await a.untilError('rate-limit');

@@ -463,3 +463,25 @@ a.card:active, button.card:active { transform: scale(0.97); transition-duration:
 .pop .prop-icon { font-size: 24px; }
 .prop-name { font-size: 11px; color: var(--muted, #8a8172); }
 @media (prefers-reduced-motion: reduce) { .pop-fold, .pop .prop-pick { transition: none; } }
+
+/* 头像上的聊天气泡往屏幕内侧展开：左队往右、右队往左，最外侧的座位也不会超出屏幕。
+   以前气泡居中在头像上，右边最外侧座位的长消息会把页面撑宽，手机上整页被缩小、底部操作栏跑到屏幕外。 */
+.versus-team:not(.right) .sv .say { left: -6px; transform: none; }
+.versus-team.right .sv .say { left: auto; right: -6px; transform: none; }
+.versus .say { animation-name: say-in-flat, say-out; }
+@keyframes say-in-flat { from { opacity: 0; translate: 0 4px; } }
+/* 兜底：任何东西超出屏幕右边都不许把页面撑宽（clip 不会产生滚动容器，不影响 sticky 顶栏） */
+html, body { overflow-x: clip; }
+/* 顶栏齿轮：打开设置时转半圈 */
+.gear-btn svg { transition: transform 0.5s var(--spring); }
+.gear-btn.on svg { transform: rotate(90deg); }
+
+/* 观战名单：头像 + 昵称的小卡片 */
+.spec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px; max-height: 40dvh; overflow-y: auto; }
+.spec-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 5px; border: none; border-radius: 12px; background: transparent; color: var(--ink); min-width: 0; }
+.spec-card:hover { background: var(--chip); }
+.spec-card.offline .avatar-circle { filter: grayscale(1); opacity: 0.55; }
+.spec-avatar { position: relative; }
+.spec-tag { position: absolute; right: -4px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; background: #e0a100; color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff; }
+.spec-name { max-width: 100%; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spec-state { font-size: 10px; color: #b42318; line-height: 1; }

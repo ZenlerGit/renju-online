@@ -138,6 +138,16 @@ const BOT_ANSWER_DELAY_MS = 800;
 
 type Result = ErrorCode | undefined;
 
+/** 扔道具在聊天里记的那句话 */
+const PROP_VERB: Record<PropKind, string> = {
+  rose: '给 {to} 送了一支玫瑰 🌹',
+  coffee: '给 {to} 倒了一杯卡布奇诺 ☕',
+  egg: '朝 {to} 扔了个鸡蛋 🥚',
+  tomato: '朝 {to} 扔了个番茄 🍅',
+  dog: '朝 {to} 扔了只小汪 🐶',
+  peng: '朝 {to} 扔了只凶企鹅 🐧',
+};
+
 export class Room {
   readonly id: string;
   hostId: string;
@@ -1105,6 +1115,7 @@ export class Room {
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
     for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
+    this.system(`${this.nick(userId)} ${PROP_VERB[kind as PropKind].replace('{to}', this.nick(to))}`);
     return undefined;
   }
 

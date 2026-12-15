@@ -123,3 +123,27 @@ export function playProp(kind: string, from: HTMLElement | null, to: HTMLElement
   pulse(to, spec.hit, (spec.end + 0.2) * 1000);
   window.setTimeout(() => stage.remove(), (spec.end + 0.7) * 1000);
 }
+
+/**
+ * 观众没有座位：扔给观众（或观众扔出）时，底栏的“观战”按钮临时变成他的头像和名字，
+ * 道具落在这里，播完再变回按钮。盖在按钮正上方，不挡别的地方。
+ */
+export function ghostAvatar(person: { nickname: string; avatar?: string }, _slot: 'target' | 'thrower', ms: number): HTMLElement | null {
+  const btn = document.querySelector<HTMLElement>('[data-spec-btn]');
+  if (!btn) return null;
+  const r = btn.getBoundingClientRect();
+  const g = document.createElement('div');
+  g.className = 'prop-ghost';
+  g.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;animation:pf-ghost-in .3s cubic-bezier(.3,1.5,.5,1) both, pf-ghost-out .3s ${ms / 1000}s forwards`;
+  const circle = document.createElement('div');
+  circle.className = 'prop-ghost-circle';
+  circle.textContent = person.avatar || Array.from(person.nickname)[0] || '?';
+  if (!person.avatar) circle.classList.add('letter');
+  const name = document.createElement('div');
+  name.className = 'prop-ghost-name';
+  name.textContent = person.nickname;
+  g.append(circle, name);
+  layer().appendChild(g);
+  window.setTimeout(() => g.remove(), ms + 400);
+  return circle;
+}
