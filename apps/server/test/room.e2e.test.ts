@@ -68,6 +68,7 @@ class Player {
   errors: string[] = [];
   notices: string[] = [];
   props: { from: string; to: string; kind: string }[] = [];
+  emotes: { from: string; kind: string }[] = [];
   fatal: string | null = null;
   private waiters: (() => void)[] = [];
 
@@ -93,6 +94,7 @@ class Player {
       else if (msg.t === 'error') this.errors.push(msg.code);
       else if (msg.t === 'notice') this.notices.push(msg.text);
       else if (msg.t === 'prop') this.props.push({ from: msg.from, to: msg.to, kind: msg.kind });
+      else if (msg.t === 'emote') this.emotes.push({ from: msg.from, kind: msg.kind });
       else if (msg.t === 'kicked' || msg.t === 'replaced') this.fatal = msg.t;
       for (const w of this.waiters.splice(0)) w();
     });
@@ -441,6 +443,24 @@ describe('互动道具', () => {
     a.close();
     b.close();
     w.close();
+  });
+});
+
+describe('发表情', () => {
+  it('所有人都收到并在聊天里记一条；和扔道具共用 3 秒间隔；不认识的表情不收', async () => {
+    const id = await createRoom('e1');
+    const a = await Player.join(id, 'e1');
+    const b = await Player.join(id, 'e2');
+    a.send({ t: 'emote', kind: 'cry' });
+    await b.until(() => b.emotes.length > 0);
+    expect(b.emotes[0]).toEqual({ from: uid('e1'), kind: 'cry' });
+    await b.untilChat((m) => m.userId === null && m.text === 'e1 发了个表情：流泪😭');
+    a.send({ t: 'prop', to: uid('e2'), kind: 'egg' });
+    await a.untilError('rate-limit');
+    b.send({ t: 'emote', kind: 'dance' as never });
+    await b.untilError('bad-request');
+    a.close();
+    b.close();
   });
 });
 

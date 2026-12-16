@@ -125,16 +125,50 @@ export function playProp(kind: string, from: HTMLElement | null, to: HTMLElement
 }
 
 /**
- * 观众没有座位：扔给观众（或观众扔出）时，底栏的“观战”按钮临时变成他的头像和名字，
- * 道具落在这里，播完再变回按钮。盖在按钮正上方，不挡别的地方。
+ * 观众没有座位：扔道具、被扔、发表情的观众，在底部操作栏上方单独拎出来（头像 + “观众 · 名字”），
+ * 道具 / 表情在这个头像上播，播完淡出。
+ * 好几个观众同时出场时排成一排：先占中间，再往两边，一排 4 个，满了往上开第二排。
+ * 同一个人已经在台上，就用他那张卡片、延长停留时间，不会出现两张。
  */
-export function ghostAvatar(person: { nickname: string; avatar?: string }, _slot: 'target' | 'thrower', ms: number): HTMLElement | null {
-  const btn = document.querySelector<HTMLElement>('[data-spec-btn]');
-  if (!btn) return null;
-  const r = btn.getBoundingClientRect();
+type Ghost = { el: HTMLElement; circle: HTMLElement; slot: number; timer: number };
+const ghosts = new Map<string, Ghost>();
+const PER_ROW = 4;
+/** 一排里的填充顺序：中间两个先，再两边 */
+const ORDER = [1, 2, 0, 3];
+
+function freeSlot(): number {
+  const used = new Set([...ghosts.values()].map((g) => g.slot));
+  let i = 0;
+  while (used.has(i)) i++;
+  return i;
+}
+
+export function ghostAvatar(person: { userId?: string; nickname: string; avatar?: string }, _slot: 'target' | 'thrower' | 'solo', ms: number): HTMLElement {
+  const key = person.userId ?? person.nickname;
+  const old = ghosts.get(key);
+  const done = () => {
+    const g = ghosts.get(key);
+    if (!g) return;
+    g.el.style.animation = 'pf-ghost-out .35s forwards';
+    window.setTimeout(() => g.el.remove(), 380);
+    ghosts.delete(key);
+  };
+  if (old) {
+    window.clearTimeout(old.timer);
+    old.timer = window.setTimeout(done, ms);
+    return old.circle;
+  }
+  const slot = freeSlot();
+  const row = Math.floor(slot / PER_ROW);
+  const col = ORDER[slot % PER_ROW]!;
+  const bar = document.querySelector('.action-bar');
+  const barTop = bar ? bar.getBoundingClientRect().top : innerHeight - 64;
+  const w = Math.min(innerWidth, 480);
+  const step = Math.min(88, (w - 16) / PER_ROW);
+  const cx = innerWidth / 2 + (col - (PER_ROW - 1) / 2) * step;
   const g = document.createElement('div');
   g.className = 'prop-ghost';
-  g.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;animation:pf-ghost-in .3s cubic-bezier(.3,1.5,.5,1) both, pf-ghost-out .3s ${ms / 1000}s forwards`;
+  g.style.cssText = `left:${cx - 45}px;top:${barTop - 112 - row * 100}px;animation:pf-ghost-in .35s cubic-bezier(.3,1.5,.5,1) both`;
   const circle = document.createElement('div');
   circle.className = 'prop-ghost-circle';
   const img = person.avatar && /^u:[0-9a-f]{16}\.(webp|jpg|png)$/.test(person.avatar) ? `/avatars/${person.avatar.slice(2)}` : null;
@@ -148,9 +182,9 @@ export function ghostAvatar(person: { nickname: string; avatar?: string }, _slot
   if (!person.avatar) circle.classList.add('letter');
   const name = document.createElement('div');
   name.className = 'prop-ghost-name';
-  name.textContent = person.nickname;
+  name.textContent = `观众 · ${person.nickname}`;
   g.append(circle, name);
   layer().appendChild(g);
-  window.setTimeout(() => g.remove(), ms + 400);
+  ghosts.set(key, { el: g, circle, slot, timer: window.setTimeout(done, ms) });
   return circle;
 }

@@ -149,3 +149,16 @@ export function playResult(kind: 'win' | 'lose' | 'draw'): void {
     tone(a, 523, t + 0.2, 0.5, 'triangle', 0.11);
   }
 }
+
+/** 快捷语语音：后台给这句话传的语音文件（关了声音就不放；新的一句会打断上一句） */
+let voice: HTMLAudioElement | null = null;
+export function playVoice(url: string): void {
+  if (muted) return;
+  try {
+    voice?.pause();
+    voice = new Audio(url);
+    void voice.play().catch(() => {});
+  } catch {
+    /* 不支持就算了 */
+  }
+}

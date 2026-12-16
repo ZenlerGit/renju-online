@@ -9,6 +9,7 @@ export interface RoomClientEvents {
   onChat(messages: ChatMessage[], reset: boolean): void;
   /** 有人扔了互动道具 */
   onProp?(from: string, to: string, kind: string): void;
+  onEmote?(from: string, kind: string): void;
   /** 无法继续：房间不存在、被请出、在别的页面打开了 */
   onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void;
 }
@@ -76,6 +77,9 @@ export class RoomClient {
           break;
         case 'prop':
           this.ev.onProp?.(msg.from, msg.to, msg.kind);
+          break;
+        case 'emote':
+          this.ev.onEmote?.(msg.from, msg.kind);
           break;
         case 'notice':
           this.ev.onError(msg.text, 'notice');

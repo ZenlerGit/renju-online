@@ -50,9 +50,16 @@
 @keyframes pf-spray{0%{opacity:1;translate:0 0}100%{opacity:0;translate:var(--dx) var(--dy)}}
 .prop-layer { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; }
 .prop-stage { position: absolute; width: 229px; height: 240px; transform-origin: 0 0; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; }
-.prop-ghost { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 12px; background: var(--card, #fffdf9); }
-.prop-ghost-circle { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; background: #fff7e6; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #e0a100; }
-.prop-ghost-circle.letter { font-size: 14px; font-weight: 800; color: #fff; background: #8a7f6c; }
-.prop-ghost-name { max-width: 100%; padding: 0 2px; font-size: 11px; font-weight: 700; color: var(--ink, #2a2620); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@keyframes pf-ghost-in { from { opacity: 0; transform: scale(0.6); } }
-@keyframes pf-ghost-out { to { opacity: 0; transform: scale(0.8); } }
+.prop-ghost { position: absolute; width: 90px; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.prop-ghost-circle { width: 56px; height: 56px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 32px; line-height: 1; background: #fff7e6; border: 3px solid #fff; box-shadow: 0 0 0 2px #e0a100, 0 6px 16px rgba(60, 40, 10, 0.28); }
+.prop-ghost-circle.letter { font-size: 24px; font-weight: 800; color: #fff; background: #8a7f6c; }
+.prop-ghost-name { max-width: 110px; padding: 1px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.95); font-size: 11px; font-weight: 700; color: #5b4a33; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+@keyframes pf-ghost-in { from { opacity: 0; transform: translateY(30px) scale(0.5); } }
+@keyframes pf-ghost-out { to { opacity: 0; transform: translateY(10px) scale(0.85); } }
+/* 表情脸的定位框：盖在头像正上方 */
+.emote-host { position: absolute; border-radius: 50%; }
+/* 落子动画里的头像：和座位上一样的圆 */
+.mv-face { border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(0, 0, 0, 0.25); }
+.mv-face .sv-emoji { font-size: 22px; }
+/* 新棋子：等脚踩下去再出现，然后照常弹一下 */
+.stone-new.mv-hold { animation: mv-hold 0.28s step-end both, stone-in 0.42s var(--spring) 0.28s both; }

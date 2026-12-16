@@ -11,6 +11,10 @@ import {
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
   OPENINGS,
+  MAX_QUICK_PHRASES,
+  MAX_QUICK_PHRASE_LEN,
+  VOICE_MAX_BYTES,
+  voiceUrl,
   normalizeSiteConfig,
   type BotLevel,
   type ChatMode,
@@ -30,13 +34,14 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'texts' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
   { id: 'openings', name: '开局名称', desc: '26 种标准开局和自定义开局（如妖刀）的名称、棋形和介绍' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
+  { id: 'chat', name: '快捷短语', desc: '聊天里的快捷语：增删、排序，每句可以上传一段语音，有人发这句时房间里都会播放' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -304,6 +309,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
           {section === 'openings' ? <OpeningLabelsForm c={draft} set={set} /> : null}
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
+          {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
           {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
           {section === 'log' ? (
             <LogList
@@ -873,6 +879,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   };
   const standards = c.openingLabels.filter((x) => x.kind === 'standard');
   const customs = c.openingLabels.filter((x) => x.kind === 'custom');
+  const standardsAnywhere = standards.length > 0 && standards.every((x) => x.anywhere);
   // 新开局放在自定义开局最上面，不用翻到底找
   const add = () => set((site) => {
     const first = site.openingLabels.findIndex((x) => x.kind === 'custom');
@@ -886,7 +893,8 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   return (
     <div class="adm-stack">
       <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">黑 1 在天元时按前三手识别，旋转、镜像都认</span></div>
+        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></div>
+        <div class="adm-form"><Field label="黑 1 不在天元也识别" hint={standardsAnywhere ? '打开：黑 1 下在棋盘任何位置都认（平移也认）' : '关着：黑 1 必须下在天元才认'}><Toggle on={standardsAnywhere} label="黑 1 不在天元也识别" onChange={(v) => set((site) => site.openingLabels.forEach((x) => { if (x.kind !== 'standard') return; if (v) x.anywhere = true; else delete x.anywhere; }))} /></Field></div>
         <p class="adm-hint">对局第 3 手落下时，棋盘中间浮出开局名，之后停在棋盘左下角，点开能看介绍。复盘、历史对局、分享页也显示。</p>
         {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
           <div key={prefix} class="op-group">
@@ -1308,6 +1316,140 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
 }
 
 // ---------- 文案 ----------
+
+let previewAudio: HTMLAudioElement | null = null;
+function preview(file: string): void {
+  previewAudio?.pause();
+  previewAudio = new Audio(voiceUrl(file));
+  void previewAudio.play().catch(() => {});
+}
+
+function readDataUrl(f: File): Promise<string> {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+/** 文件名去掉扩展名，当作快捷语原文（批量上传用） */
+const baseName = (n: string) => n.replace(/\.[^.]+$/, '').trim();
+
+function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onError: (t: string) => void; onOut: () => void }) {
+  const list = c.chat.phrases;
+  const [busy, setBusy] = useState<number | 'bulk' | null>(null);
+  const len = (s: string) => [...s].length;
+
+  const upload = async (f: File): Promise<string | null> => {
+    if (f.size > VOICE_MAX_BYTES) {
+      onError(`“${f.name}”太大了，最多 700 KB（导出成 mp3 一般只有几十 KB）`);
+      return null;
+    }
+    const r = await call<{ voice: string }>('POST', '/api/manage/voice', { data: await readDataUrl(f) });
+    if (r.status === 401) {
+      onOut();
+      return null;
+    }
+    if (!r.ok) {
+      onError(`“${f.name}”：${r.data.error ?? '上传失败'}`);
+      return null;
+    }
+    return r.data.voice;
+  };
+
+  const pickOne = async (i: number, f: File | undefined) => {
+    if (!f) return;
+    setBusy(i);
+    const v = await upload(f);
+    setBusy(null);
+    if (v) {
+      set((x) => (x.chat.phrases[i]!.voice = v));
+      preview(v);
+    }
+  };
+
+  // 一次选多个文件：文件名就是快捷语原文，对得上的配上语音，对不上的新加一句
+  const pickMany = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy('bulk');
+    const got: [string, string][] = [];
+    for (const f of Array.from(files)) {
+      const v = await upload(f);
+      if (v) got.push([baseName(f.name), v]);
+    }
+    setBusy(null);
+    if (!got.length) return;
+    set((x) => {
+      for (const [text, voice] of got) {
+        const hit = x.chat.phrases.find((p) => p.text === text);
+        if (hit) hit.voice = voice;
+        else if (x.chat.phrases.length < MAX_QUICK_PHRASES && text && len(text) <= MAX_QUICK_PHRASE_LEN) x.chat.phrases.push({ text, voice });
+      }
+    });
+  };
+
+  const move = (i: number, d: number) =>
+    set((x) => {
+      const a = x.chat.phrases;
+      const [it] = a.splice(i, 1);
+      a.splice(i + d, 0, it!);
+    });
+
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between">
+          <h2 class="adm-h2">快捷短语（{list.length} / {MAX_QUICK_PHRASES}）</h2>
+          <label class={`adm-btn${busy === 'bulk' ? ' disabled' : ''}`}>
+            {busy === 'bulk' ? '上传中…' : '批量上传语音'}
+            <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a" multiple hidden disabled={busy !== null} onChange={(e) => { const el = e.target as HTMLInputElement; void pickMany(el.files).then(() => (el.value = '')); }} />
+          </label>
+        </div>
+        <p class="adm-hint">批量上传时，文件名就是快捷语原文，比如“不必理会.mp3”：对得上的句子自动配上语音，对不上的新加一句。传完记得点右上角“保存”。</p>
+        <div class="adm-phrases">
+          {list.map((p, i) => (
+            <div class="adm-phrase" key={i}>
+              <span class="adm-phrase-no">{i + 1}</span>
+              <input
+                class="adm-input"
+                value={p.text}
+                maxLength={MAX_QUICK_PHRASE_LEN}
+                placeholder="快捷语"
+                onInput={(e) => set((x) => (x.chat.phrases[i]!.text = (e.target as HTMLInputElement).value))}
+              />
+              <div class="adm-phrase-voice">
+                {p.voice ? (
+                  <>
+                    <button class="adm-btn adm-btn-sm" title="试听" onClick={() => preview(p.voice!)}>▶ 试听</button>
+                    <button class="adm-btn adm-btn-sm" title="去掉语音" onClick={() => set((x) => delete x.chat.phrases[i]!.voice)}>去掉语音</button>
+                  </>
+                ) : (
+                  <span class="adm-hint">没有语音</span>
+                )}
+                <label class={`adm-btn adm-btn-sm${busy === i ? ' disabled' : ''}`}>
+                  {busy === i ? '上传中…' : p.voice ? '换语音' : '上传语音'}
+                  <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a" hidden disabled={busy !== null} onChange={(e) => { const el = e.target as HTMLInputElement; void pickOne(i, el.files?.[0]).then(() => (el.value = '')); }} />
+                </label>
+              </div>
+              <div class="adm-phrase-ops">
+                <button class="adm-btn adm-btn-sm" disabled={i === 0} aria-label="上移" onClick={() => move(i, -1)}>↑</button>
+                <button class="adm-btn adm-btn-sm" disabled={i === list.length - 1} aria-label="下移" onClick={() => move(i, 1)}>↓</button>
+                <button class="adm-btn adm-btn-sm adm-btn-danger" aria-label="删除这句" onClick={() => set((x) => x.chat.phrases.splice(i, 1))}>删除</button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div class="adm-card-foot flat">
+          <button class="adm-btn" disabled={list.length >= MAX_QUICK_PHRASES} onClick={() => set((x) => x.chat.phrases.push({ text: '' }))}>
+            ＋ 加一句
+          </button>
+          <span class="adm-hint">每句最多 {MAX_QUICK_PHRASE_LEN} 字；语音支持 mp3、ogg、wav、m4a，最大 700 KB，建议用 mp3。</span>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 function TextsForm({ c, saved, set, onSaveAgain, busy }: { c: SiteConfig; saved: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onSaveAgain: (c: SiteConfig) => void; busy: boolean }) {
   const t = c.texts;

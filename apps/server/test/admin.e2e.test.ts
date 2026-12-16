@@ -263,3 +263,29 @@ describe('修改记录、退回、默认值生效', () => {
     expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });
+
+describe('快捷短语语音', () => {
+  it('登录后上传 mp3，存成文件能下载；配到句子上保存后公开配置里能看到', async () => {
+    const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(200, 7)]);
+    const data = `data:audio/mpeg;base64,${mp3.toString('base64')}`;
+    expect((await api(BASE, 'POST', '/api/manage/voice', { body: { data } })).status).toBe(401);
+    const cookie = await login();
+    const bad = await api(BASE, 'POST', '/api/manage/voice', { body: { data: `data:audio/mpeg;base64,${Buffer.from('<html>hello world</html>').toString('base64')}` }, cookie });
+    expect(bad.status).toBe(400);
+    const up = await api(BASE, 'POST', '/api/manage/voice', { body: { data }, cookie });
+    expect(up.status).toBe(200);
+    const voice = up.body.voice as string;
+    expect(voice).toMatch(/^[0-9a-f]{16}\.mp3$/);
+    const file = await fetch(`${BASE}/api/rooms/voice/${voice}`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toBe('audio/mpeg');
+    expect(Buffer.from(await file.arrayBuffer()).equals(mp3)).toBe(true);
+    expect((await fetch(`${BASE}/api/rooms/voice/0000000000000000.mp3`)).status).toBe(404);
+
+    const c = clone(await getSite());
+    c.chat.phrases = [{ text: '不必理会', voice }, { text: '好棋！' }];
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(200);
+    expect((await getSite()).chat.phrases).toEqual([{ text: '不必理会', voice }, { text: '好棋！' }]);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
+  });
+});

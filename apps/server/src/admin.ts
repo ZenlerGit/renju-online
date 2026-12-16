@@ -1,6 +1,8 @@
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { normalizeSiteConfig } from '@renju/core';
+import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
@@ -18,6 +20,16 @@ const COOKIE = 'renju_admin';
 const TOKEN_TTL_MS = 7 * 24 * 3600_000;
 const MAX_FAILS = 5;
 const LOCK_MS = 10 * 60_000;
+
+/** 按文件头认音频：mp3 / ogg / wav / m4a */
+export function audioKind(b: Buffer): 'mp3' | 'ogg' | 'wav' | 'm4a' | null {
+  if (b.length < 12) return null;
+  if (b.toString('ascii', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1]! & 0xe0) === 0xe0)) return 'mp3';
+  if (b.toString('ascii', 0, 4) === 'OggS') return 'ogg';
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WAVE') return 'wav';
+  if (b.toString('ascii', 4, 8) === 'ftyp') return 'm4a';
+  return null;
+}
 
 export type Json = (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
 
@@ -53,8 +65,11 @@ export class Admin {
   private readonly secret: Buffer;
   private readonly fails = new Map<string, { count: number; lockedUntil: number }>();
 
-  constructor(store: Store) {
+  private readonly voiceDir: string;
+
+  constructor(store: Store, voiceDir = 'voices') {
     this.store = store;
+    this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
       s = store.getMeta('admin_secret') ?? undefined;
@@ -213,6 +228,26 @@ export class Admin {
       }
       this.store.setMeta(`balanced:${rule}`, JSON.stringify(pool));
       json(res, 200, { accepted, count: pool.length, range, engineReady: engine.strongAvailable });
+      return true;
+    }
+    // 快捷语语音：传上来存成文件，返回文件名；配到哪句话上要在“快捷短语”里保存才生效
+    if (m === 'POST' && p === '/api/manage/voice') {
+      const body = (await readBody(Math.ceil(VOICE_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
+      const d = typeof body.data === 'string' ? /^data:[^;,]*;base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;
+      const bytes = d ? Buffer.from(d[1]!, 'base64') : null;
+      const ext = bytes ? audioKind(bytes) : null;
+      if (!bytes || !ext) {
+        json(res, 400, { error: '只支持 mp3、ogg、wav、m4a 格式的音频' });
+        return true;
+      }
+      if (bytes.length > VOICE_MAX_BYTES) {
+        json(res, 400, { error: '语音文件太大了，最多 700 KB（导出成 mp3 一般只有几十 KB）' });
+        return true;
+      }
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+      await mkdir(this.voiceDir, { recursive: true });
+      await writeFile(join(this.voiceDir, name), bytes);
+      json(res, 200, { voice: name });
       return true;
     }
     if (m === 'PUT' && p === '/api/manage/site') {

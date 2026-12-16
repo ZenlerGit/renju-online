@@ -57,6 +57,9 @@ import {
   botLevelsForRule,
   configSummary,
   PROP_KINDS,
+  EMOTE_KINDS,
+  EMOTES,
+  type EmoteKind,
   PROP_INTERVAL_MS,
   type PropKind,
 } from '@renju/core';
@@ -1095,6 +1098,20 @@ export class Room {
     this.lastPropAt.set(userId, now);
     for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
     this.system(`${this.nick(userId)} ${PROP_VERB[kind as PropKind].replace('{to}', this.nick(to))}`);
+    return undefined;
+  }
+
+  /** 发表情：自己的头像变成表情动画。和扔道具共用 3 秒间隔，禁言的不能发 */
+  emote(userId: string, kind: string): Result {
+    if (!this.members.has(userId)) return 'bad-request';
+    if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    if (this.muted.has(userId)) return 'muted';
+    const now = Date.now();
+    if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
+    this.lastPropAt.set(userId, now);
+    const e = EMOTES[kind as EmoteKind];
+    for (const m of this.members.values()) m.conn?.send({ t: 'emote', from: userId, kind: kind as EmoteKind });
+    this.system(`${this.nick(userId)} 发了个表情：${e.name}${e.icon}`);
     return undefined;
   }
 

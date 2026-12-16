@@ -5,6 +5,10 @@ import {
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
   MINIGAME_ENTRIES,
+  MAX_QUICK_PHRASES,
+  MAX_QUICK_PHRASE_LEN,
+  VOICE_FILE_RE,
+  type QuickPhrase,
   WEB_FEATURES,
   type WebFeature,
   OPENINGS,
@@ -346,7 +350,23 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–5');
     need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'] } };
+    const ch = isObj(raw.chat) ? raw.chat : {};
+    const rawPhrases = ch.phrases ?? DEFAULT_SITE_CONFIG.chat.phrases;
+    need(Array.isArray(rawPhrases) && rawPhrases.length <= MAX_QUICK_PHRASES, `快捷短语最多 ${MAX_QUICK_PHRASES} 句`);
+    const seen = new Set<string>();
+    const phrases: QuickPhrase[] = rawPhrases.map((p, i) => {
+      const at = `第 ${i + 1} 句快捷短语`;
+      need(isObj(p) && typeof p.text === 'string', `${at}格式不对`);
+      const text = p.text.trim();
+      need(text && [...text].length <= MAX_QUICK_PHRASE_LEN, `${at}不能为空，最多 ${MAX_QUICK_PHRASE_LEN} 字`);
+      need(!seen.has(text), `快捷短语“${text}”重复了`);
+      seen.add(text);
+      need(p.voice === undefined || p.voice === '' || (typeof p.voice === 'string' && VOICE_FILE_RE.test(p.voice)), `${at}的语音文件不对`);
+      return p.voice ? { text, voice: p.voice as string } : { text };
+    });
+    const chat: SiteConfig['chat'] = { phrases };
+
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -378,6 +398,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.minigame, after.minigame)) parts.push('小游戏');
   if (!same(before.web, after.web)) parts.push('网页功能开关');
   if (!same(before.away, after.away)) parts.push('掉线与托管');
+  if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

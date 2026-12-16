@@ -39,7 +39,16 @@ export const CHAT_MAX_LENGTH = 200;
 /** 后进来的人能看到最近多少条 */
 export const CHAT_HISTORY = 50;
 
-export const QUICK_PHRASES = ['你好，请多指教', '好棋！', '稍等一下', '我掉线了，马上回来', '下得不错', '再来一局？', '谢谢，辛苦了'] as const;
+export const QUICK_PHRASES = ['你好，请多指教', '好棋！', '稍等一下', '我掉线了，马上回来', '下得不错', '再来一局？', '谢谢，辛苦了', '不必理会'] as const;
+
+/** 快捷语语音文件名：服务端 voices 目录里的文件（内容哈希 + 扩展名） */
+export const VOICE_FILE_RE = /^[0-9a-f]{16}\.(?:mp3|ogg|wav|m4a)$/;
+/** 语音文件的地址（放在 /api/rooms/ 下，线上 nginx 只把几个固定前缀转给本服务） */
+export function voiceUrl(file: string): string {
+  return `/api/rooms/voice/${file}`;
+}
+/** 后台上传的语音最大字节数 */
+export const VOICE_MAX_BYTES = 700 * 1024; // 转成 base64 后要在线上 nginx 默认的 1 MB 请求上限以内
 
 export function teamChannel(team: TeamId): ChatChannel {
   return team === 0 ? 'team0' : 'team1';

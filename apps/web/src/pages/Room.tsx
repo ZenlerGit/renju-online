@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'preact/hooks';
 import {
   getRule,
   MAX_TEAM_SIZE,
@@ -24,6 +24,8 @@ import {
   type TeamId,
   isBotId,
   avatarImage,
+  EMOTE_KINDS,
+  type EmoteKind,
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
 import { getAvatar, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, rememberRoom, setForbiddenHints, setViewPref } from '../identity.ts';
@@ -37,14 +39,16 @@ import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { leaveTo } from '../pageFx.ts';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
+import { EMOTE_MS, playEmote } from '../props/emote.ts';
+import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { applyDefaultSound, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
+import { applyDefaultSound, playVoice, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { ChatPanel } from '../components/Chat.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
-import { CHAT_HISTORY, type ChatMessage } from '@renju/core';
+import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
@@ -152,6 +156,8 @@ function resultText(g: GameView, team: (t: TeamId) => string = (t) => TEAM_NAMES
 
 export function RoomPage({ roomId }: { roomId: string }) {
   const site = useSite();
+  const siteRef = useRef(site);
+  siteRef.current = site;
   const me = getUserId();
   const [room, setRoom] = useState<RoomView | null>(null);
   const roomRef = useRef<RoomView | null>(null);
@@ -245,12 +251,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
       },
       onState: setConn,
       onError: (m) => flash(m),
+      onEmote: (from, kind) => {
+        if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return;
+        const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
+        const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
+        // 观众没有座位：先在底栏上方把他拎出来，再变脸
+        const el = seat ?? (sp ? ghostAvatar(sp, 'solo', EMOTE_MS + 200) : null);
+        if (!el) return;
+        window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
+      },
       onProp: (from, to, kind) => {
         const seatEl = (id: string) => document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`);
         // 观众没有座位：在底栏上方临时冒出他的头像
         const ghost = (id: string, slot: 'target' | 'thrower') => {
           const sp = roomRef.current?.spectators.find((s) => s.userId === id);
-          return (sp ? ghostAvatar(sp, slot, 3600) : null) ?? document.querySelector<HTMLElement>('[data-spec-btn]');
+          return sp ? ghostAvatar(sp, slot, 3600) : document.querySelector<HTMLElement>('[data-spec-btn]');
         };
         const toEl = seatEl(to) ?? ghost(to, 'target');
         const fromEl = seatEl(from) ?? ghost(from, 'thrower');
@@ -266,6 +281,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
         if (!said.length) return;
         if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me).length);
         setRecent((old) => [...old, ...said].slice(-8));
+        // 快捷语配了语音：放最后一句（后台“快捷短语”里上传）
+        const voices = new Map(siteRef.current.chat.phrases.filter((p) => p.voice).map((p) => [p.text, p.voice!]));
+        const voiced = said.filter((m) => voices.has(m.text)).pop();
+        if (voiced) playVoice(voiceUrl(voices.get(voiced.text)!));
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
       },
@@ -328,9 +347,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 落子音效：同一局里手数增加时响一下（进房间、悔棋、换局不响）
   const moveCount = game?.moves.length ?? 0;
-  useEffect(() => {
+  // 用 useLayoutEffect：新棋子在画到屏幕之前就先藏好（等头像踩下去才出现），不会闪一下
+  useLayoutEffect(() => {
     const prev = lastMoves.current;
-    if (game && prev && prev.game === game.id && moveCount > prev.n) playStone();
+    if (game && prev && prev.game === game.id && moveCount > prev.n) {
+      // 只多了一手：下棋的人头像跳到棋盘上踩一脚；一次来好几手（重连、开局摆子）就只响一声
+      const mv = game.moves[moveCount - 1];
+      const seat = mv && moveCount === prev.n + 1 ? document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(mv.by)}"]`) : null;
+      if (!mv || !playMoveFx(seat, document.querySelector<SVGSVGElement>('.board-wrap svg.board'), mv.x, mv.y)) playStone();
+    }
     lastMoves.current = game ? { game: game.id, n: moveCount } : null;
   }, [game?.id, moveCount]);
 
@@ -509,7 +534,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const ruleMinutes = shownConfig.clock.gameSeconds / 60;
   const ruleSub = `局时 ${Number.isInteger(ruleMinutes) ? ruleMinutes : ruleMinutes.toFixed(1)} 分 · 步时 ${shownConfig.clock.moveSeconds} 秒${shownConfig.clock.incrementSeconds ? ` · 加 ${shownConfig.clock.incrementSeconds} 秒` : ''} · 悔棋 ${shownConfig.undoLimit} 次`;
   const chatSilenced = playing && chatRole !== 'spectator' && !!room.config.silencePlayers;
-  const latest3 = chat.slice(-3).reverse();
+  // 棋盘下的信息栏（像直播弹幕）：大家说的话最多 3 条，房间动态（扔道具、发表情、进出房间…）只留最新 1 条，
+  // 一起按时间排，最新的在最上面，越旧越淡
+  const latest3 = (() => {
+    const said = chat.filter((m) => m.userId !== null).slice(-3);
+    const event = [...chat].reverse().find((m) => m.userId === null);
+    const all = event ? [...said, event] : said;
+    return all.sort((a, b) => chat.indexOf(b) - chat.indexOf(a));
+  })();
   const msgColor = (id: string) => {
     for (const t of [0, 1] as const) if (room.seats[t].some((st) => st?.userId === id) || game?.roster[t].includes(id)) return TEAM_COLOR[t];
     return 'var(--muted)';
@@ -981,6 +1013,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 最新 3 条消息，最新的在最上面；点一下打开聊天 */}
       <button class="recent-msgs" onClick={openChat} aria-label={unread ? `聊天，${unread} 条新消息，点开查看` : '打开聊天'}>
+        {/* 开局后上面的规则栏就不显示了：在信息栏顶上常驻一行本局规则 */}
+        {playing ? (
+          <span class="recent-rule">
+            <i>规则</i>
+            {ruleLine} · {ruleSub}
+          </span>
+        ) : null}
         {chatSilenced ? (
           <span class="muted">对局中房主关闭了棋手聊天，结束后可以看到</span>
         ) : latest3.length === 0 ? (
@@ -1079,6 +1118,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
               silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}
+              onEmote={(kind) => {
+                send({ t: 'emote', kind });
+                // 发完关掉聊天，好看到自己的头像变脸
+                setChatOpen(false);
+              }}
             />
           </div>
         </div>

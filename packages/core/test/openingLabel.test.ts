@@ -12,8 +12,12 @@ describe('开局名识别', () => {
     // 已核对的表：白 2 在 (行+1, 列+1)，浦月黑 3 在 (行-1, 列+1)
     expect(matchOpeningLabel(mv([[7, 7], [8, 8], [8, 6]]), STANDARD_OPENING_LABELS)?.name).toBe('浦月');
   });
-  it('标准开局要求黑 1 在天元；白 2 不贴着不算', () => {
-    expect(matchOpeningLabel(mv([[3, 3], [3, 4], [4, 4]]), STANDARD_OPENING_LABELS)).toBeNull();
+  it('标准开局默认平移也认；关掉总开关（去掉 anywhere）后要求黑 1 在天元；白 2 不贴着不算', () => {
+    expect(matchOpeningLabel(mv([[3, 3], [3, 4], [4, 4]]), STANDARD_OPENING_LABELS)?.name).toBe('花月');
+    expect(matchOpeningLabel(mv([[12, 2], [13, 3], [13, 1]]), STANDARD_OPENING_LABELS)?.name).toBe('浦月');
+    const centerOnly = STANDARD_OPENING_LABELS.map(({ anywhere: _a, ...l }) => l);
+    expect(matchOpeningLabel(mv([[3, 3], [3, 4], [4, 4]]), centerOnly)).toBeNull();
+    expect(matchOpeningLabel(mv([[7, 7], [7, 8], [8, 8]]), centerOnly)?.name).toBe('花月');
     expect(matchOpeningLabel(mv([[7, 7], [7, 10], [8, 8]]), STANDARD_OPENING_LABELS)).toBeNull();
   });
   it('26 种名字各不相同，不会一个局面对上两种', () => {
@@ -25,9 +29,9 @@ describe('开局名识别', () => {
     const game = mv([[7, 7], [7, 8], [8, 8], [6, 6], [9, 9]]);
     expect(matchOpeningLabel(game.slice(0, 3), labels)?.name).toBe('花月');
     expect(matchOpeningLabel(game, labels)?.name).toBe('妖刀');
-    // 平移到别处：默认不算，打开「任意位置」后算
+    // 平移到别处：自定义开局默认不算（只认出前三手的标准开局），打开「任意位置」后算
     const moved = mv([[3, 3], [3, 4], [4, 4], [2, 2], [5, 5]]);
-    expect(matchOpeningLabel(moved, labels)).toBeNull();
+    expect(matchOpeningLabel(moved, labels)?.name).toBe('花月');
     expect(matchOpeningLabel(moved, [{ ...custom, anywhere: true }])?.name).toBe('妖刀');
   });
 });
@@ -50,5 +54,10 @@ describe('妖刀和旧配置升级', () => {
     // 存过新版本（妖刀被删了）：不再补
     const deleted = normalizeSiteConfig({ openingLabels: old, openingLabelsVersion: 2 });
     expect(deleted.openingLabels.some((l) => l.id.startsWith('yaodao-'))).toBe(false);
+  });
+  it('旧配置（版本 3 以前）：标准开局补上平移也认；存过版本 3 且关掉的不再打开', () => {
+    const old = STANDARD_OPENING_LABELS.map(({ anywhere: _a, ...l }) => l);
+    expect(normalizeSiteConfig({ openingLabels: old, openingLabelsVersion: 2 }).openingLabels.filter((l) => l.kind === 'standard').every((l) => l.anywhere)).toBe(true);
+    expect(normalizeSiteConfig({ openingLabels: old, openingLabelsVersion: 3 }).openingLabels.some((l) => l.anywhere)).toBe(false);
   });
 });

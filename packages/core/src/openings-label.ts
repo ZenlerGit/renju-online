@@ -50,8 +50,8 @@ const NOTE = '（胜负评价指有禁手连珠的理论结论；实战多用交
 
 /** 26 种标准开局（直指 13 种、斜指 13 种），以第一手为原点。白 2 在黑 1 上方（直指）或右上（斜指）。 */
 export const STANDARD_OPENING_LABELS: OpeningLabel[] = [
-  ...direct.map(([name, x, y, intro], i) => ({ id: `direct-${i + 1}`, kind: 'standard' as const, name, intro: intro + NOTE, enabled: true, pattern: [[0, 0, 'black'], [0, -1, 'white'], [x, y, 'black']] as OpeningPatternStone[] })),
-  ...indirect.map(([name, wx, wy, bx, by, intro], i) => ({ id: `indirect-${i + 1}`, kind: 'standard' as const, name, intro: intro + NOTE, enabled: true, pattern: [[0, 0, 'black'], [wx, wy, 'white'], [bx, by, 'black']] as OpeningPatternStone[] })),
+  ...direct.map(([name, x, y, intro], i) => ({ id: `direct-${i + 1}`, kind: 'standard' as const, name, intro: intro + NOTE, enabled: true, anywhere: true, pattern: [[0, 0, 'black'], [0, -1, 'white'], [x, y, 'black']] as OpeningPatternStone[] })),
+  ...indirect.map(([name, wx, wy, bx, by, intro], i) => ({ id: `indirect-${i + 1}`, kind: 'standard' as const, name, intro: intro + NOTE, enabled: true, anywhere: true, pattern: [[0, 0, 'black'], [wx, wy, 'white'], [bx, by, 'black']] as OpeningPatternStone[] })),
 ];
 
 const YAODAO_HISTORY = '“妖刀”是 26 种标准开局以外开局的统称，名字借自日本传说中的妖刀“村正”。1996 年北京“民族团结杯”上首次出现，黑 3 下在离黑 1 三路远的地方。1998 年世界青少年赛上中国选手用它速胜欧洲选手，引起争议，此后国际连珠联盟规定正式比赛只能用 26 种开局，妖刀从此主要在网上对局流行。';

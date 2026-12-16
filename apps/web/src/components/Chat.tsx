@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useSite } from '../site.ts';
 import {
   CHAT_MAX_LENGTH,
   CHAT_MODE_NAMES,
   channelName,
-  QUICK_PHRASES,
+  EMOTES,
+  EMOTE_KINDS,
+  type EmoteKind,
   writableChannels,
   type ChatChannel,
   type ChatMessage,
@@ -27,6 +30,8 @@ interface Props {
   onModeChange?: (mode: ChatMode) => void;
   /** 放在弹出面板里：不要卡片边框，列表更高 */
   bare?: boolean;
+  /** 发表情（不传就不显示表情按钮） */
+  onEmote?: (kind: EmoteKind) => void;
 }
 
 const CHANNEL_COLOR: Record<ChatChannel, string> = {
@@ -42,13 +47,21 @@ function time(at: number): string {
 }
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, bare }: Props) {
+export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare }: Props) {
+  const phrases = useSite().chat.phrases;
   const muted = mutedByHost || !!silenced;
   const channels = writableChannels(mode, role, playing);
   const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
   const [text, setText] = useState('');
   const [quick, setQuick] = useState(false);
+  const [emo, setEmo] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  /** 正在打字：新消息一律滚到底 */
+  const typing = useRef(false);
+  const toBottom = () => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
   const showTags = playing && mode !== 'single';
 
   // 可发言的频道变了（开局、结束）：回到第一个
@@ -65,8 +78,17 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
   useEffect(() => {
     const el = list.current;
     if (!el) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80 || messages[messages.length - 1]?.userId === me) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+    if (typing.current || el.scrollHeight - el.scrollTop - el.clientHeight < 80 || messages[messages.length - 1]?.userId === me) el.scrollTop = el.scrollHeight;
+  }, [messages.length, messages[messages.length - 1]?.id]);
+
+  // 手机弹出键盘会把可视区域变小：打字时跟着滚到底
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const f = () => typing.current && toBottom();
+    vv.addEventListener('resize', f);
+    return () => vv.removeEventListener('resize', f);
+  }, []);
 
   const submit = (t: string) => {
     const clean = t.trim();
@@ -138,11 +160,23 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
         </div>
       ) : null}
 
+      {emo && onEmote ? (
+        <div class="emote-grid" role="group" aria-label="发表情">
+          {EMOTE_KINDS.map((k) => (
+            <button key={k} type="button" class="emote-pick" disabled={muted} onClick={() => { onEmote(k); setEmo(false); }}>
+              <span class="emote-pick-icon">{EMOTES[k].icon}</span>
+              {EMOTES[k].name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {quick ? (
         <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-          {QUICK_PHRASES.map((q) => (
-            <button key={q} class="chip btn-sm" style={{ minHeight: '30px' }} disabled={muted} onClick={() => submit(q)}>
-              {q}
+          {phrases.map((q) => (
+            <button key={q.text} class="chip btn-sm" style={{ minHeight: '30px' }} disabled={muted} onClick={() => submit(q.text)}>
+              {q.voice ? <span aria-label="有语音">🔊 </span> : null}
+              {q.text}
             </button>
           ))}
         </div>
@@ -155,9 +189,14 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           submit(text);
         }}
       >
-        <button type="button" class="btn btn-sm" style={{ minHeight: '40px' }} aria-expanded={quick} onClick={() => setQuick(!quick)}>
+        <button type="button" class="btn btn-sm" style={{ minHeight: '40px' }} aria-expanded={quick} onClick={() => { setQuick(!quick); setEmo(false); }}>
           快捷语
         </button>
+        {onEmote ? (
+          <button type="button" class="btn btn-sm" style={{ minHeight: '40px', padding: '0 10px' }} aria-label="发表情" aria-expanded={emo} onClick={() => { setEmo(!emo); setQuick(false); }}>
+            😄
+          </button>
+        ) : null}
         <input
           class="input grow"
           style={{ height: '40px', fontSize: '15px' }}
@@ -167,6 +206,14 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           disabled={muted}
           value={text}
           onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+          onFocus={(e) => {
+            typing.current = true;
+            toBottom();
+            // 键盘弹出动画结束后再滚一次，并把输入框露出来
+            const input = e.currentTarget as HTMLInputElement;
+            for (const ms of [120, 350]) window.setTimeout(() => { toBottom(); input.scrollIntoView({ block: 'nearest' }); }, ms);
+          }}
+          onBlur={() => { typing.current = false; }}
         />
         <button type="submit" class="btn btn-sm btn-primary" style={{ minHeight: '40px' }} disabled={muted || !text.trim()}>
           发送

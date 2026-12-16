@@ -1,0 +1,186 @@
+/* =====================================================================
+   五子棋房间动效：发表情（em-） + 落子动画（mv-）
+   纯 CSS。表情全部用 em 作单位：给 .em-face 设 font-size = 头像直径即可任意缩放。
+   ===================================================================== */
+
+/* ---------------- 发表情 ----------------
+   用法：头像容器 position: relative（圆形，直径 D）。
+   把 fx-emotes.js 里的片段插进容器，再给 .em-face 设 style="font-size: Dpx"。
+   动画总长 2.7 秒（EMOTE_MS），之后把片段移除，露出原头像。 */
+.em-face{position:absolute;left:0;top:0;width:1em;height:1em;pointer-events:none;z-index:3;
+  animation:em-in .3s cubic-bezier(.3,1.6,.5,1) both,em-out .28s ease-in 2.4s forwards}
+.em-face .em-b{position:absolute;inset:0;border-radius:50%;
+  background:radial-gradient(circle at 34% 28%,#fff6c4,#ffd84d 52%,#f4b400);
+  box-shadow:inset -.05em -.07em 0 rgba(190,110,0,.28),0 .03em .06em rgba(0,0,0,.18)}
+.em-face i{position:absolute;display:block;box-sizing:border-box;font-style:normal;line-height:1}
+@keyframes em-in{0%{transform:scale(.3) rotate(-120deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes em-out{to{transform:scale(.6);opacity:0}}
+
+/* 开心：眯眼笑、张大嘴、腮红，一蹦一蹦，冒小星星 */
+.em-happy .em-b{animation:em-hop .42s ease-in-out .3s 5 alternate}
+.em-happy .e{top:.3em;width:.2em;height:.12em;border:.05em solid #5b3300;border-bottom:0;border-radius:.2em .2em 0 0}
+.em-happy .e.l{left:.22em}.em-happy .e.r{left:.58em}
+.em-happy .m{left:.27em;top:.5em;width:.46em;height:.26em;background:#8a2c10;border-radius:.05em .05em .26em .26em;overflow:hidden}
+.em-happy .m::after{content:"";position:absolute;left:.12em;bottom:-.05em;width:.22em;height:.14em;border-radius:50%;background:#ff7f8e}
+.em-happy .k,.em-awkward .k,.em-smug .k{top:.52em;width:.14em;height:.08em;border-radius:50%;background:#ff8fa0;opacity:.75}
+.em-happy .k.l,.em-smug .k.l{left:.08em}.em-happy .k.r,.em-smug .k.r{left:.78em}
+.em-happy .s,.em-smug .s{font-size:.2em;color:#ffb703;text-shadow:0 0 .1em #fff;animation:em-twinkle .35s ease-in-out .35s 6 alternate}
+.em-happy .s1{left:84%;top:-4%}.em-happy .s2{left:-6%;top:22%;animation-delay:.5s}
+@keyframes em-hop{to{transform:translateY(-.05em) scale(1.04)}}
+@keyframes em-twinkle{from{transform:scale(.6);opacity:.4}to{transform:scale(1.2);opacity:1}}
+
+/* 发怒：脸变红、倒八字眉、抖、头顶冒气、青筋 */
+.em-angry .em-b{background:radial-gradient(circle at 34% 28%,#ffb199,#ff6b4a 50%,#d9381e);animation:em-shake .09s linear .3s 20}
+.em-angry .w{top:.26em;width:.26em;height:.065em;background:#4a1500;border-radius:.03em}
+.em-angry .w.l{left:.15em;transform:rotate(22deg)}.em-angry .w.r{left:.59em;transform:rotate(-22deg)}
+.em-angry .e{top:.37em;width:.09em;height:.11em;border-radius:50%;background:#4a1500}
+.em-angry .e.l{left:.29em}.em-angry .e.r{left:.62em}
+.em-angry .m{left:.32em;top:.62em;width:.36em;height:.15em;border:.05em solid #4a1500;border-bottom:0;border-radius:.2em .2em 0 0}
+.em-angry .v{left:.66em;top:.05em;width:.21em;height:.21em;animation:em-pulse .18s ease-in-out .3s 12 alternate}
+.em-angry .v i{width:.09em;height:.09em;border:0 solid #fff}
+.em-angry .v1{left:0;top:0;border-right-width:.035em!important;border-bottom-width:.035em!important;border-radius:0 0 .07em 0}
+.em-angry .v2{right:0;top:0;border-left-width:.035em!important;border-bottom-width:.035em!important;border-radius:0 0 0 .07em}
+.em-angry .v3{left:0;bottom:0;border-right-width:.035em!important;border-top-width:.035em!important;border-radius:0 .07em 0 0}
+.em-angry .v4{right:0;bottom:0;border-left-width:.035em!important;border-top-width:.035em!important;border-radius:.07em 0 0 0}
+.em-angry .p{top:-.02em;width:.2em;height:.15em;border-radius:50%;background:rgba(255,255,255,.92);opacity:0;animation:em-steam .7s ease-out .35s 3}
+.em-angry .p.l{left:.02em}.em-angry .p.r{left:.78em;animation-delay:.6s}
+@keyframes em-shake{0%,100%{transform:none}25%{transform:translateX(-.018em) rotate(-1.5deg)}75%{transform:translateX(.018em) rotate(1.5deg)}}
+@keyframes em-pulse{from{transform:scale(.85)}to{transform:scale(1.15)}}
+@keyframes em-steam{0%{opacity:0;transform:translateY(.05em) scale(.5)}30%{opacity:1}100%{opacity:0;transform:translateY(-.2em) scale(1.3)}}
+
+/* 尴尬：八字眉、眼睛往旁边瞟、咧嘴龇牙、脸颊斜线、一滴汗往下滑 */
+.em-awkward .em-b{animation:em-tilt 1.1s ease-in-out .3s 2 alternate}
+.em-awkward .w,.em-cry .w{top:.25em;width:.2em;height:.05em;background:#5b3300;border-radius:.03em}
+.em-awkward .w.l{left:.2em;transform:rotate(-14deg)}.em-awkward .w.r{left:.6em;transform:rotate(14deg)}
+.em-awkward .e{top:.38em;width:.08em;height:.09em;border-radius:50%;background:#5b3300;animation:em-peek 1.1s ease-in-out .3s 2 alternate}
+.em-awkward .e.l{left:.3em}.em-awkward .e.r{left:.66em}
+.em-awkward .m{left:.27em;top:.56em;width:.46em;height:.16em;border:.035em solid #5b3300;border-radius:.06em;
+  background:repeating-linear-gradient(90deg,#fff 0 .085em,#c9a27a .085em .1em)}
+.em-awkward .k{top:.47em;background:repeating-linear-gradient(110deg,transparent 0 .02em,#ff6f86 .02em .04em);opacity:1;border-radius:0}
+.em-awkward .k.l{left:.07em}.em-awkward .k.r{left:.79em}
+.em-awkward .d{left:.76em;top:.06em;width:.15em;height:.15em;border-radius:0 50% 50% 50%;transform:rotate(45deg);
+  background:linear-gradient(135deg,#e7f5ff,#4dabf7);animation:em-sweat 1.8s ease-in .4s forwards}
+@keyframes em-tilt{from{transform:rotate(0)}to{transform:rotate(-7deg)}}
+@keyframes em-peek{from{transform:none}to{transform:translateX(.04em)}}
+@keyframes em-sweat{from{top:.06em}to{top:.26em}}
+
+/* 流泪：八字眉、T_T 眼、两道眼泪往下流、泪珠往外溅、抽泣 */
+.em-cry .em-b{animation:em-sob .24s ease-in-out .3s 9 alternate}
+.em-cry .w{top:.22em}
+.em-cry .w.l{left:.18em;transform:rotate(-20deg)}.em-cry .w.r{left:.62em;transform:rotate(20deg)}
+.em-cry .e{top:.36em;width:.2em;height:.055em;border-radius:.03em;background:#5b3300}
+.em-cry .e.l{left:.17em}.em-cry .e.r{left:.63em}
+.em-cry .t{top:.4em;width:.1em;height:0;border-radius:0 0 .05em .05em;
+  background:repeating-linear-gradient(#a5d8ff 0 .05em,#4dabf7 .05em .1em);animation:em-tear .45s ease-in .3s forwards,em-flow .25s linear .3s infinite}
+.em-cry .t.l{left:.22em}.em-cry .t.r{left:.68em}
+.em-cry .m{left:.34em;top:.6em;width:.32em;height:.2em;background:#8a2c10;border-radius:.16em .16em .06em .06em}
+.em-cry .x{top:.4em;width:.08em;height:.08em;border-radius:50%;background:#74c0fc;opacity:0}
+.em-cry .x.l{left:.12em;animation:em-spl .6s ease-out .45s 3}.em-cry .x.r{left:.8em;animation:em-spr .6s ease-out .45s 3}
+@keyframes em-sob{to{transform:translateY(.015em) scaleY(.97)}}
+@keyframes em-tear{to{height:.5em}}
+@keyframes em-flow{to{background-position:0 .1em}}
+@keyframes em-spl{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(-.2em,.06em)}}
+@keyframes em-spr{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(.2em,.06em)}}
+
+/* 得意：墨镜从上面滑下来戴上、镜片一道反光、歪嘴笑 */
+.em-smug .em-b{animation:em-nod .3s ease-in-out .8s 4 alternate}
+.em-smug .m{left:.36em;top:.6em;width:.34em;height:.14em;border:.05em solid #5b3300;border-top:0;border-radius:0 0 .2em .2em;transform:rotate(-12deg)}
+.em-smug .g{left:.12em;top:-.35em;width:.76em;height:.2em;opacity:0;animation:em-shades .4s cubic-bezier(.3,1.4,.5,1) .35s forwards}
+.em-smug .gl,.em-smug .gr{top:0;width:.32em;height:.19em;background:#1b1b1b;border-radius:.04em .04em .13em .13em;overflow:hidden}
+.em-smug .gl{left:0}.em-smug .gr{right:0}
+.em-smug .gb{left:.28em;top:.03em;width:.2em;height:.04em;background:#1b1b1b}
+.em-smug .gs{left:-.1em;top:-.05em;width:.06em;height:.3em;background:rgba(255,255,255,.85);transform:rotate(25deg);opacity:0;animation:em-glint .5s ease-in-out .8s forwards}
+.em-smug .s1{left:4%;top:20%;animation-delay:.85s}
+@keyframes em-nod{to{transform:rotate(5deg) translateY(-.02em)}}
+@keyframes em-shades{0%{top:-.35em;opacity:1}100%{top:.3em;opacity:1}}
+@keyframes em-glint{0%{left:-.1em;opacity:1}100%{left:.8em;opacity:0}}
+
+/* 疑问：歪头、一边眉毛挑高、嘴撇一边、头顶大问号 */
+.em-question .em-b{animation:em-cock .35s ease-out .3s forwards}
+.em-question .w{top:.29em;width:.2em;height:.05em;background:#5b3300;border-radius:.03em}
+.em-question .w.l{left:.2em}.em-question .w.r{left:.58em;top:.2em;transform:rotate(-12deg)}
+.em-question .e{width:.09em;height:.1em;border-radius:50%;background:#5b3300}
+.em-question .e.l{left:.28em;top:.4em}.em-question .e.r{left:.63em;top:.37em;width:.11em;height:.12em}
+.em-question .m{left:.52em;top:.64em;width:.13em;height:.11em;border:.04em solid #5b3300;border-radius:50%}
+.em-question .q{left:70%;top:-24%;font-size:.42em;font-weight:900;color:#228be6;text-shadow:.04em .04em 0 #fff,-.04em -.04em 0 #fff;
+  transform:scale(0);animation:em-qpop .35s cubic-bezier(.3,1.6,.5,1) .4s forwards,em-qbob .45s ease-in-out .8s 3 alternate}
+@keyframes em-cock{to{transform:rotate(-12deg)}}
+@keyframes em-qpop{to{transform:scale(1)}}
+@keyframes em-qbob{from{transform:scale(1) rotate(0)}to{transform:scale(1.1) rotate(12deg)}}
+
+/* 惊讶：瞪大眼、O 形嘴、头顶三道惊吓线、整个人一抖 */
+.em-surprised .em-b{background:radial-gradient(circle at 34% 28%,#fffbe0,#ffe066 52%,#f5c000);animation:em-jolt .4s ease-out .3s}
+.em-surprised .w{top:.13em;width:.2em;height:.08em;border-top:.045em solid #5b3300;border-radius:50% 50% 0 0}
+.em-surprised .w.l{left:.17em}.em-surprised .w.r{left:.63em}
+.em-surprised .e{top:.26em;width:.22em;height:.25em;border-radius:50%;background:#fff;border:.03em solid #5b3300}
+.em-surprised .e::after{content:"";position:absolute;left:.06em;top:.07em;width:.07em;height:.08em;border-radius:50%;background:#2b1a00}
+.em-surprised .e.l{left:.17em}.em-surprised .e.r{left:.61em}
+.em-surprised .m{left:.4em;top:.58em;width:.2em;height:.26em;border-radius:50%;background:#8a2c10;animation:em-gasp .3s ease-out .3s both}
+.em-surprised .z{top:-.14em;width:.045em;height:.13em;border-radius:.03em;background:#ff922b;opacity:0;animation:em-flash .22s ease-out .3s 4 alternate}
+.em-surprised .z1{left:.3em;transform:rotate(-30deg)}.em-surprised .z2{left:.48em;top:-.18em}.em-surprised .z3{left:.66em;transform:rotate(30deg)}
+@keyframes em-jolt{0%{transform:none}30%{transform:scale(1.14) translateY(-.04em)}60%{transform:scale(.96)}100%{transform:none}}
+@keyframes em-gasp{from{transform:scaleY(.3)}to{transform:none}}
+@keyframes em-flash{from{opacity:0}to{opacity:1}}
+
+/* 睡着：闭眼、小嘴、鼻涕泡一鼓一缩、Zz 往上飘 */
+.em-sleep .em-b{background:radial-gradient(circle at 34% 28%,#fff6d6,#f7d774 55%,#d9b44a);animation:em-breathe 1.05s ease-in-out .3s 2 alternate}
+.em-sleep .e{top:.4em;width:.2em;height:.1em;border:.045em solid #5b3300;border-top:0;border-radius:0 0 .2em .2em}
+.em-sleep .e.l{left:.2em}.em-sleep .e.r{left:.6em}
+.em-sleep .m{left:.44em;top:.66em;width:.12em;height:.09em;border-radius:50%;background:#8a2c10}
+.em-sleep .n{left:.55em;top:.5em;width:.09em;height:.09em;border-radius:50%;transform-origin:0 0;
+  background:radial-gradient(circle at 35% 30%,#fff,rgba(165,216,255,.55));border:.015em solid rgba(77,171,247,.7);animation:em-bub 1.05s ease-in-out .3s 2 alternate}
+.em-sleep .zz{font-weight:900;color:#4dabf7;text-shadow:0 0 .1em #fff;opacity:0;animation:em-zz 1.1s ease-out infinite}
+.em-sleep .z1{left:74%;top:2%;font-size:.2em;animation-delay:.35s}.em-sleep .z2{left:88%;top:-16%;font-size:.15em;animation-delay:.85s}
+@keyframes em-breathe{to{transform:scale(1.035)}}
+@keyframes em-bub{to{transform:scale(2.6)}}
+@keyframes em-zz{0%{opacity:0;transform:translate(0,.4em) scale(.6)}30%{opacity:1}100%{opacity:0;transform:translate(.5em,-.6em) scale(1.2)}}
+
+/* ---------------- 落子动画：头像从座位跳到棋盘上踩一脚，再跳回去 ----------------
+   参数（都写在 .mv-fly 的 style 里，px 都相对于同一个定位容器）：
+   --mv-x0/--mv-y0 起点（座位头像圆心）  --mv-x1/--mv-y1 终点（交叉点）
+   --mv-d 头像直径  --mv-lift 弧线比两端高出多少（默认 40px）
+   时间线（整段 0.7 秒，MOVE_MS）：
+   0 ~ 0.28 秒 跳过去；0.28 秒 踩下去（真棋子在这时出现、播落子声）；0.28 ~ 0.4 秒 踩一脚弹一下；0.4 ~ 0.7 秒 跳回座位。
+   飞行期间座位上的头像加 .mv-away 藏起来，回来时正好接上。 */
+.mv-fly{--mv-dx:calc(var(--mv-x0) - var(--mv-x1));--mv-dy:calc(var(--mv-y0) - var(--mv-y1));
+  --mv-peak:calc(min(var(--mv-dy),0px) - var(--mv-lift,40px));
+  position:absolute;left:var(--mv-x1);top:var(--mv-y1);width:0;height:0;pointer-events:none;z-index:20}
+.mv-x,.mv-y{position:absolute;left:0;top:0}
+.mv-x{animation:mv-x .7s linear both}
+.mv-y{animation:mv-y .7s both}
+/* 头像的"脚"（底边）对准交叉点，踩下去时以底边为支点压扁 */
+.mv-disc{position:absolute;left:calc(var(--mv-d) / -2);top:calc(var(--mv-d) * -.82);width:var(--mv-d);height:var(--mv-d);
+  border-radius:50%;overflow:hidden;transform-origin:50% 100%;box-shadow:0 3px 6px rgba(0,0,0,.25);
+  animation:mv-tuck .7s ease-in-out both}
+.mv-disc>*{width:100%;height:100%}
+.mv-ring{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.95);
+  box-sizing:border-box;opacity:0;animation:mv-ring .3s ease-out .28s}
+.mv-dust{position:absolute;top:-6px;width:10px;height:8px;border-radius:50%;background:rgba(255,255,255,.9);opacity:0}
+.mv-dust.l{left:-14px;animation:mv-dustl .3s ease-out .28s}.mv-dust.r{left:4px;animation:mv-dustr .3s ease-out .28s}
+@keyframes mv-x{0%{transform:translateX(var(--mv-dx))}40%,57%{transform:none}100%{transform:translateX(var(--mv-dx))}}
+@keyframes mv-y{
+  0%{transform:translateY(var(--mv-dy));animation-timing-function:cubic-bezier(.2,.7,.4,1)}
+  20%{transform:translateY(var(--mv-peak));animation-timing-function:cubic-bezier(.6,0,.9,.5)}
+  40%,57%{transform:none;animation-timing-function:cubic-bezier(.2,.7,.4,1)}
+  78%{transform:translateY(var(--mv-peak));animation-timing-function:cubic-bezier(.6,0,.8,.4)}
+  100%{transform:translateY(var(--mv-dy))}}
+/* 起跳前蹲一下、空中缩一点、落地踩扁再弹起、跳回去 */
+@keyframes mv-tuck{
+  0%{transform:none}5%{transform:scale(1.12,.86)}15%{transform:scale(.9,1.08)}
+  38%{transform:scale(.92,1.06)}42%{transform:scale(1.28,.68)}49%{transform:scale(.94,1.08)}55%{transform:none}
+  60%{transform:scale(1.1,.88)}70%{transform:scale(.92,1.06)}100%{transform:none}}
+@keyframes mv-ring{0%{opacity:1;transform:scale(.5)}100%{opacity:0;transform:scale(1.8)}}
+@keyframes mv-dustl{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(-12px,-4px) scale(1.3)}}
+@keyframes mv-dustr{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(12px,-4px) scale(1.3)}}
+/* 座位上的头像：人跳出去的 0.7 秒里先藏起来 */
+.mv-away{animation:mv-away .7s step-end}
+@keyframes mv-away{from{opacity:0}to{opacity:1}}
+/* 棋盘上真正的那颗新棋子：前 0.28 秒先藏着，脚踩下去的瞬间出现 */
+.mv-hold{animation:mv-hold .28s step-end both}
+@keyframes mv-hold{from{opacity:0}to{opacity:1}}
+
+@media (prefers-reduced-motion:reduce){
+  .em-face .em-b,.em-face i{animation:none!important}
+  .em-face .t{height:.5em}.em-smug .g{top:.3em;opacity:1}.em-question .q{transform:none}
+  .mv-fly{display:none}.mv-hold,.mv-away{animation:none}
+}

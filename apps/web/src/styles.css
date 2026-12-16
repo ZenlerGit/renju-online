@@ -304,9 +304,13 @@ a { color: inherit; text-decoration: none; }
 
 .recent-msgs { margin: 8px 12px 0; padding: 4px 4px; border: none; background: none; display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--ink); cursor: pointer; }
 .recent-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recent-line:nth-child(2) { opacity: 0.72; }
-.recent-line:nth-child(3) { opacity: 0.48; }
-.recent-line.sys { color: var(--muted); }
+.recent-line { animation: recent-in 0.35s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
+.recent-line:nth-child(2) { opacity: 0.78; }
+.recent-line:nth-child(3) { opacity: 0.55; }
+.recent-line:nth-child(4) { opacity: 0.34; }
+/* 房间动态：单独一条，小胶囊样式，和聊天区分开 */
+.recent-line.sys { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 0 8px; border-radius: 10px; background: rgba(224, 161, 0, 0.12); color: #8a5a00; font-size: 12px; }
+@keyframes recent-in { from { opacity: 0; transform: translateY(-8px); } }
 
 .action-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 2px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.04); }
 .bar-btn { position: relative; flex: none; min-width: 44px; height: 46px; padding: 0 4px; border: none; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
@@ -548,3 +552,14 @@ html, body { overflow-x: clip; }
 .avatar-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .avatar-upload-text { font-size: 10px; margin-top: 1px; }
 .avatar-upload.busy { opacity: 0.6; pointer-events: none; }
+
+.recent-rule { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); padding-bottom: 2px; margin-bottom: 2px; border-bottom: 1px dashed var(--line); }
+.recent-rule i { flex: none; font-style: normal; font-size: 10.5px; font-weight: 800; color: #fff; background: #1f5f3f; border-radius: 5px; padding: 0 5px; line-height: 16px; }
+.recent-msgs .recent-rule ~ .recent-line:nth-child(2) { opacity: 1; }
+.recent-msgs .recent-rule ~ .recent-line:nth-child(3) { opacity: 0.78; }
+.recent-msgs .recent-rule ~ .recent-line:nth-child(4) { opacity: 0.55; }
+.recent-msgs .recent-rule ~ .recent-line:nth-child(5) { opacity: 0.34; }
+
+.emote-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.emote-pick { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; border: none; border-radius: 10px; background: var(--chip); font-size: 11px; color: var(--ink); }
+.emote-pick-icon { font-size: 26px; line-height: 1; }

@@ -41,7 +41,8 @@ const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 const store = new Store(DB_FILE);
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
-const admin = new Admin(store);
+const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
+const admin = new Admin(store, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const analyzeLimiter = new RateLimiter(60, 60 * 60_000); // 个人局面分析：每个网络每小时最多 60 次
@@ -73,6 +74,7 @@ function clientIp(req: IncomingMessage): string {
 
 class BadBody extends Error {}
 
+const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
 const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
 
 /** 按文件头认图片：只收 webp / jpg / png */
@@ -185,6 +187,16 @@ const server = createServer(async (req, res) => {
       try {
         const bytes = await readFile(join(AVATAR_DIR, avatarPath[1]!));
         res.writeHead(200, { 'content-type': AVATAR_MIME[extname(avatarPath[1]!)]!, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
+    }
+    const voicePath = /^\/api\/rooms\/voice\/([0-9a-f]{16}\.(?:mp3|ogg|wav|m4a))$/.exec(url.pathname);
+    if (req.method === 'GET' && voicePath) {
+      try {
+        const bytes = await readFile(join(VOICE_DIR, voicePath[1]!));
+        res.writeHead(200, { 'content-type': VOICE_MIME[extname(voicePath[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });
@@ -400,6 +412,13 @@ wss.on('connection', (ws: WebSocket) => {
         }
         break;
       }
+      case 'emote':
+        err = room.emote(userId, String(msg.kind));
+        if (!err) {
+          room.markActive();
+          return;
+        }
+        break;
       case 'prop':
         err = room.throwProp(userId, String(msg.to), String(msg.kind));
         if (!err) {

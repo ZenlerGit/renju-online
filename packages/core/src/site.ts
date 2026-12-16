@@ -7,6 +7,7 @@ import { BOT_LEVELS, type BotLevel } from './bot.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId, type RuleGroup } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
+import { QUICK_PHRASES } from './chat.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -57,7 +58,7 @@ export type HostColor = 'random' | 'black' | 'white';
 export interface SiteConfig {
   /** 标准及自定义前三手开局名称和介绍 */
   openingLabels: OpeningLabel[];
-  /** 开局标注的数据版本：2 起默认带四种妖刀；低于 2 的旧配置读入时补上一次 */
+  /** 开局标注的数据版本：2 起默认带四种妖刀；3 起标准开局默认平移也认；旧配置读入时各补一次 */
   openingLabelsVersion?: number;
   balancedWinrate: { min: number; max: number };
   /** 只读：GET /api/site 时附带的平衡开局库条数（不保存） */
@@ -117,7 +118,20 @@ export interface SiteConfig {
   web: { features: Record<WebFeature, boolean> };
   /** 掉线与托管 */
   away: AwayConfig;
+  /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
+  chat: { phrases: QuickPhrase[] };
 }
+
+export interface QuickPhrase {
+  /** 快捷语原文（1–20 字） */
+  text: string;
+  /** 语音文件名（见 VOICE_FILE_RE）；没有就不出声 */
+  voice?: string;
+}
+
+/** 快捷短语最多几句、每句最多几个字 */
+export const MAX_QUICK_PHRASES = 20;
+export const MAX_QUICK_PHRASE_LEN = 20;
 
 export interface AwayConfig {
   /** 不在对局中：座位上的人掉线多少秒后回到观战席 */
@@ -162,7 +176,7 @@ export interface MinigameConfig {
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
-  openingLabelsVersion: 2,
+  openingLabelsVersion: 3,
   balancedWinrate: { min: 0.46, max: 0.54 },
   rules: RULE_CHOICES.map((c) => ({
     key: c.key,
@@ -209,6 +223,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  chat: { phrases: QUICK_PHRASES.map((text) => ({ text })) },
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -228,7 +243,8 @@ function upgradeOpeningLabels(list: OpeningLabel[], version: number): OpeningLab
     return def && (!x.intro || PLACEHOLDER_OPENING_INTRO.test(x.intro)) ? { ...x, intro: def.intro } : x;
   });
   if (version < 2) for (const y of YAODAO_OPENING_LABELS) if (!out.some((x) => x.id === y.id)) out.push(structuredClone(y));
-  return out;
+  // 版本 3：标准开局黑 1 不在天元也识别（后台“标准开局”的总开关，可以再关掉）
+  return version < 3 ? out.map((x) => (x.kind === 'standard' ? { ...x, anywhere: true } : x)) : out;
 }
 
 /** 补齐旧版本存下的配置里缺少的字段（按层合并，数组整体替换）。 */
@@ -237,7 +253,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
   return {
     openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
-    openingLabelsVersion: 2,
+    openingLabelsVersion: 3,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
       ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
@@ -253,6 +269,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
+    chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases },
   };
 }
 

@@ -11,7 +11,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
@@ -52,6 +52,8 @@ export type ClientMessage =
   | { t: 'chat'; channel: ChatChannel; text: string }
   /** 互动道具：扔给房间里的某个人（座位上的人、机器人或观众） */
   | { t: 'prop'; to: string; kind: PropKind }
+  /** 发表情：自己的头像变成表情动画 */
+  | { t: 'emote'; kind: EmoteKind }
   /** 房主：禁言 / 解除禁言 */
   | { t: 'mute'; userId: string; muted: boolean }
   | { t: 'transferHost'; userId: string }
@@ -123,7 +125,8 @@ export type ServerMessage =
   /** 聊天：reset 为 true 时替换整个列表（进房、对局结束后队内频道公开），否则追加 */
   | { t: 'chat'; messages: ChatMessage[]; reset: boolean }
   /** 有人扔了互动道具：所有人都播一遍动画 */
-  | { t: 'prop'; from: string; to: string; kind: PropKind };
+  | { t: 'prop'; from: string; to: string; kind: PropKind }
+  | { t: 'emote'; from: string; kind: EmoteKind };
 
 export interface MemberView {
   userId: string;
@@ -286,6 +289,20 @@ export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng'] as 
 export type PropKind = (typeof PROP_KINDS)[number];
 /** 每人扔道具的最短间隔 */
 export const PROP_INTERVAL_MS = 3000;
+
+/** 表情（头像变脸；动画在网页里）。名字用于聊天记录 */
+export const EMOTES = {
+  happy: { name: '开心', icon: '😄' },
+  angry: { name: '发怒', icon: '😡' },
+  awkward: { name: '尴尬', icon: '😅' },
+  cry: { name: '流泪', icon: '😭' },
+  smug: { name: '得意', icon: '😎' },
+  surprised: { name: '惊讶', icon: '😲' },
+  question: { name: '疑问', icon: '🤔' },
+  sleep: { name: '睡着', icon: '😴' },
+} as const;
+export type EmoteKind = keyof typeof EMOTES;
+export const EMOTE_KINDS = Object.keys(EMOTES) as EmoteKind[];
 
 export function isRoomId(s: unknown): s is string {
   return typeof s === 'string' && /^\d{6}$/.test(s);
