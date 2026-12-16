@@ -563,3 +563,4 @@ html, body { overflow-x: clip; }
 .emote-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .emote-pick { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; border: none; border-radius: 10px; background: var(--chip); font-size: 11px; color: var(--ink); }
 .emote-pick-icon { font-size: 26px; line-height: 1; }
+.pop-title.pref-sub { margin-top: 4px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, 0.08); font-weight: 600; font-size: 12px; }

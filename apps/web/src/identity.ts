@@ -109,12 +109,16 @@ export function setAvatar(avatar: string): string {
   return clean;
 }
 
-/** 房间显示偏好（手数、坐标）：记在本机；没改过返回 null，用后台的默认值 */
-export function getViewPref(k: 'numbers' | 'coords'): boolean | null {
+/**
+ * 房间显示偏好，记在本机；没改过返回 null（手数、坐标用后台的默认值，其他默认打开）。
+ * fxMove 落子特效、fxEmote 表情特效、fxProp 道具特效、voice 快捷语语音。
+ */
+export type ViewPref = 'numbers' | 'coords' | 'fxMove' | 'fxEmote' | 'fxProp' | 'voice';
+export function getViewPref(k: ViewPref): boolean | null {
   const v = safeGet(`renju.view.${k}`);
   return v === 'on' ? true : v === 'off' ? false : null;
 }
 
-export function setViewPref(k: 'numbers' | 'coords', on: boolean): void {
+export function setViewPref(k: ViewPref, on: boolean): void {
   safeSet(`renju.view.${k}`, on ? 'on' : 'off');
 }

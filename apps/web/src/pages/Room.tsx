@@ -178,6 +178,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const siteDefaults = site.defaults;
   const [showNumbers, setShowNumbersS] = useState(() => getViewPref('numbers') ?? siteDefaults.showNumbers);
   const [showCoords, setShowCoordsS] = useState(() => getViewPref('coords') ?? siteDefaults.showCoords);
+  // 特效和语音开关（本机）：有人觉得乱，可以关掉；默认打开
+  const [fx, setFxS] = useState(() => ({
+    fxMove: getViewPref('fxMove') ?? true,
+    fxEmote: getViewPref('fxEmote') ?? true,
+    fxProp: getViewPref('fxProp') ?? true,
+    voice: getViewPref('voice') ?? true,
+  }));
+  const fxRef = useRef(fx);
+  fxRef.current = fx;
+  const setFx = (k: keyof typeof fx, on: boolean) => {
+    setFxS((o) => ({ ...o, [k]: on }));
+    setViewPref(k, on);
+  };
   const setShowNumbers = (on: boolean) => {
     setShowNumbersS(on);
     setViewPref('numbers', on);
@@ -252,7 +265,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onState: setConn,
       onError: (m) => flash(m),
       onEmote: (from, kind) => {
-        if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return;
+        if (!fxRef.current.fxEmote || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
         const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
         const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
         // 观众没有座位：先在底栏上方把他拎出来，再变脸
@@ -261,6 +274,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
       },
       onProp: (from, to, kind) => {
+        if (!fxRef.current.fxProp) return;
         const seatEl = (id: string) => document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`);
         // 观众没有座位：在底栏上方临时冒出他的头像
         const ghost = (id: string, slot: 'target' | 'thrower') => {
@@ -284,7 +298,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 快捷语配了语音：放最后一句（后台“快捷短语”里上传）
         const voices = new Map(siteRef.current.chat.phrases.filter((p) => p.voice).map((p) => [p.text, p.voice!]));
         const voiced = said.filter((m) => voices.has(m.text)).pop();
-        if (voiced) playVoice(voiceUrl(voices.get(voiced.text)!));
+        if (voiced && fxRef.current.voice) playVoice(voiceUrl(voices.get(voiced.text)!), voiced.userId!);
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
       },
@@ -354,7 +368,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       // 只多了一手：下棋的人头像跳到棋盘上踩一脚；一次来好几手（重连、开局摆子）就只响一声
       const mv = game.moves[moveCount - 1];
       const seat = mv && moveCount === prev.n + 1 ? document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(mv.by)}"]`) : null;
-      if (!mv || !playMoveFx(seat, document.querySelector<SVGSVGElement>('.board-wrap svg.board'), mv.x, mv.y)) playStone();
+      if (!mv || !fxRef.current.fxMove || !playMoveFx(seat, document.querySelector<SVGSVGElement>('.board-wrap svg.board'), mv.x, mv.y)) playStone();
     }
     lastMoves.current = game ? { game: game.id, n: moveCount } : null;
   }, [game?.id, moveCount]);
@@ -710,6 +724,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </span>
                 声音
               </button>
+              <span class="pop-title pref-sub">特效（觉得乱可以关）</span>
+              {([['fxMove', '落子特效'], ['fxEmote', '表情特效'], ['fxProp', '道具特效'], ['voice', '快捷语语音']] as const).map(([k, name]) => (
+                <button key={k} class="pop-item pref-item" role="menuitemcheckbox" aria-checked={fx[k]} onClick={() => setFx(k, !fx[k])}>
+                  <span class={`pref-check${fx[k] ? ' on' : ''}`} aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                  </span>
+                  {name}
+                </button>
+              ))}
             </div>
           </div>
         )}</Presence>

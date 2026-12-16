@@ -150,15 +150,29 @@ export function playResult(kind: 'win' | 'lose' | 'draw'): void {
   }
 }
 
-/** 快捷语语音：后台给这句话传的语音文件（关了声音就不放；新的一句会打断上一句） */
+/**
+ * 快捷语语音：后台给这句话传的语音文件（关了声音就不放）。
+ * 防吵：同一时间只放一条，正在放时别人发的语音不放（文字照常显示）；
+ * 同一个人 VOICE_COOLDOWN_MS 内只放他的第一条。
+ */
+const VOICE_COOLDOWN_MS = 10_000;
+/** 一条语音最长按这么久算“正在放”（文件坏了或放不出来时不会一直占着） */
+const VOICE_MAX_MS = 8_000;
 let voice: HTMLAudioElement | null = null;
-export function playVoice(url: string): void {
-  if (muted) return;
+let voiceUntil = 0;
+const lastVoiceBy = new Map<string, number>();
+export function playVoice(url: string, from: string): boolean {
+  if (muted) return false;
+  const now = Date.now();
+  if (now < voiceUntil && voice && !voice.ended && !voice.paused) return false;
+  if (now - (lastVoiceBy.get(from) ?? -Infinity) < VOICE_COOLDOWN_MS) return false;
   try {
-    voice?.pause();
+    lastVoiceBy.set(from, now);
+    voiceUntil = now + VOICE_MAX_MS;
     voice = new Audio(url);
     void voice.play().catch(() => {});
+    return true;
   } catch {
-    /* 不支持就算了 */
+    return false;
   }
 }
