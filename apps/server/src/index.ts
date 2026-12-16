@@ -257,6 +257,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'analysis-off': '局面分析暂时关闭了',
   'bot-level-off': '这个难度的机器人暂时不开放',
   'auto-off': '托管只在本队有队友时可用',
+  'props-off': '道具已经关闭了',
+  'emotes-off': '表情已经关闭了',
 };
 
 // 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。

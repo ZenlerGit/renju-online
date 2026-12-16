@@ -15,6 +15,7 @@ import {
   botLevelsForRule,
   type ConfigPatch,
   type GameConfig,
+  type FxSwitch,
   type GameResult,
   type GameView,
   type RequestKind,
@@ -28,7 +29,7 @@ import {
   type EmoteKind,
 } from '@renju/core';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, rememberRoom, setForbiddenHints, setViewPref } from '../identity.ts';
+import { getAvatar, getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, rememberRoom, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
@@ -45,6 +46,7 @@ import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
 import { applyDefaultSound, playVoice, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
+import { GearIcon, SettingsMenu, loadFxPrefs, type FxPrefs } from '../components/Settings.tsx';
 import { ChatPanel } from '../components/Chat.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
@@ -179,12 +181,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [showNumbers, setShowNumbersS] = useState(() => getViewPref('numbers') ?? siteDefaults.showNumbers);
   const [showCoords, setShowCoordsS] = useState(() => getViewPref('coords') ?? siteDefaults.showCoords);
   // 特效和语音开关（本机）：有人觉得乱，可以关掉；默认打开
-  const [fx, setFxS] = useState(() => ({
-    fxMove: getViewPref('fxMove') ?? true,
-    fxEmote: getViewPref('fxEmote') ?? true,
-    fxProp: getViewPref('fxProp') ?? true,
-    voice: getViewPref('voice') ?? true,
-  }));
+  const [fx, setFxS] = useState<FxPrefs>(loadFxPrefs);
+  // 屏蔽的人（本机）：看不到他说的话、表情、道具，也听不到他的语音
+  const [blocked, setBlockedS] = useState<BlockedUser[]>(getBlocked);
+  const blockedIds = useMemo(() => new Set(blocked.map((b) => b.userId)), [blocked]);
+  const toggleBlock = (u: BlockedUser) => {
+    const next = blockedIds.has(u.userId) ? blocked.filter((b) => b.userId !== u.userId) : [...blocked, u];
+    setBlockedS(next);
+    setBlocked(next);
+  };
+  /** 这个人的消息、表情、道具要不要藏起来（屏蔽了，或对局中屏蔽观众聊天）；每次渲染更新 */
+  const hideRef = useRef<(id: string | null) => boolean>(() => false);
   const fxRef = useRef(fx);
   fxRef.current = fx;
   const setFx = (k: keyof typeof fx, on: boolean) => {
@@ -256,7 +263,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 对局刚结束：弹出结果
         if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) {
           setResultFor(r.game.id);
-          setFxFor(r.game.id);
+          if (fxRef.current.result && siteRef.current.fx.result) setFxFor(r.game.id);
         }
         lastStatus.current = r.status;
         skew.current = Date.now() - r.now;
@@ -265,7 +272,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onState: setConn,
       onError: (m) => flash(m),
       onEmote: (from, kind) => {
-        if (!fxRef.current.fxEmote || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
+        if (!fxRef.current.fxEmote || hideRef.current(from) || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
         const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
         const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
         // 观众没有座位：先在底栏上方把他拎出来，再变脸
@@ -274,7 +281,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
       },
       onProp: (from, to, kind) => {
-        if (!fxRef.current.fxProp) return;
+        if (!fxRef.current.fxProp || hideRef.current(from)) return;
         const seatEl = (id: string) => document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`);
         // 观众没有座位：在底栏上方临时冒出他的头像
         const ghost = (id: string, slot: 'target' | 'thrower') => {
@@ -293,12 +300,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 历史记录（进房、重连）不冒泡
         const said = reset ? [] : msgs.filter((m) => m.userId !== null);
         if (!said.length) return;
-        if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me).length);
+        if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me && !hideRef.current(m.userId)).length);
         setRecent((old) => [...old, ...said].slice(-8));
         // 快捷语配了语音：放最后一句（后台“快捷短语”里上传）
         const voices = new Map(siteRef.current.chat.phrases.filter((p) => p.voice).map((p) => [p.text, p.voice!]));
-        const voiced = said.filter((m) => voices.has(m.text)).pop();
-        if (voiced && fxRef.current.voice) playVoice(voiceUrl(voices.get(voiced.text)!), voiced.userId!);
+        const voiced = said.filter((m) => voices.has(m.text) && !hideRef.current(m.userId)).pop();
+        if (voiced && fxRef.current.voice && siteRef.current.fx.voice && !roomRef.current?.config.noVoice) playVoice(voiceUrl(voices.get(voiced.text)!), voiced.userId!);
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
       },
@@ -368,7 +375,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       // 只多了一手：下棋的人头像跳到棋盘上踩一脚；一次来好几手（重连、开局摆子）就只响一声
       const mv = game.moves[moveCount - 1];
       const seat = mv && moveCount === prev.n + 1 ? document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(mv.by)}"]`) : null;
-      if (!mv || !fxRef.current.fxMove || !playMoveFx(seat, document.querySelector<SVGSVGElement>('.board-wrap svg.board'), mv.x, mv.y)) playStone();
+      if (!mv || !fxRef.current.fxMove || !siteRef.current.fx.move || !playMoveFx(seat, document.querySelector<SVGSVGElement>('.board-wrap svg.board'), mv.x, mv.y)) playStone();
     }
     lastMoves.current = game ? { game: game.id, n: moveCount } : null;
   }, [game?.id, moveCount]);
@@ -465,8 +472,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? room.spectators.find((m) => m.userId === id)?.nickname ?? '?';
   // 刚说的话：座位上的人显示成头上的气泡，其他人（观众）飘弹幕
   const seatedIds = new Set<string>(playing && game ? [...game.roster[0], ...game.roster[1]] : allSeats.flatMap((st) => (st ? [st.userId] : [])));
-  const sayOf = (id: string) => [...recent].reverse().find((m) => m.userId === id)?.text;
-  const danmaku = recent.filter((m) => m.userId && !seatedIds.has(m.userId));
+  const rosterIds = new Set(game ? [...game.roster[0], ...game.roster[1]] : []);
+  const amPlayer = !!(room.status === 'playing' && rosterIds.has(me));
+  const hideUser = (id: string | null) => !!id && id !== me && (blockedIds.has(id) || (fx.hideSpecChat && amPlayer && !rosterIds.has(id)));
+  hideRef.current = hideUser;
+  const visibleChat = chat.filter((m) => !hideUser(m.userId));
+  const showBubble = fx.bubble && site.fx.bubble;
+  const sayOf = (id: string) => (showBubble && !hideUser(id) ? [...recent].reverse().find((m) => m.userId === id)?.text : undefined);
+  const danmaku = fx.danmaku && site.fx.danmaku ? recent.filter((m) => m.userId && !seatedIds.has(m.userId) && !hideUser(m.userId)) : [];
+  const propsOn = site.fx.prop && !room.config.noProps;
+  const emotesOn = site.fx.emote && !room.config.noEmotes;
   // 计时：当前行动方的已用时间从 turnStart 算起
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
@@ -551,10 +566,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 棋盘下的信息栏（像直播弹幕）：大家说的话最多 3 条，房间动态（扔道具、发表情、进出房间…）只留最新 1 条，
   // 一起按时间排，最新的在最上面，越旧越淡
   const latest3 = (() => {
-    const said = chat.filter((m) => m.userId !== null).slice(-3);
-    const event = [...chat].reverse().find((m) => m.userId === null);
+    const said = visibleChat.filter((m) => m.userId !== null).slice(-3);
+    const event = [...visibleChat].reverse().find((m) => m.userId === null);
     const all = event ? [...said, event] : said;
-    return all.sort((a, b) => chat.indexOf(b) - chat.indexOf(a));
+    return all.sort((a, b) => visibleChat.indexOf(b) - visibleChat.indexOf(a));
   })();
   const msgColor = (id: string) => {
     for (const t of [0, 1] as const) if (room.seats[t].some((st) => st?.userId === id) || game?.roster[t].includes(id)) return TEAM_COLOR[t];
@@ -624,6 +639,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     { target: 'history', chapter: '复盘', title: '历史对局', body: <>点<b>「历史对局」</b>，看这个房间下过的每一局，一步一步前进、后退。点<b>「去复盘」</b>打开复盘推演，可以摆分支、让 AI 分析、导入图片。</> },
     { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新 3 条消息显示在棋盘下面。昵称和头像在首页右上角修改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像或名字旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
+    { target: 'settings', chapter: '聊天', title: '觉得乱？可以关掉', onEnter: () => setSheet('none'), body: <>右上角<b>齿轮</b> →<b>「特效与聊天」</b>：落子、表情、道具特效，语音、弹幕、气泡、结算动画都能关；下棋时还能屏蔽观众聊天。点别人头像可以<b>屏蔽 TA</b>。{isHost ? <>你是房主，也可以在这里关掉整个房间的道具、表情和语音。</> : null}</> },
   ];
 
   const hint = !mySeat
@@ -669,73 +685,28 @@ export function RoomPage({ roomId }: { roomId: string }) {
           aria-label="设置"
           aria-haspopup="menu"
           aria-expanded={!!prefsAnchor}
+          data-guide="settings"
           onClick={(e) => setPrefsAnchor(prefsAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-          </svg>
+          <GearIcon />
         </button>
-        <Presence show={!!prefsAnchor}>{() => (
-          <div class="overlay pop-catch" onClick={() => setPrefsAnchor(null)}>
-            <div class="pop pref-pop" style={prefsAnchor ? { right: `${Math.max(8, window.innerWidth - prefsAnchor.right - 4)}px`, top: `${prefsAnchor.bottom + 6}px` } : undefined} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
-              <span class="pop-title">设置</span>
-              <button class="pop-item pref-item" role="menuitemcheckbox" aria-checked={showNumbers} onClick={() => setShowNumbers(!showNumbers)}>
-                <span class={`pref-check${showNumbers ? ' on' : ''}`} aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                </span>
-                显示手数
-              </button>
-              <button class="pop-item pref-item" role="menuitemcheckbox" aria-checked={showCoords} onClick={() => setShowCoords(!showCoords)}>
-                <span class={`pref-check${showCoords ? ' on' : ''}`} aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                </span>
-                显示棋盘坐标
-              </button>
-              <button
-                class="pop-item pref-item"
-                role="menuitemcheckbox"
-                aria-checked={hintsOn}
-                onClick={() => {
-                  setHintsOn(!hintsOn);
-                  setForbiddenHints(!hintsOn);
-                }}
-              >
-                <span class={`pref-check${hintsOn ? ' on' : ''}`} aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                </span>
-                显示禁手点
-              </button>
-              <button
-                class="pop-item pref-item"
-                role="menuitemcheckbox"
-                aria-checked={!muted}
-                onClick={() => {
-                  setMuted(!muted);
-                  setMutedState(!muted);
-                  if (muted) unlockAudio();
-                }}
-              >
-                <span class="pref-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 9v6h4l5 4V5L8 9H4z" />
-                    {muted ? <path d="M3 3l18 18" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
-                  </svg>
-                </span>
-                声音
-              </button>
-              <span class="pop-title pref-sub">特效（觉得乱可以关）</span>
-              {([['fxMove', '落子特效'], ['fxEmote', '表情特效'], ['fxProp', '道具特效'], ['voice', '快捷语语音']] as const).map(([k, name]) => (
-                <button key={k} class="pop-item pref-item" role="menuitemcheckbox" aria-checked={fx[k]} onClick={() => setFx(k, !fx[k])}>
-                  <span class={`pref-check${fx[k] ? ' on' : ''}`} aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                  </span>
-                  {name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}</Presence>
+        <SettingsMenu
+          anchor={prefsAnchor}
+          onClose={() => setPrefsAnchor(null)}
+          numbers={showNumbers}
+          setNumbers={setShowNumbers}
+          coords={showCoords}
+          setCoords={setShowCoords}
+          hints={hintsOn}
+          setHints={(on) => (setHintsOn(on), setForbiddenHints(on))}
+          muted={muted}
+          setMutedState={setMutedState}
+          fx={fx}
+          setFx={setFx}
+          blocked={blocked}
+          onUnblock={toggleBlock}
+          room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }) }}
+        />
         <button class="share-btn" onClick={() => setSheet('invite')} data-guide="share">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3v12" />
@@ -1132,7 +1103,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
             <ChatPanel
               bare
-              messages={chat}
+              messages={visibleChat}
               mode={chatMode}
               role={chatRole}
               playing={playing}
@@ -1141,11 +1112,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
               silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}
-              onEmote={(kind) => {
+              onEmote={emotesOn ? (kind) => {
                 send({ t: 'emote', kind });
                 // 发完关掉聊天，好看到自己的头像变脸
                 setChatOpen(false);
-              }}
+              } : undefined}
             />
           </div>
         </div>
@@ -1206,7 +1177,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>
           <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
             <span class="pop-title">{memberTarget.nickname}</span>
-            {memberTarget.userId !== me ? (
+            {memberTarget.userId !== me && propsOn ? (
               <>
                 <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>
                   <span>扔道具</span>
@@ -1235,6 +1206,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   </div>
                 </div>
               </>
+            ) : null}
+            {memberTarget.userId !== me && !targetSeat?.bot ? (
+              <button class="pop-item" onClick={() => (toggleBlock({ userId: memberTarget.userId, nickname: memberTarget.nickname }), setSheet('none'))}>
+                {blockedIds.has(memberTarget.userId) ? '取消屏蔽' : '屏蔽 TA'}
+              </button>
             ) : null}
             {isHost && !targetSeat?.bot ? (
               <button class="pop-item" onClick={() => (send({ t: 'transferHost', userId: memberTarget.userId }), setSheet('none'))}>
@@ -1653,3 +1629,4 @@ function popStyle(r: DOMRect | null): Record<string, string> {
   const below = window.innerHeight - r.bottom;
   return below > 300 || below > r.top ? { left: `${left}px`, top: `${r.bottom + 6}px` } : { left: `${left}px`, bottom: `${window.innerHeight - r.top + 6}px` };
 }
+

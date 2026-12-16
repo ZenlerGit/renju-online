@@ -464,6 +464,30 @@ describe('发表情', () => {
   });
 });
 
+describe('房主开关：关道具、表情、语音', () => {
+  it('房主随时能关，系统提示；关了以后扔道具、发表情被拒；不是房主改不了', async () => {
+    const id = await createRoom('s1');
+    const a = await Player.join(id, 's1');
+    const b = await Player.join(id, 's2');
+    a.send({ t: 'config', patch: { noProps: true, noEmotes: true, noVoice: true } });
+    await b.until((r) => !!r.config.noProps && !!r.config.noEmotes && !!r.config.noVoice, '房主关掉三项');
+    await b.untilChat((m) => m.userId === null && m.text === '房主关闭了本房间的道具');
+    await b.untilChat((m) => m.userId === null && m.text === '房主关闭了本房间的快捷语语音');
+    b.send({ t: 'prop', to: uid('s1'), kind: 'egg' });
+    await b.untilError('props-off');
+    b.send({ t: 'emote', kind: 'cry' });
+    await b.untilError('emotes-off');
+    b.send({ t: 'config', patch: { noProps: false } });
+    await b.untilError('not-host');
+    a.send({ t: 'config', patch: { noProps: false } });
+    await b.until((r) => !r.config.noProps, '房主打开道具');
+    b.send({ t: 'prop', to: uid('s1'), kind: 'egg' });
+    await a.until(() => a.props.length > 0);
+    a.close();
+    b.close();
+  });
+});
+
 describe('聊天（端到端）', () => {
   it('分开模式：对局中玩家看不到观众频道；切换模式只影响之后的消息；禁言', async () => {
     const id = await createRoom('c1');

@@ -5,6 +5,8 @@ import {
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
   MINIGAME_ENTRIES,
+  FX_SWITCHES,
+  type FxSwitch,
   MAX_QUICK_PHRASES,
   MAX_QUICK_PHRASE_LEN,
   VOICE_FILE_RE,
@@ -366,7 +368,15 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     });
     const chat: SiteConfig['chat'] = { phrases };
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat } };
+    const fxRaw = isObj(raw.fx) ? raw.fx : {};
+    const fx = { ...DEFAULT_SITE_CONFIG.fx };
+    for (const k of Object.keys(FX_SWITCHES) as FxSwitch[]) {
+      const v = fxRaw[k];
+      need(v === undefined || typeof v === 'boolean', `特效开关“${FX_SWITCHES[k]}”不对`);
+      if (typeof v === 'boolean') fx[k] = v;
+    }
+
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -399,6 +409,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.web, after.web)) parts.push('网页功能开关');
   if (!same(before.away, after.away)) parts.push('掉线与托管');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
+  if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

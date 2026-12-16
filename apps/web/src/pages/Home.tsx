@@ -4,6 +4,7 @@ import { getRule, MAX_TEAM_SIZE, OPENINGS, type ConfigPatch, type OpenRoomSummar
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
+import { HomeSettings } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
 import { ProfileButton } from '../components/Profile.tsx';
 import { leaveTo } from '../pageFx.ts';
@@ -98,6 +99,7 @@ export function Home() {
     { target: 'create', chapter: '建房', title: '创建房间', onEnter: () => setShowCreate(false), body: <>想和朋友下，就点这里建一个房间。建好后把链接发给朋友，对方点开就能坐下。</> },
     { target: ['create-rules', 'create-size'], union: true, chapter: '建房', title: '选好怎么下', onEnter: () => setShowCreate(true), body: <><b>规则</b>：有没有禁手、用哪种开局，选中后下面有一句说明。<b>人数</b>：每队几个人，默认 1 对 1。再往下是先后手和局时。<br />拿不准就直接点「创建房间」，默认就能下，进房后房主还能改。</> },
     { target: 'join', chapter: '加入', title: '加入朋友的房间', onEnter: () => setShowCreate(false), body: <>朋友发来的链接直接点开就行；也可以在这里输入 6 位房间号。下面「开放房间」里能看到正在下的局，进去就能观战。</> },
+    { target: 'settings', chapter: '设置', title: '觉得乱？在这里关掉特效', onEnter: () => setShowCreate(false), body: <>右上角的<b>齿轮</b>是设置：手数、坐标、声音都在这里。点<b>「特效与聊天」</b>可以关掉落子、表情、道具特效、语音、弹幕和结算动画，也能管理屏蔽的人。房间里右上角也有同一个齿轮。</> },
   ];
 
   const canJoin = /^\d{6}$/.test(roomNo);
@@ -111,6 +113,7 @@ export function Home() {
           <h1 style={{ margin: 0, fontSize: '22px', whiteSpace: 'nowrap' }}>五子棋多人混战</h1>
           <span class="small muted">{site.texts.slogan}</span>
         </div>
+        <HomeSettings />
         <ProfileButton />
       </header>
 
@@ -243,7 +246,7 @@ export function Home() {
       </button>
       <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
       <Presence show={!!welcome}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
-      {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
+      {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入', '设置']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
     </div>
   );
 }

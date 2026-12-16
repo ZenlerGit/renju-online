@@ -12,6 +12,8 @@ import {
   MAX_UNDO_LIMIT,
   OPENINGS,
   MAX_QUICK_PHRASES,
+  FX_SWITCHES,
+  type FxSwitch,
   MAX_QUICK_PHRASE_LEN,
   VOICE_MAX_BYTES,
   voiceUrl,
@@ -41,7 +43,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'openings', name: '开局名称', desc: '26 种标准开局和自定义开局（如妖刀）的名称、棋形和介绍' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
-  { id: 'chat', name: '快捷短语', desc: '聊天里的快捷语：增删、排序，每句可以上传一段语音，有人发这句时房间里都会播放' },
+  { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -1398,6 +1400,17 @@ function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: S
 
   return (
     <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">特效总开关</h2>
+        <p class="small muted">关掉的全站都没有：道具、表情服务器直接拒绝，其他各项房间里不显示、玩家自己也打不开。保存后马上生效（快捷语语音、弹幕、气泡等对已打开的页面刷新后生效）。</p>
+        <div class="adm-form">
+          {(Object.keys(FX_SWITCHES) as FxSwitch[]).map((k) => (
+            <Field key={k} label={FX_SWITCHES[k]}>
+              <Toggle on={c.fx[k]} label={FX_SWITCHES[k]} onChange={(v) => set((x) => (x.fx[k] = v))} />
+            </Field>
+          ))}
+        </div>
+      </section>
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <h2 class="adm-h2">快捷短语（{list.length} / {MAX_QUICK_PHRASES}）</h2>

@@ -9,6 +9,8 @@ import {
   currentTurn,
   GameError,
   normalizeConfig,
+  ROOM_SWITCHES,
+  type RoomSwitch,
   otherTeam,
   TEAM_NAMES,
   CHAT_MODE_NAMES,
@@ -122,6 +124,14 @@ export const MAX_MEMBERS = 200;
 const CHAT_BUFFER = 300;
 /** 每人发言间隔 */
 const CHAT_INTERVAL_MS = 1000;
+
+/** 房主开关改动时的系统提示：[打开, 关闭] */
+const SWITCH_TEXT: Record<RoomSwitch, [string, string]> = {
+  silencePlayers: ['房主开启了“对局中棋手禁言”：对局中下棋的人不能发言、看不到聊天', '房主关闭了“对局中棋手禁言”'],
+  noProps: ['房主关闭了本房间的道具', '房主打开了本房间的道具'],
+  noEmotes: ['房主关闭了本房间的表情', '房主打开了本房间的表情'],
+  noVoice: ['房主关闭了本房间的快捷语语音', '房主打开了本房间的快捷语语音'],
+};
 
 /** 悔棋、和棋、认输请求的等待时间；到时无人回应视为拒绝 */
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -487,15 +497,22 @@ export class Room {
 
   setConfig(userId: string, patch: ConfigPatch): Result {
     if (userId !== this.hostId) return 'not-host';
-    // 只改「棋手禁言」：随时可改，不用重新准备；改完所有人重新拿一次聊天记录
+    // 只改房间开关（棋手禁言、关道具 / 表情 / 语音）：随时可改，不用重新准备
     const keys = Object.keys(patch);
-    if (keys.length === 1 && keys[0] === 'silencePlayers') {
-      const on = patch.silencePlayers === true;
-      if (on !== !!this.config.silencePlayers) {
-        this.config = { ...this.config, silencePlayers: on };
+    if (keys.length && keys.every((k) => (ROOM_SWITCHES as readonly string[]).includes(k))) {
+      let changed = false;
+      for (const k of keys as RoomSwitch[]) {
+        const on = patch[k] === true;
+        if (on === !!this.config[k]) continue;
+        this.config = { ...this.config, [k]: on };
+        changed = true;
+        this.system(SWITCH_TEXT[k][on ? 0 : 1]);
+        // 棋手禁言：改完所有人重新拿一次聊天记录
+        if (k === 'silencePlayers') for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
+      }
+      if (changed) {
         this.persist();
-        this.system(on ? '房主开启了“对局中棋手禁言”：对局中下棋的人不能发言、看不到聊天' : '房主关闭了“对局中棋手禁言”');
-        for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
+        this.broadcast();
       }
       return undefined;
     }
@@ -1089,6 +1106,7 @@ export class Room {
   /** 互动道具：只广播“谁扔给谁、扔的什么”，不存档。禁言的人不能扔，每人 3 秒一次。 */
   throwProp(userId: string, to: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
+    if (this.config.noProps || !currentSite().fx.prop) return 'props-off';
     if (!(PROP_KINDS as readonly string[]).includes(kind)) return 'bad-request';
     const seated = [...this.seats[0], ...this.seats[1]].some((id) => id === to);
     if (to === userId || (!seated && !this.members.has(to))) return 'bad-request';
@@ -1104,6 +1122,7 @@ export class Room {
   /** 发表情：自己的头像变成表情动画。和扔道具共用 3 秒间隔，禁言的不能发 */
   emote(userId: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
+    if (this.config.noEmotes || !currentSite().fx.emote) return 'emotes-off';
     if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();

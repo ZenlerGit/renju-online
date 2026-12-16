@@ -53,7 +53,15 @@ export interface GameConfig {
   client?: 'web' | 'minigame';
   /** 高级设置：对局中棋手禁言（下棋的人不能发言、看不到聊天，只看系统提示；观众不受影响）。默认关 */
   silencePlayers?: boolean;
+  /** 房主关掉本房间的道具 / 表情 / 快捷语语音（随时可改） */
+  noProps?: boolean;
+  noEmotes?: boolean;
+  noVoice?: boolean;
 }
+
+/** 房主随时能改、不用重新准备的开关 */
+export const ROOM_SWITCHES = ['silencePlayers', 'noProps', 'noEmotes', 'noVoice'] as const;
+export type RoomSwitch = (typeof ROOM_SWITCHES)[number];
 
 /** 每队最多 4 人：选手位要排在一行里 */
 export const MAX_TEAM_SIZE = 4;
@@ -105,7 +113,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
   if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
-  if (typeof patch.silencePlayers === 'boolean') next.silencePlayers = patch.silencePlayers;
+  for (const k of ROOM_SWITCHES) if (typeof patch[k] === 'boolean') next[k] = patch[k];
   if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {
     // 必须是有限值：最小 1 分钟 / 5 秒 / 0 秒

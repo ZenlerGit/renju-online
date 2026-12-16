@@ -120,7 +120,21 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[] };
+  /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
+  fx: Record<FxSwitch, boolean>;
 }
+
+/** 特效与聊天显示的开关：后台总开关、玩家自己的开关都用这几项 */
+export const FX_SWITCHES = {
+  move: '落子特效',
+  emote: '表情',
+  prop: '道具',
+  voice: '快捷语语音',
+  danmaku: '观众弹幕',
+  result: '结算动画',
+  bubble: '聊天气泡',
+} as const;
+export type FxSwitch = keyof typeof FX_SWITCHES;
 
 export interface QuickPhrase {
   /** 快捷语原文（1–20 字） */
@@ -224,6 +238,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
   web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })) },
+  fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -270,6 +285,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases },
+    fx: { ...d.fx, ...r.fx },
   };
 }
 

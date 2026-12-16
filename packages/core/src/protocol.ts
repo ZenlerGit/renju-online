@@ -11,7 +11,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
@@ -108,6 +108,9 @@ export type ErrorCode =
   | 'bot-level-off'
   /** 托管不可用（本队只有一人，或后台没开） */
   | 'auto-off'
+  /** 道具 / 表情被房主或后台关掉了 */
+  | 'props-off'
+  | 'emotes-off'
   | OpeningErrorCode;
 
 export type ServerMessage =

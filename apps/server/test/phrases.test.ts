@@ -37,3 +37,15 @@ describe('快捷短语', () => {
     expect(audioKind(pad(Buffer.from('<html>')))).toBe(null);
   });
 });
+
+describe('特效总开关', () => {
+  it('旧配置没有：全部打开；能单独关；不是布尔值不让存', () => {
+    expect(Object.values(normalizeSiteConfig({}).fx).every(Boolean)).toBe(true);
+    const c = structuredClone(DEFAULT_SITE_CONFIG);
+    c.fx.prop = false;
+    const r = validateSiteConfig(c);
+    expect(r.ok && r.config.fx.prop === false && r.config.fx.emote === true).toBe(true);
+    if (r.ok) expect(summarizeChange(DEFAULT_SITE_CONFIG, r.config)).toContain('特效总开关');
+    expect(validateSiteConfig({ ...structuredClone(DEFAULT_SITE_CONFIG), fx: { prop: 'no' } }).ok).toBe(false);
+  });
+});

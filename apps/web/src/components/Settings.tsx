@@ -1,0 +1,214 @@
+import { useState } from 'preact/hooks';
+import type { FxSwitch, GameConfig } from '@renju/core';
+import { Presence } from './Presence.tsx';
+import { getBlocked, getForbiddenHints, getViewPref, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
+import { applyDefaultSound, isMuted, setMuted, unlockAudio } from '../sound.ts';
+import { useSite } from '../site.ts';
+
+/**
+ * 设置菜单（齿轮）：首页和房间共用。
+ * 一级：手数、坐标、禁手点、声音，和“特效与聊天 ›”；二级：自己的特效开关、房主的全房间开关（只在房间里、房主才有）、屏蔽的人。
+ * 所有个人设置都记在本机，首页改了进房间就生效。
+ */
+
+export type FxPrefs = { fxMove: boolean; fxEmote: boolean; fxProp: boolean; voice: boolean; danmaku: boolean; result: boolean; bubble: boolean; hideSpecChat: boolean };
+
+export function loadFxPrefs(): FxPrefs {
+  return {
+    fxMove: getViewPref('fxMove') ?? true,
+    fxEmote: getViewPref('fxEmote') ?? true,
+    fxProp: getViewPref('fxProp') ?? true,
+    voice: getViewPref('voice') ?? true,
+    danmaku: getViewPref('danmaku') ?? true,
+    result: getViewPref('result') ?? true,
+    bubble: getViewPref('bubble') ?? true,
+    hideSpecChat: getViewPref('hideSpecChat') ?? false,
+  };
+}
+
+const CHECK = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+);
+
+export function GearIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
+  );
+}
+
+function Check({ on, label, note, disabled, onClick }: { on: boolean; label: string; note?: string | null; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button class="pop-item pref-item" role="menuitemcheckbox" aria-checked={on} disabled={disabled} onClick={onClick}>
+      <span class={`pref-check${on ? ' on' : ''}`} aria-hidden="true">{CHECK}</span>
+      <span class="grow">{label}</span>
+      {note ? <span class="pref-note">{note}</span> : null}
+    </button>
+  );
+}
+
+export interface SettingsMenuProps {
+  anchor: DOMRect | null;
+  onClose: () => void;
+  numbers: boolean;
+  setNumbers: (on: boolean) => void;
+  coords: boolean;
+  setCoords: (on: boolean) => void;
+  hints: boolean;
+  setHints: (on: boolean) => void;
+  muted: boolean;
+  setMutedState: (on: boolean) => void;
+  fx: FxPrefs;
+  setFx: (k: keyof FxPrefs, on: boolean) => void;
+  blocked: BlockedUser[];
+  onUnblock: (u: BlockedUser) => void;
+  /** 在房间里才有：房主的全房间开关 */
+  room?: { config: GameConfig; isHost: boolean; onRoomSwitch: (k: 'noProps' | 'noEmotes' | 'noVoice', on: boolean) => void };
+}
+
+export function SettingsMenu(p: SettingsMenuProps) {
+  const [sub, setSub] = useState(false);
+  const site = useSite().fx;
+  const a = p.anchor;
+  return (
+    <Presence show={!!a}>{() => (
+      <div class="overlay pop-catch" onClick={() => (setSub(false), p.onClose())}>
+        <div class="pop pref-pop" style={a ? { right: `${Math.max(8, window.innerWidth - a.right - 4)}px`, top: `${a.bottom + 6}px` } : undefined} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
+          {sub ? (
+            <FxMenu {...p} site={site} onBack={() => setSub(false)} />
+          ) : (
+            <>
+              <span class="pop-title">设置</span>
+              <Check on={p.numbers} label="显示手数" onClick={() => p.setNumbers(!p.numbers)} />
+              <Check on={p.coords} label="显示棋盘坐标" onClick={() => p.setCoords(!p.coords)} />
+              <Check on={p.hints} label="显示禁手点" onClick={() => p.setHints(!p.hints)} />
+              <button
+                class="pop-item pref-item"
+                role="menuitemcheckbox"
+                aria-checked={!p.muted}
+                onClick={() => {
+                  setMuted(!p.muted);
+                  p.setMutedState(!p.muted);
+                  if (p.muted) unlockAudio();
+                }}
+              >
+                <span class="pref-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 9v6h4l5 4V5L8 9H4z" />
+                    {p.muted ? <path d="M3 3l18 18" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+                  </svg>
+                </span>
+                <span class="grow">声音</span>
+              </button>
+              <button class="pop-item pref-item pref-more" aria-haspopup="menu" onClick={() => setSub(true)}>
+                <span class="pref-icon" aria-hidden="true">✨</span>
+                <span class="grow">特效与聊天</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    )}</Presence>
+  );
+}
+
+function FxMenu({ fx, setFx, site, room, blocked, onUnblock, onBack }: SettingsMenuProps & { site: Record<FxSwitch, boolean>; onBack: () => void }) {
+  const cfg = room?.config;
+  const mine: [keyof FxPrefs, string, FxSwitch | null, string | null][] = [
+    ['fxMove', '落子特效', 'move', null],
+    ['fxEmote', '表情特效', 'emote', cfg?.noEmotes ? '房主已关闭' : null],
+    ['fxProp', '道具特效', 'prop', cfg?.noProps ? '房主已关闭' : null],
+    ['voice', '快捷语语音', 'voice', cfg?.noVoice ? '房主已关闭' : null],
+    ['danmaku', '观众弹幕', 'danmaku', null],
+    ['result', '结算动画', 'result', null],
+    ['bubble', '聊天气泡', 'bubble', null],
+    ['hideSpecChat', '对局中屏蔽观众聊天', null, null],
+  ];
+  const hostItems: ['noProps' | 'noEmotes' | 'noVoice', string, FxSwitch][] = [
+    ['noProps', '允许扔道具', 'prop'],
+    ['noEmotes', '允许发表情', 'emote'],
+    ['noVoice', '允许快捷语语音', 'voice'],
+  ];
+  return (
+    <>
+      <button class="pop-item pref-item pref-back" onClick={onBack}>
+        <span aria-hidden="true">‹</span> 特效与聊天
+      </button>
+      <span class="pop-title pref-sub">我自己（只影响我看到的）</span>
+      {mine.map(([k, name, sk, note]) => {
+        const off = sk !== null && !site[sk];
+        return <Check key={k} on={!off && fx[k]} label={name} disabled={off} note={off ? '已停用' : note} onClick={() => setFx(k, !fx[k])} />;
+      })}
+      {room?.isHost ? (
+        <>
+          <span class="pop-title pref-sub">房主：整个房间</span>
+          {hostItems.map(([k, name, sk]) => {
+            const off = !site[sk];
+            return <Check key={k} on={!off && !room.config[k]} label={name} disabled={off} note={off ? '已停用' : null} onClick={() => room.onRoomSwitch(k, !room.config[k])} />;
+          })}
+        </>
+      ) : null}
+      <span class="pop-title pref-sub">屏蔽的人{blocked.length ? `（${blocked.length}）` : ''}</span>
+      {blocked.length ? (
+        blocked.map((b) => (
+          <div key={b.userId} class="pref-blocked">
+            <span class="grow">{b.nickname}</span>
+            <button class="btn btn-sm" onClick={() => onUnblock(b)}>取消屏蔽</button>
+          </div>
+        ))
+      ) : (
+        <span class="pref-empty">在房间里点别人的头像可以屏蔽 TA</span>
+      )}
+    </>
+  );
+}
+
+/** 首页用的齿轮：设置只记在本机，进房间就生效 */
+export function HomeSettings() {
+  const d = useSite().defaults;
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const [numbers, setNumbersS] = useState(() => getViewPref('numbers') ?? d.showNumbers);
+  const [coords, setCoordsS] = useState(() => getViewPref('coords') ?? d.showCoords);
+  const [hints, setHintsS] = useState(getForbiddenHints);
+  const [muted, setMutedState] = useState(() => (applyDefaultSound(d.sound), isMuted()));
+  const [fx, setFxS] = useState(loadFxPrefs);
+  const [blocked, setBlockedS] = useState(getBlocked);
+  return (
+    <>
+      <button
+        class={`icon-btn gear-btn${anchor ? ' on' : ''}`}
+        style={{ margin: 0, width: '36px', flex: 'none' }}
+        aria-label="设置"
+        aria-haspopup="menu"
+        aria-expanded={!!anchor}
+        data-guide="settings"
+        onClick={(e) => setAnchor(anchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}
+      >
+        <GearIcon />
+      </button>
+      <SettingsMenu
+        anchor={anchor}
+        onClose={() => setAnchor(null)}
+        numbers={numbers}
+        setNumbers={(on) => (setNumbersS(on), setViewPref('numbers', on))}
+        coords={coords}
+        setCoords={(on) => (setCoordsS(on), setViewPref('coords', on))}
+        hints={hints}
+        setHints={(on) => (setHintsS(on), setForbiddenHints(on))}
+        muted={muted}
+        setMutedState={setMutedState}
+        fx={fx}
+        setFx={(k, on) => (setFxS((o) => ({ ...o, [k]: on })), setViewPref(k, on))}
+        blocked={blocked}
+        onUnblock={(u) => {
+          const next = blocked.filter((b) => b.userId !== u.userId);
+          setBlockedS(next);
+          setBlocked(next);
+        }}
+      />
+    </>
+  );
+}

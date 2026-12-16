@@ -111,9 +111,10 @@ export function setAvatar(avatar: string): string {
 
 /**
  * 房间显示偏好，记在本机；没改过返回 null（手数、坐标用后台的默认值，其他默认打开）。
- * fxMove 落子特效、fxEmote 表情特效、fxProp 道具特效、voice 快捷语语音。
+ * fxMove 落子特效、fxEmote 表情特效、fxProp 道具特效、voice 快捷语语音、danmaku 观众弹幕、
+ * result 结算动画、bubble 聊天气泡、hideSpecChat 对局中屏蔽观众聊天（这一项默认关）。
  */
-export type ViewPref = 'numbers' | 'coords' | 'fxMove' | 'fxEmote' | 'fxProp' | 'voice';
+export type ViewPref = 'numbers' | 'coords' | 'fxMove' | 'fxEmote' | 'fxProp' | 'voice' | 'danmaku' | 'result' | 'bubble' | 'hideSpecChat';
 export function getViewPref(k: ViewPref): boolean | null {
   const v = safeGet(`renju.view.${k}`);
   return v === 'on' ? true : v === 'off' ? false : null;
@@ -121,4 +122,22 @@ export function getViewPref(k: ViewPref): boolean | null {
 
 export function setViewPref(k: ViewPref, on: boolean): void {
   safeSet(`renju.view.${k}`, on ? 'on' : 'off');
+}
+
+/** 屏蔽的人（记在本机）：看不到他说的话、表情、道具，也听不到他的语音 */
+export interface BlockedUser {
+  userId: string;
+  nickname: string;
+}
+const KEY_BLOCKED = 'renju.blocked';
+export function getBlocked(): BlockedUser[] {
+  try {
+    const v = JSON.parse(safeGet(KEY_BLOCKED) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is BlockedUser => !!x && typeof x.userId === 'string' && typeof x.nickname === 'string').slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+export function setBlocked(list: BlockedUser[]): void {
+  safeSet(KEY_BLOCKED, JSON.stringify(list.slice(-200)));
 }
