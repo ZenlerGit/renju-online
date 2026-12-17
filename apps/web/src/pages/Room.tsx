@@ -3,15 +3,17 @@ import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'preact/ho
 import {
   getRule,
   MAX_TEAM_SIZE,
-  RULE_CHOICES,
   ruleChoiceOf,
   configSummary,
   versusLabel,
-  TEAM_NAMES,
   toCoord,
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
-  RULE_GROUPS,
+  groupedRules,
+  selectableRules,
+  shortDuration,
+  teamLabel,
+  ROOM_NAME_MAX,
   botLevelsForRule,
   type ConfigPatch,
   type GameConfig,
@@ -51,10 +53,11 @@ import { useSite } from '../site.ts';
 import { applyDefaultSound, playVoice, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GearIcon, SettingsMenu, loadFxPrefs, type FxPrefs } from '../components/Settings.tsx';
-import { ChatPanel } from '../components/Chat.tsx';
+import { ChatPanel, PhraseGroups } from '../components/Chat.tsx';
+import { Pick } from '../components/Pick.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
-import { CHAT_HISTORY, formatMinutes, voiceUrl, type ChatMessage } from '@renju/core';
+import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
@@ -152,8 +155,8 @@ function winLineOf(g: GameView): { x: number; y: number }[] | undefined {
   return undefined;
 }
 
-/** team 给出队名（小队名），没给用甲队 / 乙队 */
-function resultText(g: GameView, team: (t: TeamId) => string = (t) => TEAM_NAMES[t]): { title: string; sub: string } {
+/** team 给出队名（xx队），没给用黑方 / 白方（按这局的执子） */
+function resultText(g: GameView, team: (t: TeamId) => string = (t) => (g.colors[t] === 'black' ? '黑方' : '白方')): { title: string; sub: string } {
   const r = g.result as GameResult;
   if (r.kind === 'draw') return { title: '和棋', sub: r.reason === 'board-full' ? '棋盘下满' : '双方同意和棋' };
   const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时', 'gave-five': '对方连成五子' }[r.reason];
@@ -206,6 +209,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setShowNumbersS(on);
     setViewPref('numbers', on);
   };
+  // 单机落子：点一下直接落子，不用再点一次确认（本机记住）
+  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? false);
+  const setOneTap = (on: boolean) => {
+    setOneTapS(on);
+    setViewPref('oneTap', on);
+  };
   const setShowCoords = (on: boolean) => {
     setShowCoordsS(on);
     setViewPref('coords', on);
@@ -217,7 +226,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     applyDefaultSound(siteDefaults.sound);
     setMutedState(isMuted());
   }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints]);
-  const [specOpen, setSpecOpen] = useState(false);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -329,6 +337,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
+  // 最近进过的房间记下房间名（首页「加入房间」里显示）
+  const roomName = room?.config.name ?? '';
+  useEffect(() => {
+    if (room) rememberRoom(roomId, roomName || undefined);
+  }, [roomName, !!room]);
 
   useEffect(() => {
     if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room')) return;
@@ -366,6 +379,35 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [room, me]);
 
   useEffect(() => unlockAudio(), []);
+
+  // 进房先坐空位，坐满了才留在观战席；每次打开页面只自动坐一次
+  const autoSat = useRef(false);
+  const seatFly = useRef(false);
+  useEffect(() => {
+    if (!room || autoSat.current) return;
+    autoSat.current = true;
+    if (room.status !== 'waiting' || mySeat) return;
+    // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
+    const first = room.hostId === me ? 0 : room.config.firstTeam;
+    for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
+      const i = room.seats[t].findIndex((st) => !st);
+      if (i < 0) continue;
+      seatFly.current = true;
+      send({ t: 'sit', team: t, seat: i });
+      return;
+    }
+  }, [!!room]);
+  // 入座动效：头像从棋盘中间飞到座位上
+  useLayoutEffect(() => {
+    if (!seatFly.current || !mySeat) return;
+    seatFly.current = false;
+    const el = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(me)}"]`);
+    const stage = document.querySelector<HTMLElement>('.board-stage');
+    if (!el || !stage) return;
+    const b = stage.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    flipFrom(el, { left: b.left + b.width / 2 - r.width, top: b.top + b.height / 2 - r.height, width: r.width * 2, height: r.height * 2 }, 900);
+  }, [mySeat?.team, mySeat?.seat]);
 
 
   // 落子音效：同一局里手数增加时响一下（进房间、悔棋、换局不响）
@@ -479,6 +521,49 @@ export function RoomPage({ roomId }: { roomId: string }) {
     });
     barRects.current = next;
   });
+  // 整页不上下滑：按屏幕高度缩小棋盘（其他元素高度不变）
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const fitKey = useRef('');
+  const fitDone = useRef('');
+  const fitBoard = () => {
+    const page = pageRef.current;
+    const stage = stageRef.current;
+    const end = endRef.current;
+    if (!page || !stage || !end) return;
+    stage.style.maxWidth = '';
+    const sr = stage.getBoundingClientRect();
+    if (!sr.width || !sr.height) return;
+    const above = sr.top + window.scrollY;
+    const below = end.getBoundingClientRect().top - sr.bottom + parseFloat(getComputedStyle(page).paddingBottom || '0');
+    const avail = window.innerHeight - above - below;
+    const w = Math.floor(Math.max(240, avail) * (sr.width / sr.height));
+    if (w < sr.width) stage.style.maxWidth = `${w}px`;
+  };
+  useLayoutEffect(() => {
+    if (fitDone.current === fitKey.current) return;
+    fitDone.current = fitKey.current;
+    fitBoard();
+  });
+  useEffect(() => {
+    const f = () => fitBoard();
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+  // 观战条：点开从原地展开
+  const [specOpen, setSpecOpen] = useState(false);
+  const specRef = useRef<HTMLDivElement | null>(null);
+  const specRect = useRef<DOMRect | null>(null);
+  const toggleSpec = (open: boolean) => {
+    specRect.current = specRef.current?.getBoundingClientRect() ?? null;
+    setSpecOpen(open);
+  };
+  useLayoutEffect(() => {
+    if (specRect.current) flipFrom(specRef.current, specRect.current);
+    specRect.current = null;
+  }, [specOpen]);
+  const [renameText, setRenameText] = useState('');
   // 投票、悔棋求和的回应框：在棋盘中间弹出来
   const voteBoxKey = room?.vote ? room.vote.by + room.vote.expiresAt : '';
   const reqBoxKey = room?.request ? room.request.kind + room.request.expiresAt : '';
@@ -584,16 +669,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const st = room.seats[t][0];
     return st && !st.bot ? st.userId : null;
   };
-  /** 队名：队长名取前三个字 + 队；1 号位没人（或是机器人）就是甲队 / 乙队 */
-  const teamName = (t: TeamId): string => {
-    const id = captainOf(t);
-    return id ? `${Array.from(nameOf(id)).slice(0, 3).join('')}队` : TEAM_NAMES[t];
-  };
-  /** 上一局的队名：按那局的 1 号位（座位后来空了也不变）；那局 1 号位是机器人就用现在的队名 */
-  const gameTeamName = (t: TeamId): string => {
-    const id = game?.roster[t][0];
-    return id && !isBotId(id) ? `${Array.from(nameOf(id)).slice(0, 3).join('')}队` : teamName(t);
-  };
+  /** 黑方 / 白方：对局中按执子，等待中按先手（先手执黑） */
+  const sideOf = (t: TeamId): string => ((playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t) ? '黑方' : '白方');
+  /** 队名：第一个真人的名字前三个字 + 队（AI 不当队长）；全是机器人用难度名 + AI队；没人就是黑方 / 白方 */
+  const teamName = (t: TeamId): string => teamLabel(room.seats[t].map((st) => st?.userId), nameOf, sideOf(t));
+  /** 上一局的队名：按那局的名单（座位后来空了也不变） */
+  const gameTeamName = (t: TeamId): string => (game ? teamLabel(game.roster[t], nameOf, game.colors[t] === 'black' ? '黑方' : '白方') : teamName(t));
 
   // 局后自由棋盘
   const free = !playing ? room.free ?? null : null;
@@ -622,8 +703,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const canManage = (t: TeamId) => !playing && (isHost || captainOf(t) === me);
   const hostName = nameOf(room.hostId) === '?' ? '' : nameOf(room.hostId);
   const ruleLine = `${versusLabel(shownConfig)} · ${ruleChoiceOf(shownConfig).name}`;
-  const ruleMinutes = shownConfig.clock.gameSeconds / 60;
-  const ruleSub = `局时 ${Number.isInteger(ruleMinutes) ? ruleMinutes : ruleMinutes.toFixed(1)} 分 · 步时 ${formatMinutes(shownConfig.clock.moveSeconds)}${shownConfig.clock.incrementSeconds ? ` · 加 ${shownConfig.clock.incrementSeconds} 秒` : ''} · 悔棋 ${shownConfig.undoLimit} 次`;
   const chatSilenced = playing && chatRole !== 'spectator' && !!room.config.silencePlayers;
   // 棋盘下的信息栏（像直播弹幕）：大家说的话最多 3 条，房间动态（扔道具、发表情、进出房间…）只留最新 1 条，
   // 一起按时间排，最新的在最上面，越旧越淡
@@ -702,9 +781,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return (
       <div class="rk">
         <span class={'rk-i' + chg(c.clock.gameSeconds, from?.clock.gameSeconds)}><b class="num">{gameMin(c)} 分</b>局时</span>
-        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{formatMinutes(c.clock.moveSeconds).replace(' 分钟', ' 分')}</b>步时</span>
-        <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds} 秒</b>加时</span>
-        <span class={'rk-i' + chg(c.undoLimit, from?.undoLimit)}><b class="num">{c.undoLimit} 次</b>悔棋</span>
+        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{shortDuration(c.clock.moveSeconds)}</b>步时</span>
+        <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}</b>加时</span>
       </div>
     );
   };
@@ -723,7 +801,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {allSeats.some((st) => st?.bot) ? <span class="vchip"><em class="pd">机器人默认同意</em></span> : null}
     </div>
   );
-  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${formatMinutes(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds} 秒`;
+  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${shortDuration(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
   const myChannel = writableChannels(chatMode, chatRole, playing)[0] ?? 'public';
   const sayQuick = (text: string) => {
     send({ t: 'chat', channel: myChannel, text });
@@ -742,9 +820,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
   const nextFree = free ? trail.current[free.moves.length] : undefined;
   const inRoster = playing && !!mySeat;
-  const barMode: 'watch' | 'watch-review' | 'seat' | 'seat-review' | 'play' = inRoster ? 'play' : mySeat ? (review ? 'seat-review' : 'seat') : review ? 'watch-review' : 'watch';
+  // 底栏：开局后的观众平铺（watch）；开局前观众「查看棋盘 / 显示规则」；选手开局前「查看棋盘」「想换规则」，看棋盘时「显示规则」「后退」「前进」；对局中「悔棋」「认输」「求和」
+  const barMode: 'watch' | 'pre-watch' | 'watch-review' | 'seat' | 'seat-review' | 'play' = inRoster ? 'play' : playing ? 'watch' : mySeat ? (review ? 'seat-review' : 'seat') : review ? 'watch-review' : 'pre-watch';
   const flat = barMode === 'watch';
   const closePanels = () => setBarPanel('none');
+
+  /** 座位一共不超过 4 个：两队放一行 */
+  const oneRow = room.seats[0].length + room.seats[1].length <= 4;
+  /** 加入某一方：坐这一队第一个空位 */
+  const sitIn = (t: TeamId) => {
+    const i = room.seats[t].findIndex((st) => !st);
+    if (i >= 0) send({ t: 'sit', team: t, seat: i });
+  };
+  const roomTitle = room.config.name || `${hostName}的房间`;
 
   const guideSteps: GuideStep[] = [
     { target: 'share', chapter: '分享', title: '把房间分享给朋友', onEnter: () => (setSheet('none'), closePanels()), body: <>点右上角<b>分享</b>，可以发<b>链接</b>，也可以发<b>海报</b>。朋友点开链接、或长按海报识别二维码，就直接进到这个房间。</> },
@@ -755,12 +843,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
           { target: 'wechat-menu', chapter: '分享', title: '收成浮窗，下次一点就回来', body: <>等朋友的时候想去聊天？点 <b>···</b> 选<b>「浮窗」</b>，房间会收在微信里。回微信后点浮窗，直接回到这个房间，不用再翻聊天记录找链接。</>, art: <WeChatMenuArt pick="float" /> },
         ] as GuideStep[])
       : []),
-    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => setSheet('none'), body: <>进房间先在观战席。点队伍框里的空位 <b>+</b> 就坐下。头像上打了 ✓ 表示已准备。<b>1 号位是队长</b>（戴皇冠），队名就用队长的名字。</>, art: <HostNote>队长可以点队伍框右上角的 <b>AI</b> 给本队加、删机器人，房主两队都能管。点队员可以请他下座位，点别人头像可以扔道具、转让房主。</HostNote> },
-    { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>坐下后点底部的<b>「准备」</b>。所有人都准备好，倒计时结束自动开局。倒计时里点「取消准备」可以叫停。</> },
-    { target: 'status', chapter: '规则', title: '想玩别的规则', body: <>棋盘中间是本局规则。点<b>「想玩其他规则」</b>改规则：房主改完直接生效；其他人提交后座位上的人投票，有人反对就不改。改完所有人重新准备。</> },
-    { target: 'free', chapter: '复盘', title: '复盘看看', body: <>点<b>「复盘看看」</b>，上一局的终局留在棋盘上，<b>座位上的人</b>可以接着摆、后退、前进（第一局前也能空盘摆），观众只能看。进复盘会自动取消准备。</> },
-    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>在<b>「历史对局」</b>（坐下后在「更多」里）看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以摆分支、让 AI 分析。</> },
-    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新几条消息显示在上面的观战栏下。昵称和头像在首页右上角修改。</> },
+    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => setSheet('none'), body: <>进房间会自动坐到空位上，坐满了才进观战席。点空位 <b>+</b> 可以换座位，头像上打了 ✓ 表示已准备。<b>1 号位是队长</b>（戴皇冠，机器人不当队长），赢了显示「队长名+队获胜」。</>, art: <HostNote>队长可以点队伍框右上角的 <b>AI</b> 给本队加、删机器人，房主两队都能管。点队员可以请他下座位，点别人头像可以扔道具、转让房主。</HostNote> },
+    { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>坐下后点棋盘中间的<b>「准备」</b>。全员准备后三秒开局，倒计时里点「取消准备」可以叫停。</> },
+    { target: 'status', chapter: '规则', title: '想玩别的规则', body: <>棋盘中间是本局规则。点底栏<b>「想换规则」</b>改规则：房主改完直接生效；其他人提交后座位上的人投票，有人反对就不改。改完所有人重新准备。</> },
+    { target: 'free', chapter: '复盘', title: '查看棋盘', body: <>点底栏<b>「查看棋盘」</b>，上一局的终局留在棋盘上，<b>座位上的人</b>可以接着摆、后退、前进（第一局前也能空盘摆），观众只能看。点「显示规则」回来。看棋盘会自动取消准备。</> },
+    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>在<b>「历史对局」</b>（坐下后在「更多」里）看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以接着摆、让 AI 分析。</> },
+    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新几条消息显示在棋盘下方，观战的人在底栏上方。昵称和头像在首页右上角修改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
     { target: 'settings', chapter: '聊天', title: '觉得乱？可以关掉', onEnter: () => setSheet('none'), body: <>右上角<b>齿轮</b>：换主题，还有<b>「特效与聊天」</b>：落子、表情、道具特效，语音、弹幕、气泡、结算动画都能关；下棋时还能屏蔽观众聊天。点别人头像可以<b>屏蔽 TA</b>。{isHost ? <>你是房主，也可以在这里关掉整个房间的道具、表情和语音。</> : null}</> },
   ];
@@ -772,12 +860,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
     : review
       ? freeCaption + (mySeat ? '' : ' · 你只能看')
       : !mySeat
-        ? '你在观战席，点队伍框里的空位 + 入座'
+        ? '你在观战席，点棋盘上的「加入」或空位 + 入座'
         : filled < allSeats.length
           ? `等待坐满：还差 ${allSeats.length - filled} 个座位`
           : !allReady
             ? `还差 ${allSeats.filter((st) => st && !st.ready).length} 人准备，都准备好就自动开局`
             : '都准备好了，马上开局';
+  fitKey.current = [playing, !!mySeat, review, where, latest3.length, !!opening, !!myAuto, tip, !!forced, myTurn && tapTip, oneRow, room.seats[0].length, room.seats[1].length, startLeft !== null].join();
 
   const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />;
   const IC = {
@@ -824,7 +913,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   );
 
   return (
-    <div class="page room-page">
+    <div class="page room-page" ref={pageRef}>
       {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
       <header class="room-island glass">
         <a
@@ -843,7 +932,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
         <span class="ri-title">
-          <b>{hostName}的房间</b>
+          {isHost ? (
+            <button class="ri-name" aria-label={`房间名：${roomTitle}，点一下改名`} onClick={() => (setRenameText(room.config.name ?? ''), setSheet('rename'))}>
+              <b>{roomTitle}</b>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            </button>
+          ) : (
+            <b>{roomTitle}</b>
+          )}
           <span class="num">房间号 {room.id}{conn !== 'open' ? ' · 重连中…' : ''}</span>
         </span>
         <span class="grow" />
@@ -886,6 +982,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
         setHints={(on) => (setHintsOn(on), setForbiddenHints(on))}
         muted={muted}
         setMutedState={setMutedState}
+        oneTap={oneTap}
+        setOneTap={setOneTap}
         fx={fx}
         setFx={setFx}
         blocked={blocked}
@@ -910,7 +1008,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <button class="vb-x" aria-label="先不管" onClick={() => setBannerOff(voteKey)}>×</button>
           <p>
             <b>{nameOf(vote.by)}</b> 提议改为 {ruleName(vote.config)}
-            <span>{voteSummary(vote.config)} · 悔棋 {vote.config.undoLimit} 次</span>
+            <span>{voteSummary(vote.config)}</span>
           </p>
           <div class="row">
             <button class="btn grow" onClick={() => send({ t: 'vote', accept: false })}>否决</button>
@@ -922,18 +1020,288 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
       {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
-      {/* 观战人数 + 最新几条消息（系统消息最多一行，最新的在上面）；点开聊天 */}
-      <div class="room-feed">
-        <button data-spec-btn class="watch-pill glass" onClick={() => setSpecOpen(!specOpen)} aria-expanded={specOpen} aria-label={`观战 ${room.spectators.length} 人，点开查看`}>
-          {icon(IC.eye)}观战 {room.spectators.length}
-          {room.spectators.length ? (
-            <span class="watch-avs" aria-hidden="true">
-              {room.spectators.slice(0, 3).map((sp) => (
-                <AvatarCircle key={sp.userId} avatar={sp.avatar} name={sp.nickname} size={18} color="#8a7f6c" />
-              ))}
+      {/* 座位都在棋盘上方：一共不超过 4 个放一行，超过 4 个每队一排 */}
+      <div class={`seat-strip${oneRow ? ' one' : ''}`} data-guide="teams">
+        {([0, 1] as const).map((t) => {
+          const active = playing && turn?.team === t;
+          const black = playing && game ? game.colors[t] === 'black' : null;
+          // 队伍框按执子定深浅：执黑（先手，交换后随执子对调）深色、棋子黑；执白浅色、棋子白。等待阶段按先手定
+          const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
+          const last10 = active && stepLeft <= 10_000;
+          return (
+            <div
+              key={`team${t}`}
+              class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn && !turnAck && (game?.roster[t].length ?? 0) > 1 ? ' turn-pulse' : ''}`}
+              style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c' }}
+              onClick={active ? () => setTurnAck(true) : undefined}
+            >
+              <span class="tb-l">
+                <span class="tb-n">
+                  {black !== null ? <i class={`tb-dot ${black ? 'bk' : 'wh'}`} aria-hidden="true" /> : <i class={`tb-dot ${dark ? 'bk' : 'wh'}`} aria-hidden="true" />}
+                  <b>{sideOf(t)}</b>
+                </span>
+                {playing && game ? (
+                  <>
+                    <span class="tb-clock num" aria-label="剩余局时" style={bankLeft(t) < 30_000 ? { color: '#c2272d' } : undefined}>{fmt(bankLeft(t))}</span>
+                    <span class={`tb-sub num${last10 ? ' last10' : ''}`} aria-label="本步剩余时间">
+                      {active ? `步时 ${fmt(stepLeft)}${myTurn ? ' · 轮到你' : ''}` : `步时 ${fmt(game.config.clock.moveSeconds * 1000)}`}
+                    </span>
+                  </>
+                ) : (
+                  <span class="tb-sub">{room.config.firstTeam === t ? '先手' : '后手'}</span>
+                )}
+              </span>
+              <span class="tb-seats">
+                {room.seats[t].map((st, i) => (
+                  <SeatAvatar
+                    key={i}
+                    seat={st}
+                    team={t}
+                    index={i}
+                    stone={dark ? 'black' : 'white'}
+                    mine={st?.userId === me}
+                    host={!!st && st.userId === room.hostId}
+                    captain={i === 0 && !!st && !st.bot}
+                    playing={playing}
+                    active={active && turn?.seat === i}
+                    say={st ? sayOf(st.userId) : undefined}
+                    away={awayLeft(st, t)}
+                    canRemove={!playing && !!st?.bot && canManage(t)}
+                    onRemove={() => send({ t: 'removeBot', team: t, seat: i })}
+                    onTap={() => tapSeat(t, i)}
+                  />
+                ))}
+              </span>
+              {canManage(t) ? (
+                <button
+                  class="tb-ai"
+                  aria-label={`给${sideOf(t)}加、删机器人`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBotTeam(t);
+                    setSheet('addBot');
+                  }}
+                >
+                  {icon(IC.bot)}AI
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
+      <div class="board-stage" ref={stageRef}>
+        {playing ? (
+          <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
+            {game ? (
+              <span class="board-state live">
+                <i />
+                对局中 · 第 {game.moves.length + 1} 手{turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}
+              </span>
+            ) : null}
+            <OpeningBadge label={openingLabel} animate={(!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1)) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)} />
+            <Board
+              stones={stones}
+              showNumbers={showNumbers}
+              showCoords={showCoords}
+              marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
+              allowed={forced?.points}
+              ghosts={opening?.ghosts}
+              preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
+              onPick={
+                opening
+                  ? opening.onPick
+                  : myTurn
+                    ? (p) => {
+                        if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
+                        // 强制着法以外的点不能下
+                        if (forced && !forced.points.some((f) => f.x === p.x && f.y === p.y)) return;
+                        // 点一下出圈，再点同一个点落子，点别处圈挪过去；开了「单机落子」点一下直接落子。禁手点总要点两下
+                        const same = preview && preview.x === p.x && preview.y === p.y;
+                        const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
+                        if ((same || (oneTap && !forbidden)) && !(request && request.kind !== 'resign')) {
+                          send({ t: 'move', x: p.x, y: p.y });
+                          setPreview(null);
+                        } else setPreview(p);
+                      }
+                    : undefined
+              }
+            />
+          </div>
+        ) : free ? (
+          <div class={`board-wrap${review && free.gameId && !freeAtEnd ? ' sandbox' : endedHere ? ' ended' : ''}`}>
+            {review ? (
+              <span class="board-state sandbox">{mySeat ? '摆棋 · 不计入对局' : '看棋盘 · 只能看'}</span>
+            ) : endedHere && game && where !== 'card' ? (
+              <span class={`board-state ${endMood === 'lose' ? 'lost' : game.result?.kind === 'draw' ? 'drawn' : 'ended'}`}>
+                已终局 · {endMood === 'win' ? '我方胜' : endMood === 'lose' ? '我方负' : resultText(game, gameTeamName).title}
+              </span>
+            ) : null}
+            <Board
+              winLine={endedHere && game ? winLineOf(game) : undefined}
+              badMove={endedHere && game?.result?.kind === 'win' && game.result.reason === 'forbidden' ? game.moves[game.moves.length - 1] : undefined}
+              stones={free.moves}
+              showNumbers={showNumbers || review}
+              showCoords={showCoords}
+              altFrom={review && free.kept < free.moves.length ? free.kept : undefined}
+              marks={review ? freeMarks : undefined}
+              onPick={
+                review && canFree
+                  ? (p) => {
+                      if (!freeLive) return;
+                      if (free.moves.some((m) => m.x === p.x && m.y === p.y)) return;
+                      send({ t: 'free', op: { op: 'play', x: p.x, y: p.y }, rev: free.rev });
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        ) : null}
+
+        {/* 落子提示：叠在棋盘上，不让棋盘挪动 */}
+        {playing && myTurn && preview && !opening ? (
+          <span class={`b-hint${previewForbidden ? ' bad' : ''}`} role="status">
+            {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} 落子`}
+          </span>
+        ) : null}
+        {/* 最后 10 秒：棋盘上方大号红色倒计时 */}
+        {playing && turn && stepLeft > 0 && stepLeft <= 10_000 ? (
+          <span key={Math.ceil(stepLeft / 1000)} class="b-last10 num" aria-hidden="true">
+            {Math.ceil(stepLeft / 1000)}
+          </span>
+        ) : null}
+
+        {/* 棋盘中间：倒计时、规则卡、开局前的按钮 */}
+        {!playing && (where !== 'top' || startLeft !== null) ? (
+          <div class="b-mid">
+            {startLeft !== null ? (
+              <div class="b-count" role="status" aria-live="polite">
+                <b class="num">{startLeft}</b>
+                <span>秒后开局 · 取消准备可打断</span>
+              </div>
+            ) : null}
+            {where !== 'top' ? (
+              <>
+                {ruleCard}
+                {where === 'card' && mySeat ? (
+                  <>
+                    <div class="rc-btns">
+                      <button class="rc-btn" onClick={() => send({ t: 'stand' })}>
+                        下来观战
+                      </button>
+                      <button class={`rc-btn ${myReady ? 'cancel' : 'go'}`} data-guide="ready" onClick={() => send({ t: 'ready', ready: !myReady })}>
+                        {myReady ? '取消准备' : '准备'}
+                      </button>
+                    </div>
+                    {myReady && startLeft === null ? <p class="rc-why">全员准备后三秒开局</p> : null}
+                  </>
+                ) : where === 'card' ? (
+                  <div class="rc-btns">
+                    {([room.config.firstTeam, room.config.firstTeam === 0 ? 1 : 0] as TeamId[]).map((t) => {
+                      const full = room.seats[t].every(Boolean);
+                      return (
+                        <button key={t} class={`rc-btn${room.config.firstTeam === t ? ' dark' : ''}`} disabled={full} onClick={() => sitIn(t)}>
+                          {full ? `${teamName(t)}已满` : `加入${teamName(t)}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* 棋盘中间最上层：轮到我投票 / 回应悔棋求和 */}
+        {iVote && vote ? (
+          <div class="b-top">
+            <div class="bo-box" role="alertdialog" aria-label="改规则投票">
+              <p class="rc-lb">
+                <b>{nameOf(vote.by)}</b> 发起，想改为
+              </p>
+              <p class="rc-nm">{ruleName(vote.config)}</p>
+              <p class="rc-hint">{voteSummary(vote.config)}</p>
+              {ruleKv(vote.config, room.config)}
+              <p class="rc-hint">{isHost ? '你是房主：同意直接生效，拒绝直接否决' : `${Math.ceil(voteLeft / 1000)} 秒内不表态算拒绝`}</p>
+              <div class="rc-btns">
+                <button class="rc-btn" onClick={() => send({ t: 'vote', accept: false })}>
+                  拒绝
+                </button>
+                <button class="rc-btn dark" onClick={() => send({ t: 'vote', accept: true })}>
+                  同意 <span class="num">{Math.ceil(voteLeft / 1000)}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : request && iAnswer && playing ? (
+          <div class="b-top">
+            <div class="bo-box num" role="alertdialog" aria-label={REQUEST_NAMES[request.kind]}>
+              <p class="rc-nm sm">
+                {nameOf(request.by)} {request.kind === 'resign' ? '提议认输' : `请求${REQUEST_NAMES[request.kind]}`}
+              </p>
+              <p class="rc-hint">
+                {request.kind === 'undo' ? '同意后撤回双方各最近一手，由原来的人重新下。' : request.kind === 'draw' ? '同意后本局以和棋结束。' : '需要队友全部同意，本局判负。'}
+                计时不暂停，{Math.ceil(requestLeft / 1000)} 秒内不回应视为拒绝。
+              </p>
+              <div class="rc-btns">
+                <button class="rc-btn" onClick={() => send({ t: 'answer', accept: false })}>
+                  拒绝
+                </button>
+                <button class="rc-btn dark" onClick={() => send({ t: 'answer', accept: true })}>
+                  同意
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : playing && request && (request.kind !== 'resign' || mySeat?.team === request.team) ? (
+          <span class="b-pending num">
+            {request.by === me ? '你' : nameOf(request.by)} {request.kind === 'resign' ? '提议认输，等待队友同意' : `请求${REQUEST_NAMES[request.kind]}，等${sideOf(request.team === 0 ? 1 : 0)}回应`} · {Math.ceil(requestLeft / 1000)} 秒
+          </span>
+        ) : null}
+      </div>
+      <div class="board-mark">赫兹出品 · 必属精品</div>
+
+      {/* 棋盘下：开局操作、强制着法、托管提示、第一次落子提示 */}
+      <div class="under-board">
+        {playing && forced && !preview ? (
+          <div class="small" style={{ color: '#1f7a45', fontWeight: 700 }}>
+            {myTurn ? FORCED_TEXT[forced.reason] : `强制着法：${turn!.stone === 'black' ? '黑' : '白'}方${FORCED_TEXT_OTHER[forced.reason]}`}（绿圈是能下的点）
+          </div>
+        ) : null}
+        {playing && opening ? opening.panel : null}
+        {myAuto ? (
+          <div class="card row auto-bar" role="status">
+            <span class="grow">
+              <b>托管中</b> · 机器人正在替你下棋
+              <span class="small muted" style={{ display: 'block' }}>悔棋、和棋还是由你和队友决定</span>
             </span>
-          ) : null}
-        </button>
+            <button class="btn btn-primary btn-sm" style={{ minHeight: '40px' }} onClick={() => send({ t: 'auto', on: false })}>
+              取消托管
+            </button>
+          </div>
+        ) : null}
+        {myTurn && tapTip && !opening && !oneTap ? (
+          <div class="tap-tip" role="note">
+            点一下出现圆圈，<b>再点同一处</b>才落子；点别处可以换位置。设置里开「单机落子」可以点一下直接下。
+            <div class="row" style={{ justifyContent: 'flex-end', marginTop: '6px' }}>
+              <button
+                onClick={() => {
+                  markGuideSeen('tap');
+                  setTapTip(false);
+                }}
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {tip ? <p class="room-tip small muted">{tip}</p> : null}
+
+      {/* 最新几条消息（系统消息最多一行，最新的在上面）；点开聊天 */}
+      <div class="room-feed">
         <button class="feed-lines" onClick={openChat} aria-label={unread ? `聊天，${unread} 条新消息，点开查看` : '打开聊天'}>
           {chatSilenced ? (
             <span class="feed-line sys">对局中房主关闭了棋手聊天，结束后可以看到</span>
@@ -949,293 +1317,52 @@ export function RoomPage({ roomId }: { roomId: string }) {
           )}
         </button>
       </div>
+      <div ref={endRef} />
 
-      {([0, 1] as const).map((t) => {
-        const active = playing && turn?.team === t;
-        const black = playing && game ? game.colors[t] === 'black' : null;
-        // 队伍框按执子定深浅：执黑（先手，交换后随执子对调）深色、棋子黑；执白浅色、棋子白。等待阶段按先手定
-        const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
-        const box = (
-          <div
-            key={`team${t}`}
-            class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn && !turnAck && (game?.roster[t].length ?? 0) > 1 ? ' turn-pulse' : ''}`}
-            style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c' }}
-            data-guide={t === 0 ? 'teams' : undefined}
-            onClick={active ? () => setTurnAck(true) : undefined}
-          >
-            <span class="tb-l">
-              <span class="tb-n">
-                {black !== null ? <i class={`tb-dot ${black ? 'bk' : 'wh'}`} aria-label={black ? '执黑' : '执白'} /> : <i class={`tb-dot ${dark ? 'bk' : 'wh'}`} aria-label={dark ? '先手' : '后手'} />}
-                <b>{teamName(t)}</b>
-              </span>
-              {playing && game ? (
-                <>
-                  <span class="tb-clock num" aria-label="剩余局时" style={bankLeft(t) < 30_000 ? { color: '#c2272d' } : undefined}>{fmt(bankLeft(t))}</span>
-                  <span class="tb-sub num" aria-label="本步剩余时间" style={active && stepLeft < 10_000 ? { color: '#c2272d', fontWeight: 800 } : undefined}>
-                    {active ? `步时 ${fmt(stepLeft)}${myTurn ? ' · 轮到你' : ''}` : `步时 ${fmt(game.config.clock.moveSeconds * 1000)}`}
+
+      {/* 观战条：悬浮在底栏上方，点开原地展开成观战席 */}
+      {specOpen ? <div class="drawer-catch clear" onClick={() => toggleSpec(false)} /> : null}
+      <div class={`spec-float glass${specOpen ? ' open' : ''}`} ref={specRef}>
+        {specOpen ? (
+          <div class="spec-float-body" role="region" aria-label="观战席">
+            <div class="spec-grid">
+              {room.spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
+              {room.spectators.map((sp) => (
+                <button
+                  key={sp.userId}
+                  class={`spec-card${sp.online ? '' : ' offline'}`}
+                  aria-label={`${sp.nickname}${sp.userId === room.hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
+                  onClick={() => {
+                    toggleSpec(false);
+                    openMember(sp);
+                  }}
+                >
+                  <span class="spec-avatar">
+                    <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
+                    {sp.userId === room.hostId ? <span class="spec-tag">主</span> : null}
                   </span>
-                </>
-              ) : (
-                <span class="tb-sub">{room.config.firstTeam === t ? '先手' : '后手'}</span>
-              )}
-            </span>
-            <span class="tb-seats">
-              {room.seats[t].map((st, i) => (
-                <SeatAvatar
-                  key={i}
-                  seat={st}
-                  team={t}
-                  index={i}
-                  stone={dark ? 'black' : 'white'}
-                  mine={st?.userId === me}
-                  host={!!st && st.userId === room.hostId}
-                  captain={i === 0 && !!st && !st.bot}
-                  playing={playing}
-                  active={active && turn?.seat === i}
-                  say={st ? sayOf(st.userId) : undefined}
-                  away={awayLeft(st, t)}
-                  canRemove={!playing && !!st?.bot && canManage(t)}
-                  onRemove={() => send({ t: 'removeBot', team: t, seat: i })}
-                  onTap={() => tapSeat(t, i)}
-                />
+                  <span class="spec-name">{sp.userId === me ? '我' : sp.nickname}</span>
+                  {room.muted.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
+                </button>
+              ))}
+            </div>
+            <span class="tiny muted">点观众可以扔道具、屏蔽{isHost ? '、转让房主、禁言、请出房间' : ''}</span>
+          </div>
+        ) : null}
+        <button data-spec-btn class="watch-pill" onClick={() => toggleSpec(!specOpen)} aria-expanded={specOpen} aria-label={`观战 ${room.spectators.length} 人，点开查看`}>
+          {icon(IC.eye)}观战 {room.spectators.length}
+          {room.spectators.length ? (
+            <span class="watch-avs" aria-hidden="true">
+              {room.spectators.slice(0, 5).map((sp) => (
+                <AvatarCircle key={sp.userId} avatar={sp.avatar} name={sp.nickname} size={18} color="#8a7f6c" />
               ))}
             </span>
-            {canManage(t) ? (
-              <button
-                class="tb-ai"
-                aria-label={`给${teamName(t)}加、删机器人`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setBotTeam(t);
-                  setSheet('addBot');
-                }}
-              >
-                {icon(IC.bot)}AI
-              </button>
-            ) : null}
-          </div>
-        );
-        if (t === 0) return box;
-        return (
-          <Fragment key="mid">
-            {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
-            <div class="board-stage">
-              {playing ? (
-                <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
-                  {game ? (
-                    <span class="board-state live">
-                      <i />
-                      对局中 · 第 {game.moves.length + 1} 手{turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}
-                    </span>
-                  ) : null}
-                  <OpeningBadge label={openingLabel} animate={(!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1)) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)} />
-                  <Board
-                    stones={stones}
-                    showNumbers={showNumbers}
-                    showCoords={showCoords}
-                    marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
-                    allowed={forced?.points}
-                    ghosts={opening?.ghosts}
-                    preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
-                    onPick={
-                      opening
-                        ? opening.onPick
-                        : myTurn
-                          ? (p) => {
-                              if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
-                              // 强制着法以外的点不能下
-                              if (forced && !forced.points.some((f) => f.x === p.x && f.y === p.y)) return;
-                              // 点一下出预览圈，再点同一个点就落子；点别处就把圈挪过去。禁手点必须按“确定”。
-                              const same = preview && preview.x === p.x && preview.y === p.y;
-                              const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
-                              if (same && !forbidden && !(request && request.kind !== 'resign')) {
-                                send({ t: 'move', x: p.x, y: p.y });
-                                setPreview(null);
-                              } else setPreview(p);
-                            }
-                          : undefined
-                    }
-                  />
-                </div>
-              ) : free ? (
-                <div class={`board-wrap${review && free.gameId && !freeAtEnd ? ' sandbox' : endedHere ? ' ended' : ''}`} data-guide={review ? 'free' : undefined}>
-                  {review ? (
-                    <span class="board-state sandbox">{mySeat ? '复盘 · 不计入对局' : '复盘中 · 只能看'}</span>
-                  ) : endedHere && game && where !== 'card' ? (
-                    <span class={`board-state ${endMood === 'lose' ? 'lost' : game.result?.kind === 'draw' ? 'drawn' : 'ended'}`}>
-                      已终局 · {endMood === 'win' ? '我方胜' : endMood === 'lose' ? '我方负' : resultText(game, gameTeamName).title}
-                    </span>
-                  ) : null}
-                  <Board
-                    winLine={endedHere && game ? winLineOf(game) : undefined}
-                    badMove={endedHere && game?.result?.kind === 'win' && game.result.reason === 'forbidden' ? game.moves[game.moves.length - 1] : undefined}
-                    stones={free.moves}
-                    showNumbers={showNumbers || review}
-                    showCoords={showCoords}
-                    altFrom={review && free.kept < free.moves.length ? free.kept : undefined}
-                    marks={review ? freeMarks : undefined}
-                    onPick={
-                      review && canFree
-                        ? (p) => {
-                            if (!freeLive) return;
-                            if (free.moves.some((m) => m.x === p.x && m.y === p.y)) return;
-                            send({ t: 'free', op: { op: 'play', x: p.x, y: p.y }, rev: free.rev });
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              ) : null}
+          ) : null}
+          {specOpen ? <span class="watch-x" aria-hidden="true">收起</span> : null}
+        </button>
+      </div>
 
-              {/* 棋盘中间：倒计时、规则卡（下面两个按钮） */}
-              {!playing && (where !== 'top' || startLeft !== null) ? (
-                <div class="b-mid">
-                  {startLeft !== null ? (
-                    <div class="b-count" role="status" aria-live="polite">
-                      <b class="num">{startLeft}</b>
-                      <span>秒后开局 · 取消准备可打断</span>
-                    </div>
-                  ) : null}
-                  {where !== 'top' ? (
-                    <>
-                      {ruleCard}
-                      {where === 'card' ? (
-                        <div class="rc-btns">
-                          <button class="rc-btn dark" onClick={enterReview} data-guide="free">
-                            复盘看看
-                          </button>
-                          {canPropose ? (
-                            <button class="rc-btn" disabled={!!proposeWhy} onClick={() => setSheet('settings')}>
-                              想玩其他规则
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {where === 'card' && canPropose && proposeWhy ? <p class="rc-why">{proposeWhy}</p> : null}
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {/* 棋盘中间最上层：轮到我投票 / 回应悔棋求和 */}
-              {iVote && vote ? (
-                <div class="b-top">
-                  <div class="bo-box" role="alertdialog" aria-label="改规则投票">
-                    <p class="rc-lb">
-                      <b>{nameOf(vote.by)}</b> 发起，想改为
-                    </p>
-                    <p class="rc-nm">{ruleName(vote.config)}</p>
-                    <p class="rc-hint">{voteSummary(vote.config)}</p>
-                    {ruleKv(vote.config, room.config)}
-                    <p class="rc-hint">{isHost ? '你是房主：同意直接生效，拒绝直接否决' : `${Math.ceil(voteLeft / 1000)} 秒内不表态算拒绝`}</p>
-                    <div class="rc-btns">
-                      <button class="rc-btn" onClick={() => send({ t: 'vote', accept: false })}>
-                        拒绝
-                      </button>
-                      <button class="rc-btn dark" onClick={() => send({ t: 'vote', accept: true })}>
-                        同意 <span class="num">{Math.ceil(voteLeft / 1000)}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : request && iAnswer && playing ? (
-                <div class="b-top">
-                  <div class="bo-box num" role="alertdialog" aria-label={REQUEST_NAMES[request.kind]}>
-                    <p class="rc-nm sm">
-                      {nameOf(request.by)} {request.kind === 'resign' ? '提议认输' : `请求${REQUEST_NAMES[request.kind]}`}
-                    </p>
-                    <p class="rc-hint">
-                      {request.kind === 'undo' ? '同意后撤回双方各最近一手，由原来的人重新下。' : request.kind === 'draw' ? '同意后本局以和棋结束。' : '需要队友全部同意，本局判负。'}
-                      计时不暂停，{Math.ceil(requestLeft / 1000)} 秒内不回应视为拒绝。
-                    </p>
-                    <div class="rc-btns">
-                      <button class="rc-btn" onClick={() => send({ t: 'answer', accept: false })}>
-                        拒绝
-                      </button>
-                      <button class="rc-btn dark" onClick={() => send({ t: 'answer', accept: true })}>
-                        同意
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : playing && request && (request.kind !== 'resign' || mySeat?.team === request.team) ? (
-                <span class="b-pending num">
-                  {request.by === me ? '你' : nameOf(request.by)} {request.kind === 'resign' ? '提议认输，等待队友同意' : `请求${REQUEST_NAMES[request.kind]}，等${teamName(request.team === 0 ? 1 : 0)}回应`} · {Math.ceil(requestLeft / 1000)} 秒
-                </span>
-              ) : null}
-            </div>
-
-            {/* 棋盘下：开局操作、落子确认、强制着法、托管提示、提示语 */}
-            <div class="under-board">
-              {playing && forced && !preview ? (
-                <div class="small" style={{ color: '#1f7a45', fontWeight: 700 }}>
-                  {myTurn ? FORCED_TEXT[forced.reason] : `强制着法：${turn!.stone === 'black' ? '黑' : '白'}方${FORCED_TEXT_OTHER[forced.reason]}`}（绿圈是能下的点）
-                </div>
-              ) : null}
-              {playing && opening ? (
-                opening.panel
-              ) : playing && preview && myTurn ? (
-                <div class="card row" style={{ padding: '8px 8px 8px 14px' }}>
-                  <span class="grow">
-                    {previewForbidden ? <>落子于 <b>{toCoord(preview)}</b>？</> : <>再点一次 <b>{toCoord(preview)}</b> 落子</>}
-                    {previewForbidden ? (
-                      <span class="small" style={{ display: 'block', color: '#c2272d', fontWeight: 700 }}>
-                        这是禁手（{FORBIDDEN_NAMES[previewForbidden.kind]}），落下即判负
-                      </span>
-                    ) : null}
-                  </span>
-                  <button class="btn" onClick={() => setPreview(null)}>
-                    取消
-                  </button>
-                  <button
-                    class="btn btn-primary"
-                    style={{ padding: '0 22px' }}
-                    disabled={!!request && request.kind !== 'resign'}
-                    onClick={() => {
-                      send({ t: 'move', x: preview.x, y: preview.y });
-                      setPreview(null);
-                    }}
-                  >
-                    确定
-                  </button>
-                </div>
-              ) : null}
-              {myAuto ? (
-                <div class="card row auto-bar" role="status">
-                  <span class="grow">
-                    <b>托管中</b> · 机器人正在替你下棋
-                    <span class="small muted" style={{ display: 'block' }}>悔棋、和棋还是由你和队友决定</span>
-                  </span>
-                  <button class="btn btn-primary btn-sm" style={{ minHeight: '40px' }} onClick={() => send({ t: 'auto', on: false })}>
-                    取消托管
-                  </button>
-                </div>
-              ) : null}
-              {myTurn && tapTip && !opening ? (
-                <div class="tap-tip" role="note">
-                  点一下出现红圈，<b>再点同一处</b>才落子；点别处可以换位置。
-                  <div class="row" style={{ justifyContent: 'flex-end', marginTop: '6px' }}>
-                    <button
-                      onClick={() => {
-                        markGuideSeen('tap');
-                        setTapTip(false);
-                      }}
-                    >
-                      知道了
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-            {box}
-          </Fragment>
-        );
-      })}
-
-      {tip ? <p class="room-tip small muted">{tip}</p> : null}
-      <div class="watermark">赫兹出品 · 必属精品</div>
-
-      {/* 底栏：观众平铺；入座后右边弹出“下来观战 / 准备”，其他收进“更多” */}
+      {/* 底栏：开局后的观众平铺；有状态按钮时，除聊天外的都收进“更多” */}
       {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={closePanels} /> : null}
       {barPanel === 'more' ? (
         <div class="bar-panel more" role="menu" aria-label="更多">
@@ -1264,9 +1391,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {icon(IC.bot)}托管
             </button>
           ) : null}
-          <button class="bp-item" role="menuitem" onClick={() => (closePanels(), setSpecOpen(true))}>
-            {icon(IC.eye)}观战席
-          </button>
           {!playing ? (
             <button class="bp-item" role="menuitem" onClick={() => (closePanels(), setGuideOn(true))}>
               <span class="bp-q" aria-hidden="true">?</span>新手指引
@@ -1287,14 +1411,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : barPanel === 'voice' ? (
         <div class="bar-panel" role="group" aria-label="语音包">
           <span class="tiny muted">点一句发到聊天{site.fx.voice && !room.config.noVoice ? '，带 🔊 的会放语音' : ''}</span>
-          <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-            {site.chat.phrases.map((q) => (
-              <button key={q.text} class="chip btn-sm" style={{ minHeight: '32px' }} disabled={room.muted.includes(me) || chatSilenced} onClick={() => sayQuick(q.text)}>
-                {q.voice ? <span aria-label="有语音">🔊 </span> : null}
-                {q.text}
-              </button>
-            ))}
-          </div>
+          <PhraseGroups phrases={site.chat.phrases} disabled={room.muted.includes(me) || chatSilenced} voiceOn={site.fx.voice && !room.config.noVoice} onPick={sayQuick} />
         </div>
       ) : null}
       <div class={`room-bar glass${flat ? ' flat' : ''}`} ref={barRef}>
@@ -1321,24 +1438,26 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <>
             {chatBtn('rb-ic')}
             {moreBtn('rb-ic')}
-            {barMode === 'watch-review'
-              ? bigBtn('unreview', '返回观棋', 'dark', () => setReview(false))
-              : barMode === 'seat-review'
-                ? [
-                    bigBtn('bwd', '后退', 'light', () => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev }), { disabled: !free?.moves.length }),
-                    bigBtn('fwd', '前进', 'light', () => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev }), { disabled: !nextFree }),
-                    bigBtn('unreview', '返回', 'dark', () => setReview(false)),
-                  ]
-                : barMode === 'seat'
+            {barMode === 'pre-watch'
+              ? bigBtn('view', '查看棋盘', 'light', enterReview, { 'data-guide': 'free' })
+              : barMode === 'watch-review'
+                ? bigBtn('unreview', '显示规则', 'dark', () => setReview(false))
+                : barMode === 'seat-review'
                   ? [
-                      bigBtn('stand', '下来观战', 'light', () => send({ t: 'stand' })),
-                      bigBtn('ready', myReady ? '取消准备' : '准备', myReady ? 'light' : 'dark', () => send({ t: 'ready', ready: !myReady }), { 'data-guide': 'ready' }),
+                      bigBtn('unreview', '显示规则', 'dark', () => setReview(false)),
+                      bigBtn('bwd', '后退', 'light', () => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev }), { disabled: !free?.moves.length }),
+                      bigBtn('fwd', '前进', 'light', () => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev }), { disabled: !nextFree }),
                     ]
-                  : [
-                      bigBtn('undo', `悔棋 ${undoLeftMine}`, 'light', () => send({ t: 'undo' }), { disabled: !!request || undoLeftMine === 0 || !canUndoNow }),
-                      bigBtn('draw', '求和', 'light', () => send({ t: 'draw' }), { disabled: !!request }),
-                      bigBtn('resign', '认输', 'warn', () => setSheet('resign'), { disabled: !!request }),
-                    ]}
+                  : barMode === 'seat'
+                    ? [
+                        bigBtn('view', '查看棋盘', 'light', enterReview, { 'data-guide': 'free' }),
+                        ...(canPropose ? [bigBtn('rules', '想换规则', 'dark', () => (proposeWhy ? flash(proposeWhy) : setSheet('settings')))] : []),
+                      ]
+                    : [
+                        bigBtn('undo', `悔棋 ${undoLeftMine}`, 'light', () => send({ t: 'undo' }), { disabled: !!request || undoLeftMine === 0 || !canUndoNow }),
+                        bigBtn('resign', '认输', 'warn', () => setSheet('resign'), { disabled: !!request }),
+                        bigBtn('draw', '求和', 'light', () => send({ t: 'draw' }), { disabled: !!request }),
+                      ]}
           </>
         )}
       </div>
@@ -1397,6 +1516,34 @@ export function RoomPage({ roomId }: { roomId: string }) {
           onClose={() => setSheet('none')}
           onSave={(patch) => send(isHost ? { t: 'config', patch } : { t: 'propose', patch })}
         />
+      )}</Presence>
+
+      {/* 房主改房间名 */}
+      <Presence show={sheet === 'rename' && isHost}>{() => (
+        <div class="overlay" onClick={() => setSheet('none')}>
+          <form
+            class="dialog"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="改房间名"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send({ t: 'config', patch: { name: renameText.trim() } });
+              setSheet('none');
+            }}
+          >
+            <span class="bold" style={{ fontSize: '18px' }}>改房间名</span>
+            <input class="input" maxLength={ROOM_NAME_MAX} placeholder={`最多 ${ROOM_NAME_MAX} 字，空着就叫「${hostName}的房间」`} value={renameText} onInput={(e) => setRenameText((e.currentTarget as HTMLInputElement).value)} />
+            <div class="row">
+              <button type="button" class="btn grow" onClick={() => setSheet('none')}>
+                取消
+              </button>
+              <button type="submit" class="btn btn-primary grow">
+                保存
+              </button>
+            </div>
+          </form>
+        </div>
       )}</Presence>
 
       <Presence show={!!(sheet === 'invite')}>{() => (
@@ -1522,40 +1669,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       )}</Presence>
 
-      {/* 观战名单：点底栏“观战 N”展开 */}
-      {specOpen ? <div class="drawer-catch" onClick={() => setSpecOpen(false)} /> : null}
-      <div class={`spec-drawer${specOpen ? ' open' : ''}`} aria-hidden={specOpen ? undefined : 'true'}>
-        <div class="spec-drawer-inner">
-          <div class="spec-drawer-body" role="region" aria-label="观战席">
-            <span class="bold" style={{ fontSize: '17px' }}>
-              观战席 · {room.spectators.length} 人
-            </span>
-            <div class="spec-grid">
-              {room.spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
-              {room.spectators.map((sp) => (
-                <button
-                  key={sp.userId}
-                  class={`spec-card${sp.online ? '' : ' offline'}`}
-                  aria-label={`${sp.nickname}${sp.userId === room.hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
-                  onClick={() => {
-                    setSpecOpen(false);
-                    openMember(sp);
-                  }}
-                >
-                  <span class="spec-avatar">
-                    <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
-                    {sp.userId === room.hostId ? <span class="spec-tag">主</span> : null}
-                  </span>
-                  <span class="spec-name">{sp.userId === me ? '我' : sp.nickname}</span>
-                  {room.muted.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
-                </button>
-              ))}
-            </div>
-            <span class="tiny muted">点观众可以扔道具{isHost ? '、转让房主、禁言、请出房间' : ''}。昵称和头像在首页右上角修改</span>
-          </div>
-        </div>
-      </div>
-
       <Presence show={leaveAsk}>{() => (
         <div class="overlay" onClick={() => setLeaveAsk(false)}>
           <div class="dialog" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="离开房间">
@@ -1606,7 +1719,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               确定认输吗？
             </span>
             <span class="small muted">
-              {resignMates > 0 ? `需要在线的 ${resignMates} 位队友都同意，` : ''}认输后本局结束，{mySeat ? TEAM_NAMES[mySeat.team] : ''}判负。
+              {resignMates > 0 ? `需要在线的 ${resignMates} 位队友都同意，` : ''}认输后本局结束，我方判负。
             </span>
             <div class="row">
               <button class="btn grow" onClick={() => setSheet('none')}>
@@ -1714,10 +1827,10 @@ function SeatAvatar({
   return (
     <div class="sv">
       {say ? <span class="say" key={say}>{say}</span> : null}
-      <button class="sv-btn" onClick={onTap} aria-label={`${TEAM_NAMES[team]} ${index + 1} 号位：${status}`}>
+      <button class="sv-btn" onClick={onTap} aria-label={`${index + 1} 号位：${status}`}>
         <span
           data-uid={seat?.userId}
-          class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}`}
+          class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}${active && mine ? ' my-turn' : ''}`}
           style={seat ? { background: seat.bot ? '#4a453d' : seat.avatar ? '#fff7e6' : color, ['--team' as string]: color, boxShadow: mine && !active ? `0 0 0 2px #fff, 0 0 0 4px #e0a100` : undefined } : undefined}
         >
           {captain ? (
@@ -1740,7 +1853,7 @@ function SeatAvatar({
         {offline ? <span class="sv-off num">掉线{away ? ` ${away.left}` : ''}</span> : <span class="sv-label">{name}</span>}
       </button>
       {canRemove ? (
-        <button class="sv-remove" aria-label={`移除${TEAM_NAMES[team]} ${index + 1} 号位的机器人`} onClick={onRemove}>
+        <button class="sv-remove" aria-label={`移除 ${index + 1} 号位的机器人`} onClick={onRemove}>
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -1750,115 +1863,112 @@ function SeatAvatar({
   );
 }
 
-function Stepper({ label, value, unit, onChange, min, max, step = 1, fmt }: { label: string; value: number; unit: string; onChange: (v: number) => void; min: number; max: number; step?: number; fmt?: (v: number) => string }) {
-  return (
-    <div class="row" style={{ gap: '10px' }}>
-      <span class="grow" style={{ fontSize: '15px' }}>
-        {label}
-      </span>
-      <button class="btn btn-sm" aria-label={`${label}减少`} style={{ width: '44px', height: '36px' }} disabled={value <= min} onClick={() => onChange(Math.max(min, value - step))}>
-        −
-      </button>
-      <span class="bold num" style={{ minWidth: '60px', textAlign: 'center' }}>
-        {fmt ? fmt(value) : `${value} ${unit}`}
-      </span>
-      <button class="btn btn-sm" aria-label={`${label}增加`} style={{ width: '44px', height: '36px' }} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))}>
-        +
-      </button>
-    </div>
-  );
-}
-
-/** 改规则：房主保存直接生效（人数也能改）；其他人提交后座位上的人投票（人数锁着） */
+/** 改规则：房主保存直接生效（人数也能改）；其他人提交后座位上的人投票（人数锁着）。规则分两级（分类 + 规则），时间一行三个下拉框 */
 function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; host: boolean; onClose: () => void; onSave: (p: ConfigPatch) => void }) {
+  const site = useSite();
+  const o = site.options;
   const [c, setC] = useState<GameConfig>(structuredClone(config));
   const set = (patch: Partial<GameConfig>) => setC({ ...c, ...patch });
   const setClock = (patch: Partial<GameConfig['clock']>) => setC({ ...c, clock: { ...c.clock, ...patch } });
-  const choice = ruleChoiceOf(c);
   const [adv, setAdv] = useState(false);
-  const counts = useSite().balancedCounts;
+  const counts = site.balancedCounts;
+  const cur = (r: { rule: string; opening: string }) => r.rule === c.rule && r.opening === c.opening;
   // 平衡开局库还是空的：先不列这条规则（当前就是它时照常显示）
-  const usable = (x: (typeof RULE_CHOICES)[number]) => !counts || choice.key === x.key || (x.opening === 'balancedFree' ? counts.freestyle > 0 : x.opening === 'balancedRenju' ? counts.renju > 0 : true);
+  const usable = (x: { rule: string; opening: string }) => !counts || cur(x) || (x.opening === 'balancedFree' ? counts.freestyle > 0 : x.opening === 'balancedRenju' ? counts.renju > 0 : true);
+  const rules = selectableRules(site).filter(usable);
+  const groups = groupedRules(site, rules);
+  const choice = rules.find(cur);
+  const group = groups.find((g) => g.key === choice?.group) ?? groups[0];
+  const desc = choice?.desc ?? ruleChoiceOf(c).desc;
+  const pickRule = (key: string) => {
+    const r = rules.find((x) => x.key === key);
+    if (r) set({ rule: r.rule, opening: r.opening });
+  };
+  const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
+  const minutes = Math.round(c.clock.gameSeconds / 60);
+  const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
+  /** 先手队执黑 */
+  const blackTeam = c.firstTeam;
   return (
     <div class="overlay" onClick={onClose}>
-      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+      <div class="dialog create-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={host ? '改规则' : '想换规则'}>
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <span class="bold" style={{ fontSize: '17px' }}>
-            {host ? '改规则' : '想玩其他规则'}
+            {host ? '改规则' : '想换规则'}
           </span>
-          <button
-            class="btn btn-sm btn-primary"
-            disabled={!host && JSON.stringify([c.rule, c.opening, c.clock]) === JSON.stringify([config.rule, config.opening, config.clock])}
-            onClick={() => {
-              // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
-              if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
-              onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock } : { rule: c.rule, opening: c.opening, clock: c.clock });
-              onClose();
-            }}
-          >
-            {host ? '保存并生效' : '发起投票'}
+          <button class="btn btn-sm" style={{ background: 'var(--chip)', border: 'none' }} onClick={onClose}>
+            取消
           </button>
         </div>
         <span class="tiny muted">{host ? '你是房主，保存后立即生效，所有人重新准备。' : '提交后座位上的人投票，有人反对就不改；通过后所有人重新准备。'}</span>
-        <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">人数（每队 1–{MAX_TEAM_SIZE} 人）{host ? '' : ' · 只有房主能改'}</span>
+        <div class="cs-row">
+          <span class="cs-label">规则</span>
+          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => pickRule(groups.find((x) => x.key === g)?.rules[0]?.key ?? '')} wide />
+          <Pick label="规则" value={choice?.key ?? ''} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={pickRule} wide />
+          <RuleHelpButton rule={c.rule} opening={c.opening} />
+        </div>
+        <div class="cs-row">
+          <span class="cs-label">人数</span>
           {host ? (
-            <>
-              <Stepper label="甲队" unit="人" value={c.teamSizes[0]} min={1} max={MAX_TEAM_SIZE} onChange={(v) => set({ teamSizes: [v, c.teamSizes[1]] })} />
-              <Stepper label="乙队" unit="人" value={c.teamSizes[1]} min={1} max={MAX_TEAM_SIZE} onChange={(v) => set({ teamSizes: [c.teamSizes[0], v] })} />
-            </>
+            ([blackTeam, blackTeam === 0 ? 1 : 0] as TeamId[]).map((t, k) => (
+              <Fragment key={t}>
+                {k === 1 ? <span class="muted cs-vs">vs</span> : null}
+                <span class="cs-side">{k === 0 ? '黑方' : '白方'}</span>
+                <Pick
+                  label={k === 0 ? '黑方人数' : '白方人数'}
+                  value={c.teamSizes[t]}
+                  options={Array.from({ length: max }, (_, i) => [i + 1, `${i + 1}人`] as [number, string])}
+                  onChange={(n) => set({ teamSizes: t === 0 ? [n, c.teamSizes[1]] : [c.teamSizes[0], n] })}
+                  wide
+                />
+              </Fragment>
+            ))
           ) : (
-            <span class="bold">{versusLabel(c)}</span>
+            <span class="bold">{versusLabel(c)}<span class="tiny muted"> · 只有房主能改</span></span>
           )}
         </div>
-        <div class="stack" style={{ gap: '10px' }}>
-          <span class="small muted row" style={{ gap: '8px' }}>
-            规则
-            <RuleHelpButton rule={c.rule} opening={c.opening} />
-          </span>
-          {RULE_GROUPS.map((g) => (
-            <div key={g} class="stack" style={{ gap: '6px' }}>
-              <span class="tiny bold">{g}</span>
-              <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }}>
-                {RULE_CHOICES.filter((x) => x.group === g && usable(x)).map((x) => (
-                  <button key={x.key} class={`chip${choice.key === x.key ? ' on' : ''}`} aria-pressed={choice.key === x.key} onClick={() => set({ rule: x.rule, opening: x.opening })}>
-                    {x.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          <span class="small muted" style={{ lineHeight: 1.5 }}>
-            {choice.desc}
-          </span>
+        <div class="cs-row">
+          <span class="cs-label">时间</span>
+          <span class="cs-sub">局时</span>
+          <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={(m) => setClock({ gameSeconds: m * 60 })} wide />
+          <span class="cs-sub">步时</span>
+          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, shortDuration(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
+          <span class="cs-sub">加时</span>
+          <Pick label="每步加时" value={c.clock.incrementSeconds} options={withCur(o.incrementSeconds, c.clock.incrementSeconds).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={(v) => setClock({ incrementSeconds: v })} wide />
         </div>
-        <div class="stack" style={{ gap: '8px' }}>
-          <span class="small muted">计时（超时判负，最大 999）</span>
-          <Stepper label="局时（每队共用）" unit="分" value={Math.round(c.clock.gameSeconds / 60)} min={1} max={999} onChange={(v) => setClock({ gameSeconds: v * 60 })} />
-          <Stepper label="步时" unit="分钟" value={c.clock.moveSeconds} min={5} max={999} step={15} fmt={formatMinutes} onChange={(v) => setClock({ moveSeconds: v })} />
-          <Stepper label="每步加秒" unit="秒" value={c.clock.incrementSeconds} min={0} max={999} onChange={(v) => setClock({ incrementSeconds: v })} />
-        </div>
-        <span class="tiny muted">坐满后全员准备，3 秒后自动开局。悔棋每队每局 {c.undoLimit} 次，聊天为一个频道。</span>
-        {/* 高级设置：默认收起，放在最下面，不显眼；只有房主能改 */}
-        {host ? <button class="adv-toggle" aria-expanded={adv} onClick={() => setAdv(!adv)}>
-          高级设置 <span aria-hidden="true">{adv ? '▲' : '▼'}</span>
-        </button> : null}
-        {host && adv ? (
-          <div class="adv-box">
-            <label class="adv-row">
-              <span class="grow stack" style={{ gap: '2px' }}>
-                <span class="bold" style={{ fontSize: '14px' }}>对局中棋手禁言</span>
-                <span class="tiny muted" style={{ lineHeight: 1.5 }}>开了以后，对局中下棋的人不能发言，也看不到任何聊天，只看系统提示；观众照常聊。防止场外指导。</span>
-              </span>
-              <input type="checkbox" class="switch" checked={!!c.silencePlayers} onChange={(e) => set({ silencePlayers: (e.currentTarget as HTMLInputElement).checked })} />
-            </label>
-          </div>
+        <span class="small muted cs-desc">{desc}</span>
+        {/* 高级设置：默认收起，只有房主能改 */}
+        {host ? (
+          <button class="cs-adv" aria-expanded={adv} onClick={() => setAdv(!adv)}>
+            高级设置 <span aria-hidden="true">{adv ? '⌄' : '›'}</span>
+          </button>
         ) : null}
+        {host && adv ? (
+          <label class="adv-row">
+            <span class="grow stack" style={{ gap: '2px' }}>
+              <span class="bold" style={{ fontSize: '14px' }}>对局中棋手禁言</span>
+              <span class="tiny muted" style={{ lineHeight: 1.5 }}>开了以后，对局中下棋的人不能发言，也看不到任何聊天，只看系统提示；观众照常聊。防止场外指导。</span>
+            </span>
+            <input type="checkbox" class="switch" checked={!!c.silencePlayers} onChange={(e) => set({ silencePlayers: (e.currentTarget as HTMLInputElement).checked })} />
+          </label>
+        ) : null}
+        <button
+          class="btn btn-accent"
+          style={{ minHeight: '50px' }}
+          disabled={!host && JSON.stringify([c.rule, c.opening, c.clock]) === JSON.stringify([config.rule, config.opening, config.clock])}
+          onClick={() => {
+            // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
+            if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
+            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock } : { rule: c.rule, opening: c.opening, clock: c.clock });
+            onClose();
+          }}
+        >
+          {host ? '保存并生效' : '发起投票'}
+        </button>
       </div>
     </div>
   );
 }
-
 
 /** 闲置解散预告：倒计时 + “我还在”。任何操作都会取消预告 */
 function CloseWarning({ at, onAlive }: { at: number | null; onAlive: () => void }) {

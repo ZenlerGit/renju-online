@@ -12,7 +12,6 @@ import {
   ROOM_SWITCHES,
   type RoomSwitch,
   otherTeam,
-  TEAM_NAMES,
   CHAT_MODE_NAMES,
   FORBIDDEN_NAMES,
   canReadChat,
@@ -469,7 +468,8 @@ export class Room {
     row[seat] = userId;
     if (moved) this.sitAt.set(userId, Date.now());
     this.ready.delete(userId);
-    if (moved) this.system(`${this.nick(userId)} 坐到了${TEAM_NAMES[team]} ${seat + 1} 号位`);
+    this.captainFirst(team);
+    if (moved) this.system(`${this.nick(userId)} 坐到了${this.side(team)} ${row.indexOf(userId) + 1} 号位`);
     return undefined;
   }
 
@@ -494,7 +494,8 @@ export class Room {
     if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
-    this.system(`${this.nick(userId)} 在${TEAM_NAMES[team]} ${seat + 1} 号位添加了${botNickname(level)}`);
+    this.system(`${this.nick(userId)} 在${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
+    this.captainFirst(team);
     return undefined;
   }
 
@@ -504,7 +505,7 @@ export class Room {
     const id = this.seats[team]?.[seat];
     if (!isBotId(id)) return 'bad-request';
     this.seats[team][seat] = null;
-    this.system(`${this.nick(userId)} 移除了${TEAM_NAMES[team]} ${seat + 1} 号位的${this.nick(id!)}`);
+    this.system(`${this.nick(userId)} 移除了${this.side(team)} ${seat + 1} 号位的${this.nick(id!)}`);
     return undefined;
   }
 
@@ -993,7 +994,7 @@ export class Room {
     const text = accepted
       ? `${this.nick(req.by)} 请求${what}，${answeredBy ? this.nick(answeredBy) : '对方'} 同意了`
       : answeredBy
-        ? `${this.nick(req.by)} 请求${what}，${TEAM_NAMES[otherTeam(req.team)]}拒绝了`
+        ? `${this.nick(req.by)} 请求${what}，${this.side(otherTeam(req.team))}拒绝了`
         : `${this.nick(req.by)} 请求${what}，无人回应，视为拒绝`;
     this.notify(text);
     this.system(text);
@@ -1112,6 +1113,21 @@ export class Room {
     return isBotId(id) || !!this.members.get(id)?.conn;
   }
 
+  /** 队伍的颜色叫法：对局中按执子，等待中按先手（先手执黑） */
+  private side(team: TeamId): string {
+    const black = this.game ? this.game.colors[team] === 'black' : this.config.firstTeam === team;
+    return black ? '黑方' : '白方';
+  }
+
+  /** AI 不当队长：1 号位是机器人、队里有真人时，把第一个真人换到 1 号位 */
+  private captainFirst(team: TeamId): void {
+    const row = this.seats[team];
+    if (!isBotId(row[0])) return;
+    const i = row.findIndex((id, k) => k > 0 && !!id && !isBotId(id));
+    if (i < 0) return;
+    [row[0], row[i]] = [row[i]!, row[0]!];
+  }
+
   private nick(id: string): string {
     const level = botLevelOf(id);
     if (level !== null) return botNickname(level);
@@ -1133,7 +1149,7 @@ export class Room {
     this.free = null; // 局后自由棋盘从这一局的终局重新开始
     const r = this.game!.result!;
     const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）' }[r.reason];
-    const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${TEAM_NAMES[r.winner]}获胜（${why}）`;
+    const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
     this.gamesPlayed += 1;
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam), autoStart: false };
@@ -1218,7 +1234,7 @@ export class Room {
     }
     this.saveGame();
     this.schedule();
-    this.system(`${sub.nickname} 接替了掉线的 ${this.nick(target)}（${TEAM_NAMES[team]}${seat + 1}号位）`);
+    this.system(`${sub.nickname} 接替了掉线的 ${this.nick(target)}（${this.side(team)}${seat + 1}号位）`);
     // 接替者加入了队伍：重新发一次聊天记录，让他看到本队之前的讨论
     sub.conn.send({ t: 'chat', messages: this.chatFor(by), reset: true });
     return undefined;
@@ -1475,7 +1491,7 @@ export class Room {
         let idx = people.map((id) => isBotId(id)).lastIndexOf(true);
         if (idx < 0) idx = people.reduce((best, id, i) => ((this.sitAt.get(id) ?? 0) >= (this.sitAt.get(people[best]!) ?? 0) ? i : best), 0);
         const [gone] = people.splice(idx, 1);
-        if (isBotId(gone)) this.system(`人数减少，移除了${TEAM_NAMES[t]}的${this.nick(gone!)}`);
+        if (isBotId(gone)) this.system(`人数减少，移除了${this.side(t)}的${this.nick(gone!)}`);
         else {
           this.system(`人数减少，${this.nick(gone!)} 回到了观战席`);
           this.members.get(gone!)?.conn?.send({ t: 'notice', text: '房主减少了人数，你回到了观战席' });

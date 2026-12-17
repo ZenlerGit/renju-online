@@ -62,9 +62,9 @@ export function channelName(channel: ChatChannel, mode: ChatMode, playing: boole
     case 'players':
       return '玩家';
     case 'team0':
-      return '甲队';
+      return '队内';
     case 'team1':
-      return '乙队';
+      return '队内';
   }
 }
 

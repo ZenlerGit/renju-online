@@ -1085,11 +1085,11 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">建房默认值</h2>
         <div class="adm-form">
-          <Field label="甲队人数">
-            <Select label="甲队人数" value={d.teamSizes[0]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[0] = v))} />
+          <Field label="黑方人数">
+            <Select label="黑方人数" value={d.teamSizes[0]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[0] = v))} />
           </Field>
-          <Field label="乙队人数">
-            <Select label="乙队人数" value={d.teamSizes[1]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[1] = v))} />
+          <Field label="白方人数">
+            <Select label="白方人数" value={d.teamSizes[1]} options={sizes} onChange={(v) => set((x) => (x.defaults.teamSizes[1] = v))} />
           </Field>
           <Field label="规则" hint="只能选已启用的规则">
             <Select

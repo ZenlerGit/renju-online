@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { TEAM_NAMES, type GameSummary } from '@renju/core';
+import { teamLabel, type GameSummary } from '@renju/core';
 
 /**
  * 房间已解散：点链接（或“最近进过的房间”）进来时，列出这个房间下过的对局，点开是只读回放页。
@@ -21,7 +21,7 @@ export function RoomHistory({ roomId }: { roomId: string }) {
       {games.map((g) => {
         const r = g.result!;
         const names = (t: 0 | 1) => g.roster[t].map((id) => g.nicknames[id] ?? '?').join('、');
-        const res = r.kind === 'draw' ? '和棋' : `${TEAM_NAMES[r.winner]}胜`;
+        const res = r.kind === 'draw' ? '和棋' : `${teamLabel(g.roster[r.winner], (id) => g.nicknames[id] ?? '', '')}胜`;
         return (
           <a key={g.id} href={`/g/${g.id}?back=${roomId}`} class="card stack" style={{ gap: '4px', padding: '10px 14px' }}>
             <span class="bold">

@@ -190,7 +190,7 @@ describe('房间流程（端到端）', () => {
     await move(a, 7, 7);
     const r = await b.until((r) => r.status === 'waiting', '对局结束');
     expect(r.game!.result).toMatchObject({ kind: 'win', winner: 0 });
-    await b.untilChat((m) => m.userId === null && m.text.includes('甲队获胜'), '结束系统消息');
+    await b.untilChat((m) => m.userId === null && m.text.includes('黑方获胜'), '结束系统消息');
 
     // 再来一局：玩家留在座位上，先手方交换
     expect(seatedIds(r)).toEqual([uid('a1'), uid('b1')]);
@@ -354,7 +354,7 @@ describe('房主、座位与连接', () => {
     await b.untilError('not-host');
 
     b.send({ t: 'sit', team: 1, seat: 0 });
-    await a.untilChat((m) => m.text.includes('路人乙 坐到了乙队 1 号位'), '入座消息');
+    await a.untilChat((m) => m.text.includes('路人乙 坐到了白方 1 号位'), '入座消息');
     await a.untilChat((m) => m.text.includes('路人乙 进入了房间'), '进入消息');
 
     // 房主和座位无关：别人坐下，房主还是原来的人（1 号位只是队长）

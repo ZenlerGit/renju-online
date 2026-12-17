@@ -3,7 +3,7 @@ import { getRule, RULE_IDS } from './rules/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
-export const TEAM_NAMES = ['甲队', '乙队'] as const;
+export const TEAM_NAMES = ['黑方', '白方'] as const;
 
 export function otherTeam(team: TeamId): TeamId {
   return team === 0 ? 1 : 0;

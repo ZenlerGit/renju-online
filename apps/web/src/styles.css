@@ -829,3 +829,40 @@ html, body { overflow-x: clip; }
 .study-back { flex: none; }
 .study-share { flex: none; }
 .board-mark { text-align: center; font-size: 11px; letter-spacing: 2px; color: var(--muted); opacity: 0.7; line-height: 16px; margin-top: -4px; pointer-events: none; }
+
+/* ---- 房间布局（12-18）：座位在棋盘上方，聊天在棋盘下方，观战条悬浮在底栏上方，整页尽量不滑 ---- */
+.room-page { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
+.ri-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; }
+.ri-name svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.seat-strip { display: flex; flex-direction: column; }
+.seat-strip.one { flex-direction: row; gap: 8px; margin: 8px 10px 0; }
+.seat-strip.one .tbox { flex: 1 1 0; min-width: 0; margin: 0; min-height: 0; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 8px 6px; }
+.seat-strip.one .tb-l { width: auto; flex-direction: row; align-items: baseline; flex-wrap: wrap; column-gap: 6px; }
+.seat-strip.one .tb-clock { font-size: 14px; }
+.seat-strip.one .tb-sub { font-size: 10.5px; }
+.seat-strip.one .tb-seats { justify-content: space-between; }
+.seat-strip.one .tbox .sv, .seat-strip.one .tbox .sv-btn { width: 48px; }
+.seat-strip.one .tbox .sv-label { max-width: 48px; }
+.room-page .board-stage { width: 100%; margin: 4px auto 0; }
+.room-page .board-mark { margin-top: 0; }
+.room-page .room-feed { padding-top: 6px; }
+.tb-sub.last10 { color: #c2272d !important; font-size: 14px; font-weight: 900; animation: last10 1s ease-in-out infinite; }
+@keyframes last10 { 50% { transform: scale(1.12); } }
+.b-last10 { position: absolute; z-index: 5; top: 14px; left: 50%; transform: translateX(-50%); font-size: 54px; font-weight: 900; line-height: 1; color: #d8262c; text-shadow: 0 2px 0 #fff, 0 6px 18px rgba(216, 38, 44, 0.45); pointer-events: none; animation: last10-pop 1s ease-out both; }
+@keyframes last10-pop { from { transform: translateX(-50%) scale(1.6); opacity: 0.2; } 30% { transform: translateX(-50%) scale(1); opacity: 1; } to { opacity: 0.55; } }
+.b-hint { position: absolute; z-index: 5; left: 50%; bottom: 44px; transform: translateX(-50%); max-width: 92%; padding: 5px 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.b-hint.bad { background: #c2272d; color: #fff; font-weight: 800; }
+.sv-circle.active.my-turn { animation: my-turn 0.9s ease-in-out infinite; z-index: 2; }
+@keyframes my-turn { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #f0c36a; } 50% { transform: scale(1.18); box-shadow: 0 0 0 2px #fff, 0 0 0 9px rgba(240, 195, 106, 0.45); } }
+@media (prefers-reduced-motion: reduce) { .sv-circle.active.my-turn, .tb-sub.last10, .b-last10 { animation: none; } }
+.rc-btn.go { background: #2f9e66; border-color: transparent; color: #fff; }
+.rc-btn.cancel { background: #c2272d; border-color: transparent; color: #fff; }
+.spec-float { position: fixed; z-index: 8; left: max(12px, calc(50% - 228px)); bottom: calc(84px + env(safe-area-inset-bottom)); max-width: min(456px, calc(100vw - 24px)); box-sizing: border-box; border-radius: 16px; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; }
+.spec-float .watch-pill { border: none; background: transparent; height: 30px; }
+.spec-float.open { width: min(456px, calc(100vw - 24px)); padding: 10px 10px 4px; z-index: 9; }
+.spec-float-body { width: 100%; max-height: 40dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.watch-x { margin-left: 6px; color: var(--muted); }
+.chat-sub { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.chat-back { align-self: flex-start; height: 28px; padding: 0 10px; border: none; border-radius: 999px; background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 700; }
+.phrase-group { height: 32px; padding: 0 12px; border: 1px dashed var(--line-strong); border-radius: 999px; background: transparent; color: var(--ink); font-size: 13px; }
+.btn.on { background: var(--ink); color: var(--paper); }

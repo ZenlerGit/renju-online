@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { TEAM_NAMES, type GameSummary, type Point, type Stone } from '@renju/core';
+import { teamLabel, type GameSummary, type Point, type Stone } from '@renju/core';
 import { Board } from './Board.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
@@ -52,7 +52,7 @@ export function HistoryDialog({ roomId, onClose }: { roomId: string; onClose: ()
   };
 
   const names = (g: GameSummary, t: 0 | 1) => g.roster[t].map((id) => g.nicknames[id] ?? '?').join('、');
-  const resultOf = (g: GameSummary) => (g.result ? (g.result.kind === 'draw' ? '和棋' : `${TEAM_NAMES[g.result.winner]}胜`) : '未结束');
+  const resultOf = (g: GameSummary) => (g.result ? (g.result.kind === 'draw' ? '和棋' : `${teamLabel(g.roster[g.result.winner], (id) => g.nicknames[id] ?? '', '')}胜`) : '未结束');
 
   return (
     <div class="overlay" onClick={onClose}>

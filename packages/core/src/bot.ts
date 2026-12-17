@@ -43,3 +43,15 @@ export function makeBotId(level: BotLevel, suffix: string): string {
 export function botNickname(level: BotLevel): string {
   return `机器人·${BOT_LEVEL_NAMES[level]}`;
 }
+
+/**
+ * 队名（胜负结算里用）：有真人用第一个真人名字的前三个字 + 队（AI 不当队长）；
+ * 全是机器人用难度名 + AI队（如“入门AI队”）；没人就用 fallback（黑方 / 白方）。
+ */
+export function teamLabel(seats: readonly (string | null | undefined)[], nameOf: (id: string) => string, fallback: string): string {
+  const human = seats.find((id) => !!id && !isBotId(id));
+  if (human) return `${Array.from(nameOf(human)).slice(0, 3).join('')}队`;
+  const bot = seats.find((id) => isBotId(id));
+  const lv = botLevelOf(bot);
+  return lv ? `${BOT_LEVEL_NAMES[lv]}AI队` : fallback;
+}

@@ -12,6 +12,7 @@ import { ProfileButton } from '../components/Profile.tsx';
 import { leaveTo } from '../pageFx.ts';
 import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { Pick } from '../components/Pick.tsx';
 import { selectableRules, type SiteConfig } from '@renju/core';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
@@ -381,27 +382,6 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
   );
 }
 
-/** 建房弹窗里的一个小下拉框 */
-function Pick<T extends string | number>({ label, value, options, onChange, wide }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; wide?: boolean }) {
-  return (
-    <select
-      class={`input bold cs-pick${wide ? ' grow' : ''}`}
-      aria-label={label}
-      value={String(value)}
-      onChange={(e) => {
-        const raw = (e.currentTarget as HTMLSelectElement).value;
-        onChange((typeof value === 'number' ? Number(raw) : raw) as T);
-      }}
-    >
-      {options.map(([v, text]) => (
-        <option key={String(v)} value={String(v)}>
-          {text}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /**
  * 建房弹窗（屏幕中间）：三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时）；
  * 不常用的（房主执色、房间名）收在「高级设置」里。
@@ -417,7 +397,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [minutes, setMinutes] = useState(d.minutes);
   const [step, setStep] = useState(d.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
-  /** [黑方人数, 白方人数]（默认值按甲队、乙队存，房主坐甲队） */
+  /** [黑方人数, 白方人数]（后台默认值也按黑方、白方填） */
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
   const [name, setName] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -439,7 +419,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const colorName = choice.opening === 'none' ? { random: '随机', black: '执黑', white: '执白' } : { random: '随机', black: '先手', white: '后手' };
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
   const submit = () => {
-    // 房主进房后坐甲队；甲队是否先手（黑方）由执色决定
+    // 房主进房后自动坐 0 队；0 队是否先手（黑方）由执色决定
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
     const teamSizes: [number, number] = firstTeam === 0 ? [sizes[0], sizes[1]] : [sizes[1], sizes[0]];
     onCreate({ name: name.trim(), teamSizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: d.autoStartInvite, undoLimit: d.undoLimit, chatMode: d.chatMode });
