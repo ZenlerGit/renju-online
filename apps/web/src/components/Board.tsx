@@ -195,8 +195,8 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       ) : null}
       {preview ? (
         <g key={`p${preview.x}-${preview.y}`} class="board-preview">
-          {/* 预览：只画一个圈（轻微呼吸），再点同一处落子 */}
-          <circle class="board-preview-ring" cx={at(preview.x)} cy={at(preview.y)} r={14} fill="none" stroke="#c2272d" stroke-width="2" />
+          {/* 预览：一个转动的虚线小圈，颜色跟要下的棋子；圈不超过半格，不压旁边的子；再点同一处落子 */}
+          <circle class={`board-preview-ring ${preview.stone === 'black' ? 'bk' : 'wh'}`} cx={at(preview.x)} cy={at(preview.y)} r={9.5} fill="none" stroke-width="2.2" stroke-dasharray="4.2 3.26" stroke-linecap="round" />
         </g>
       ) : null}
     </svg>

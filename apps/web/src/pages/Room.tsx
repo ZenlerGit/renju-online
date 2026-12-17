@@ -228,6 +228,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints]);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
+  /** 加 AI 菜单在点的「AI」按钮下面弹出 */
+  const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
@@ -380,13 +382,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => unlockAudio(), []);
 
-  // 进房先坐空位，坐满了才留在观战席；每次打开页面只自动坐一次
+  // 进房先坐空位，坐满了才留在观战席。同一个浏览器标签只在第一次进这个房间时自动坐，
+  // 从复盘回来、刷新页面都保持原来的身份（观众还是观众；坐着的人服务器会保留座位）
   const autoSat = useRef(false);
   const seatFly = useRef(false);
   useEffect(() => {
     if (!room || autoSat.current) return;
     autoSat.current = true;
-    if (room.status !== 'waiting' || mySeat) return;
+    const key = `renju.entered.${roomId}`;
+    let entered = false;
+    try {
+      entered = sessionStorage.getItem(key) === '1';
+      sessionStorage.setItem(key, '1');
+    } catch {}
+    if (entered || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
     const first = room.hostId === me ? 0 : room.config.firstTeam;
     for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
@@ -546,9 +555,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
     fitDone.current = fitKey.current;
     fitBoard();
   });
+  // 页面宽度：算两队座位能不能放进一行
+  const [pageW, setPageW] = useState(() => Math.min(480, window.innerWidth));
   useEffect(() => {
-    const f = () => fitBoard();
+    const f = () => {
+      setPageW(pageRef.current?.clientWidth || Math.min(480, window.innerWidth));
+      fitBoard();
+    };
     window.addEventListener('resize', f);
+    setPageW(pageRef.current?.clientWidth || Math.min(480, window.innerWidth));
     return () => window.removeEventListener('resize', f);
   }, []);
   // 观战条：点开从原地展开
@@ -560,7 +575,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setSpecOpen(open);
   };
   useLayoutEffect(() => {
-    if (specRect.current) flipFrom(specRef.current, specRect.current);
+    // 观战条：平滑展开/收起，不回弹（阻尼 1）
+    if (specRect.current) flipFrom(specRef.current, specRect.current, 360, 1);
     specRect.current = null;
   }, [specOpen]);
   const [renameText, setRenameText] = useState('');
@@ -825,8 +841,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const flat = barMode === 'watch';
   const closePanels = () => setBarPanel('none');
 
-  /** 座位一共不超过 4 个：两队放一行 */
-  const oneRow = room.seats[0].length + room.seats[1].length <= 4;
+  // 两队座位放一行还是两行：按页面宽度算一行装不装得下（头像 48 宽），装得下就一行，
+  // 两队的框按需要的宽度分（4v2 时黑方框大约占三分之二）；装不下才每队一行
+  const seatNeed = (n: number) => Math.max(72, n * 48 + Math.max(0, n - 1) * 2 + 16);
+  const oneRow = seatNeed(room.seats[0].length) + seatNeed(room.seats[1].length) + 8 <= pageW - 20;
   /** 加入某一方：坐这一队第一个空位 */
   const sitIn = (t: TeamId) => {
     const i = room.seats[t].findIndex((st) => !st);
@@ -843,7 +861,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           { target: 'wechat-menu', chapter: '分享', title: '收成浮窗，下次一点就回来', body: <>等朋友的时候想去聊天？点 <b>···</b> 选<b>「浮窗」</b>，房间会收在微信里。回微信后点浮窗，直接回到这个房间，不用再翻聊天记录找链接。</>, art: <WeChatMenuArt pick="float" /> },
         ] as GuideStep[])
       : []),
-    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => setSheet('none'), body: <>进房间会自动坐到空位上，坐满了才进观战席。点空位 <b>+</b> 可以换座位，头像上打了 ✓ 表示已准备。<b>1 号位是队长</b>（戴皇冠，机器人不当队长），赢了显示「队长名+队获胜」。</>, art: <HostNote>队长可以点队伍框右上角的 <b>AI</b> 给本队加、删机器人，房主两队都能管。点队员可以请他下座位，点别人头像可以扔道具、转让房主。</HostNote> },
+    { target: 'teams', chapter: '座位', title: '选座位', onEnter: () => setSheet('none'), body: <>进房间会自动坐到空位上，坐满了才进观战席。点空位 <b>+</b> 可以换座位，头像上打了 ✓ 表示已准备。<b>1 号位是队长</b>（戴皇冠，机器人不当队长），赢了显示「队长名+队获胜」。</>, art: <HostNote>队长可以点队伍框右上角的 <b>AI</b> 给本队加机器人，点机器人头像上的 × 移除，房主两队都能管。点队员可以请他下座位，点别人头像可以扔道具、转让房主。</HostNote> },
     { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>坐下后点棋盘中间的<b>「准备」</b>。全员准备后三秒开局，倒计时里点「取消准备」可以叫停。</> },
     { target: 'status', chapter: '规则', title: '想玩别的规则', body: <>棋盘中间是本局规则。点底栏<b>「想换规则」</b>改规则：房主改完直接生效；其他人提交后座位上的人投票，有人反对就不改。改完所有人重新准备。</> },
     { target: 'free', chapter: '复盘', title: '查看棋盘', body: <>点底栏<b>「查看棋盘」</b>，上一局的终局留在棋盘上，<b>座位上的人</b>可以接着摆、后退、前进（第一局前也能空盘摆），观众只能看。点「显示规则」回来。看棋盘会自动取消准备。</> },
@@ -866,7 +884,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           : !allReady
             ? `还差 ${allSeats.filter((st) => st && !st.ready).length} 人准备，都准备好就自动开局`
             : '都准备好了，马上开局';
-  fitKey.current = [playing, !!mySeat, review, where, latest3.length, !!opening, !!myAuto, tip, !!forced, myTurn && tapTip, oneRow, room.seats[0].length, room.seats[1].length, startLeft !== null].join();
+  // 棋盘大小只在这些时候重算：进房、人数变、开局/结束（对局中什么都不能让棋盘变大小或挪位置）、窗口大小变。
+  // 开局前状态变化（入座、复盘、提示文字）也会重算；聊天行数不算，下面固定留了 4 行的位置。
+  fitKey.current = playing
+    ? ['play', game?.id, oneRow, room.seats[0].length, room.seats[1].length].join()
+    : [!!mySeat, review, where, tip, oneRow, room.seats[0].length, room.seats[1].length, startLeft !== null].join();
 
   const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />;
   const IC = {
@@ -1032,7 +1054,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <div
               key={`team${t}`}
               class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn && !turnAck && (game?.roster[t].length ?? 0) > 1 ? ' turn-pulse' : ''}`}
-              style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c' }}
+              style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', ...(oneRow ? { flex: `${seatNeed(room.seats[t].length)} 1 0` } : null) }}
               onClick={active ? () => setTurnAck(true) : undefined}
             >
               <span class="tb-l">
@@ -1044,7 +1066,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   <>
                     <span class="tb-clock num" aria-label="剩余局时" style={bankLeft(t) < 30_000 ? { color: '#c2272d' } : undefined}>{fmt(bankLeft(t))}</span>
                     <span class={`tb-sub num${last10 ? ' last10' : ''}`} aria-label="本步剩余时间">
-                      {active ? `步时 ${fmt(stepLeft)}${myTurn ? ' · 轮到你' : ''}` : `步时 ${fmt(game.config.clock.moveSeconds * 1000)}`}
+                      {active ? `步时 ${fmt(stepLeft)}` : `步时 ${fmt(game.config.clock.moveSeconds * 1000)}`}
                     </span>
                   </>
                 ) : (
@@ -1075,10 +1097,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {canManage(t) ? (
                 <button
                   class="tb-ai"
-                  aria-label={`给${sideOf(t)}加、删机器人`}
+                  aria-label={`给${sideOf(t)}加机器人`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setBotTeam(t);
+                    setBotAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
                     setSheet('addBot');
                   }}
                 >
@@ -1159,7 +1182,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </div>
         ) : null}
 
-        {/* 落子提示：叠在棋盘上，不让棋盘挪动 */}
+        {/* 落子提示：叠在棋盘最下面一行坐标上，不挡棋子，也不让棋盘挪动 */}
         {playing && myTurn && preview && !opening ? (
           <span class={`b-hint${previewForbidden ? ' bad' : ''}`} role="status">
             {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} 落子`}
@@ -1550,45 +1573,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <InviteDialog roomId={room.id} config={room.config} onClose={() => setSheet('none')} />
       )}</Presence>
 
-      {/* 队伍框右上角 AI：队长管本队，房主两队都能管。加在第一个空位上，点已有的机器人移除 */}
+      {/* 队伍框右上角 AI：队长管本队，房主两队都能管。在按钮下面弹出难度菜单，加在第一个空位上；移除点头像上的 × */}
       <Presence show={sheet === 'addBot' && canManage(botTeam)}>{() => {
         const row = room.seats[botTeam];
         const empty = row.findIndex((x) => !x);
+        // 在点的「AI」按钮下面弹出难度菜单，点一下就加；删机器人用头像上的 ×
         return (
-          <div class="overlay" onClick={() => setSheet('none')}>
-            <div class="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${teamName(botTeam)}的机器人`}>
-              <span class="bold" style={{ fontSize: '17px' }}>{teamName(botTeam)} · 机器人</span>
+          <div class="overlay pop-catch" onClick={() => setSheet('none')}>
+            <div class="pop" style={popStyle(botAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={`${teamName(botTeam)}加机器人`}>
+              <span class="pop-title">{empty >= 0 ? `加机器人到 ${empty + 1} 号位` : `${teamName(botTeam)}坐满了`}</span>
               {empty >= 0 ? (
-                <>
-                  <span class="small muted">放一个机器人到 {empty + 1} 号位：</span>
-                  <div class="row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                    {BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv) && botLevelsForRule(room.config.rule).includes(lv)).map((lv) => (
-                      <button key={lv} class="chip" style={{ minHeight: '44px', padding: '0 16px', fontSize: '15px' }} onClick={() => (send({ t: 'addBot', team: botTeam, seat: empty, level: lv }), setSheet('none'))}>
-                        AI · {BOT_LEVEL_NAMES[lv]}
-                      </button>
-                    ))}
-                  </div>
-                </>
+                BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv) && botLevelsForRule(room.config.rule).includes(lv)).map((lv) => (
+                  <button key={lv} class="pop-item" role="menuitem" onClick={() => (send({ t: 'addBot', team: botTeam, seat: empty, level: lv }), setSheet('none'))}>
+                    AI · {BOT_LEVEL_NAMES[lv]}
+                  </button>
+                ))
               ) : (
-                <span class="small muted">这一队坐满了</span>
+                <span class="pop-note">点机器人头像上的 × 可以移除</span>
               )}
-              {row.some((x) => x?.bot) ? (
-                <>
-                  <span class="small muted">移除：</span>
-                  <div class="row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                    {row.map((x, i) =>
-                      x?.bot ? (
-                        <button key={i} class="chip" style={{ minHeight: '44px', padding: '0 14px' }} onClick={() => send({ t: 'removeBot', team: botTeam, seat: i })}>
-                          {i + 1} 号位 · {x.nickname} ×
-                        </button>
-                      ) : null,
-                    )}
-                  </div>
-                </>
-              ) : null}
-              <button class="btn btn-block" style={{ background: 'var(--chip)', border: 'none' }} onClick={() => setSheet('none')}>
-                完成
-              </button>
             </div>
           </div>
         );
