@@ -256,6 +256,10 @@ export class Admin {
       this.save(res, json, raw, ip);
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/feedback') {
+      json(res, 200, { feedback: this.store.listFeedback(200) });
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/log') {
       json(res, 200, { log: this.store.listSiteLog(50) });
       return true;

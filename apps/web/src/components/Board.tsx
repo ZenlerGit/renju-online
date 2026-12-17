@@ -68,6 +68,10 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       style={{ cursor: onPick ? 'pointer' : 'default' }}
     >
       <defs>
+        <linearGradient id="g-board" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="var(--board-hi, #f1d29c)" />
+          <stop offset="100%" stop-color="var(--board-fill, #e6c08a)" />
+        </linearGradient>
         <radialGradient id="g-black" cx="35%" cy="30%" r="70%">
           <stop offset="0%" stop-color="#5a5650" />
           <stop offset="100%" stop-color="#141311" />
@@ -77,22 +81,25 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           <stop offset="100%" stop-color="#dad5cb" />
         </radialGradient>
       </defs>
-      <rect width={SIZE} height={SIZE} fill="#e6c08a" />
-      <path d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
-      {/* 水印：下边距里一行淡字，不压在格子上；坐标字母在上边距 */}
-      <text x={SIZE / 2} y={SIZE - 5} font-size="8" letter-spacing="3" text-anchor="middle" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
-        赫兹出品 · 必属精品
+      <rect class="board-surface" width={SIZE} height={SIZE} fill="url(#g-board)" />
+      <path class="board-lines" d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
+      {/* 水印拆成左右两句放在上边距，避开中间的状态牌；坐标字母在下边距 */}
+      <text class="board-watermark" x={M} y={12} font-size="8" letter-spacing="1" text-anchor="start" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
+        赫兹出品
+      </text>
+      <text class="board-watermark" x={SIZE - M} y={12} font-size="8" letter-spacing="1" text-anchor="end" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
+        必属精品
       </text>
       {STARS.map(([x, y]) => (
-        <circle key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
+        <circle class="board-star" key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
       ))}
       {showCoords && Array.from(COLUMN_LETTERS).map((ch, i) => (
-        <text key={`c${i}`} x={at(i)} y={12} font-size="9" text-anchor="middle" fill="#6e4a1e">
+        <text class="board-coord" key={`c${i}`} x={at(i)} y={SIZE - 6} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
         </text>
       ))}
       {showCoords && Array.from({ length: BOARD_SIZE }, (_, i) => (
-        <text key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
+        <text class="board-coord" key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {BOARD_SIZE - i}
         </text>
       ))}

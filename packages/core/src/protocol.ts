@@ -11,7 +11,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
@@ -22,6 +22,10 @@ export type ClientMessage =
   | { t: 'stand' }
   | { t: 'ready'; ready: boolean }
   | { t: 'config'; patch: ConfigPatch }
+  /** 座位上的非房主：提议改规则（不能改人数），发起投票 */
+  | { t: 'propose'; patch: ConfigPatch }
+  /** 回应改规则投票：座位上的真人投票；房主不论在不在座，同意直接通过、拒绝直接否决 */
+  | { t: 'vote'; accept: boolean }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
@@ -111,6 +115,11 @@ export type ErrorCode =
   /** 道具 / 表情被房主或后台关掉了 */
   | 'props-off'
   | 'emotes-off'
+  /** 改规则投票：被拒后冷却中 / 开局倒计时中不能发起 / 没有进行中的投票 / 设置和现在一样 */
+  | 'vote-cooldown'
+  | 'counting-down'
+  | 'no-vote'
+  | 'no-change'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -224,6 +233,23 @@ export interface RequestView {
   expiresAt: number;
 }
 
+/** 改规则投票（同一时间最多一个） */
+export interface VoteView {
+  by: string;
+  /** 通过后的完整设置 */
+  config: GameConfig;
+  /** 有票的人：发起时座位上的真人（含发起人；机器人默认同意，不在这里） */
+  voters: string[];
+  approved: string[];
+  rejected: string[];
+  /** 房主是否在座：不在座时房主看到横幅（直接通过 / 否决），不理也不算拒绝 */
+  hostSeated: boolean;
+  expiresAt: number;
+}
+
+/** 改规则投票被拒后，同一人要等这么久才能再发 */
+export const VOTE_COOLDOWN_MS = 30_000;
+
 export interface RoomView {
   id: string;
   hostId: string;
@@ -237,6 +263,8 @@ export interface RoomView {
   /** 正在进行的一局；等待阶段为上一局（可能为空） */
   game: GameView | null;
   request: RequestView | null;
+  /** 改规则投票 */
+  vote: VoteView | null;
   /** 局后自由棋盘（没有对局时才有） */
   free: FreeBoardView | null;
   /** 被禁言的人 */
@@ -250,6 +278,9 @@ export interface RoomView {
 
 export interface OpenRoomSummary {
   id: string;
+  /** 房间名称（没有就是空字符串） */
+  name: string;
+  hostName: string;
   status: 'waiting' | 'playing';
   teamSizes: [number, number];
   seated: [number, number];

@@ -45,6 +45,8 @@ const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
 const admin = new Admin(store, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
+const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
+const FEEDBACK_MAX = 500;
 const analyzeLimiter = new RateLimiter(60, 60 * 60_000); // 个人局面分析：每个网络每小时最多 60 次
 const analyzeJobs = new AnalyzeJobs(sharedEngine);
 const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
@@ -133,6 +135,16 @@ const server = createServer(async (req, res) => {
       const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
       if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
       return json(res, 200, { roomId: room.id });
+    }
+    // 玩家意见反馈（任何人都能提交，后台查看）
+    if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
+      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };
+      const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+      if (!text || Array.from(text).length > FEEDBACK_MAX) return json(res, 400, { error: 'bad-request' });
+      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
+      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now() });
+      return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
       return json(res, 200, { rooms: rooms.openList() });
@@ -259,6 +271,10 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'auto-off': '托管只在本队有队友时可用',
   'props-off': '道具已经关闭了',
   'emotes-off': '表情已经关闭了',
+  'vote-cooldown': '提议刚被拒绝，过一会儿再发',
+  'counting-down': '马上要开局了，不能再改规则',
+  'no-vote': '没有进行中的投票',
+  'no-change': '规则和现在一样',
 };
 
 // 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。
@@ -354,6 +370,12 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'config':
         err = msg.patch && typeof msg.patch === 'object' ? room.setConfig(userId, msg.patch) : 'bad-request';
+        break;
+      case 'propose':
+        err = msg.patch && typeof msg.patch === 'object' ? room.propose(userId, msg.patch) : 'bad-request';
+        break;
+      case 'vote':
+        err = room.castVote(userId, !!msg.accept);
         break;
       case 'start':
         err = room.start(userId);

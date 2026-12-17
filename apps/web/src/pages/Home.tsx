@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { done, flipFrom, popIn, popOut } from '../flip.ts';
 import { Fragment } from 'preact';
-import { getRule, MAX_TEAM_SIZE, OPENINGS, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { formatMinutes, getRule, MAX_TEAM_SIZE, OPENINGS, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId } from '../identity.ts';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
@@ -65,6 +66,57 @@ export function Home() {
   }, []);
 
   const [showCreate, setShowCreate] = useState(false);
+  // 首页 ⇄ 大厅：点中的块先不动，其他块散开，它再移到上方展开；返回时倒放
+  const [lobby, setLobby] = useState(false);
+  const lobbyRef = useRef(false);
+  const busy = useRef(false);
+  const flipBox = useRef<DOMRect | null>(null);
+  const heroEl = useRef<HTMLButtonElement>(null);
+  const headEl = useRef<HTMLDivElement>(null);
+  const scatter = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const mx = r.left + r.width / 2 - innerWidth / 2;
+    return { dx: r.width > innerWidth * 0.7 ? 0 : Math.sign(mx) * 70, dy: 90 };
+  };
+  const show = async (open: boolean) => {
+    if (busy.current || lobbyRef.current === open) return;
+    busy.current = true;
+    const leaving = Array.from(document.querySelectorAll(open ? '[data-home-item]' : '[data-lobby-item]'));
+    const outs = leaving.map((el) => popOut(el, open ? scatter(el) : { dy: 30 }));
+    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 400))]);
+    flipBox.current = (open ? heroEl : headEl).current?.getBoundingClientRect() ?? null;
+    outs.forEach((a) => a?.cancel());
+    lobbyRef.current = open;
+    setLobby(open);
+    scrollTo(0, 0);
+    busy.current = false;
+  };
+  useLayoutEffect(() => {
+    const from = flipBox.current;
+    if (!from) return;
+    flipBox.current = null;
+    flipFrom((lobby ? headEl : heroEl).current, from);
+    document.querySelectorAll(lobby ? '[data-lobby-item]' : '[data-home-item]').forEach((el, i) => {
+      popIn(el, lobby ? { dy: 28, delay: 160 + i * 55 } : { ...scatter(el), delay: 80 + i * 45 });
+    });
+  }, [lobby]);
+  const openLobby = () => {
+    history.pushState({ lobby: true }, '');
+    void show(true);
+  };
+  const closeLobby = () => {
+    if ((history.state as { lobby?: boolean } | null)?.lobby) history.back();
+    else void show(false);
+  };
+  useEffect(() => {
+    const onPop = () => void show(!!(history.state as { lobby?: boolean } | null)?.lobby);
+    addEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', onPop);
+  }, []);
+  const jumpTo = (open: boolean) => {
+    lobbyRef.current = open;
+    setLobby(open);
+  };
 
   const create = async (config: ConfigPatch) => {
     setCreating(true);
@@ -96,10 +148,10 @@ export function Home() {
     setGuideOn(guide);
   };
   const guideSteps: GuideStep[] = [
-    { target: 'create', chapter: '建房', title: '创建房间', onEnter: () => setShowCreate(false), body: <>想和朋友下，就点这里建一个房间。建好后把链接发给朋友，对方点开就能坐下。</> },
+    { target: 'create', chapter: '建房', title: '创建房间', onEnter: () => (setShowCreate(false), jumpTo(false)), body: <>想和朋友下，就点这里进大厅，再点「创建房间」。建好后把链接发给朋友，对方点开就能坐下。</> },
     { target: ['create-rules', 'create-size'], union: true, chapter: '建房', title: '选好怎么下', onEnter: () => setShowCreate(true), body: <><b>规则</b>：有没有禁手、用哪种开局，选中后下面有一句说明。<b>人数</b>：每队几个人，默认 1 对 1。再往下是先后手和局时。<br />拿不准就直接点「创建房间」，默认就能下，进房后房主还能改。</> },
-    { target: 'join', chapter: '加入', title: '加入朋友的房间', onEnter: () => setShowCreate(false), body: <>朋友发来的链接直接点开就行；也可以在这里输入 6 位房间号。下面「开放房间」里能看到正在下的局，进去就能观战。</> },
-    { target: 'settings', chapter: '设置', title: '觉得乱？在这里关掉特效', onEnter: () => setShowCreate(false), body: <>右上角的<b>齿轮</b>是设置：手数、坐标、声音都在这里。点<b>「特效与聊天」</b>可以关掉落子、表情、道具特效、语音、弹幕和结算动画，也能管理屏蔽的人。房间里右上角也有同一个齿轮。</> },
+    { target: 'join', chapter: '加入', title: '加入朋友的房间', onEnter: () => (setShowCreate(false), jumpTo(true)), body: <>朋友发来的链接直接点开就行；也可以在这里输入 6 位房间号。下面「开放房间」里能看到正在下的局，进去就能观战。</> },
+    { target: 'settings', chapter: '设置', title: '觉得乱？在这里关掉特效', onEnter: () => (setShowCreate(false), jumpTo(false)), body: <>右上角的<b>齿轮</b>是设置：手数、坐标、声音都在这里。点<b>「特效与聊天」</b>可以关掉落子、表情、道具特效、语音、弹幕和结算动画，也能管理屏蔽的人。房间里右上角也有同一个齿轮。</> },
   ];
 
   const canJoin = /^\d{6}$/.test(roomNo);
@@ -117,31 +169,53 @@ export function Home() {
         <ProfileButton />
       </header>
 
-      <button class="btn btn-primary" style={{ minHeight: '84px', justifyContent: 'space-between', padding: '0 20px', borderRadius: '16px' }} onClick={() => setShowCreate(true)} disabled={creating} data-guide="create">
-        <span class="stack" style={{ gap: '4px', alignItems: 'flex-start' }}>
-          <span style={{ fontSize: '20px' }}>{creating ? '正在创建…' : '创建房间'}</span>
-          <span class="small" style={{ fontWeight: 400, color: '#d8d3c8' }}>
-            选规则、计时和执色，再邀请朋友
-          </span>
-        </span>
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      </button>
-      {site.web.features.study ? (
-        <a class="card row" href="/study" style={{ padding: '14px 18px', gap: '12px', textDecoration: 'none', color: 'inherit' }}>
-          <span class="stack grow" style={{ gap: '2px' }}>
-            <span class="bold">复盘推演</span>
-            <span class="tiny muted">导入棋谱或局面代码，摆变化、让 AI 分析</span>
-          </span>
-          <span aria-hidden="true" class="muted">›</span>
-        </a>
-      ) : null}
+      {!lobby ? (
+        <div class="home-grid">
+          <button ref={heroEl} class="tile tile-hero" onClick={openLobby} data-guide="create">
+            <span class="tile-art" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+            <span class="tile-text">
+              <span class="tile-title">创建 /<br />加入房间</span>
+              <span class="tile-sub">可以跟机器人玩哟</span>
+            </span>
+          </button>
+          {site.web.features.study ? (
+            <a class="tile tile-glass tile-l" href="/study" data-home-item>
+              <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
+              <span>
+                <span class="tile-name">复盘推演</span>
+                <span class="tile-note">摆变化、让 AI 分析</span>
+              </span>
+            </a>
+          ) : null}
+          <div class={`tile tile-glass tile-r tile-off${site.web.features.study ? '' : ' tile-wide'}`} aria-disabled="true" data-home-item>
+            <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z" /></svg>
+            <span>
+              <span class="tile-name">残局挑战</span>
+              <span class="tile-note">敬请期待</span>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div ref={headEl} class="lobby-head">
+            <button class="lobby-back" aria-label="返回首页" onClick={closeLobby}>‹</button>
+            <h2>创建 / 加入房间</h2>
+          </div>
+          <button class="tile tile-hero tile-create" onClick={() => setShowCreate(true)} disabled={creating} data-lobby-item>
+            <span class="tile-text">
+              <span class="tile-title sm">{creating ? '正在创建…' : '＋ 创建房间'}</span>
+              <span class="tile-sub">选规则、计时和执色，再邀请朋友</span>
+            </span>
+          </button>
+        </>
+      )}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
       <Presence show={showCreate}>{() => <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />}</Presence>
 
+      {lobby ? (
       <form
-        class="stack"
+        class="stack glass-panel"
+        data-lobby-item
         data-guide="join"
         style={{ gap: '8px' }}
         onSubmit={(e) => {
@@ -172,9 +246,10 @@ export function Home() {
           </button>
         </div>
       </form>
+      ) : null}
 
-      {recent.length > 0 ? (
-        <section class="stack">
+      {!lobby && recent.length > 0 ? (
+        <section class="stack glass-panel" data-home-item>
           <div class="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: '16px' }}>最近进过的房间</h2>
             <span class="tiny muted">保存在本机</span>
@@ -190,7 +265,8 @@ export function Home() {
         </section>
       ) : null}
 
-      <section class="stack">
+      {lobby ? (
+      <section class="stack" data-lobby-item>
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0, fontSize: '16px' }}>开放房间</h2>
           <div class="row" style={{ gap: '6px' }}>
@@ -213,7 +289,7 @@ export function Home() {
           <a key={r.id} href={`/r/${r.id}`} class="card row" style={{ padding: '12px 14px', gap: '12px' }}>
             <span class="stack grow" style={{ gap: '4px' }}>
               <span class="row">
-                <span class="bold" style={{ fontSize: '16px', letterSpacing: '1px' }}>{r.id}</span>
+                <span class="bold" style={{ fontSize: '16px' }}>{r.hostName}的房间</span>
                 <span
                   class="tiny"
                   style={{
@@ -226,6 +302,7 @@ export function Home() {
                   {r.status === 'playing' ? '对局中' : '等待中'}
                 </span>
               </span>
+              <span class="bold small">{r.name || `房间 ${r.id}`}</span>
               <span class="small muted">
                 {getRule(r.rule).name}
                 {r.opening !== 'none' ? ` · ${OPENINGS.find((o) => o.id === r.opening)?.name}` : ''}
@@ -240,8 +317,9 @@ export function Home() {
           </a>
         ))}
       </section>
+      ) : null}
 
-      <button class="small" style={{ border: 'none', background: 'none', color: 'var(--ok)', textDecoration: 'underline', alignSelf: 'center', minHeight: '32px' }} onClick={() => setGuideOn(true)}>
+      <button class="small" data-home-item style={{ border: 'none', background: 'none', color: 'var(--ok)', textDecoration: 'underline', alignSelf: 'center', minHeight: '32px' }} onClick={() => setGuideOn(true)}>
         新手指引
       </button>
       <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
@@ -316,6 +394,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [step, setStep] = useState(d.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
+  const [name, setName] = useState('');
   // 站点配置晚到时，用户还没动过就换成后台的默认值
   const [touched, setTouched] = useState(false);
   useEffect(() => {
@@ -337,7 +416,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const submit = () => {
     // 房主进房后坐甲队；甲队是否先手由执色决定
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
-    onCreate({ teamSizes: sizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: d.autoStartInvite, undoLimit: d.undoLimit, chatMode: d.chatMode });
+    onCreate({ name: name.trim(), teamSizes: sizes, rule: choice.rule, opening: choice.opening, firstTeam, clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc }, autoStart: d.autoStartInvite, undoLimit: d.undoLimit, chatMode: d.chatMode });
   };
   return (
     <div class="overlay" onClick={onClose}>
@@ -350,7 +429,11 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             取消
           </button>
         </div>
-        <div class="stack" style={{ gap: '6px' }} data-guide="create-rules">
+        <label class="stack" style={{ gap: '4px' }}>
+        <span class="bold" style={{ fontSize: '13px' }}>房间名称（可选）</span>
+        <input class="input" maxLength={16} placeholder="不填就只显示房间号" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
+      </label>
+      <div class="stack" style={{ gap: '6px' }} data-guide="create-rules">
           <div class="row" style={{ gap: '6px' }}>
             <label for="create-rule" class="bold" style={{ fontSize: '13px' }}>
               规则
@@ -407,11 +490,11 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px' }}>
           <Field id="create-color" label={choice.opening === 'none' ? '房主执色' : '房主先后手'} value={color} onChange={setColor} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} />
           <Field id="create-game" label="每方局时" value={minutes} onChange={setMinutes} options={MINUTES.map((m) => [m, `${m} 分钟`])} />
-          <Field id="create-step" label="步时" value={step} onChange={setStep} options={STEP_SECONDS.map((v) => [v, `${v} 秒`])} />
+          <Field id="create-step" label="步时" value={step} onChange={setStep} options={STEP_SECONDS.map((v) => [v, formatMinutes(v)])} />
           <Field id="create-inc" label="每步加秒" value={inc} onChange={setInc} options={INC_SECONDS.map((v) => [v, v === 0 ? '不加' : `${v} 秒`])} />
         </div>
         <span class="small muted">
-          {sizes[0]}v{sizes[1]} · {choice.group === choice.name ? choice.name : `${choice.group} · ${choice.name}`} · 每方 {minutes} 分钟 · 步时 {step} 秒 · {inc ? `每步加 ${inc} 秒` : '不加秒'} · {colorName[color]}
+          {sizes[0]}v{sizes[1]} · {choice.group === choice.name ? choice.name : `${choice.group} · ${choice.name}`} · 每方 {minutes} 分钟 · 步时 {formatMinutes(step)} · {inc ? `每步加 ${inc} 秒` : '不加秒'} · {colorName[color]}
         </span>
         <button class="btn btn-accent" style={{ minHeight: '52px' }} disabled={creating} onClick={submit}>
           {creating ? '正在创建…' : '创建房间'}

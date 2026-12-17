@@ -5,7 +5,7 @@ import { configSummary, versusLabel, type GameConfig } from '@renju/core';
 export const inviteUrl = (roomId: string) => `${location.origin}/r/${roomId}`;
 
 /** 邀请标题：复制的文案第一行、微信卡片标题（document.title）、海报上的字都用这一句 */
-export const inviteTitle = (roomId: string, config: GameConfig) => `来下五子棋多人混战 ${versusLabel(config)}！房间 ${roomId} · ${configSummary(config)}`;
+export const inviteTitle = (roomId: string, config: GameConfig) => `来下五子棋多人混战 ${versusLabel(config)}！${config.name ? `${config.name} · ` : ''}房间 ${roomId} · ${configSummary(config)}`;
 export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle(roomId, config)}\n点开直接加入：${inviteUrl(roomId)}`;
 
 export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);

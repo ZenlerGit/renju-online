@@ -63,7 +63,11 @@ import {
   EMOTES,
   type EmoteKind,
   PROP_INTERVAL_MS,
+  formatMinutes,
   type PropKind,
+  type VoteView,
+  VOTE_COOLDOWN_MS,
+  cleanRoomName,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，0 = 立即） */
@@ -118,6 +122,18 @@ interface PendingRequest {
   rejected: Set<string>;
   expiresAt: number;
 }
+
+interface PendingVote {
+  by: string;
+  config: GameConfig;
+  voters: string[];
+  approved: Set<string>;
+  rejected: Set<string>;
+  expiresAt: number;
+}
+
+/** 非房主提议改规则时能改的项（人数、聊天、房间开关只有房主能改） */
+const VOTABLE_KEYS = ['rule', 'opening', 'clock', 'undoLimit', 'firstTeam'] as const;
 
 export const MAX_MEMBERS = 200;
 /** 内存里保留的聊天条数（每人按可见性过滤后最多看到最近 CHAT_HISTORY 条） */
@@ -175,6 +191,11 @@ export class Room {
   private meta: GameMeta | null = null;
   private lastGame: GameView | null = null;
   private request: PendingRequest | null = null;
+  /** 改规则投票 */
+  private vote: PendingVote | null = null;
+  private voteTimer: NodeJS.Timeout | null = null;
+  /** 改规则提议被拒的人：到这个时刻前不能再发 */
+  private voteCooldown = new Map<string, number>();
   /** 局后自由棋盘：没有对局时按需从上一局建立；新对局开始时清除 */
   private free: FreeBoard | null = null;
   private chat: ChatMessage[] = [];
@@ -516,6 +537,16 @@ export class Room {
       }
       return undefined;
     }
+    // 只改房间名：随时可改，不用重新准备
+    if (keys.length === 1 && keys[0] === 'name') {
+      const name = cleanRoomName(patch.name);
+      if (name !== (this.config.name ?? '')) {
+        this.config = { ...this.config, name };
+        this.persist();
+        this.system(name ? `房主把房间名改为“${name}”` : '房主清空了房间名');
+      }
+      return undefined;
+    }
     // 只改聊天模式：对局中也允许（只影响之后发的消息），也不需要大家重新准备
     if (keys.length === 1 && keys[0] === 'chatMode') {
       const next = applyConfigPatch(this.config, patch).chatMode;
@@ -527,6 +558,15 @@ export class Room {
       return undefined;
     }
     if (this.game) return 'in-game';
+    const patched = this.patchedConfig(patch);
+    if (typeof patched === 'string') return patched;
+    if (this.vote) this.endVote(null, '房主直接修改了规则，投票取消');
+    this.applyRules(patched, '房主修改了规则');
+    return undefined;
+  }
+
+  /** 合并、校验一次规则修改；不改动房间 */
+  private patchedConfig(patch: ConfigPatch): GameConfig | ErrorCode {
     const site = currentSite();
     const patched = applyConfigPatch(this.config, patch);
     // 换成后台停用的规则不行；原来就是停用规则的房间，不换规则时照常改别的设置
@@ -534,14 +574,120 @@ export class Room {
     if (ruleChanged && !isRuleComboEnabled(patched, site)) return 'rule-disabled';
     patched.teamSizes = [Math.min(patched.teamSizes[0], Math.max(site.options.maxTeamSize, this.config.teamSizes[0])), Math.min(patched.teamSizes[1], Math.max(site.options.maxTeamSize, this.config.teamSizes[1]))];
     if (patched.undoLimit > site.options.maxUndo && patched.undoLimit !== this.config.undoLimit) patched.undoLimit = Math.max(site.options.maxUndo, this.config.undoLimit);
-    // 房主在房间里改过设置，就按“全员准备后房主开始”
-    this.config = { ...patched, autoStart: false };
+    return patched;
+  }
+
+  /** 规则生效：所有人重新准备 */
+  private applyRules(next: GameConfig, lead: string): void {
+    // 在房间里改过设置，就按“全员准备后房主开始”
+    this.config = { ...next, autoStart: false };
     for (const t of [0, 1] as const) this.shrinkSeats(t, this.config.teamSizes[t]);
     this.ready.clear(); // 设置变了，所有人重新确认
+    this.clearCountdown();
     this.persist();
-    const c = this.config;
-    this.system(`房主修改了规则：${c.teamSizes[0]}v${c.teamSizes[1]} · ${configSummary(c)} · 步时 ${c.clock.moveSeconds} 秒，大家重新准备`);
+    this.system(`${lead}：${this.rulesText(this.config)}，大家重新准备`);
+  }
+
+  private rulesText(c: GameConfig): string {
+    return `${c.teamSizes[0]}v${c.teamSizes[1]} · ${configSummary(c)} · 步时 ${formatMinutes(c.clock.moveSeconds)}`;
+  }
+
+  // ---------- 改规则投票 ----------
+
+  /**
+   * 座位上的人提议改规则（房主直接改，等同 setConfig）。不能改人数。
+   * 座位上的真人投票，机器人默认同意；房主在座时他一票定，不在座时他看横幅也能直接定。
+   */
+  propose(userId: string, patch: ConfigPatch): Result {
+    if (userId === this.hostId) return this.setConfig(userId, patch);
+    if (this.game) return 'in-game';
+    if (!this.seatOf(userId)) return 'not-seated';
+    if (this.vote) return 'request-pending';
+    if (this.startAt !== null) return 'counting-down';
+    if ((this.voteCooldown.get(userId) ?? 0) > Date.now()) return 'vote-cooldown';
+    const ts = patch.teamSizes;
+    if (Array.isArray(ts) && (ts[0] !== this.config.teamSizes[0] || ts[1] !== this.config.teamSizes[1])) return 'not-host';
+    const picked: ConfigPatch = {};
+    for (const k of VOTABLE_KEYS) if (patch[k] !== undefined) (picked as Record<string, unknown>)[k] = patch[k];
+    const next = this.patchedConfig(picked);
+    if (typeof next === 'string') return next;
+    if (VOTABLE_KEYS.every((k) => JSON.stringify(next[k]) === JSON.stringify(this.config[k]))) return 'no-change';
+    const voters = [...this.seats[0], ...this.seats[1]].filter((id): id is string => !!id && !isBotId(id));
+    this.vote = { by: userId, config: next, voters, approved: new Set([userId]), rejected: new Set(), expiresAt: Date.now() + currentSite().defaults.voteSeconds * 1000 };
+    this.system(`${this.nick(userId)} 提议改为 ${this.rulesText(next)}，等大家同意`);
+    this.checkVote();
+    if (this.vote) {
+      this.voteTimer = setTimeout(() => {
+        this.voteTimer = null;
+        this.checkVote();
+        this.broadcast();
+      }, this.vote.expiresAt - Date.now() + 5);
+    }
     return undefined;
+  }
+
+  /** 投票。房主（在不在座都一样）同意直接通过、拒绝直接否决；其他人一票反对即作废 */
+  castVote(userId: string, accept: boolean): Result {
+    const v = this.vote;
+    if (!v) return 'no-vote';
+    if (userId === this.hostId) {
+      if (accept) this.endVote(true, `房主 ${this.nick(userId)} 同意了`);
+      else this.rejectVote(userId);
+      return undefined;
+    }
+    if (!v.voters.includes(userId) || !this.seatOf(userId)) return 'no-vote';
+    if (!accept) {
+      this.rejectVote(userId);
+      return undefined;
+    }
+    v.approved.add(userId);
+    this.checkVote();
+    return undefined;
+  }
+
+  /**
+   * 投票有没有结论：发起人离座或掉线就取消；离座、掉线的人不再算票；剩下的都同意就通过；到时间还没齐算拒绝。
+   * 每次广播前都查一遍。
+   */
+  private checkVote(): void {
+    const v = this.vote;
+    if (!v) return;
+    if (this.game) return this.endVote(null, '对局开始了，改规则投票取消');
+    if (!this.seatOf(v.by) || !this.isOnline(v.by)) return this.endVote(null, `${this.nick(v.by)} 离开了座位，改规则投票取消`);
+    const live = v.voters.filter((id) => this.seatOf(id) && this.isOnline(id));
+    if (live.every((id) => v.approved.has(id))) return this.endVote(true, '座位上的人都同意了');
+    if (Date.now() >= v.expiresAt) this.rejectVote(null);
+  }
+
+  /** 一人拒绝（或超时）：作废，告诉发起人；发起人冷却一段时间 */
+  private rejectVote(by: string | null): void {
+    const v = this.vote!;
+    if (by) v.rejected.add(by);
+    this.voteCooldown.set(v.by, Date.now() + VOTE_COOLDOWN_MS);
+    const why = by ? `${by === this.hostId ? '房主 ' : ''}${this.nick(by)} 不同意` : '有人没有回应，视为不同意';
+    this.members.get(v.by)?.conn?.send({ t: 'notice', text: `改规则没通过：${why}` });
+    this.endVote(false, why);
+  }
+
+  /** 结束投票：true 通过（规则生效）、false 被拒、null 取消 */
+  private endVote(passed: boolean | null, why: string): void {
+    const v = this.vote;
+    if (!v) return;
+    this.vote = null;
+    if (this.voteTimer) clearTimeout(this.voteTimer);
+    this.voteTimer = null;
+    if (passed === null) return this.system(why);
+    if (!passed) return this.system(`${this.nick(v.by)} 的改规则提议没通过：${why}`);
+    // 只换投票能改的项；人数、房间开关按现在的
+    const next = { ...this.config };
+    for (const k of VOTABLE_KEYS) (next as Record<string, unknown>)[k] = structuredClone(v.config[k]);
+    this.applyRules(next, `改规则投票通过（${why}）`);
+  }
+
+  private voteView(): VoteView | null {
+    const v = this.vote;
+    if (!v) return null;
+    return { by: v.by, config: v.config, voters: v.voters, approved: [...v.approved], rejected: [...v.rejected], hostSeated: !!this.seatOf(this.hostId), expiresAt: v.expiresAt };
   }
 
   start(userId: string): Result {
@@ -555,7 +701,7 @@ export class Room {
 
   /** 能自动开局：没在对局、座位坐满、至少一个真人，座位上的真人都在线且已准备 */
   private canAutoBegin(): boolean {
-    if (this.game) return false;
+    if (this.game || this.vote) return false;
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
@@ -590,6 +736,7 @@ export class Room {
       return 'balanced-pool-empty';
     }
     this.clearCountdown();
+    if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
     const nicknames: Record<string, string> = {};
@@ -1180,6 +1327,7 @@ export class Room {
   // ---------- 快照 ----------
 
   broadcast(): void {
+    this.checkVote();
     this.updateCountdown();
     const room = this.view();
     // 认输请求只给本队看：对方和观众收到的快照里没有它
@@ -1206,6 +1354,7 @@ export class Room {
   /** 解散：通知在线的人，断开连接。房间之后不能再进 */
   dissolve(): void {
     this.clearCountdown();
+    if (this.voteTimer) clearTimeout(this.voteTimer);
     for (const m of this.members.values()) {
       m.conn?.send({ t: 'closed' });
       m.conn?.close();
@@ -1244,6 +1393,7 @@ export class Room {
       status: this.status,
       game: this.game ? this.viewOfGame(this.game, this.meta!) : this.lastGame,
       request: this.requestView(),
+      vote: this.voteView(),
       free: this.freeView(),
       muted: [...this.muted],
       gamesPlayed: this.gamesPlayed,
@@ -1265,6 +1415,8 @@ export class Room {
     for (const m of this.members.values()) if (m.conn && !seatedIds.has(m.userId)) spectators++;
     return {
       id: this.id,
+      name: this.config.name ?? '',
+      hostName: this.nick(this.hostId),
       status: this.status,
       teamSizes: this.config.teamSizes,
       seated: [seated(0), seated(1)],

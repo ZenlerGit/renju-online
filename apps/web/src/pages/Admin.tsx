@@ -36,7 +36,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'feedback' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -45,6 +45,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
+  { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
 
@@ -274,7 +275,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' ? (
+          {section !== 'log' && section !== 'feedback' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -313,6 +314,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
           {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
+          {section === 'feedback' ? <FeedbackList /> : null}
           {section === 'log' ? (
             <LogList
               tick={logTick}
@@ -393,6 +395,45 @@ function Select<T extends string | number>({ value, options, onChange, label }: 
 const range = (lo: number, hi: number) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
 // ---------- 规则列表 ----------
+
+/** 玩家意见反馈列表（只读） */
+function FeedbackList() {
+  const [rows, setRows] = useState<{ id: number; at: number; userId: string | null; nickname: string; text: string }[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    void call<{ feedback: { id: number; at: number; userId: string | null; nickname: string; text: string }[] }>('GET', '/api/manage/feedback').then((r) => {
+      if (r.ok && r.data) setRows(r.data.feedback);
+      else setErr(r.data?.error ?? '读取失败');
+    });
+  }, []);
+  if (err) return <p class="adm-hint">{err}</p>;
+  if (!rows) return <p class="adm-hint">正在读取…</p>;
+  if (!rows.length) return <p class="adm-hint">还没有意见。</p>;
+  return (
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>昵称</th>
+            <th>用户 ID</th>
+            <th>意见</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td class="num">{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</td>
+              <td>{r.nickname}</td>
+              <td class="num">{r.userId ?? '—'}</td>
+              <td style={{ whiteSpace: 'pre-wrap' }}>{r.text}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onEdit: (key: string) => void }) {
   const move = (i: number, d: -1 | 1) =>
@@ -1067,6 +1108,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="准备后倒计时" hint="全员准备后几秒开局，0 = 立即">
             <Select label="准备后倒计时" value={d.startCountdown} options={range(0, 30).map((n) => [n, n ? `${n} 秒` : '立即开局'])} onChange={(v) => set((x) => (x.defaults.startCountdown = v))} />
+            <Select label="改规则投票时限" value={d.voteSeconds ?? 10} options={range(5, 60).filter((n) => n % 5 === 0).map((n) => [n, `${n} 秒（超时算不同意）`])} onChange={(v) => set((x) => (x.defaults.voteSeconds = v))} />
           </Field>
           <Field label="禁手点提示" hint="新用户默认打开">
             <Toggle on={d.forbiddenHints} label="禁手点提示默认打开" onChange={(v) => set((x) => (x.defaults.forbiddenHints = v))} />
@@ -1418,6 +1460,11 @@ function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: S
             {busy === 'bulk' ? '上传中…' : '批量上传语音'}
             <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a" multiple hidden disabled={busy !== null} onChange={(e) => { const el = e.target as HTMLInputElement; void pickMany(el.files).then(() => (el.value = '')); }} />
           </label>
+        </div>
+        <div class="adm-form">
+          <Field label="语音播放间隔（秒）" hint="同一个人发的语音，间隔这么久才会再放一次；0 表示不限">
+            <input class="adm-input" type="number" min={0} max={600} value={c.chat.voiceGapSeconds} onInput={(e) => set((x) => (x.chat.voiceGapSeconds = Math.min(600, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
+          </Field>
         </div>
         <p class="adm-hint">批量上传时，文件名就是快捷语原文，比如“不必理会.mp3”：对得上的句子自动配上语音，对不上的新加一句。传完记得点右上角“保存”。</p>
         <div class="adm-phrases">

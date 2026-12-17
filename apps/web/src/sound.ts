@@ -153,19 +153,18 @@ export function playResult(kind: 'win' | 'lose' | 'draw'): void {
 /**
  * 快捷语语音：后台给这句话传的语音文件（关了声音就不放）。
  * 防吵：同一时间只放一条，正在放时别人发的语音不放（文字照常显示）；
- * 同一个人 VOICE_COOLDOWN_MS 内只放他的第一条。
+ * 同一个人在 gapSeconds（后台可配）内只放他的第一条。
  */
-const VOICE_COOLDOWN_MS = 10_000;
 /** 一条语音最长按这么久算“正在放”（文件坏了或放不出来时不会一直占着） */
 const VOICE_MAX_MS = 8_000;
 let voice: HTMLAudioElement | null = null;
 let voiceUntil = 0;
 const lastVoiceBy = new Map<string, number>();
-export function playVoice(url: string, from: string): boolean {
+export function playVoice(url: string, from: string, gapSeconds: number): boolean {
   if (muted) return false;
   const now = Date.now();
   if (now < voiceUntil && voice && !voice.ended && !voice.paused) return false;
-  if (now - (lastVoiceBy.get(from) ?? -Infinity) < VOICE_COOLDOWN_MS) return false;
+  if (now - (lastVoiceBy.get(from) ?? -Infinity) < gapSeconds * 1000) return false;
   try {
     lastVoiceBy.set(from, now);
     voiceUntil = now + VOICE_MAX_MS;

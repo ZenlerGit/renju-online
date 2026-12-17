@@ -2,6 +2,15 @@ import { render } from 'preact';
 import './styles.css';
 import { initPageFx } from './pageFx.ts';
 
+const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
+const applyBoardSkin = (value: string | null) => {
+  document.documentElement.dataset.skin = boardSkins.has(value ?? '') ? value! : 'pine';
+};
+applyBoardSkin(localStorage.getItem('renju.board-skin'));
+window.addEventListener('storage', (event) => {
+  if (event.key === 'renju.board-skin') applyBoardSkin(event.newValue);
+});
+
 initPageFx();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';

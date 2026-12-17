@@ -50,6 +50,8 @@ export interface GameConfig {
   /** 坐满自动开局：最后一个空位有人坐下时直接开始，不用准备（约战房默认开） */
   autoStart: boolean;
   /** 哪一端建的房间：决定能换成哪些规则（网页版看后台“启用”，小游戏看小游戏的规则列表）。没有就是网页版 */
+  /** 房间名称（建房时可填，可在房间里由房主改；不填就只显示房间号） */
+  name?: string;
   client?: 'web' | 'minigame';
   /** 高级设置：对局中棋手禁言（下棋的人不能发言、看不到聊天，只看系统提示；观众不受影响）。默认关 */
   silencePlayers?: boolean;
@@ -67,6 +69,18 @@ export type RoomSwitch = (typeof ROOM_SWITCHES)[number];
 export const MAX_TEAM_SIZE = 4;
 export const MAX_CLOCK_VALUE = 999;
 export const MAX_UNDO_LIMIT = 9;
+/** 房间名称最多几个字 */
+export const ROOM_NAME_MAX = 16;
+/** 清理房间名：去掉控制字符和首尾空白，限制字数；非字符串当作空 */
+export function cleanRoomName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, ROOM_NAME_MAX).join('');
+}
+
+/** 步时等设置的显示：秒换成分钟，保留两位小数（1.5 分钟、0.25 分钟） */
+export function formatMinutes(seconds: number): string {
+  return `${Math.round((seconds / 60) * 100) / 100} 分钟`;
+}
 
 export function defaultConfig(): GameConfig {
   return {
@@ -101,6 +115,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
       clampInt(patch.teamSizes[1], 1, MAX_TEAM_SIZE, base.teamSizes[1]),
     ];
   }
+  if (typeof patch.name === 'string') next.name = cleanRoomName(patch.name);
   if (typeof patch.rule === 'string' && RULE_IDS.includes(patch.rule)) {
     if (getRule(patch.rule).available) next.rule = patch.rule;
   }

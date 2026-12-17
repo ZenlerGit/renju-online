@@ -270,6 +270,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '聊天频道设置不对');
     need(typeof d.autoStartInvite === 'boolean', '约战坐满开局开关不对');
     need(isInt(d.startCountdown, 0, 30), '准备后倒计时只能是 0–30 秒');
+    need(d.voteSeconds === undefined || isInt(d.voteSeconds, 5, 60), '改规则投票时限只能是 5–60 秒');
     need(typeof d.forbiddenHints === 'boolean', '禁手点提示开关不对');
     for (const k of ['showNumbers', 'showCoords', 'sound'] as const) need(d[k] === undefined || typeof d[k] === 'boolean', '显示默认值开关不对');
     const defaults: SiteConfig['defaults'] = {
@@ -284,6 +285,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       chatMode: d.chatMode,
       autoStartInvite: d.autoStartInvite,
       startCountdown: d.startCountdown,
+      voteSeconds: (d.voteSeconds as number | undefined) ?? DEFAULT_SITE_CONFIG.defaults.voteSeconds,
       forbiddenHints: d.forbiddenHints,
       showNumbers: d.showNumbers !== false,
       showCoords: d.showCoords !== false,
@@ -366,7 +368,8 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(p.voice === undefined || p.voice === '' || (typeof p.voice === 'string' && VOICE_FILE_RE.test(p.voice)), `${at}的语音文件不对`);
       return p.voice ? { text, voice: p.voice as string } : { text };
     });
-    const chat: SiteConfig['chat'] = { phrases };
+    const gap = Number(ch.voiceGapSeconds ?? DEFAULT_SITE_CONFIG.chat.voiceGapSeconds);
+    const chat: SiteConfig['chat'] = { phrases, voiceGapSeconds: Number.isFinite(gap) ? Math.min(600, Math.max(0, Math.round(gap))) : DEFAULT_SITE_CONFIG.chat.voiceGapSeconds };
 
     const fxRaw = isObj(raw.fx) ? raw.fx : {};
     const fx = { ...DEFAULT_SITE_CONFIG.fx };

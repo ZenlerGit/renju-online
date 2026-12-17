@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { FxSwitch, GameConfig } from '@renju/core';
 import { Presence } from './Presence.tsx';
-import { getBlocked, getForbiddenHints, getViewPref, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
+import { getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
 import { applyDefaultSound, isMuted, setMuted, unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 
@@ -10,6 +10,14 @@ import { useSite } from '../site.ts';
  * 一级：手数、坐标、禁手点、声音，和“特效与聊天 ›”；二级：自己的特效开关、房主的全房间开关（只在房间里、房主才有）、屏蔽的人。
  * 所有个人设置都记在本机，首页改了进房间就生效。
  */
+
+const BOARD_SKINS = [
+  { id: 'pine', name: '暖木' },
+  { id: 'jade', name: '青瓷' },
+  { id: 'sunset', name: '丹霞' },
+  { id: 'midnight', name: '星夜' },
+] as const;
+type BoardSkin = (typeof BOARD_SKINS)[number]['id'];
 
 export type FxPrefs = { fxMove: boolean; fxEmote: boolean; fxProp: boolean; voice: boolean; danmaku: boolean; result: boolean; bubble: boolean; hideSpecChat: boolean };
 
@@ -70,9 +78,15 @@ export interface SettingsMenuProps {
 
 export function SettingsMenu(p: SettingsMenuProps) {
   const [sub, setSub] = useState(false);
+  const [fb, setFb] = useState(false);
+  const [skin, setSkin] = useState<BoardSkin>(() => {
+    const saved = localStorage.getItem('renju.board-skin');
+    return BOARD_SKINS.some((s) => s.id === saved) ? (saved as BoardSkin) : 'pine';
+  });
   const site = useSite().fx;
   const a = p.anchor;
   return (
+    <>
     <Presence show={!!a}>{() => (
       <div class="overlay pop-catch" onClick={() => (setSub(false), p.onClose())}>
         <div class="pop pref-pop" style={a ? { right: `${Math.max(8, window.innerWidth - a.right - 4)}px`, top: `${a.bottom + 6}px` } : undefined} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
@@ -81,6 +95,23 @@ export function SettingsMenu(p: SettingsMenuProps) {
           ) : (
             <>
               <span class="pop-title">设置</span>
+              <span class="skin-caption">棋盘与界面</span>
+              <div class="skin-picker" role="radiogroup" aria-label="棋盘与界面主题">
+                {BOARD_SKINS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    class={"skin-option" + (skin === option.id ? " on" : "")}
+                    role="radio"
+                    aria-checked={skin === option.id}
+                    onClick={() => {
+                      setSkin(option.id);
+                      localStorage.setItem('renju.board-skin', option.id);
+                      document.documentElement.dataset.skin = option.id;
+                    }}
+                  ><i class={"skin-chip " + option.id} aria-hidden="true" /><span>{option.name}</span>{skin === option.id ? <b aria-hidden="true">✓</b> : null}</button>
+                ))}
+              </div>
               <Check on={p.numbers} label="显示手数" onClick={() => p.setNumbers(!p.numbers)} />
               <Check on={p.coords} label="显示棋盘坐标" onClick={() => p.setCoords(!p.coords)} />
               <Check on={p.hints} label="显示禁手点" onClick={() => p.setHints(!p.hints)} />
@@ -107,11 +138,55 @@ export function SettingsMenu(p: SettingsMenuProps) {
                 <span class="grow">特效与聊天</span>
                 <span aria-hidden="true">›</span>
               </button>
+              <button class="pop-item pref-item pref-more" onClick={() => setFb(true)}>
+                <span class="pref-icon" aria-hidden="true">💬</span>
+                <span class="grow">意见反馈</span>
+                <span aria-hidden="true">›</span>
+              </button>
             </>
           )}
         </div>
       </div>
     )}</Presence>
+    {fb ? <FeedbackDialog onClose={() => setFb(false)} /> : null}
+    </>
+  );
+}
+
+/** 意见反馈：任何玩家都能提交，herz 在管理后台查看 */
+function FeedbackDialog({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      if (res.ok) {
+        setMsg('谢谢，已收到');
+        setText('');
+      } else setMsg(res.status === 429 ? '提交太频繁，过一会再来' : '没提交成功，请检查内容（1–500 字）');
+    } catch {
+      setMsg('网络不通，稍后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="overlay" onClick={onClose}>
+      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+        <span class="bold" style={{ fontSize: '17px' }}>意见反馈</span>
+        <span class="small muted">有什么想说的，直接写。最多 500 字。</span>
+        <textarea class="input" rows={6} maxLength={500} value={text} onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} aria-label="意见内容" />
+        <span class="tiny muted">{Array.from(text).length}/500</span>
+        {msg ? <span class="small">{msg}</span> : null}
+        <div class="row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
+          <button class="btn btn-sm" onClick={onClose}>关闭</button>
+          <button class="btn btn-accent" disabled={busy || !text.trim()} onClick={() => void submit()}>提交</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

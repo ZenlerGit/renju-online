@@ -69,6 +69,13 @@ export class Store {
         summary TEXT NOT NULL,
         json TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT,
+        nickname TEXT NOT NULL,
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -219,6 +226,16 @@ export class Store {
     const r = this.db.prepare('SELECT * FROM site_config_log WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     if (!r) return null;
     return { id: Number(r.id), at: Number(r.at), by: String(r.by), summary: String(r.summary), json: JSON.parse(String(r.json)) };
+  }
+
+  /** 玩家意见反馈（只追加，后台只读） */
+  addFeedback(row: { userId: string | null; nickname: string; text: string; at: number }): void {
+    this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at) VALUES (?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at);
+  }
+
+  listFeedback(limit = 200): { id: number; at: number; userId: string | null; nickname: string; text: string }[] {
+    const rows = this.db.prepare('SELECT id, at, user_id, nickname, text FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text) }));
   }
 
   getMeta(key: string): string | null {

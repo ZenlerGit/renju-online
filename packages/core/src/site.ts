@@ -79,6 +79,8 @@ export interface SiteConfig {
     autoStartInvite: boolean;
     /** 全员准备后倒计时几秒开局（0 = 立即） */
     startCountdown: number;
+    /** 改规则投票的时限（秒），超时算拒绝 */
+    voteSeconds: number;
     /** 新用户默认打开禁手点提示 */
     forbiddenHints: boolean;
     /** 房间里默认显示手数（玩家自己改过就按他的） */
@@ -119,7 +121,7 @@ export interface SiteConfig {
   /** 掉线与托管 */
   away: AwayConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
-  chat: { phrases: QuickPhrase[] };
+  chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
   fx: Record<FxSwitch, boolean>;
 }
@@ -216,6 +218,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     chatMode: 'single',
     autoStartInvite: true,
     startCountdown: 3,
+    voteSeconds: 10,
     forbiddenHints: true,
     showNumbers: true,
     showCoords: true,
@@ -237,7 +240,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
-  chat: { phrases: QUICK_PHRASES.map((text) => ({ text })) },
+  chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
@@ -284,7 +287,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
-    chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases },
+    chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
   };
 }
