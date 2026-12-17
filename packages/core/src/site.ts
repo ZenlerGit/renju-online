@@ -4,7 +4,7 @@
  * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
  */
 import { BOT_LEVELS, type BotLevel } from './bot.ts';
-import { RULE_CHOICES, type ChatMode, type OpeningId, type RuleGroup } from './config.ts';
+import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
@@ -38,7 +38,8 @@ export interface RuleStep {
 export interface SiteRule {
   /** 唯一键；出厂规则与 RULE_CHOICES 的 key 相同 */
   key: string;
-  group: RuleGroup;
+  /** 分类的 key（见 SiteConfig.ruleGroups）；出厂是“无禁手”“有禁手”“趣味” */
+  group: string;
   name: string;
   rule: RuleId;
   opening: OpeningId;
@@ -65,6 +66,8 @@ export interface SiteConfig {
   balancedCounts?: { freestyle: number; renju: number };
   /** 规则（按显示顺序） */
   rules: SiteRule[];
+  /** 规则分类（按显示顺序）：key 不变、name 是显示的名字；建房和改规则先选分类再选规则 */
+  ruleGroups: RuleGroupItem[];
   defaults: {
     teamSizes: [number, number];
     /** 默认规则的 key */
@@ -138,9 +141,29 @@ export const FX_SWITCHES = {
 } as const;
 export type FxSwitch = keyof typeof FX_SWITCHES;
 
+/** 规则分类 */
+export interface RuleGroupItem {
+  /** 规则里引用的 key（1–10 字，不改） */
+  key: string;
+  /** 显示的名字（1–10 字） */
+  name: string;
+}
+
+/** 出厂的规则分类 */
+export const DEFAULT_RULE_GROUPS: RuleGroupItem[] = [
+  { key: '无禁手', name: '无禁手' },
+  { key: '有禁手', name: '有禁手' },
+  { key: '趣味', name: '趣味玩法' },
+];
+
+/** 语音包的默认分类（直接展开的一类） */
+export const COMMON_PHRASE_GROUP = '常用';
+
 export interface QuickPhrase {
   /** 快捷语原文（1–20 字） */
   text: string;
+  /** 语音包分类；没有就是“常用”（直接展开），其他分类收在二级菜单里 */
+  group?: string;
   /** 语音文件名（见 VOICE_FILE_RE）；没有就不出声 */
   voice?: string;
 }
@@ -207,6 +230,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     stepsVersion: RULE_STEPS_VERSION[c.key] ?? 1,
     showForbidden: c.rule === 'renju',
   })),
+  ruleGroups: DEFAULT_RULE_GROUPS,
   defaults: {
     teamSizes: [1, 1],
     ruleKey: 'freestyle',
@@ -269,13 +293,14 @@ function upgradeOpeningLabels(list: OpeningLabel[], version: number): OpeningLab
 export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const d = DEFAULT_SITE_CONFIG;
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
-  return {
+  const out: SiteConfig = {
     openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
     openingLabelsVersion: 3,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
       ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
       : d.rules,
+    ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots },
@@ -290,6 +315,34 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
   };
+  out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
+  return out;
+}
+
+/** 规则分类：旧配置没有就用出厂的；规则用到但列表里没有的分类补在后面 */
+export function fixRuleGroups(list: RuleGroupItem[] | undefined, rules: SiteRule[]): RuleGroupItem[] {
+  const base = Array.isArray(list) && list.length ? list.filter((g) => g && typeof g.key === 'string' && typeof g.name === 'string') : DEFAULT_RULE_GROUPS;
+  const out = base.map((g) => ({ key: g.key, name: g.name }));
+  for (const r of rules) if (!out.some((g) => g.key === r.group)) out.push(DEFAULT_RULE_GROUPS.find((g) => g.key === r.group) ?? { key: r.group, name: r.group });
+  return out;
+}
+
+/** 分类显示的名字 */
+export function ruleGroupName(site: SiteConfig, key: string): string {
+  return site.ruleGroups.find((g) => g.key === key)?.name ?? key;
+}
+
+/** 有规则的分类（按后台顺序），每类带上它的规则 */
+export function groupedRules(site: SiteConfig, rules: SiteRule[]): { key: string; name: string; rules: SiteRule[] }[] {
+  return site.ruleGroups.map((g) => ({ ...g, rules: rules.filter((r) => r.group === g.key) })).filter((g) => g.rules.length > 0);
+}
+
+/** 一个时长（秒）的短写法：90 → 1分30秒、60 → 1分、30 → 30秒 */
+export function shortDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (!m) return `${s}秒`;
+  return s ? `${m}分${s}秒` : `${m}分`;
 }
 
 /** 建房和房间设置里能选的规则：启用的；平衡开局库为空时不列平衡规则 */

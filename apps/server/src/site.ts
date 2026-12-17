@@ -14,8 +14,10 @@ import {
   WEB_FEATURES,
   type WebFeature,
   OPENINGS,
-  RULE_GROUPS,
   RULE_IDS,
+  DEFAULT_RULE_GROUPS,
+  COMMON_PHRASE_GROUP,
+  type RuleGroupItem,
   defaultConfig,
   normalizeSiteConfig,
   type GameConfig,
@@ -27,7 +29,6 @@ import {
   type SiteRule,
   type StepBoard,
   type MinigameEntry,
-  type RuleGroup,
 } from '@renju/core';
 import type { Store } from './db.ts';
 
@@ -159,7 +160,7 @@ function checkRule(r: unknown, i: number): SiteRule {
   const name = typeof r.name === 'string' ? r.name.trim() : '';
   need(name && [...name].length <= 20, `${where}：名称不能为空，最多 20 字`);
   const at = `规则“${name}”`;
-  need(RULE_GROUPS.includes(r.group as RuleGroup), `${at}：分组只能是“无禁手”“有禁手”或“趣味”`);
+  need(typeof r.group === 'string' && r.group.trim() !== '', `${at}：没有选分类`);
   need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 ${RULE_IDS.join('、')}`);
   need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不在可选列表中`);
   need(isStr(r.desc, 60), `${at}：一句话说明最多 60 字`);
@@ -170,7 +171,7 @@ function checkRule(r: unknown, i: number): SiteRule {
     ...(r as object),
     key: r.key,
     name,
-    group: r.group as RuleGroup,
+    group: r.group as string,
     rule: r.rule as RuleId,
     opening: r.opening as OpeningId,
     desc: r.desc,
@@ -232,6 +233,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       rules.some((r) => r.enabled),
       '至少要启用一条规则',
     );
+    const rawGroups = raw.ruleGroups ?? DEFAULT_RULE_GROUPS;
+    need(Array.isArray(rawGroups) && rawGroups.length >= 1 && rawGroups.length <= 12, '规则分类至少 1 个，最多 12 个');
+    const groupKeys = new Set<string>();
+    const ruleGroups: RuleGroupItem[] = rawGroups.map((g, i) => {
+      const at = `第 ${i + 1} 个规则分类`;
+      need(isObj(g) && typeof g.key === 'string' && typeof g.name === 'string', `${at}格式不对`);
+      const key = g.key.trim();
+      const gname = g.name.trim();
+      need(key && [...key].length <= 10, `${at}的 key 不能为空，最多 10 字`);
+      need(gname && [...gname].length <= 10, `${at}的名字不能为空，最多 10 字`);
+      need(!groupKeys.has(key), `规则分类“${gname}”重复了`);
+      groupKeys.add(key);
+      return { key, name: gname };
+    });
+    for (const r of rules) need(groupKeys.has(r.group), `规则“${r.name}”的分类不在分类列表里`);
 
     need(isObj(raw.options), '可选项格式不对');
     const o = raw.options;
@@ -366,7 +382,9 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(!seen.has(text), `快捷短语“${text}”重复了`);
       seen.add(text);
       need(p.voice === undefined || p.voice === '' || (typeof p.voice === 'string' && VOICE_FILE_RE.test(p.voice)), `${at}的语音文件不对`);
-      return p.voice ? { text, voice: p.voice as string } : { text };
+      need(p.group === undefined || (typeof p.group === 'string' && [...p.group.trim()].length <= 8), `${at}的分类最多 8 字`);
+      const group = typeof p.group === 'string' && p.group.trim() && p.group.trim() !== COMMON_PHRASE_GROUP ? p.group.trim() : undefined;
+      return { text, ...(p.voice ? { voice: p.voice as string } : {}), ...(group ? { group } : {}) };
     });
     const gap = Number(ch.voiceGapSeconds ?? DEFAULT_SITE_CONFIG.chat.voiceGapSeconds);
     const chat: SiteConfig['chat'] = { phrases, voiceGapSeconds: Number.isFinite(gap) ? Math.min(600, Math.max(0, Math.round(gap))) : DEFAULT_SITE_CONFIG.chat.voiceGapSeconds };
@@ -379,7 +397,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -403,6 +421,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
     ].filter(Boolean);
     parts.push(`规则${bits.length ? '（' + bits.join('；') + '）' : '（调整顺序）'}`);
   }
+  if (!same(before.ruleGroups, after.ruleGroups)) parts.push('规则分类');
   if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
   if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
   if (!same(before.defaults, after.defaults)) parts.push('默认设置');

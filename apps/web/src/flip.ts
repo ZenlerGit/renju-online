@@ -64,3 +64,18 @@ export function popOut(el: Element | null, { dx = 0, dy = 16, scale = 0.92, ms =
     fill: 'forwards',
   });
 }
+
+/** 从现在的位置弹到 target 的位置和大小（元素不动布局，只用 transform；结束后保持在那里） */
+export function morphTo(el: HTMLElement | null, target: Box, ms = MS, z = Z): Animation | null {
+  if (!el || !motionOk()) return null;
+  const r = el.getBoundingClientRect();
+  const sx = target.width / r.width;
+  const sy = target.height / r.height;
+  return el.animate(
+    frames(ms, z, (p) => ({
+      transformOrigin: '0 0',
+      transform: `translate(${(target.left - r.left) * p}px, ${(target.top - r.top) * p}px) scale(${1 + (sx - 1) * p}, ${1 + (sy - 1) * p})`,
+    })),
+    { duration: ms, fill: 'forwards' },
+  );
+}

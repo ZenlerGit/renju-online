@@ -26,8 +26,13 @@ import {
   type SiteRule,
   type StepBoard,
   type OpeningLabel,
+  type RuleGroupItem,
+  ruleGroupName,
+  shortDuration,
+  COMMON_PHRASE_GROUP,
 } from '@renju/core';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
+import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { invalidateSite } from '../site.ts';
 import '../admin.css';
 
@@ -304,6 +309,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {section === 'rules' && editingRule ? (
             <RuleEditor
               rule={editingRule}
+              groups={draft.ruleGroups}
               isDefault={draft.defaults.ruleKey === editingRule.key}
               onChange={(r) => set((c) => (c.rules = c.rules.map((x) => (x.key === r.key ? r : x))))}
               onBack={() => setEditing(null)}
@@ -436,18 +442,13 @@ function FeedbackList() {
 }
 
 function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void; onEdit: (key: string) => void }) {
-  const move = (i: number, d: -1 | 1) =>
-    set((c) => {
-      const j = i + d;
-      if (j < 0 || j >= c.rules.length) return;
-      [c.rules[i], c.rules[j]] = [c.rules[j]!, c.rules[i]!];
-    });
+  const move = (i: number, j: number) => set((c) => moveItem(c.rules, i, j));
   const add = () => {
     let key: string;
     do key = `custom-${Math.random().toString(36).slice(2, 7)}`;
     while (c.rules.some((r) => r.key === key));
     set((c) =>
-      c.rules.push({ key, group: '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', desc: '', enabled: false, steps: [], showForbidden: false }),
+      c.rules.push({ key, group: c.ruleGroups[0]?.key ?? '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', desc: '', enabled: false, steps: [], showForbidden: false }),
     );
     onEdit(key);
   };
@@ -473,20 +474,13 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
           </thead>
           <tbody>
             {c.rules.map((r, i) => (
-              <tr key={r.key} class={r.enabled ? '' : 'off'}>
+              <tr key={r.key} class={r.enabled ? '' : 'off'} data-sort-row>
                 <td class="adm-col-order">
-                  <div class="adm-updown">
-                    <button class="adm-icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${r.name} 上移`}>
-                      ↑
-                    </button>
-                    <button class="adm-icon" onClick={() => move(i, 1)} disabled={i === c.rules.length - 1} aria-label={`${r.name} 下移`}>
-                      ↓
-                    </button>
-                  </div>
+                  <DragHandle index={i} onMove={move} label={r.name} />
                 </td>
                 <td>
                   <div class="adm-rname">
-                    <span class={`adm-tag${r.group === '有禁手' ? ' renju' : ''}`}>{r.group}</span>
+                    <span class={`adm-tag${r.group === '有禁手' ? ' renju' : ''}`}>{ruleGroupName(c, r.group)}</span>
                     <b>{r.name}</b>
                     {c.defaults.ruleKey === r.key ? <span class="adm-tag def">默认</span> : null}
                   </div>
@@ -514,7 +508,42 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
         <button class="adm-btn" onClick={add}>
           ＋ 新增规则
         </button>
-        <span class="adm-hint">开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
+        <span class="adm-hint">按住 ≡ 拖动排序。开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
+      </div>
+      <RuleGroupsEditor c={c} set={set} />
+    </div>
+  );
+}
+
+/** 规则分类：建房、改规则时先选分类再选规则；可以改名、拖动排序、新增、删除（还有规则的分类不能删） */
+function RuleGroupsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const add = () =>
+    set((c) => {
+      let n = c.ruleGroups.length + 1;
+      while (c.ruleGroups.some((g) => g.key === `分类${n}`)) n++;
+      c.ruleGroups.push({ key: `分类${n}`, name: `新分类${n}` });
+    });
+  return (
+    <div class="adm-pad">
+      <h2 class="adm-h2">规则分类</h2>
+      <div class="adm-groups">
+        {c.ruleGroups.map((g, i) => {
+          const used = c.rules.filter((r) => r.group === g.key).length;
+          return (
+            <div key={g.key} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((c) => moveItem(c.ruleGroups, a, b))} label={g.name} />
+              <input class="adm-input" style={{ maxWidth: '180px' }} maxLength={10} value={g.name} aria-label="分类名" onInput={(e) => set((c) => (c.ruleGroups[i]!.name = (e.target as HTMLInputElement).value))} />
+              <span class="adm-hint">{used} 条规则</span>
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={used > 0 || c.ruleGroups.length <= 1} title={used ? '先把这一类的规则改到别的分类' : undefined} onClick={() => set((c) => c.ruleGroups.splice(i, 1))}>
+                删除
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+        <button class="adm-btn" onClick={add} disabled={c.ruleGroups.length >= 12}>＋ 添加分类</button>
+        <span class="adm-hint">规则属于哪一类在「编辑」里选。</span>
       </div>
     </div>
   );
@@ -522,7 +551,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
 
 // ---------- 编辑规则 ----------
 
-function RuleEditor({ rule, isDefault, onChange, onBack }: { rule: SiteRule; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
+function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
   const [sel, setSel] = useState(0);
   const [preview, setPreview] = useState(false);
   const steps = rule.steps;
@@ -570,15 +599,11 @@ function RuleEditor({ rule, isDefault, onChange, onBack }: { rule: SiteRule; isD
               <Field label="名称">
                 <input class="adm-input" value={rule.name} maxLength={20} onInput={(e) => up((r) => (r.name = (e.target as HTMLInputElement).value))} />
               </Field>
-              <Field label="分组">
+              <Field label="分类">
                 <Select
-                  label="分组"
+                  label="分类"
                   value={rule.group}
-                  options={[
-                    ['无禁手', '无禁手'],
-                    ['有禁手', '有禁手'],
-                    ['趣味', '趣味'],
-                  ]}
+                  options={[...groups.map((g) => [g.key, g.name] as [string, string]), ...(groups.some((g) => g.key === rule.group) ? [] : [[rule.group, rule.group] as [string, string]])]}
                   onChange={(v) => up((r) => (r.group = v))}
                 />
               </Field>
@@ -1070,7 +1095,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <Select
               label="默认规则"
               value={d.ruleKey}
-              options={[...enabled.map((r) => [r.key, `${r.group} · ${r.name}`] as [string, string]), ...(enabled.some((r) => r.key === d.ruleKey) ? [] : [[d.ruleKey, '（已停用，请换一个）'] as [string, string]])]}
+              options={[...enabled.map((r) => [r.key, `${ruleGroupName(c, r.group)} · ${r.name}`] as [string, string]), ...(enabled.some((r) => r.key === d.ruleKey) ? [] : [[d.ruleKey, '（已停用，请换一个）'] as [string, string]])]}
               onChange={(v) => set((x) => (x.defaults.ruleKey = v))}
             />
           </Field>
@@ -1090,13 +1115,13 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <Select label="局时" value={d.minutes} options={withCurrent(c.options.minutes, d.minutes).map((m) => [m, `${m} 分钟`])} onChange={(v) => set((x) => (x.defaults.minutes = v))} />
           </Field>
           <Field label="步时">
-            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, `${m} 秒`])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
+            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, shortDuration(m)])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
           </Field>
           <Field label="每步加秒">
             <Select
               label="每步加秒"
               value={d.incrementSeconds}
-              options={withCurrent(c.options.incrementSeconds, d.incrementSeconds).map((m) => [m, m ? `${m} 秒` : '不加'])}
+              options={withCurrent(c.options.incrementSeconds, d.incrementSeconds).map((m) => [m, m ? shortDuration(m) : '不加'])}
               onChange={(v) => set((x) => (x.defaults.incrementSeconds = v))}
             />
           </Field>
@@ -1248,10 +1273,17 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
 
 // ---------- 可选项 ----------
 
-function NumChips({ label, unit, values, lo, hi, used, onChange }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void }) {
+/**
+ * 一组数字档位。seconds：存的是秒，显示成“1分”“30秒”，添加时可以选单位（秒 / 分）；
+ * 否则存的就是 unit 本身（局时：分钟）。
+ */
+function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaultUnit = 'min' }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void; seconds?: boolean; defaultUnit?: 'sec' | 'min' }) {
   const [text, setText] = useState('');
-  const n = Number(text);
-  const valid = text !== '' && Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
+  const [inUnit, setInUnit] = useState<'sec' | 'min'>(defaultUnit);
+  const n = seconds && inUnit === 'min' ? Math.round(Number(text) * 60) : Number(text);
+  const valid = text !== '' && Number.isFinite(Number(text)) && Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
+  const show = (v: number) => (seconds ? (v === 0 ? '不加' : shortDuration(v)) : `${v}${unit}`);
+  const range = seconds ? `${shortDuration(Math.max(1, lo))}（${lo ? '' : '可以是 0，'}最小）–${shortDuration(hi)}` : `${lo}–${hi} ${unit}`;
   const add = (e: Event) => {
     e.preventDefault();
     if (!valid) return;
@@ -1259,18 +1291,24 @@ function NumChips({ label, unit, values, lo, hi, used, onChange }: { label: stri
     setText('');
   };
   return (
-    <Field label={label} hint={`${lo}–${hi} ${unit}；当前默认 ${used} ${unit}（默认值不能删）`} wide group>
+    <Field label={label} hint={`${range}；当前默认 ${show(used)}（默认值不能删）`} wide group>
       <div class="adm-chips">
         {values.map((v) => (
           <span key={v} class="adm-chip static">
-            {v} {unit}
-            <button class="adm-chip-x" disabled={v === used || values.length <= 1} onClick={() => onChange(values.filter((x) => x !== v))} aria-label={`删除 ${v} ${unit}`}>
+            {show(v)}
+            <button class="adm-chip-x" disabled={v === used || values.length <= 1} onClick={() => onChange(values.filter((x) => x !== v))} aria-label={`删除 ${show(v)}`}>
               ×
             </button>
           </span>
         ))}
         <form class="adm-chip-add" onSubmit={add}>
-          <input class="adm-input adm-input-xs" inputMode="numeric" placeholder="加一档" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value.trim())} aria-label={`${label}加一档`} />
+          <input class="adm-input adm-input-xs" inputMode="decimal" placeholder="加一档" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value.trim())} aria-label={`${label}加一档`} />
+          {seconds ? (
+            <select class="adm-input adm-unit" aria-label="单位" value={inUnit} onChange={(e) => setInUnit((e.target as HTMLSelectElement).value as 'sec' | 'min')}>
+              <option value="min">分</option>
+              <option value="sec">秒</option>
+            </select>
+          ) : null}
           <button class="adm-btn adm-btn-sm" disabled={!valid}>
             添加
           </button>
@@ -1287,9 +1325,9 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">时间档位</h2>
         <div class="adm-form">
-          <NumChips label="局时" unit="分钟" values={o.minutes} lo={1} hi={999} used={c.defaults.minutes} onChange={(v) => set((x) => (x.options.minutes = v))} />
-          <NumChips label="步时" unit="秒" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
-          <NumChips label="每步加秒" unit="秒" values={o.incrementSeconds} lo={0} hi={999} used={c.defaults.incrementSeconds} onChange={(v) => set((x) => (x.options.incrementSeconds = v))} />
+          <NumChips label="局时" unit="分" values={o.minutes} lo={1} hi={999} used={c.defaults.minutes} onChange={(v) => set((x) => (x.options.minutes = v))} />
+          <NumChips label="步时" unit="秒" seconds defaultUnit="min" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
+          <NumChips label="每步加时" unit="秒" seconds defaultUnit="sec" values={o.incrementSeconds} lo={0} hi={999} used={c.defaults.incrementSeconds} onChange={(v) => set((x) => (x.options.incrementSeconds = v))} />
         </div>
       </section>
       <section class="adm-card adm-pad">
@@ -1433,12 +1471,8 @@ function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: S
     });
   };
 
-  const move = (i: number, d: number) =>
-    set((x) => {
-      const a = x.chat.phrases;
-      const [it] = a.splice(i, 1);
-      a.splice(i + d, 0, it!);
-    });
+  const move = (i: number, j: number) => set((x) => moveItem(x.chat.phrases, i, j));
+  const groups = [...new Set([COMMON_PHRASE_GROUP, ...list.map((p) => p.group || COMMON_PHRASE_GROUP)])];
 
   return (
     <div class="adm-stack">
@@ -1469,14 +1503,28 @@ function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: S
         <p class="adm-hint">批量上传时，文件名就是快捷语原文，比如“不必理会.mp3”：对得上的句子自动配上语音，对不上的新加一句。传完记得点右上角“保存”。</p>
         <div class="adm-phrases">
           {list.map((p, i) => (
-            <div class="adm-phrase" key={i}>
-              <span class="adm-phrase-no">{i + 1}</span>
+            <div class="adm-phrase" key={i} data-sort-row>
+              <DragHandle index={i} onMove={move} label={p.text || `第 ${i + 1} 句`} />
               <input
                 class="adm-input"
                 value={p.text}
                 maxLength={MAX_QUICK_PHRASE_LEN}
                 placeholder="快捷语"
                 onInput={(e) => set((x) => (x.chat.phrases[i]!.text = (e.target as HTMLInputElement).value))}
+              />
+              <input
+                class="adm-input adm-phrase-group"
+                list="adm-phrase-groups"
+                value={p.group || COMMON_PHRASE_GROUP}
+                maxLength={8}
+                placeholder="分类"
+                aria-label="语音包分类"
+                title="语音包分类：“常用”直接展开，其他分类收在二级菜单"
+                onInput={(e) => set((x) => {
+                  const g = (e.target as HTMLInputElement).value.trim();
+                  if (!g || g === COMMON_PHRASE_GROUP) delete x.chat.phrases[i]!.group;
+                  else x.chat.phrases[i]!.group = g;
+                })}
               />
               <div class="adm-phrase-voice">
                 {p.voice ? (
@@ -1493,18 +1541,19 @@ function PhrasesForm({ c, set, onError, onOut }: { c: SiteConfig; set: (f: (c: S
                 </label>
               </div>
               <div class="adm-phrase-ops">
-                <button class="adm-btn adm-btn-sm" disabled={i === 0} aria-label="上移" onClick={() => move(i, -1)}>↑</button>
-                <button class="adm-btn adm-btn-sm" disabled={i === list.length - 1} aria-label="下移" onClick={() => move(i, 1)}>↓</button>
                 <button class="adm-btn adm-btn-sm adm-btn-danger" aria-label="删除这句" onClick={() => set((x) => x.chat.phrases.splice(i, 1))}>删除</button>
               </div>
             </div>
           ))}
         </div>
+        <datalist id="adm-phrase-groups">
+          {groups.map((g) => <option key={g} value={g} />)}
+        </datalist>
         <div class="adm-card-foot flat">
           <button class="adm-btn" disabled={list.length >= MAX_QUICK_PHRASES} onClick={() => set((x) => x.chat.phrases.push({ text: '' }))}>
             ＋ 加一句
           </button>
-          <span class="adm-hint">每句最多 {MAX_QUICK_PHRASE_LEN} 字；语音支持 mp3、ogg、wav、m4a，最大 700 KB，建议用 mp3。</span>
+          <span class="adm-hint">按住 ≡ 拖动排序。分类填“常用”的在语音包里直接展开，其他分类收在二级菜单里（问候、夸奖、催促…）。每句最多 {MAX_QUICK_PHRASE_LEN} 字；语音支持 mp3、ogg、wav、m4a，最大 700 KB，建议用 mp3。</span>
         </div>
       </section>
     </div>

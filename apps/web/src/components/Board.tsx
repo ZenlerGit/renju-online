@@ -22,6 +22,8 @@ interface Props {
   hints?: readonly (Point & { rank: number; text: string })[];
   /** 复盘的变化：从第几颗子（下标）起是变化，手数用醒目的颜色标出 */
   altFrom?: number;
+  /** 从第几颗子（下标）起才标序号、并从 1 开始数（图片识谱没认出手序时，自己摆的从 1 开始） */
+  numberFrom?: number;
   /** 显示边上的坐标（默认显示） */
   showCoords?: boolean;
   /** 终局：连成五子的那几颗（画金圈 + 金线） */
@@ -40,7 +42,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, showCoords = true, winLine, badMove }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -57,6 +59,7 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
     grid += `M${M} ${at(i)}H${at(BOARD_SIZE - 1)}M${at(i)} ${M}V${at(BOARD_SIZE - 1)}`;
   }
   const last = stones[stones.length - 1];
+  const lastNumbered = showNumbers && (numberFrom === undefined || stones.length - 1 >= numberFrom);
 
   return (
     <svg
@@ -83,26 +86,26 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       </defs>
       <rect class="board-surface" width={SIZE} height={SIZE} fill="url(#g-board)" />
       <path class="board-lines" d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
-      {/* 水印拆成左右两句放在上边距，避开中间的状态牌；坐标字母在下边距 */}
-      <text class="board-watermark" x={M} y={12} font-size="8" letter-spacing="1" text-anchor="start" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
-        赫兹出品
-      </text>
-      <text class="board-watermark" x={SIZE - M} y={12} font-size="8" letter-spacing="1" text-anchor="end" fill="#7a5428" opacity="0.5" style={{ pointerEvents: 'none' }}>
-        必属精品
-      </text>
+      {/* 坐标四边都有：字母在上下，数字在左右（水印不放棋盘上，放在棋盘正下方） */}
       {STARS.map(([x, y]) => (
         <circle class="board-star" key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
       ))}
-      {showCoords && Array.from(COLUMN_LETTERS).map((ch, i) => (
+      {showCoords && Array.from(COLUMN_LETTERS).flatMap((ch, i) => [
         <text class="board-coord" key={`c${i}`} x={at(i)} y={SIZE - 6} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
-        </text>
-      ))}
-      {showCoords && Array.from({ length: BOARD_SIZE }, (_, i) => (
+        </text>,
+        <text class="board-coord" key={`ct${i}`} x={at(i)} y={12} font-size="9" text-anchor="middle" fill="#6e4a1e">
+          {ch}
+        </text>,
+      ])}
+      {showCoords && Array.from({ length: BOARD_SIZE }, (_, i) => [
         <text class="board-coord" key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {BOARD_SIZE - i}
-        </text>
-      ))}
+        </text>,
+        <text class="board-coord" key={`rr${i}`} x={SIZE - 8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
+          {BOARD_SIZE - i}
+        </text>,
+      ])}
       {allowed?.map((p) => (
         <circle key={`a${p.x}-${p.y}`} cx={at(p.x)} cy={at(p.y)} r={7} fill="rgba(31,157,85,0.18)" stroke="#1f9d55" stroke-width={1.6} />
       ))}
@@ -124,9 +127,9 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
             stroke={alt ? '#f08c00' : s.stone === 'white' ? '#8f887b' : 'none'}
             stroke-width={alt ? 2.2 : 0.8}
           />
-          {showNumbers ? (
+          {showNumbers && (numberFrom === undefined || i >= numberFrom) ? (
             <text x={at(s.x)} y={at(s.y) + 3.5} font-size="10" font-weight="700" text-anchor="middle" fill={alt ? (s.stone === 'black' ? '#ffb347' : '#d4570f') : s.stone === 'black' ? '#fff' : '#1c1b19'} font-style={alt ? 'italic' : undefined}>
-              {i + 1}
+              {i + 1 - (numberFrom ?? 0)}
             </text>
           ) : null}
         </g>
@@ -167,8 +170,8 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
         </g>
       ))}
       {/* 最后一手：红色小三角；显示手数时数字占了中间，改成红圈 */}
-      {last && !showNumbers ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
-      {last && showNumbers ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
+      {last && !lastNumbered ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
+      {last && lastNumbered ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
       {winLine && winLine.length >= 2 ? (
         <g class="win-line" style={{ pointerEvents: 'none' }}>
           <line
@@ -192,8 +195,7 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
       ) : null}
       {preview ? (
         <g key={`p${preview.x}-${preview.y}`} class="board-preview">
-          {/* 预览：半透明棋子 + 外圈（轻微呼吸），再点同一处落子 */}
-          <circle cx={at(preview.x)} cy={at(preview.y)} r={10.5} fill={preview.stone === 'black' ? '#1c1b19' : '#ffffff'} stroke="#1c1b19" stroke-width="1" opacity="0.5" />
+          {/* 预览：只画一个圈（轻微呼吸），再点同一处落子 */}
           <circle class="board-preview-ring" cx={at(preview.x)} cy={at(preview.y)} r={14} fill="none" stroke="#c2272d" stroke-width="2" />
         </g>
       ) : null}

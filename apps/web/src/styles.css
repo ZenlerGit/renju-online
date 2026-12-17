@@ -806,3 +806,26 @@ html, body { overflow-x: clip; }
   .tbox .sv-circle { width: 38px; height: 38px; }
   .rb-big { font-size: 14px; }
 }
+
+/* ---------- 12-18：建房弹窗（屏幕中间，三行） ---------- */
+.create-dialog { width: min(420px, 94vw); text-align: left; gap: 12px; padding: 18px 16px; max-height: 92dvh; overflow-y: auto; }
+.cs-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cs-label { flex: none; width: 3.2em; font-size: 13px; font-weight: 800; }
+.cs-sub, .cs-side { flex: none; font-size: 12px; color: var(--muted); }
+.cs-vs { flex: none; font-size: 12px; }
+.cs-pick { min-width: 0; height: 38px; padding: 0 6px; font-size: 14px; }
+.cs-desc { line-height: 1.5; margin-top: -4px; }
+.cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
+.recent-rooms { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+.recent-room { max-width: 9em; font-size: 12px; color: var(--ink); text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-links { justify-content: center; gap: 8px; }
+.home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
+.nick-overlay { z-index: 40; align-items: center; justify-content: center; padding: 24px; }
+
+/* ---------- 12-18：复盘推演 ---------- */
+.study-top { display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; }
+.study-top .chip { min-height: 30px; }
+.study-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.study-back { flex: none; }
+.study-share { flex: none; }
+.board-mark { text-align: center; font-size: 11px; letter-spacing: 2px; color: var(--muted); opacity: 0.7; line-height: 16px; margin-top: -4px; pointer-events: none; }

@@ -7,7 +7,8 @@ import { useSite } from '../site.ts';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用。
- * 一级：手数、坐标、禁手点、声音，和“特效与聊天 ›”；二级：自己的特效开关、房主的全房间开关（只在房间里、房主才有）、屏蔽的人。
+ * 一级：“棋盘与界面 ›”“特效与聊天 ›”、声音、“屏蔽的人 ›”；
+ * 二级：主题、棋子序号、坐标、禁手点、单机落子；自己的特效开关、房主的全房间开关（只在房间里、房主才有）；屏蔽的人。
  * 所有个人设置都记在本机，首页改了进房间就生效。
  */
 
@@ -66,6 +67,9 @@ export interface SettingsMenuProps {
   setCoords: (on: boolean) => void;
   hints: boolean;
   setHints: (on: boolean) => void;
+  /** 单机落子：点一下直接落子，不用再点一次确认 */
+  oneTap: boolean;
+  setOneTap: (on: boolean) => void;
   muted: boolean;
   setMutedState: (on: boolean) => void;
   fx: FxPrefs;
@@ -77,25 +81,36 @@ export interface SettingsMenuProps {
 }
 
 export function SettingsMenu(p: SettingsMenuProps) {
-  const [sub, setSub] = useState(false);
-  const [fb, setFb] = useState(false);
+  const [sub, setSub] = useState<'none' | 'board' | 'fx' | 'blocked'>('none');
   const [skin, setSkin] = useState<BoardSkin>(() => {
     const saved = localStorage.getItem('renju.board-skin');
     return BOARD_SKINS.some((s) => s.id === saved) ? (saved as BoardSkin) : 'pine';
   });
   const site = useSite().fx;
   const a = p.anchor;
+  const back = (title: string) => (
+    <button class="pop-item pref-item pref-back" onClick={() => setSub('none')}>
+      <span aria-hidden="true">‹</span> {title}
+    </button>
+  );
+  const more = (icon: string, label: string, to: 'board' | 'fx' | 'blocked', note?: string) => (
+    <button class="pop-item pref-item pref-more" aria-haspopup="menu" onClick={() => setSub(to)}>
+      <span class="pref-icon" aria-hidden="true">{icon}</span>
+      <span class="grow">{label}</span>
+      {note ? <span class="pref-note">{note}</span> : null}
+      <span aria-hidden="true">›</span>
+    </button>
+  );
   return (
-    <>
     <Presence show={!!a}>{() => (
-      <div class="overlay pop-catch" onClick={() => (setSub(false), p.onClose())}>
+      <div class="overlay pop-catch" onClick={() => (setSub('none'), p.onClose())}>
         <div class="pop pref-pop" style={a ? { right: `${Math.max(8, window.innerWidth - a.right - 4)}px`, top: `${a.bottom + 6}px` } : undefined} onClick={(e) => e.stopPropagation()} role="menu" aria-label="设置">
-          {sub ? (
-            <FxMenu {...p} site={site} onBack={() => setSub(false)} />
-          ) : (
+          {sub === 'fx' ? (
+            <FxMenu {...p} site={site} onBack={() => setSub('none')} />
+          ) : sub === 'board' ? (
             <>
-              <span class="pop-title">设置</span>
-              <span class="skin-caption">棋盘与界面</span>
+              {back('棋盘与界面')}
+              <span class="skin-caption">主题</span>
               <div class="skin-picker" role="radiogroup" aria-label="棋盘与界面主题">
                 {BOARD_SKINS.map((option) => (
                   <button
@@ -112,9 +127,21 @@ export function SettingsMenu(p: SettingsMenuProps) {
                   ><i class={"skin-chip " + option.id} aria-hidden="true" /><span>{option.name}</span>{skin === option.id ? <b aria-hidden="true">✓</b> : null}</button>
                 ))}
               </div>
-              <Check on={p.numbers} label="显示手数" onClick={() => p.setNumbers(!p.numbers)} />
+              <Check on={p.numbers} label="显示棋子序号" onClick={() => p.setNumbers(!p.numbers)} />
               <Check on={p.coords} label="显示棋盘坐标" onClick={() => p.setCoords(!p.coords)} />
               <Check on={p.hints} label="显示禁手点" onClick={() => p.setHints(!p.hints)} />
+              <Check on={p.oneTap} label="单机落子" note="点一下直接落子" onClick={() => p.setOneTap(!p.oneTap)} />
+            </>
+          ) : sub === 'blocked' ? (
+            <>
+              {back('屏蔽的人')}
+              <BlockedList blocked={p.blocked} onUnblock={p.onUnblock} />
+            </>
+          ) : (
+            <>
+              <span class="pop-title">设置</span>
+              {more('🎨', '棋盘与界面', 'board')}
+              {more('✨', '特效与聊天', 'fx')}
               <button
                 class="pop-item pref-item"
                 role="menuitemcheckbox"
@@ -132,29 +159,34 @@ export function SettingsMenu(p: SettingsMenuProps) {
                   </svg>
                 </span>
                 <span class="grow">声音</span>
+                <span class={`pref-check${!p.muted ? ' on' : ''}`} aria-hidden="true">{CHECK}</span>
               </button>
-              <button class="pop-item pref-item pref-more" aria-haspopup="menu" onClick={() => setSub(true)}>
-                <span class="pref-icon" aria-hidden="true">✨</span>
-                <span class="grow">特效与聊天</span>
-                <span aria-hidden="true">›</span>
-              </button>
-              <button class="pop-item pref-item pref-more" onClick={() => setFb(true)}>
-                <span class="pref-icon" aria-hidden="true">💬</span>
-                <span class="grow">意见反馈</span>
-                <span aria-hidden="true">›</span>
-              </button>
+              {more('🚫', '屏蔽的人', 'blocked', p.blocked.length ? String(p.blocked.length) : undefined)}
             </>
           )}
         </div>
       </div>
     )}</Presence>
-    {fb ? <FeedbackDialog onClose={() => setFb(false)} /> : null}
-    </>
   );
 }
 
-/** 意见反馈：任何玩家都能提交，herz 在管理后台查看 */
-function FeedbackDialog({ onClose }: { onClose: () => void }) {
+function BlockedList({ blocked, onUnblock }: { blocked: BlockedUser[]; onUnblock: (u: BlockedUser) => void }) {
+  return blocked.length ? (
+    <>
+      {blocked.map((b) => (
+        <div key={b.userId} class="pref-blocked">
+          <span class="grow">{b.nickname}</span>
+          <button class="btn btn-sm" onClick={() => onUnblock(b)}>取消屏蔽</button>
+        </div>
+      ))}
+    </>
+  ) : (
+    <span class="pref-empty">在房间里点别人的头像可以屏蔽 TA</span>
+  );
+}
+
+/** 意见反馈：任何玩家都能提交，herz 在管理后台查看（入口在首页） */
+export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -190,7 +222,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function FxMenu({ fx, setFx, site, room, blocked, onUnblock, onBack }: SettingsMenuProps & { site: Record<FxSwitch, boolean>; onBack: () => void }) {
+function FxMenu({ fx, setFx, site, room, onBack }: SettingsMenuProps & { site: Record<FxSwitch, boolean>; onBack: () => void }) {
   const cfg = room?.config;
   const mine: [keyof FxPrefs, string, FxSwitch | null, string | null][] = [
     ['fxMove', '落子特效', 'move', null],
@@ -226,17 +258,6 @@ function FxMenu({ fx, setFx, site, room, blocked, onUnblock, onBack }: SettingsM
           })}
         </>
       ) : null}
-      <span class="pop-title pref-sub">屏蔽的人{blocked.length ? `（${blocked.length}）` : ''}</span>
-      {blocked.length ? (
-        blocked.map((b) => (
-          <div key={b.userId} class="pref-blocked">
-            <span class="grow">{b.nickname}</span>
-            <button class="btn btn-sm" onClick={() => onUnblock(b)}>取消屏蔽</button>
-          </div>
-        ))
-      ) : (
-        <span class="pref-empty">在房间里点别人的头像可以屏蔽 TA</span>
-      )}
     </>
   );
 }
@@ -248,6 +269,7 @@ export function HomeSettings() {
   const [numbers, setNumbersS] = useState(() => getViewPref('numbers') ?? d.showNumbers);
   const [coords, setCoordsS] = useState(() => getViewPref('coords') ?? d.showCoords);
   const [hints, setHintsS] = useState(getForbiddenHints);
+  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? false);
   const [muted, setMutedState] = useState(() => (applyDefaultSound(d.sound), isMuted()));
   const [fx, setFxS] = useState(loadFxPrefs);
   const [blocked, setBlockedS] = useState(getBlocked);
@@ -273,6 +295,8 @@ export function HomeSettings() {
         setCoords={(on) => (setCoordsS(on), setViewPref('coords', on))}
         hints={hints}
         setHints={(on) => (setHintsS(on), setForbiddenHints(on))}
+        oneTap={oneTap}
+        setOneTap={(on) => (setOneTapS(on), setViewPref('oneTap', on))}
         muted={muted}
         setMutedState={setMutedState}
         fx={fx}

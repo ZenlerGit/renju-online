@@ -56,6 +56,8 @@ export function setNickname(name: string): string | null {
 export interface RecentRoom {
   id: string;
   at: number;
+  /** 房间名（进房后知道了才记；老记录没有） */
+  name?: string;
 }
 
 export function getRecentRooms(): RecentRoom[] {
@@ -67,8 +69,10 @@ export function getRecentRooms(): RecentRoom[] {
   }
 }
 
-export function rememberRoom(id: string): void {
-  const list = [{ id, at: Date.now() }, ...getRecentRooms().filter((r) => r.id !== id)].slice(0, 8);
+export function rememberRoom(id: string, name?: string): void {
+  const old = getRecentRooms();
+  const keep = name ?? old.find((r) => r.id === id)?.name;
+  const list = [{ id, at: Date.now(), ...(keep ? { name: keep } : {}) }, ...old.filter((r) => r.id !== id)].slice(0, 8);
   safeSet(KEY_RECENT, JSON.stringify(list));
 }
 
@@ -112,9 +116,9 @@ export function setAvatar(avatar: string): string {
 /**
  * 房间显示偏好，记在本机；没改过返回 null（手数、坐标用后台的默认值，其他默认打开）。
  * fxMove 落子特效、fxEmote 表情特效、fxProp 道具特效、voice 快捷语语音、danmaku 观众弹幕、
- * result 结算动画、bubble 聊天气泡、hideSpecChat 对局中屏蔽观众聊天（这一项默认关）。
+ * result 结算动画、bubble 聊天气泡、hideSpecChat 对局中屏蔽观众聊天（这一项默认关）、oneTap 单机落子（默认关）。
  */
-export type ViewPref = 'numbers' | 'coords' | 'fxMove' | 'fxEmote' | 'fxProp' | 'voice' | 'danmaku' | 'result' | 'bubble' | 'hideSpecChat';
+export type ViewPref = 'numbers' | 'coords' | 'oneTap' | 'fxMove' | 'fxEmote' | 'fxProp' | 'voice' | 'danmaku' | 'result' | 'bubble' | 'hideSpecChat';
 export function getViewPref(k: ViewPref): boolean | null {
   const v = safeGet(`renju.view.${k}`);
   return v === 'on' ? true : v === 'off' ? false : null;

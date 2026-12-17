@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { createReview, movesFromString, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
+import { createReview, movesFromString, movesToString, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
 import { CameraIcon, IconAction, StudyBoard } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
 import type { ImageReadResult } from '../recognize/index.ts';
 import { useSite } from '../site.ts';
 import '../gamepage.css';
-import { pageFxOn, setPageFx } from '../pageFx.ts';
 import { Presence } from '../components/Presence.tsx';
+import { HomeSettings } from '../components/Settings.tsx';
+import { copyText, inWeChat } from '../components/Invite.tsx';
+import { popIn } from '../flip.ts';
 
 type Loaded = { tree: ReviewState; rule: RuleId; hasGame: boolean; roomId: string | null; title: string; fakeOrder?: boolean };
 
@@ -78,18 +80,63 @@ export function StudyPage() {
   });
   const [loadErr, setLoadErr] = useState('');
   useEffect(() => {
-    const game = new URLSearchParams(location.search).get('game');
+    const q = new URLSearchParams(location.search);
+    // 分享的局面链接：/study?code=h8i9j10&rule=renju，打开就是那个局面
+    const code = q.get('code');
+    const r = q.get('rule');
+    if (code && /^[a-o0-9]{2,700}$/i.test(code)) {
+      try {
+        const moves = movesFromString(code);
+        const rr: RuleId = r === 'freestyle' ? 'freestyle' : 'renju';
+        if (treeFromMoves(null, moves)) setLoaded({ tree: createReview(null, moves), rule: rr, hasGame: false, roomId: null, title: '' });
+      } catch {
+        setLoadErr('这个局面链接不完整，打不开');
+      }
+    }
+    const game = q.get('game');
     if (!game || !/^[\w-]{8,64}$/.test(game)) return;
     void applyCode(`/g/${game}`).then((err) => setLoadErr(err ? '这局棋打不开，可以回房间再试一次' : ''));
   }, []);
+
+  // 从首页点“复盘推演”进来：标题弹出来
+  const titleEl = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('renju.studyArrive')) {
+        sessionStorage.removeItem('renju.studyArrive');
+        popIn(titleEl.current, { dy: 24, scale: 0.8 });
+      }
+    } catch {}
+  }, []);
+
+  /** 分享：链接里带当前局面的代码，打开直接进复盘推演 */
+  const moves = useRef<Point[]>([]);
+  const [note, setNote] = useState('');
+  const share = async () => {
+    const url = `${location.origin}/study?code=${movesToString(moves.current).replace(/[^a-o0-9]/gi, '')}&rule=${rule}`;
+    const title = `五子棋 · 复盘推演（${moves.current.length} 手）`;
+    if (!inWeChat() && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text: title, url });
+        return;
+      } catch (e) {
+        if ((e as DOMException)?.name === 'AbortError') return;
+      }
+    }
+    const ok = await copyText(`${title}\n${url}`);
+    setNote(ok ? '局面链接已复制，去粘贴给朋友吧' : '复制失败，请稍后再试');
+    window.setTimeout(() => setNote(''), 2500);
+  };
 
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
         <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
-        <span class="grow bold gp-topbar-title">复盘推演{loaded.title ? ` · ${loaded.title}` : ''}</span>
-        <FxToggle />
+        <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
+        <button class="btn btn-sm study-share" onClick={() => void share()}>分享</button>
+        <HomeSettings />
       </div>
+      {note ? <div class="toast" role="status">{note}</div> : null}
 
       {!f.study ? (
         <div class="gp-empty stack">
@@ -99,15 +146,6 @@ export function StudyPage() {
       ) : (
         <div class="gp-controls">
           {loadErr ? <div class="small" style={{ color: '#b42318', marginBottom: '8px' }}>{loadErr}</div> : null}
-          <div class="row" style={{ gap: '8px', marginBottom: '8px' }}>
-            <span class="small bold">规则</span>
-            {(['renju', 'freestyle'] as const).map((r) => (
-              <button key={r} class={`chip${rule === r ? ' on' : ''}`} aria-pressed={rule === r} disabled={loaded.hasGame} onClick={() => setLoaded((l) => ({ ...l, rule: r }))}>
-                {r === 'renju' ? '有禁手' : '无禁手'}
-              </button>
-            ))}
-            {loaded.hasGame ? <span class="tiny muted">按原局规则</span> : null}
-          </div>
           <StudyBoard
             initial={loaded.tree}
             rule={rule}
@@ -115,6 +153,17 @@ export function StudyPage() {
             roomId={loaded.roomId}
             onCode={f.studyCode ? applyCode : undefined}
             fakeOrder={loaded.fakeOrder}
+            onMoves={(m) => (moves.current = m)}
+            lead={
+              <>
+                {(['freestyle', 'renju'] as const).map((r) => (
+                  <button key={r} class={`chip btn-sm${rule === r ? ' on' : ''}`} aria-pressed={rule === r} disabled={!!loaded.tree.gameId && rule !== r} onClick={() => setLoaded((l) => ({ ...l, rule: r }))}>
+                    {r === 'renju' ? '有禁手' : '无禁手'}
+                  </button>
+                ))}
+                {loaded.title ? <span class="tiny muted study-title">{loaded.title}</span> : null}
+              </>
+            }
             extra={
               f.studyImage ? (
                 <>
@@ -141,14 +190,14 @@ export function StudyPage() {
               onRetry={() => fileInput.current?.click()}
               onClose={() => setImage(null)}
               onImport={(moves, title, fakeOrder) => {
-                setLoaded({ tree: createReview(null, moves), rule, hasGame: false, roomId: null, title, fakeOrder });
+                // 识谱导入的局面当作“实战”：在别处接着摆后能“回实战”
+                setLoaded({ tree: createReview(null, moves), rule, hasGame: true, roomId: null, title, fakeOrder });
                 setImage(null);
               }}
             />
           )}</Presence>
         </div>
       )}
-      <div class="watermark">{site.texts.watermark}</div>
     </div>
   );
 }
@@ -251,22 +300,4 @@ function fakeOrder(r: ImageReadResult): Point[] | null {
     if (o) out.push({ x: o.x, y: o.y });
   });
   return out;
-}
-
-/** 本地对比用：转场动效开关（存在本机） */
-function FxToggle() {
-  const [on, setOn] = useState(pageFxOn());
-  return (
-    <button
-      class={`chip btn-sm${on ? ' on' : ''}`}
-      aria-pressed={on}
-      title="进出复盘页的转场动画，关掉可以对比"
-      onClick={() => {
-        setPageFx(!on);
-        setOn(!on);
-      }}
-    >
-      转场{on ? '开' : '关'}
-    </button>
-  );
 }

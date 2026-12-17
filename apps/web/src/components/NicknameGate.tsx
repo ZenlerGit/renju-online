@@ -11,9 +11,12 @@ export function watermarkBg(text: string): string {
   return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg).replace(/%2523/g, '%23')}")`;
 }
 
+/** 起好名字时发出的事件（首页等它再弹欢迎框） */
+export const NAMED_EVENT = 'renju:named';
+
 /**
- * 第一次进入网页时先起名：没设置过昵称的人看不到页面内容（也不会连进房间），
- * 输入框是空的，必须自己填一个。设置过一次后浏览器会记住，以后不再弹出。
+ * 第一次进入网页时起名：输入框是空的，必须自己填一个。设置过一次后浏览器会记住，以后不再弹出。
+ * 首页：先显示首页，再在上面弹出起名框；房间链接：起好名字才进房（不然别人看到的是“棋手 xxxx”）。
  */
 export function NicknameGate({ children }: { children: ComponentChildren }) {
   const [named, setNamed] = useState(hasChosenNickname());
@@ -23,8 +26,7 @@ export function NicknameGate({ children }: { children: ComponentChildren }) {
   if (named) return <>{children}</>;
 
   const inRoom = /^\/r\/(\d{6})/.exec(location.pathname)?.[1];
-  return (
-    <div class="page" style={{ justifyContent: 'center', alignItems: 'center', padding: '24px', backgroundImage: watermarkBg(site.texts.watermark), backgroundRepeat: 'repeat' }}>
+  const form = (
       <form
         class="dialog"
         onSubmit={(e) => {
@@ -33,6 +35,7 @@ export function NicknameGate({ children }: { children: ComponentChildren }) {
           if (!clean) return setErr('请输入昵称');
           setNickname(clean);
           setNamed(true);
+          window.dispatchEvent(new Event(NAMED_EVENT));
         }}
       >
         <label for="first-nick" class="bold" style={{ fontSize: '18px' }}>
@@ -56,6 +59,17 @@ export function NicknameGate({ children }: { children: ComponentChildren }) {
           {inRoom ? '进入房间' : '确定'}
         </button>
       </form>
+  );
+  if (!inRoom)
+    return (
+      <>
+        {children}
+        <div class="overlay nick-overlay" role="dialog" aria-modal="true" aria-label="起昵称">{form}</div>
+      </>
+    );
+  return (
+    <div class="page" style={{ justifyContent: 'center', alignItems: 'center', padding: '24px', backgroundImage: watermarkBg(site.texts.watermark), backgroundRepeat: 'repeat' }}>
+      {form}
     </div>
   );
 }
