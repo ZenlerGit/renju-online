@@ -1,0 +1,545 @@
+.eg-page {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  padding-bottom: 24px;
+  animation: eg-page-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.eg-view {
+  animation: eg-view-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes eg-page-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes eg-view-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.eg-hero-btn,
+.eg-level-card,
+.eg-pk-entry,
+.eg-num-cell,
+.eg-tab {
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.eg-hero-btn:active,
+.eg-pk-entry:active,
+.eg-num-cell:active,
+.eg-tab:active {
+  transform: scale(0.975);
+}
+
+.eg-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px 4px;
+}
+
+.eg-tab {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.eg-tab.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.eg-tab:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.eg-tab-soon {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--faint);
+}
+
+/* 限时挑战深蓝大卡片 */
+.eg-hero {
+  margin: 10px 16px 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #1b2f52 0%, #243f70 60%, #1d355e 100%);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(24, 42, 74, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eg-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.eg-hero-kicker {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.eg-hero-title {
+  font-size: 22px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.eg-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.eg-stat-val {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.eg-stat-lbl {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.eg-bars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  align-items: end;
+  min-height: 54px;
+}
+
+.eg-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.eg-bar {
+  width: 100%;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.22);
+  min-height: 8px;
+}
+
+.eg-bar.done {
+  background: #6ee7b7;
+}
+
+.eg-bar.cur {
+  background: #fbbf24;
+}
+
+.eg-bar-lbl {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.eg-hero-btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  border: none;
+  background: #fff;
+  color: #1b2f52;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.eg-sec-head {
+  padding: 16px 16px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.eg-sec-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.eg-level-grid {
+  padding: 0 16px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.eg-level-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eg-level-card:active {
+  transform: scale(0.985);
+}
+
+.eg-level-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--team-a);
+  background: #e9f0fd;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.eg-level-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.eg-level-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.eg-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--chip);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.eg-prog-fill {
+  height: 100%;
+  background: var(--ok);
+  border-radius: 999px;
+}
+
+.eg-pk-entry {
+  margin: 14px 16px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: calc(100% - 32px);
+  text-align: left;
+}
+
+/* 做题页顶部状态条（倒计时圆环 + 爱心） */
+.eg-hud {
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eg-timer {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eg-timer svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.eg-timer-num {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.eg-timer.warn .eg-timer-num {
+  color: #b42318;
+}
+
+.eg-hearts {
+  display: flex;
+  gap: 3px;
+  font-size: 15px;
+}
+
+.eg-flash {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.eg-flash.info {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.eg-flash.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.eg-flash.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.eg-flash.err {
+  background: #fee4e2;
+  color: #b42318;
+}
+
+.eg-actions {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px 0;
+  flex-wrap: wrap;
+}
+
+.eg-actions .btn {
+  flex: 1;
+  min-width: 90px;
+}
+
+/* 选题筛选项与数字格子 */
+.eg-filter-row {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px 0;
+  flex-wrap: wrap;
+}
+
+.eg-num-grid {
+  padding: 12px 16px 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.eg-num-cell {
+  aspect-ratio: 1;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.eg-num-cell.solved {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.eg-num-cell.forbidden {
+  color: #b42318;
+}
+
+/* PK 状态条与座位 */
+.eg-pk-strip {
+  display: flex;
+  gap: 6px;
+  padding: 10px 16px 0;
+  overflow-x: auto;
+}
+
+.eg-pk-pill {
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 72px;
+}
+
+.eg-pk-pill.me {
+  border-color: var(--team-a);
+  background: #f2f6fe;
+}
+
+.eg-seat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.eg-seat-box {
+  background: var(--card);
+  border: 1px dashed #bdb5a4;
+  border-radius: 12px;
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.eg-seat-box.taken {
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.eg-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--team-a);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.eg-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  gap: 8px;
+}
+
+.eg-result-row.err {
+  border-color: #fecdca;
+  background: #fef3f2;
+}
+
+.eg-preview-note {
+  margin: 12px 16px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f0ece3;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 棋盘居中提示浮层（请形成四 / 胜利 / 失败） */
+.eg-board-box {
+  position: relative;
+}
+
+.eg-overlay-tip,
+.eg-overlay-win,
+.eg-overlay-lose {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.eg-overlay-tip span {
+  font-size: 28px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.06em;
+  text-shadow:
+    -2px -2px 0 rgba(28, 27, 25, 0.88),
+    2px -2px 0 rgba(28, 27, 25, 0.88),
+    -2px 2px 0 rgba(28, 27, 25, 0.88),
+    2px 2px 0 rgba(28, 27, 25, 0.88),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+  animation: eg-tip-fade 1.15s ease forwards;
+}
+
+.eg-overlay-win span {
+  font-size: 56px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f97316;
+  text-shadow:
+    -3px -3px 0 #fff,
+    3px -3px 0 #fff,
+    -3px 3px 0 #fff,
+    3px 3px 0 #fff,
+    0 10px 26px rgba(0, 0, 0, 0.32);
+  animation: eg-pop-in 0.26s cubic-bezier(0.2, 1.35, 0.4, 1) forwards;
+}
+
+.eg-overlay-lose span {
+  font-size: 52px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #dc2626;
+  text-shadow:
+    -3px -3px 0 #fff,
+    3px -3px 0 #fff,
+    -3px 3px 0 #fff,
+    3px 3px 0 #fff,
+    0 10px 26px rgba(0, 0, 0, 0.3);
+  animation: eg-pop-in 0.26s cubic-bezier(0.2, 1.35, 0.4, 1) forwards;
+}
+
+@keyframes eg-tip-fade {
+  0% { opacity: 0; transform: scale(0.92); }
+  14% { opacity: 1; transform: scale(1); }
+  78% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.98); }
+}
+
+@keyframes eg-pop-in {
+  0% { opacity: 0; transform: scale(0.65); }
+  100% { opacity: 1; transform: scale(1); }
+}

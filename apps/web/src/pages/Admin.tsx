@@ -48,7 +48,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'feedback' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'feedback' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -57,6 +57,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
+  { id: 'vcf', name: '残局题库', desc: '按等级和题型精细分配练习题数量，剩余自动进入挑战池，支持随机重抽' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -287,7 +288,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' && section !== 'feedback' ? (
+          {section !== 'log' && section !== 'feedback' && section !== 'vcf' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -327,6 +328,13 @@ function Console({ onOut }: { onOut: () => void }) {
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
           {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
+          {section === 'vcf' ? (
+            <VcfPoolManager
+              onOk={(t) => setToast({ kind: 'ok', text: t })}
+              onError={(t) => setToast({ kind: 'err', text: t })}
+              onOut={onOut}
+            />
+          ) : null}
           {section === 'feedback' ? <FeedbackList /> : null}
           {section === 'log' ? (
             <LogList
@@ -1721,6 +1729,235 @@ function LogList({ tick, dirty, onReverted, onError, onOut }: { tick: number; di
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+// ---------- 残局题库分配 ----------
+
+type VcfKind = 'black_five' | 'white_five' | 'white_forbidden';
+
+const VCF_KIND_ROWS: { key: VcfKind; label: string }[] = [
+  { key: 'black_five', label: '黑先VCF' },
+  { key: 'white_five', label: '白先VCF' },
+  { key: 'white_forbidden', label: '白先抓禁' },
+];
+
+interface VcfLevelStats {
+  level: number;
+  label: string;
+  total: number;
+  challenge: number;
+  practice: number;
+  totalKinds: Record<VcfKind, number>;
+  challengeKinds: Record<VcfKind, number>;
+  practiceKinds: Record<VcfKind, number>;
+}
+
+interface VcfPoolResponse {
+  totalUnique: number;
+  challengeCount: number;
+  practiceCount: number;
+  levels: Record<string, VcfLevelStats>;
+  allocation: Record<string, Record<VcfKind, number>> | null;
+}
+
+function buildAllocFromStats(stats: VcfPoolResponse): Record<string, Record<VcfKind, number>> {
+  const out: Record<string, Record<VcfKind, number>> = {};
+  for (let lvl = 1; lvl <= 6; lvl++) {
+    const lk = String(lvl);
+    const l = stats.levels[lk];
+    out[lk] = {
+      black_five: l?.practiceKinds.black_five ?? 0,
+      white_five: l?.practiceKinds.white_five ?? 0,
+      white_forbidden: l?.practiceKinds.white_forbidden ?? 0,
+    };
+  }
+  return out;
+}
+
+function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
+  const [stats, setStats] = useState<VcfPoolResponse | null>(null);
+  const [alloc, setAlloc] = useState<Record<string, Record<VcfKind, number>>>({});
+  const [activeLvl, setActiveLvl] = useState<number>(1);
+  const [busy, setBusy] = useState<'save' | 'shuffle' | null>(null);
+  const [errMsg, setErrMsg] = useState('');
+
+  const load = async () => {
+    setErrMsg('');
+    const r = await call<VcfPoolResponse>('GET', '/api/manage/vcf');
+    if (r.status === 401) return onOut();
+    if (!r.ok) {
+      const msg = r.data.error ?? '读取题库失败';
+      setErrMsg(msg);
+      return onError(msg);
+    }
+    setStats(r.data);
+    setAlloc(buildAllocFromStats(r.data));
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const totals = useMemo(() => {
+    if (!stats) return { total: 0, practice: 0, challenge: 0 };
+    let practice = 0;
+    for (let lvl = 1; lvl <= 6; lvl++) {
+      const lk = String(lvl);
+      const a = alloc[lk];
+      if (!a) continue;
+      practice += (a.black_five || 0) + (a.white_five || 0) + (a.white_forbidden || 0);
+    }
+    return {
+      total: stats.totalUnique,
+      practice,
+      challenge: Math.max(0, stats.totalUnique - practice),
+    };
+  }, [stats, alloc]);
+
+  const setKindPractice = (lvl: number, kind: VcfKind, val: number, max: number) => {
+    const safe = Math.max(0, Math.min(max, Math.floor(Number.isFinite(val) ? val : 0)));
+    setAlloc((prev) => ({
+      ...prev,
+      [String(lvl)]: {
+        ...(prev[String(lvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 }),
+        [kind]: safe,
+      },
+    }));
+  };
+
+  const applyPresetForLevel = (lvl: number, ratio: number) => {
+    const l = stats?.levels[String(lvl)];
+    if (!l) return;
+    setAlloc((prev) => ({
+      ...prev,
+      [String(lvl)]: {
+        black_five: Math.round(l.totalKinds.black_five * ratio),
+        white_five: Math.round(l.totalKinds.white_five * ratio),
+        white_forbidden: Math.round(l.totalKinds.white_forbidden * ratio),
+      },
+    }));
+  };
+
+  const submit = async (shuffle: boolean) => {
+    if (busy || !stats) return;
+    setBusy(shuffle ? 'shuffle' : 'save');
+    const r = await call<VcfPoolResponse>('POST', '/api/manage/vcf/apply', {
+      allocation: alloc,
+      shuffle,
+    });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '应用分配失败');
+    setStats(r.data);
+    setAlloc(buildAllocFromStats(r.data));
+    onOk(
+      shuffle
+        ? `已随机重抽并更新题库：练习 ${r.data.practiceCount} 题，挑战 ${r.data.challengeCount} 题`
+        : `已保存并更新题库：练习 ${r.data.practiceCount} 题，挑战 ${r.data.challengeCount} 题`,
+    );
+  };
+
+  if (errMsg && !stats) {
+    return (
+      <div class="adm-card adm-pad">
+        <p class="adm-err">{errMsg}</p>
+        <button class="adm-btn" style={{ marginTop: '10px' }} onClick={() => void load()}>重试</button>
+      </div>
+    );
+  }
+  if (!stats) return <p class="adm-muted">加载题库统计中…</p>;
+
+  const cur = stats.levels[String(activeLvl)]!;
+  const curAlloc = alloc[String(activeLvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 };
+  const curPracticeSum = curAlloc.black_five + curAlloc.white_five + curAlloc.white_forbidden;
+  const curChallengeSum = Math.max(0, cur.total - curPracticeSum);
+
+  return (
+    <div class="adm-stack">
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between">
+          <div>
+            <h2 class="adm-h2">题库总览</h2>
+            <p class="adm-hint">共收录 {totals.total} 道题 · 当前待应用：练习池 {totals.practice} 题，挑战池 {totals.challenge} 题（两者严格互斥）</p>
+          </div>
+          <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <button class="adm-btn" disabled={busy !== null} onClick={() => void submit(true)}>
+              {busy === 'shuffle' ? '重抽中…' : '随机重抽并应用'}
+            </button>
+            <button class="adm-btn adm-btn-primary" disabled={busy !== null} onClick={() => void submit(false)}>
+              {busy === 'save' ? '保存中…' : '保存当前分配'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <div class="adm-chips" style={{ marginBottom: '16px' }}>
+          {[1, 2, 3, 4, 5, 6].map((lvl) => {
+            const l = stats.levels[String(lvl)]!;
+            const a = alloc[String(lvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 };
+            const pSum = a.black_five + a.white_five + a.white_forbidden;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                class={`adm-chip${activeLvl === lvl ? ' on' : ''}`}
+                onClick={() => setActiveLvl(lvl)}
+              >
+                {lvl} 级（{l.label.split('（')[0]}）· 练 {pSum} / 挑 {Math.max(0, l.total - pSum)}
+              </button>
+            );
+          })}
+        </div>
+
+        <div class="adm-row-between" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 class="adm-h2">第 {activeLvl} 级 · {cur.label}</h2>
+            <p class="adm-hint">本级共 {cur.total} 题：练习 {curPracticeSum} 题，剩余 {curChallengeSum} 题自动放入挑战池</p>
+          </div>
+          <div class="adm-row" style={{ gap: '6px' }}>
+            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 1)}>全给练习</button>
+            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0.75)}>75% 练习</button>
+            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0.5)}>各半</button>
+            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0)}>全给挑战</button>
+          </div>
+        </div>
+
+        <div class="adm-form">
+          {VCF_KIND_ROWS.map(({ key, label }) => {
+            const total = cur.totalKinds[key] ?? 0;
+            const pVal = curAlloc[key] ?? 0;
+            const cVal = Math.max(0, total - pVal);
+            return (
+              <Field
+                key={key}
+                label={label}
+                hint={`本级共 ${total} 道，剩余 ${cVal} 道将进入挑战池`}
+                wide
+              >
+                <div class="adm-row" style={{ gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span class="adm-hint" style={{ minWidth: '72px' }}>总数：{total}</span>
+                  <label class="adm-row" style={{ gap: '6px', alignItems: 'center' }}>
+                    <span class="small">练习</span>
+                    <input
+                      class="adm-input adm-input-xs"
+                      type="number"
+                      min={0}
+                      max={total}
+                      style={{ width: '92px' }}
+                      value={pVal}
+                      onInput={(e) => setKindPractice(activeLvl, key, Number((e.target as HTMLInputElement).value), total)}
+                    />
+                  </label>
+                  <span class="small" style={{ color: 'var(--ok)', fontWeight: 600 }}>剩余挑战：{cVal}</span>
+                </div>
+              </Field>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

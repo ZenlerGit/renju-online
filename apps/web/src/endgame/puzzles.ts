@@ -1,0 +1,295 @@
+import { BOARD_SIZE, COLUMN_LETTERS, type Point, type RuleId, type Stone } from '@renju/core';
+
+export type PuzzleKind = 'black_five' | 'white_five' | 'white_forbidden';
+
+export interface EndgamePuzzle {
+  id: string;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  title: string;
+  side: Stone;
+  rule: RuleId;
+  kind: PuzzleKind;
+  maxDepth: number;
+  ply?: number;
+  stones: (Point & { stone: Stone })[];
+  hint: string;
+  source: string;
+}
+
+export interface EndgameLevelMeta {
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  name: string;
+  movesLabel: string;
+  desc: string;
+  seconds: number;
+  baseScore: number;
+  totalCount: number;
+}
+
+export type VcfPoolKind = 'challenge' | 'practice';
+
+export interface VcfKindCounts {
+  black_five: number;
+  white_five: number;
+  white_forbidden: number;
+}
+
+export interface VcfManifestLevel {
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  label: string;
+  challenge: number;
+  practice: number;
+  challengeKinds: VcfKindCounts;
+  practiceKinds: VcfKindCounts;
+}
+
+export interface VcfManifest {
+  version: number;
+  generatedAt: string;
+  totalUnique: number;
+  challengeCount: number;
+  practiceCount: number;
+  levels: Record<string, VcfManifestLevel>;
+}
+
+interface RawShardPuzzle {
+  id: string;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  depth: number;
+  ply?: number;
+  side: 'black' | 'white';
+  kind: PuzzleKind;
+  black: string[];
+  white: string[];
+  title: string;
+  hint?: string;
+  source: string;
+}
+
+/** 限时挑战冷却时间（分钟）：0 = 默认不限制，后续可从后台 SiteConfig 下发覆盖 */
+export const CHALLENGE_COOLDOWN_MINUTES = 0;
+
+/** PK 房间可选题数：后续可从后台 SiteConfig 下发覆盖 */
+export const PK_COUNT_OPTIONS: number[] = [3, 5, 10];
+
+/** 限时挑战每答对几题升一级 */
+export const CHALLENGE_UPGRADE_STEP = 2;
+
+export const PUZZLE_KIND_LABELS: Record<PuzzleKind, string> = {
+  black_five: '黑先VCF',
+  white_five: '白先VCF',
+  white_forbidden: '白先抓禁',
+};
+
+export const ENDGAME_LEVELS: EndgameLevelMeta[] = [
+  { level: 1, name: '初出茅庐', movesLabel: '3 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 60, baseScore: 10, totalCount: 1319 },
+  { level: 2, name: '渐入佳境', movesLabel: '5 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 54, baseScore: 20, totalCount: 1875 },
+  { level: 3, name: '连珠成线', movesLabel: '7 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 48, baseScore: 30, totalCount: 1156 },
+  { level: 4, name: '一气呵成', movesLabel: '9 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 42, baseScore: 40, totalCount: 1878 },
+  { level: 5, name: '长驱直入', movesLabel: '11 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 36, baseScore: 50, totalCount: 2199 },
+  { level: 6, name: '抓禁高手', movesLabel: '13 手+', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 30, baseScore: 60, totalCount: 1309 },
+];
+
+/** 解析 "J10I11H9..." 这样的交替黑白坐标串（默认第一颗为黑） */
+export function parseAltStones(raw: string): (Point & { stone: Stone })[] {
+  const re = /([A-Oa-o])(\d{1,2})/g;
+  const out: (Point & { stone: Stone })[] = [];
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = re.exec(raw))) {
+    const col = COLUMN_LETTERS.indexOf(m[1]!.toUpperCase());
+    const rowNum = Number(m[2]);
+    if (col < 0 || rowNum < 1 || rowNum > BOARD_SIZE) continue;
+    out.push({
+      x: col,
+      y: BOARD_SIZE - rowNum,
+      stone: i % 2 === 0 ? 'black' : 'white',
+    });
+    i++;
+  }
+  return out;
+}
+
+function parseSingleCoord(raw: string, stone: Stone): (Point & { stone: Stone }) | null {
+  const m = raw.trim().match(/^([A-Oa-o])(\d{1,2})$/);
+  if (!m) return null;
+  const col = COLUMN_LETTERS.indexOf(m[1]!.toUpperCase());
+  const rowNum = Number(m[2]);
+  if (col < 0 || rowNum < 1 || rowNum > BOARD_SIZE) return null;
+  return { x: col, y: BOARD_SIZE - rowNum, stone };
+}
+
+function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
+  const stones: (Point & { stone: Stone })[] = [];
+  for (const c of raw.black) {
+    const pt = parseSingleCoord(c, 'black');
+    if (pt) stones.push(pt);
+  }
+  for (const c of raw.white) {
+    const pt = parseSingleCoord(c, 'white');
+    if (pt) stones.push(pt);
+  }
+  return {
+    id: raw.id,
+    level: raw.level,
+    title: raw.title,
+    side: raw.side,
+    rule: 'renju',
+    kind: raw.kind,
+    maxDepth: raw.depth,
+    ply: raw.ply ?? raw.depth * 2 - 1,
+    stones,
+    hint: raw.hint || '',
+    source: raw.source,
+  };
+}
+
+export function coordText(p: Point): string {
+  return `${COLUMN_LETTERS[p.x] ?? '?'}${BOARD_SIZE - p.y}`;
+}
+
+// ===== 静态分片按需加载与内存缓存 =====
+
+let manifestPromise: Promise<VcfManifest | null> | null = null;
+const shardCache = new Map<string, Promise<EndgamePuzzle[]>>();
+
+export function loadVcfManifest(): Promise<VcfManifest | null> {
+  if (!manifestPromise) {
+    manifestPromise = fetch('/vcf/manifest.json')
+      .then((res) => (res.ok ? (res.json() as Promise<VcfManifest>) : null))
+      .catch(() => null);
+  }
+  return manifestPromise;
+}
+
+export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']): Promise<EndgamePuzzle[]> {
+  const key = `${pool}-${level}`;
+  const cached = shardCache.get(key);
+  if (cached) return cached;
+  const p = fetch(`/vcf/${key}.json`)
+    .then((res) => (res.ok ? (res.json() as Promise<RawShardPuzzle[]>) : []))
+    .then((list) => (Array.isArray(list) ? list.map(hydrateShardPuzzle) : []))
+    .catch(() => []);
+  shardCache.set(key, p);
+  return p;
+}
+
+export function preloadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']): void {
+  if (level >= 1 && level <= 6) void loadVcfShard(pool, level);
+}
+
+/** 按题目 ID 查找（求助链接 ?puzzle=<id>）：先查样本与已缓存分片，再逐片检索练习/挑战池 */
+export async function findPuzzleById(id: string): Promise<EndgamePuzzle | null> {
+  const sample = SAMPLE_PUZZLES.find((x) => x.id === id);
+  if (sample) return sample;
+
+  // 先查已加载的分片缓存
+  for (const prom of shardCache.values()) {
+    const list = await prom;
+    const hit = list.find((x) => x.id === id);
+    if (hit) return hit;
+  }
+
+  // 未命中则按顺序拉取分片检索（优先练习池，再挑战池）
+  for (const pool of ['practice', 'challenge'] as const) {
+    for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
+      const key = `${pool}-${lvl}`;
+      if (shardCache.has(key)) continue;
+      const list = await loadVcfShard(pool, lvl);
+      const hit = list.find((x) => x.id === id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/**
+ * 预览用真实题样本（取自本机 D:\zProject\gomoku-lab\public\puzzles\kaibao\白先VCF_puzzle.json）
+ * 正式上线后将从后端题库 API 按难度与分类分页拉取。
+ */
+export const SAMPLE_PUZZLES: EndgamePuzzle[] = [
+  {
+    id: 'w-001',
+    level: 1,
+    title: '白先 VCF · #001',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_five',
+    maxDepth: 5,
+    stones: parseAltStones('J10I11H9K8J9G7H8C6H7G6I7H6F6F5J6H5D5J5G5D4I5E4H4G4I4'),
+    hint: '注意中腹与下方的白子联动，先找能逼黑唯一应手的冲四。',
+    source: '白先VCF #001',
+  },
+  {
+    id: 'w-002',
+    level: 2,
+    title: '白先 VCF · #002',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_five',
+    maxDepth: 6,
+    stones: parseAltStones('D12H11E12H9H12I9F11J9G11D8E10G8G10H8I10E6G9I6F6'),
+    hint: '从左上方斜线或横线先手冲四，逐步封死黑棋反击空间。',
+    source: '白先VCF #002',
+  },
+  {
+    id: 'w-003',
+    level: 3,
+    title: '白先 VCF · #003',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_forbidden',
+    maxDepth: 7,
+    stones: parseAltStones('E10B10D9C9G9I9D8C8G8F8H8J8F7B7C6C7H6D7C5G7E5D6E4'),
+    hint: '留心黑棋在防守时可能被迫踩到双三/双四/长连禁手。',
+    source: '白先VCF #003',
+  },
+  {
+    id: 'w-004',
+    level: 4,
+    title: '白先 VCF · #004',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_five',
+    maxDepth: 8,
+    stones: parseAltStones('H13L14J13N14L13K12J12L12M11M12J10J11K10K11H9N10I9K9L9J8H8K7I8K6K8L6J7'),
+    hint: '右上区域白子较多，连续冲四形成活四或四四。',
+    source: '白先VCF #004',
+  },
+  {
+    id: 'w-005',
+    level: 5,
+    title: '白先 VCF · #005',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_forbidden',
+    maxDepth: 9,
+    stones: parseAltStones('G11N11J11G10J10K10M10L9G9H8J9J8K9L8I8M8K8N8L7I7K6J6L6L5M5'),
+    hint: '从右翼切入连续冲四，诱导黑棋进入无解防线。',
+    source: '白先VCF #005',
+  },
+  {
+    id: 'w-006',
+    level: 6,
+    title: '白先 VCF · #006',
+    side: 'white',
+    rule: 'renju',
+    kind: 'white_five',
+    maxDepth: 10,
+    stones: parseAltStones('F10I9G8F8H8D7E6E7F6H7B5G6C5H6E5D5F5G5I5C4E4D4D3H4H3C3D2'),
+    hint: '左下至中腹的纵横斜联动较深，优先检查左下角冲四。',
+    source: '白先VCF #006',
+  },
+];
+
+export const MOCK_PK_ROOMS = [
+  { id: '830412', host: '小林', players: 2, cap: 4, range: '1–3 级', count: 5, sec: 60 },
+  { id: '519088', host: '阿木', players: 3, cap: 6, range: '2–4 级', count: 5, sec: 45 },
+];
+
+export const MOCK_PK_PLAYERS = [
+  { name: '你', seat: 1, status: '做题中', ok: true, time: 0, results: [true, true, false, true, true] },
+  { name: '小林', seat: 2, status: '✓ 18s', ok: true, time: 72, results: [true, true, true, false, true] },
+  { name: '阿木', seat: 3, status: '✓ 26s', ok: true, time: 95, results: [true, false, true, true, false] },
+  { name: '小周', seat: 4, status: '✗ 超时', ok: false, time: 130, results: [true, false, false, true, false] },
+];

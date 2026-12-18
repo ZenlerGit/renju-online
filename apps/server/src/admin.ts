@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
@@ -260,6 +262,28 @@ export class Admin {
       json(res, 200, { feedback: this.store.listFeedback(200) });
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/vcf') {
+      try {
+        const data = await this.getVcfPoolStats();
+        json(res, 200, data);
+      } catch (e) {
+        json(res, 500, { error: e instanceof Error ? e.message : '读取题库失败' });
+      }
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/vcf/apply') {
+      try {
+        const body = (await readBody(32 * 1024)) as {
+          allocation?: Record<string, Partial<Record<VcfKind, unknown>>>;
+          shuffle?: unknown;
+        };
+        const data = await this.applyVcfAllocation(body?.allocation ?? {}, body?.shuffle === true);
+        json(res, 200, data);
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '保存分配失败' });
+      }
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/log') {
       json(res, 200, { log: this.store.listSiteLog(50) });
       return true;
@@ -294,6 +318,274 @@ export class Admin {
     setCurrentSite(check.config, version);
     json(res, 200, { ok: true, version, logId, config: check.config });
   }
+
+  private vcfPaths() {
+    const here = fileURLToPath(new URL('.', import.meta.url));
+    return {
+      dataDir: process.env.VCF_DATA_DIR ?? resolve(here, '../../../data/vcf'),
+      publicDir: process.env.VCF_PUBLIC_DIR ?? resolve(here, '../../../apps/web/public/vcf'),
+      distDir: process.env.VCF_DIST_DIR ?? resolve(here, '../../../apps/web/dist/vcf'),
+    };
+  }
+
+  private async readVcfAll(): Promise<{ challenge: VcfRawPuzzle[]; practice: VcfRawPuzzle[]; dataDir: string; publicDir: string; distDir: string }> {
+    const { dataDir, publicDir, distDir } = this.vcfPaths();
+    const cPath = join(dataDir, 'challenge.json');
+    const pPath = join(dataDir, 'practice.json');
+    if (!existsSync(cPath) && !existsSync(pPath)) {
+      throw new Error('未找到 data/vcf/challenge.json 或 practice.json，请先运行 build-vcf-pools.mjs 生成题库');
+    }
+    const [cRaw, pRaw] = await Promise.all([
+      existsSync(cPath) ? readFile(cPath, 'utf8') : Promise.resolve('[]'),
+      existsSync(pPath) ? readFile(pPath, 'utf8') : Promise.resolve('[]'),
+    ]);
+    const challenge = JSON.parse(cRaw) as VcfRawPuzzle[];
+    const practice = JSON.parse(pRaw) as VcfRawPuzzle[];
+    return {
+      challenge: Array.isArray(challenge) ? challenge : [],
+      practice: Array.isArray(practice) ? practice : [],
+      dataDir,
+      publicDir,
+      distDir,
+    };
+  }
+
+  private async getVcfPoolStats() {
+    const { challenge, practice } = await this.readVcfAll();
+    const levels: Record<string, {
+      level: number;
+      label: string;
+      total: number;
+      challenge: number;
+      practice: number;
+      totalKinds: Record<VcfKind, number>;
+      challengeKinds: Record<VcfKind, number>;
+      practiceKinds: Record<VcfKind, number>;
+    }> = {};
+    for (let lvl = 1; lvl <= 6; lvl++) {
+      levels[String(lvl)] = {
+        level: lvl,
+        label: VCF_LEVEL_LABELS[lvl] ?? `${lvl} 级`,
+        total: 0,
+        challenge: 0,
+        practice: 0,
+        totalKinds: { black_five: 0, white_five: 0, white_forbidden: 0 },
+        challengeKinds: { black_five: 0, white_five: 0, white_forbidden: 0 },
+        practiceKinds: { black_five: 0, white_five: 0, white_forbidden: 0 },
+      };
+    }
+    for (const item of challenge) {
+      const l = levels[String(item.level)];
+      const k = normalizeVcfKind(item.kind);
+      if (!l) continue;
+      l.total += 1;
+      l.challenge += 1;
+      l.totalKinds[k] += 1;
+      l.challengeKinds[k] += 1;
+    }
+    for (const item of practice) {
+      const l = levels[String(item.level)];
+      const k = normalizeVcfKind(item.kind);
+      if (!l) continue;
+      l.total += 1;
+      l.practice += 1;
+      l.totalKinds[k] += 1;
+      l.practiceKinds[k] += 1;
+    }
+    let savedAllocation: Record<string, Record<VcfKind, number>> | null = null;
+    try {
+      const raw = this.store.getMeta('vcf_allocation');
+      if (raw) savedAllocation = JSON.parse(raw) as Record<string, Record<VcfKind, number>>;
+    } catch {
+      savedAllocation = null;
+    }
+    return {
+      totalUnique: challenge.length + practice.length,
+      challengeCount: challenge.length,
+      practiceCount: practice.length,
+      levels,
+      allocation: savedAllocation,
+    };
+  }
+
+  private async applyVcfAllocation(
+    allocation: Record<string, Partial<Record<VcfKind, unknown>>>,
+    shuffle: boolean,
+  ) {
+    const { challenge, practice, dataDir, publicDir, distDir } = await this.readVcfAll();
+    const byBucket = new Map<string, { challenge: VcfRawPuzzle[]; practice: VcfRawPuzzle[] }>();
+    for (let lvl = 1; lvl <= 6; lvl++) {
+      for (const k of VCF_KINDS) {
+        byBucket.set(`${lvl}:${k}`, { challenge: [], practice: [] });
+      }
+    }
+    for (const item of challenge) {
+      const b = byBucket.get(`${item.level}:${normalizeVcfKind(item.kind)}`);
+      if (b) b.challenge.push(item);
+    }
+    for (const item of practice) {
+      const b = byBucket.get(`${item.level}:${normalizeVcfKind(item.kind)}`);
+      if (b) b.practice.push(item);
+    }
+
+    const nextChallenge: VcfRawPuzzle[] = [];
+    const nextPractice: VcfRawPuzzle[] = [];
+    const normalizedAlloc: Record<string, Record<VcfKind, number>> = {};
+    const manifestLevels: Record<string, {
+      level: number;
+      label: string;
+      challenge: number;
+      practice: number;
+      challengeKinds: Record<VcfKind, number>;
+      practiceKinds: Record<VcfKind, number>;
+    }> = {};
+
+    for (let lvl = 1; lvl <= 6; lvl++) {
+      const lk = String(lvl);
+      normalizedAlloc[lk] = { black_five: 0, white_five: 0, white_forbidden: 0 };
+      const cKinds: Record<VcfKind, number> = { black_five: 0, white_five: 0, white_forbidden: 0 };
+      const pKinds: Record<VcfKind, number> = { black_five: 0, white_five: 0, white_forbidden: 0 };
+      let cCount = 0;
+      let pCount = 0;
+
+      for (const k of VCF_KINDS) {
+        const b = byBucket.get(`${lvl}:${k}`)!;
+        const total = b.practice.length + b.challenge.length;
+        const reqRaw = allocation[lk]?.[k];
+        const reqNum = reqRaw === undefined ? b.practice.length : Number(reqRaw);
+        if (!Number.isInteger(reqNum) || reqNum < 0 || reqNum > total) {
+          throw new Error(`${lvl} 级「${VCF_KIND_LABELS[k]}」练习数量必须是 0 到 ${total} 之间的整数`);
+        }
+        normalizedAlloc[lk]![k] = reqNum;
+
+        const ordered: VcfRawPuzzle[] = shuffle
+          ? fisherYatesShuffle([...b.practice, ...b.challenge])
+          : [...b.practice, ...b.challenge];
+
+        const pSlice = ordered.slice(0, reqNum).map((item) => ({ ...item, pool: 'practice' as const }));
+        const cSlice = ordered.slice(reqNum).map((item) => ({ ...item, pool: 'challenge' as const }));
+
+        nextPractice.push(...pSlice);
+        nextChallenge.push(...cSlice);
+        pKinds[k] = pSlice.length;
+        cKinds[k] = cSlice.length;
+        pCount += pSlice.length;
+        cCount += cSlice.length;
+      }
+
+      manifestLevels[lk] = {
+        level: lvl,
+        label: VCF_LEVEL_LABELS[lvl] ?? `${lvl} 级`,
+        challenge: cCount,
+        practice: pCount,
+        challengeKinds: cKinds,
+        practiceKinds: pKinds,
+      };
+    }
+
+    const manifest = {
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      totalUnique: nextChallenge.length + nextPractice.length,
+      challengeCount: nextChallenge.length,
+      practiceCount: nextPractice.length,
+      levels: manifestLevels,
+    };
+
+    await mkdir(dataDir, { recursive: true });
+    await Promise.all([
+      writeFile(join(dataDir, 'challenge.json'), JSON.stringify(nextChallenge)),
+      writeFile(join(dataDir, 'practice.json'), JSON.stringify(nextPractice)),
+    ]);
+
+    const writeShards = async (dir: string) => {
+      await mkdir(dir, { recursive: true });
+      const tasks: Promise<void>[] = [
+        writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest)),
+      ];
+      for (let lvl = 1; lvl <= 6; lvl++) {
+        const cShard = nextChallenge.filter((x) => x.level === lvl).map(toShardPuzzle);
+        const pShard = nextPractice.filter((x) => x.level === lvl).map(toShardPuzzle);
+        tasks.push(writeFile(join(dir, `challenge-${lvl}.json`), JSON.stringify(cShard)));
+        tasks.push(writeFile(join(dir, `practice-${lvl}.json`), JSON.stringify(pShard)));
+      }
+      await Promise.all(tasks);
+    };
+
+    await writeShards(publicDir);
+    if (existsSync(distDir) || existsSync(resolve(distDir, '..'))) {
+      await writeShards(distDir);
+    }
+
+    this.store.setMeta('vcf_allocation', JSON.stringify(normalizedAlloc));
+    return await this.getVcfPoolStats();
+  }
+}
+
+type VcfKind = 'black_five' | 'white_five' | 'white_forbidden';
+
+interface VcfRawPuzzle {
+  id: string;
+  level: number;
+  depth: number;
+  ply?: number;
+  side: 'black' | 'white';
+  rule?: string;
+  kind: string;
+  black: string[];
+  white: string[];
+  title: string;
+  hint?: string;
+  source: string;
+  pool?: 'challenge' | 'practice';
+}
+
+const VCF_KINDS: VcfKind[] = ['black_five', 'white_five', 'white_forbidden'];
+const VCF_KIND_LABELS: Record<VcfKind, string> = {
+  black_five: '黑先VCF',
+  white_five: '白先VCF',
+  white_forbidden: '白先抓禁',
+};
+const VCF_LEVEL_LABELS: Record<number, string> = {
+  1: '3 手（d=2）',
+  2: '5 手（d=3）',
+  3: '7 手（d=4）',
+  4: '9 手（d=5）',
+  5: '11 手（d=6）',
+  6: '13 手+（d≥7）',
+};
+
+function normalizeVcfKind(kind: string): VcfKind {
+  if (kind === 'white_forbidden') return 'white_forbidden';
+  if (kind === 'white_five') return 'white_five';
+  return 'black_five';
+}
+
+function toShardPuzzle(p: VcfRawPuzzle) {
+  return {
+    id: p.id,
+    level: p.level,
+    depth: p.depth,
+    ply: p.ply ?? p.depth * 2 - 1,
+    side: p.side,
+    kind: normalizeVcfKind(p.kind),
+    black: p.black,
+    white: p.white,
+    title: p.title,
+    hint: p.hint ?? '',
+    source: p.source,
+  };
+}
+
+function fisherYatesShuffle<T>(arr: T[]): T[] {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = a[i]!;
+    a[i] = a[j]!;
+    a[j] = tmp;
+  }
+  return a;
 }
 
 /** 生成 3–5 手、中心 7×7 内且按规则合法的随机候选。 */

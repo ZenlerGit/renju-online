@@ -30,6 +30,8 @@ interface Props {
   winLine?: readonly Point[];
   /** 终局：判负的那一手（禁手），画红叉 */
   badMove?: Point | null;
+  /** 隐藏最后一手的红三角/红圈标记（用于残局初始摆盘，避免误导先手方） */
+  hideLastMark?: boolean;
 }
 
 const M = 22; // 边距（放坐标）
@@ -42,7 +44,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -170,8 +172,8 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
         </g>
       ))}
       {/* 最后一手：红色小三角；显示手数时数字占了中间，改成红圈 */}
-      {last && !lastNumbered ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
-      {last && lastNumbered ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
+      {last && !lastNumbered && !hideLastMark ? <path d={`M${at(last.x)} ${at(last.y) - 5.5}L${at(last.x) + 5} ${at(last.y) + 3.5}L${at(last.x) - 5} ${at(last.y) + 3.5}Z`} fill="#e5242b" stroke={last.stone === 'black' ? 'none' : '#fff'} stroke-width="0.6" style={{ pointerEvents: 'none' }} /> : null}
+      {last && lastNumbered && !hideLastMark ? <circle cx={at(last.x)} cy={at(last.y)} r={11.5} fill="none" stroke="#e5242b" stroke-width="2" style={{ pointerEvents: 'none' }} /> : null}
       {winLine && winLine.length >= 2 ? (
         <g class="win-line" style={{ pointerEvents: 'none' }}>
           <line
