@@ -133,8 +133,9 @@ export function EndgamePage() {
     }
   };
 
-  // PK 预览态
+  // PK 态
   const [pkSeats, setPkSeats] = useState<number>(4);
+  const [pkCountOptions, setPkCountOptions] = useState<number[]>(PK_COUNT_OPTIONS);
   const [pkCount, setPkCount] = useState(5);
   const [pkSec, setPkSec] = useState(60);
   const [pkReady, setPkReady] = useState(false);
@@ -169,6 +170,20 @@ export function EndgamePage() {
     void loadVcfManifest().then((m) => {
       if (m) setManifest(m);
     });
+    void fetch('/api/site')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { vcfPkCounts?: unknown } | null) => {
+        if (Array.isArray(d?.vcfPkCounts)) {
+          const list = d.vcfPkCounts.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 50);
+          if (list.length > 0) {
+            setPkCountOptions(list);
+            setPkCount((cur) => (list.includes(cur) ? cur : list[0]!));
+          }
+        }
+      })
+      .catch(() => {
+        /* 保持默认题数选项 */
+      });
     // 支持通过求助链接 ?puzzle=<id> 直接打开对应题目
     const q = new URLSearchParams(window.location.search).get('puzzle');
     if (q) {
@@ -227,7 +242,21 @@ export function EndgamePage() {
     clearTimer();
     clearReplyTimer();
     setActivePuzzle(p);
-    setStones(p.stones.map((s) => ({ ...s })));
+    const initStones: BoardStone[] = p.stones.map((s) => ({ ...s }));
+    // 黑先 → 红三角标在白子上；白先 → 红三角标在黑子上（Board 总是标记数组最后一颗）
+    const lastColor = otherStone(p.side);
+    let lastIdx = -1;
+    for (let i = initStones.length - 1; i >= 0; i--) {
+      if (initStones[i]!.stone === lastColor) {
+        lastIdx = i;
+        break;
+      }
+    }
+    if (lastIdx >= 0 && lastIdx !== initStones.length - 1) {
+      const [picked] = initStones.splice(lastIdx, 1);
+      initStones.push(picked!);
+    }
+    setStones(initStones);
     setHints([]);
     setSolvedCurrent(false);
     setBoardResult(null);
@@ -643,7 +672,7 @@ export function EndgamePage() {
           {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
           <div class="board-wrap">
             <div class="eg-board-box">
-              <Board stones={stones} onPick={onBoardPick} showCoords hideLastMark={stones.length === curPuzzle.stones.length} />
+              <Board stones={stones} onPick={onBoardPick} showCoords />
               {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
               {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
               {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}
@@ -770,7 +799,7 @@ export function EndgamePage() {
           {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
           <div class="board-wrap">
             <div class="eg-board-box">
-              <Board stones={stones} onPick={onBoardPick} hints={hints} showCoords hideLastMark={stones.length === curPuzzle.stones.length} />
+              <Board stones={stones} onPick={onBoardPick} hints={hints} showCoords />
               {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
               {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
               {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}
@@ -874,8 +903,8 @@ export function EndgamePage() {
               </div>
               <div class="row" style={{ justifyContent: 'space-between' }}>
                 <span class="small muted">题数</span>
-                <div class="row" style={{ gap: '4px' }}>
-                  {PK_COUNT_OPTIONS.map((n) => (
+                <div class="row" style={{ gap: '4px', flexWrap: 'wrap' }}>
+                  {pkCountOptions.map((n) => (
                     <button key={n} type="button" class={`chip${pkCount === n ? ' on' : ''}`} style={{ minHeight: '28px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPkCount(n)}>{n}题</button>
                   ))}
                 </div>
@@ -938,7 +967,7 @@ export function EndgamePage() {
           {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
           <div class="board-wrap">
             <div class="eg-board-box">
-              <Board stones={stones} onPick={onBoardPick} showCoords hideLastMark={stones.length === curPuzzle.stones.length} />
+              <Board stones={stones} onPick={onBoardPick} showCoords />
               {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
               {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
               {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}

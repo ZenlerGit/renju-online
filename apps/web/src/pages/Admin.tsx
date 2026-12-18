@@ -1760,6 +1760,7 @@ interface VcfPoolResponse {
   practiceCount: number;
   levels: Record<string, VcfLevelStats>;
   allocation: Record<string, Record<VcfKind, number>> | null;
+  pkCountOptions?: number[];
 }
 
 function buildAllocFromStats(stats: VcfPoolResponse): Record<string, Record<VcfKind, number>> {
@@ -1780,7 +1781,9 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const [stats, setStats] = useState<VcfPoolResponse | null>(null);
   const [alloc, setAlloc] = useState<Record<string, Record<VcfKind, number>>>({});
   const [activeLvl, setActiveLvl] = useState<number>(1);
-  const [busy, setBusy] = useState<'save' | 'shuffle' | null>(null);
+  const [pkCounts, setPkCounts] = useState<number[]>([3, 5, 10]);
+  const [pkInput, setPkInput] = useState('');
+  const [busy, setBusy] = useState<'save' | 'shuffle' | 'pk' | null>(null);
   const [errMsg, setErrMsg] = useState('');
 
   const load = async () => {
@@ -1794,6 +1797,9 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     }
     setStats(r.data);
     setAlloc(buildAllocFromStats(r.data));
+    if (Array.isArray(r.data.pkCountOptions) && r.data.pkCountOptions.length > 0) {
+      setPkCounts(r.data.pkCountOptions);
+    }
   };
 
   useEffect(() => {
@@ -1859,6 +1865,24 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     );
   };
 
+  const addPkCount = () => {
+    const n = Number(pkInput.trim());
+    if (!Number.isInteger(n) || n < 1 || n > 50 || pkCounts.includes(n) || pkCounts.length >= 8) return;
+    setPkCounts([...pkCounts, n].sort((a, b) => a - b));
+    setPkInput('');
+  };
+
+  const savePkCounts = async () => {
+    if (busy) return;
+    setBusy('pk');
+    const r = await call<{ pkCountOptions: number[] }>('POST', '/api/manage/vcf/pk-counts', { options: pkCounts });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '保存 PK 题数选项失败');
+    setPkCounts(r.data.pkCountOptions);
+    onOk(`已保存 PK 题数选项：${r.data.pkCountOptions.map((n) => `${n}题`).join(' / ')}`);
+  };
+
   if (errMsg && !stats) {
     return (
       <div class="adm-card adm-pad">
@@ -1873,6 +1897,8 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const curAlloc = alloc[String(activeLvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 };
   const curPracticeSum = curAlloc.black_five + curAlloc.white_five + curAlloc.white_forbidden;
   const curChallengeSum = Math.max(0, cur.total - curPracticeSum);
+  const pkInputNum = Number(pkInput.trim());
+  const pkCanAdd = pkInput.trim() !== '' && Number.isInteger(pkInputNum) && pkInputNum >= 1 && pkInputNum <= 50 && !pkCounts.includes(pkInputNum) && pkCounts.length < 8;
 
   return (
     <div class="adm-stack">
@@ -1889,6 +1915,48 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             <button class="adm-btn adm-btn-primary" disabled={busy !== null} onClick={() => void submit(false)}>
               {busy === 'save' ? '保存中…' : '保存当前分配'}
             </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 class="adm-h2">PK 房间可选题数</h2>
+            <p class="adm-hint">范围 1–50 题，最多 8 个选项，保存后立即在「VCF 多人PK」房间生效</p>
+          </div>
+          <button class="adm-btn adm-btn-primary adm-btn-sm" disabled={busy !== null || pkCounts.length === 0} onClick={() => void savePkCounts()}>
+            {busy === 'pk' ? '保存中…' : '保存题数选项'}
+          </button>
+        </div>
+        <div class="adm-chips">
+          {pkCounts.map((n) => (
+            <span key={n} class="adm-chip static">
+              {n}题
+              <button
+                type="button"
+                class="adm-chip-x"
+                disabled={pkCounts.length <= 1}
+                onClick={() => setPkCounts(pkCounts.filter((x) => x !== n))}
+                aria-label={`删除 ${n} 题`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <div class="adm-chip-add">
+            <input
+              class="adm-input adm-input-xs"
+              type="number"
+              min={1}
+              max={50}
+              placeholder="加一档"
+              style={{ width: '76px' }}
+              value={pkInput}
+              onInput={(e) => setPkInput((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPkCount(); } }}
+            />
+            <button type="button" class="adm-btn adm-btn-sm" disabled={!pkCanAdd} onClick={addPkCount}>添加</button>
           </div>
         </div>
       </section>

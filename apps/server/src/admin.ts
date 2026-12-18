@@ -137,7 +137,11 @@ export class Admin {
     const m = req.method;
     if (m === 'GET' && p === '/api/site') {
       // 平衡开局库是空的就先不让选那条规则（库在后台「开局名称」里生成）
-      json(res, 200, { ...currentSite(), balancedCounts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length } });
+      json(res, 200, {
+        ...currentSite(),
+        balancedCounts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length },
+        vcfPkCounts: this.readVcfPkCounts(),
+      });
       return true;
     }
     if (!p.startsWith('/api/manage/')) return false;
@@ -284,6 +288,22 @@ export class Admin {
       }
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/vcf/pk-counts') {
+      try {
+        const body = (await readBody(4096)) as { options?: unknown };
+        const raw = Array.isArray(body?.options) ? body.options : [];
+        const cleaned = [...new Set(raw.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 50))].sort((a, b) => a - b);
+        if (cleaned.length === 0 || cleaned.length > 8) {
+          json(res, 400, { error: '请保留 1 到 8 个题数选项（每项 1–50 的整数）' });
+          return true;
+        }
+        this.store.setMeta('vcf_pk_counts', JSON.stringify(cleaned));
+        json(res, 200, { pkCountOptions: cleaned });
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '保存题数选项失败' });
+      }
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/log') {
       json(res, 200, { log: this.store.listSiteLog(50) });
       return true;
@@ -350,6 +370,19 @@ export class Admin {
     };
   }
 
+  private readVcfPkCounts(): number[] {
+    try {
+      const raw = this.store.getMeta('vcf_pk_counts');
+      if (!raw) return [3, 5, 10];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [3, 5, 10];
+      const cleaned = [...new Set(parsed.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 50))].sort((a, b) => a - b);
+      return cleaned.length > 0 ? cleaned : [3, 5, 10];
+    } catch {
+      return [3, 5, 10];
+    }
+  }
+
   private async getVcfPoolStats() {
     const { challenge, practice } = await this.readVcfAll();
     const levels: Record<string, {
@@ -405,6 +438,7 @@ export class Admin {
       practiceCount: practice.length,
       levels,
       allocation: savedAllocation,
+      pkCountOptions: this.readVcfPkCounts(),
     };
   }
 
