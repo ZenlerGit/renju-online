@@ -1,12 +1,10 @@
-/* 分享的棋谱页 /g/<id>（GamePage.tsx） */
+/* 复盘推演页、历史对局弹层共用的样式 */
 .gp-page { background: var(--paper); }
 .gp-topbar { min-height: 52px; }
 .gp-topbar-title { text-align: center; font-size: 16px; }
 .gp-brand { font-size: 15px; color: var(--ink); text-decoration: none; min-width: 72px; }
-.gp-back { text-decoration: none; color: var(--ink); font-weight: 700; white-space: nowrap; }
 .gp-empty { margin: 48px 24px; text-align: center; align-items: center; }
 
-.gp-head { margin: 14px 16px 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .gp-versus { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .gp-vs { font-size: 13px; }
 .gp-team { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; min-width: 0; }
@@ -15,14 +13,8 @@
 .gp-stone.black { background: #1c1b19; }
 .gp-stone.white { background: #fbf8f1; border: 1.5px solid #8a8272; }
 .gp-win { font-size: 12px; color: #fff; background: var(--ok); border-radius: 6px; padding: 1px 6px; }
-.gp-result { font-size: 14px; }
 
-.gp-board { margin: 12px 16px 0; }
 .gp-controls { margin: 10px 16px 0; display: flex; flex-direction: column; gap: 8px; }
-.gp-slider { width: 100%; accent-color: var(--ink); }
-.gp-actions { margin: 18px 16px 0; }
-.gp-actions a.btn { text-decoration: none; }
-.gp-actions a.btn:not(.btn-primary) { color: var(--ink); }
 
 /* 微信里：提示点右上角 ··· */
 .gp-guide { background: rgba(10, 10, 10, 0.84); flex-direction: column; align-items: center; color: #fff; padding: 0 20px; text-align: center; }

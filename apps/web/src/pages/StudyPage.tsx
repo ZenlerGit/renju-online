@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { createReview, movesFromString, movesToString, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
+import { createReview, movesFromString, movesToString, reviewBack, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
 import { CameraIcon, IconAction, StudyBoard } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
 import type { ImageReadResult } from '../recognize/index.ts';
@@ -10,52 +10,72 @@ import { HomeSettings } from '../components/Settings.tsx';
 import { copyText, inWeChat } from '../components/Invite.tsx';
 import { popIn } from '../flip.ts';
 
-type Loaded = { tree: ReviewState; rule: RuleId; hasGame: boolean; roomId: string | null; title: string; fakeOrder?: boolean };
+type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean };
 
 /** 一串着法能不能连成一盘：不重复、不出界 */
-function treeFromMoves(gameId: string | null, moves: Point[]): ReviewState | null {
-  let t: ReviewState | null = createReview(gameId, []);
+function validMoves(moves: Point[]): boolean {
+  let t: ReviewState | null = createReview(null, []);
   for (const m of moves) {
     t = t && reviewPlay(t, m);
-    if (!t) return null;
+    if (!t) return false;
   }
-  return gameId ? createReview(gameId, moves) : t;
+  return true;
 }
 
-const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, hasGame: false, roomId: null, title: '' });
+const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, title: '', numbers: true });
+
+/** 从房间“去复盘”过来时记下的房间号（只记在这个标签页，不进网址，转发出去的链接里没有） */
+export const STUDY_ROOM_KEY = 'renju.studyRoom';
+
+/** 网址里的局面：/study?code=h8i9j10&rule=renju&at=2，停在第 at 手 */
+function fromUrl(): Loaded | null {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code');
+  if (!code || !/^[a-o0-9]{2,700}$/i.test(code)) return null;
+  try {
+    const moves = movesFromString(code);
+    if (!validMoves(moves)) return null;
+    const rule: RuleId = q.get('rule') === 'freestyle' ? 'freestyle' : 'renju';
+    const at = Number(q.get('at'));
+    const tree = createReview(null, moves);
+    return { tree: Number.isInteger(at) && at >= 0 && at < moves.length ? reviewBack(tree, moves.length - at) : tree, rule, title: '', numbers: true };
+  } catch {
+    return null;
+  }
+}
+
+/** 本页当前局面的网址（每走一步都同步到地址栏，微信右上角 ··· 转发的就是它） */
+const studyUrl = (line: Point[], at: number, rule: RuleId) => (line.length ? `/study?code=${movesToString(line).replace(/[^a-o0-9]/gi, '')}&rule=${rule}&at=${at}` : `/study?rule=${rule}`);
+
+/** 微信里点了分享：要先整页打开当前网址（iPhone 微信转发的是最初打开的网址），到了再提示点 ··· */
+const WX_HINT_KEY = 'renju.studyWxHint';
+const firstUrl = location.pathname + location.search;
 
 /**
- * 复盘推演（首页入口）：进来就是空棋盘，自己摆变化、让 AI 分析。
- * 棋盘下面“局面代码”弹窗：看 / 改当前局面的代码（也能粘贴棋谱分享链接），确定后按代码重新摆。
- * “图片识谱”：选一张棋盘截图或照片，认出子和手数，核对后导入（识别代码按需加载）。
+ * 复盘推演：一条线，前进后退、拖动、点棋盘改写后面的棋；AI 分析；局面代码；图片识谱。
+ * 不关联任何对局，分享的就是局面。
  */
 export function StudyPage() {
   const site = useSite();
   const f = site.web.features;
-  const [loaded, setLoaded] = useState<Loaded>(() => EMPTY('renju'));
+  const [loaded, setLoaded] = useState<Loaded>(() => fromUrl() ?? EMPTY('renju'));
   const rule = loaded.rule;
   const [image, setImage] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [fromRoom] = useState(() => {
+    try {
+      const r = sessionStorage.getItem(STUDY_ROOM_KEY);
+      return r && /^\d{6}$/.test(r) ? r : null;
+    } catch {
+      return null;
+    }
+  });
 
   /** 局面代码弹窗点确定：成功返回空，失败返回提示 */
   const applyCode = async (text: string): Promise<string | void> => {
     if (!text) {
       setLoaded(EMPTY(rule));
       return;
-    }
-    // 棋谱分享链接：直接载入那一局（实战 + 原规则）
-    const link = /\/g\/([\w-]{8,64})/.exec(text);
-    if (link) {
-      try {
-        const r = await fetch(`/api/games/${encodeURIComponent(link[1]!)}`);
-        const data = (await r.json()) as { game?: { id: string; moves: Point[]; rule: RuleId; roomId: string; number: number } };
-        if (!r.ok || !data.game) throw new Error();
-        const g = data.game;
-        setLoaded({ tree: createReview(g.id, g.moves), rule: g.rule, hasGame: true, roomId: g.roomId, title: `房间 ${g.roomId} 第 ${g.number} 局` });
-        return;
-      } catch {
-        return '这个棋谱链接打不开，检查一下是否完整';
-      }
     }
     // 坐标之间可以有空格、逗号等分隔；除此之外还剩字就是写错了
     const rest = text.replace(/[a-o]\d{1,2}/gi, '').replace(/[\s,，;；、.。\-—>→]+/g, '');
@@ -67,36 +87,15 @@ export function StudyPage() {
       return '局面代码里有不认识的坐标，列是 a–o，行是 1–15';
     }
     if (!moves.length) return '没读到坐标，局面代码长这样：h8i9j10';
-    if (!treeFromMoves(null, moves)) return '局面代码里有重复的落点，检查一下';
-    // 按代码摆好，停在最后一手；代码这一串当作主线
-    setLoaded({ tree: createReview(null, moves), rule, hasGame: false, roomId: null, title: `${moves.length} 手` });
+    if (!validMoves(moves)) return '局面代码里有重复的落点，检查一下';
+    setLoaded({ tree: createReview(null, moves), rule, title: `${moves.length} 手`, numbers: true });
   };
 
-  // 从房间“历史对局”点“去复盘”进来：/study?game=对局id&room=房间号，直接载入那一局，左上角回房间
-  const [fromRoom] = useState(() => {
-    const q = new URLSearchParams(location.search);
-    const room = q.get('room');
-    return room && /^\d{6}$/.test(room) ? room : null;
-  });
-  const [loadErr, setLoadErr] = useState('');
+  // 当前这条线和停在第几手：同步到地址栏
+  const [cur, setCur] = useState<{ line: Point[]; at: number }>({ line: [], at: 0 });
   useEffect(() => {
-    const q = new URLSearchParams(location.search);
-    // 分享的局面链接：/study?code=h8i9j10&rule=renju，打开就是那个局面
-    const code = q.get('code');
-    const r = q.get('rule');
-    if (code && /^[a-o0-9]{2,700}$/i.test(code)) {
-      try {
-        const moves = movesFromString(code);
-        const rr: RuleId = r === 'freestyle' ? 'freestyle' : 'renju';
-        if (treeFromMoves(null, moves)) setLoaded({ tree: createReview(null, moves), rule: rr, hasGame: false, roomId: null, title: '' });
-      } catch {
-        setLoadErr('这个局面链接不完整，打不开');
-      }
-    }
-    const game = q.get('game');
-    if (!game || !/^[\w-]{8,64}$/.test(game)) return;
-    void applyCode(`/g/${game}`).then((err) => setLoadErr(err ? '这局棋打不开，可以回房间再试一次' : ''));
-  }, []);
+    history.replaceState(null, '', studyUrl(cur.line, cur.at, rule));
+  }, [cur, rule]);
 
   // 从首页点“复盘推演”进来：整页淡入（只变透明度，不移动不缩放）
   const titleEl = useRef<HTMLSpanElement>(null);
@@ -110,13 +109,33 @@ export function StudyPage() {
     } catch {}
   }, []);
 
-  /** 分享：链接里带当前局面的代码，打开直接进复盘推演 */
-  const moves = useRef<Point[]>([]);
+  /** 分享：分享的就是地址栏里的当前局面 */
   const [note, setNote] = useState('');
+  const say = (t: string) => {
+    setNote(t);
+    window.setTimeout(() => setNote(''), 2500);
+  };
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(WX_HINT_KEY)) {
+        sessionStorage.removeItem(WX_HINT_KEY);
+        say('点右上角 ··· 发送给朋友');
+      }
+    } catch {}
+  }, []);
   const share = async () => {
-    const url = `${location.origin}/study?code=${movesToString(moves.current).replace(/[^a-o0-9]/gi, '')}&rule=${rule}`;
-    const title = `五子棋 · 复盘推演（${moves.current.length} 手）`;
-    if (!inWeChat() && typeof navigator.share === 'function') {
+    const path = studyUrl(cur.line, cur.at, rule);
+    const url = location.origin + path;
+    const title = `五子棋 · 复盘推演（${cur.line.length} 手）`;
+    if (inWeChat()) {
+      if (path === firstUrl) return say('点右上角 ··· 发送给朋友');
+      try {
+        sessionStorage.setItem(WX_HINT_KEY, '1');
+      } catch {}
+      location.href = path;
+      return;
+    }
+    if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title, text: title, url });
         return;
@@ -125,14 +144,13 @@ export function StudyPage() {
       }
     }
     const ok = await copyText(`${title}\n${url}`);
-    setNote(ok ? '局面链接已复制，去粘贴给朋友吧' : '复制失败，请稍后再试');
-    window.setTimeout(() => setNote(''), 2500);
+    say(ok ? '局面链接已复制，去粘贴给朋友吧' : '复制失败，请稍后再试');
   };
 
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
+        <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}?back=1` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <button class="btn btn-sm study-share" onClick={() => void share()}>分享</button>
         <HomeSettings />
@@ -146,19 +164,17 @@ export function StudyPage() {
         </div>
       ) : (
         <div class="gp-controls">
-          {loadErr ? <div class="small" style={{ color: '#b42318', marginBottom: '8px' }}>{loadErr}</div> : null}
           <StudyBoard
             initial={loaded.tree}
             rule={rule}
-            hasGame={loaded.hasGame}
-            roomId={loaded.roomId}
+            hasGame={false}
+            numbers={loaded.numbers}
             onCode={f.studyCode ? applyCode : undefined}
-            fakeOrder={loaded.fakeOrder}
-            onMoves={(m) => (moves.current = m)}
+            onLine={(line, at) => setCur({ line, at })}
             lead={
               <>
                 {(['freestyle', 'renju'] as const).map((r) => (
-                  <button key={r} class={`chip btn-sm${rule === r ? ' on' : ''}`} aria-pressed={rule === r} disabled={!!loaded.tree.gameId && rule !== r} onClick={() => setLoaded((l) => ({ ...l, rule: r }))}>
+                  <button key={r} class={`chip btn-sm${rule === r ? ' on' : ''}`} aria-pressed={rule === r} onClick={() => setLoaded((l) => ({ ...l, rule: r }))}>
                     {r === 'renju' ? '有禁手' : '无禁手'}
                   </button>
                 ))}
@@ -190,9 +206,9 @@ export function StudyPage() {
               file={image}
               onRetry={() => fileInput.current?.click()}
               onClose={() => setImage(null)}
-              onImport={(moves, title, fakeOrder) => {
-                // 识谱导入的局面当作“实战”：在别处接着摆后能“回实战”
-                setLoaded({ tree: createReview(null, moves), rule, hasGame: true, roomId: null, title, fakeOrder });
+              onImport={(moves, title, noOrder) => {
+                // 和局面代码一样只是一条线；没认出手序时手数是假的，默认不显示
+                setLoaded({ tree: createReview(null, moves), rule, title, numbers: !noOrder });
                 setImage(null);
               }}
             />

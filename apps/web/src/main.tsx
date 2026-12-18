@@ -23,27 +23,21 @@ import { NicknameGate } from './components/NicknameGate.tsx';
  * 路由只看网址路径。进入房间用整页跳转（location.href），
  * 保证微信里“···转发”出去的就是房间链接（iPhone 微信转发的是最初打开的网址）。
  */
-function App() {
-  const m = /^\/r\/(\d{6})\/?$/.exec(location.pathname);
-  if (m) return <RoomPage roomId={m[1]!} />;
-  return <Home />;
-}
 
 const root = document.getElementById('app')!;
 if (/^\/manage\/?$/.test(location.pathname)) {
   // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载
   void import('./pages/Admin.tsx').then(({ AdminPage }) => render(<AdminPage />, root));
-} else if (/^\/g\/([\w-]{8,64})\/?$/.test(location.pathname)) {
-  // 分享的一盘棋：只读，谁打开都是游客，不经过昵称门
-  const gameId = /^\/g\/([\w-]{8,64})/.exec(location.pathname)![1]!;
-  void import('./pages/GamePage.tsx').then(({ GamePage }) => render(<GamePage gameId={gameId} />, root));
 } else if (/^\/study\/?$/.test(location.pathname)) {
   // 复盘推演：自己导入、摆变化、AI 分析；不用起昵称
   void import('./pages/StudyPage.tsx').then(({ StudyPage }) => render(<StudyPage />, root));
+} else if (/^\/r\/(\d{6})\/?$/.test(location.pathname)) {
+  // 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx）
+  render(<RoomPage roomId={/^\/r\/(\d{6})/.exec(location.pathname)![1]!} />, root);
 } else {
   render(
     <NicknameGate>
-      <App />
+      <Home />
     </NicknameGate>,
     root,
   );

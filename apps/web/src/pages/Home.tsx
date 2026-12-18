@@ -124,6 +124,7 @@ export function Home() {
     const outs = all.map((el) => popOut(el, { dx: 0, dy: 0, scale: 1, ms: 220 }));
     try {
       sessionStorage.setItem('renju.studyArrive', '1');
+      sessionStorage.removeItem('renju.studyRoom'); // 从首页进的复盘推演：左上角回首页，不是回房间
     } catch {}
     await Promise.race([done(outs), new Promise((r) => setTimeout(r, 260))]);
     location.href = '/study';

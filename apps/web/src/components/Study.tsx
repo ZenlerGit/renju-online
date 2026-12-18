@@ -26,7 +26,6 @@ import {
   type Stone,
 } from '@renju/core';
 import { Board } from './Board.tsx';
-import { shareGame, shareToast } from '../shareGame.ts';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
 
@@ -49,17 +48,13 @@ interface Props {
   rule: RuleId;
   /** 有原局时叫“实战”，空棋盘摆谱叫“主线” */
   hasGame: boolean;
-  /** 分享这盘用（来自房间的对局才有） */
-  roomId?: string | null;
   /** 标题栏右边的额外按钮（如“换一局”） */
   extra?: ComponentChildren;
   /** 实战里哪几手是机器人托管下的（下标从 0 起） */
   autoAt?: readonly boolean[];
   /** 有这个时“复制局面代码”换成“局面代码”弹窗，点确定按代码刷新局面；返回错误提示，成功返回空 */
   onCode?: (text: string) => Promise<string | void>;
-  /** 手序是随便排的（图片识谱只认出局面）：默认不显示手数 */
-  fakeOrder?: boolean;
-  /** 默认显示手数（棋谱页默认不显示） */
+  /** 默认显示手数（历史对局默认不显示） */
   numbers?: boolean;
   /** 显示“自动播放”（沿实战一手手往前走） */
   autoplay?: boolean;
@@ -67,30 +62,27 @@ interface Props {
   badge?: ComponentChildren;
   /** 棋盘上方一行的左边（规则）；右边留给“回实战”，出现时棋盘不移位 */
   lead?: ComponentChildren;
-  /** 当前局面变了（分享局面链接用） */
-  onMoves?: (moves: Point[]) => void;
+  /** 当前这条线（从第 1 手到这条线的最后一手）和停在第几手；同步网址、“去复盘”用 */
+  onLine?: (line: Point[], at: number) => void;
+  /** false：点棋盘不能落子（后台关了“历史对局推演”） */
+  canPlay?: boolean;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
 type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 'done'; job: AnalyzeJobView } | { status: 'failed'; message: string };
 
 /**
- * 独立复盘：前进后退；有原局时（历史对局、图片识谱）在任意一手点一个和实战不同的点就接着摆，
- * 右上角出现“回实战”，清掉自己摆的子；没有原局时直接改写后面的棋。
- * 房间历史对局（浮层）、棋谱分享页、首页“复盘推演”共用这一个组件。
+ * 棋盘 + 前进后退 + 拖动条 + AI 分析。
+ * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
+ * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCode, fakeOrder, numbers = true, autoplay, badge, lead, onMoves }: Props) {
+export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, badge, lead, onLine, canPlay = true }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
   const [codeOpen, setCodeOpen] = useState(false);
   const [showNumbers, setShowNumbers] = useState(numbers);
   const [playing, setPlaying] = useState(false);
-  const [note, setNote] = useState('');
-  const toast = (t: string) => {
-    setNote(t);
-    if (t) window.setTimeout(() => setNote(''), 2500);
-  };
   const main = hasGame ? '实战' : '主线';
 
   const moves = useMemo(() => reviewMoves(tree), [tree]);
@@ -99,9 +91,10 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
   const branchAt = onMain ? depth : reviewDepth(tree, reviewBranchPoint(tree));
   const leaves = reviewLeaves(tree);
   const marks = useMemo(() => (rule === 'renju' ? forbiddenOf(moves) : []), [moves, rule]);
-  // 图片识谱没认出手序：原局的子不标序号，自己摆的从 1 开始
-  const numberFrom = fakeOrder ? reviewMoves(reviewJump(tree, leaves[0]!)).length : undefined;
-  useEffect(() => onMoves?.(moves), [moves]);
+  const line = useMemo(() => reviewMoves(reviewEnd(tree)), [tree]);
+  useEffect(() => onLine?.(line, depth), [line, depth]);
+  /** 拖动条：跳到这条线的第 n 手 */
+  const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 
   // ---------- AI 分析（个人分析接口：排队、轮询） ----------
   const analysisOn = site.bots.analysis;
@@ -193,13 +186,6 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
   }, [!!running]);
   const secsLeft = running?.status === 'running' && running.startedAt ? Math.max(0, Math.ceil(running.seconds - (running.now - running.startedAt) / 1000)) : 0;
 
-  // ---------- 分享 ----------
-  const share = async () => {
-    if (!tree.gameId) return;
-    const out = await shareGame(tree.gameId, roomId ?? null, '五子棋 · 棋谱');
-    toast(shareToast[out]);
-  };
-
   const atLast = reviewForward(tree).cursor === tree.cursor;
   return (
     <div class="stack study" style={{ gap: '8px' }}>
@@ -215,7 +201,8 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
       </div>
       <div style={{ position: 'relative' }}>
       {badge}
-      <Board stones={stonesOf(moves)} showNumbers={showNumbers} numberFrom={numberFrom} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <Board stones={stonesOf(moves)} showNumbers={showNumbers} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+        if (!canPlay) return;
         const next = reviewPlay(tree, p);
         if (!next) return;
         // 没有原局：后面的棋直接改写（不留分支）
@@ -223,16 +210,18 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
       }} />
       </div>
       <div class="board-mark">{site.texts.watermark}</div>
-      <div class="row" style={{ gap: '6px' }}>
-        <button class="btn btn-sm" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
-        <button class="btn btn-sm" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
+      {/* 前进后退最常用：做大；下面是拖动条，拖到任意一手 */}
+      <div class="study-nav">
+        <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
+        <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
         <span class="small num grow" style={{ textAlign: 'center' }}>
-          第 {depth} 手 / 共 {Math.max(depth, reviewMoves(reviewEnd(tree)).length)} 手
+          {depth} / {line.length}
           {onMain && autoAt?.[depth - 1] ? <span class="auto-tag">托管</span> : null}
         </span>
-        <button class="btn btn-sm" aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
-        <button class="btn btn-sm" aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
+        <button class="btn big" disabled={depth >= line.length} aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
+        <button class="btn" disabled={depth >= line.length} aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
       </div>
+      <input class="study-slider" type="range" min={0} max={line.length} value={depth} aria-label="拖动到第几手" disabled={line.length === 0} onInput={(e) => goTo(Number((e.target as HTMLInputElement).value))} />
 
       {/* 功能按钮一行：图标 + 小字 */}
       <div class="study-acts">
@@ -261,7 +250,6 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
           />
         ) : null}
         {onCode || features.copyCode ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
-        {tree.gameId ? <IconAction label="分享" title="分享这盘棋" onClick={share} icon={<ShareIcon />} /> : null}
         {extra}
       </div>
       {analysisOn && res ? (
@@ -289,8 +277,7 @@ export function StudyBoard({ initial, rule, hasGame, roomId, extra, autoAt, onCo
         </div>
       ) : null}
 
-      <span class="tiny muted">在任意一手点棋盘就能接着摆。</span>
-      {note ? <span class="tiny" style={{ color: 'var(--ok)' }} aria-live="polite">{note}</span> : null}
+      {canPlay ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
     </div>
   );
@@ -362,7 +349,7 @@ function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void
           <span class="bold grow">局面代码</span>
           <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
-        <span class="tiny muted">按落子顺序写的坐标，比如 h8i9j10；也可以粘贴棋谱分享链接。改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
+        <span class="tiny muted">按落子顺序写的坐标，比如 h8i9j10。改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
         <textarea ref={area} class="input" rows={4} value={text} placeholder="h8i9j10…" style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
         {msg ? <span class="small" style={{ color: msg.bad ? '#b42318' : 'var(--ok)' }} aria-live="polite">{msg.text}</span> : null}
         <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
@@ -374,24 +361,6 @@ function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void
           <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** 房间里的复盘浮层：盖在房间上面，关掉回到房间，人还在房间里 */
-export function StudyOverlay({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => void (document.body.style.overflow = prev);
-  }, []);
-  return (
-    <div class="study-overlay" role="dialog" aria-modal="true" aria-label={title}>
-      <div class="topbar">
-        <button class="btn btn-sm" onClick={onClose}>‹ 返回房间</button>
-        <span class="bold grow" style={{ textAlign: 'center', paddingRight: '64px' }}>{title}</span>
-      </div>
-      <div style={{ padding: '0 16px 24px' }}>{children}</div>
     </div>
   );
 }
@@ -422,5 +391,4 @@ export const AiIcon = ({ spin }: { spin?: boolean }) =>
 export const PlayIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 8.5v7l6-3.5z" fill="currentColor" /></>);
 export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 9v6M14 9v6" /></>);
 export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
-export const ShareIcon = () => svg(<><path d="M12 15V3" /><path d="M7 8l5-5 5 5" /><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

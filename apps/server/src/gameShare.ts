@@ -4,7 +4,7 @@ import type { Store } from './db.ts';
 import { currentSite } from './site.ts';
 
 /**
- * 分享一盘棋：GET /api/games/:id，给游客的只读页 /g/:id 用。
+ * 分享一盘棋：GET /api/games/:id，给房间里的历史对局弹层用（分享链接 /r/<房间号>?g=<对局id>）。
  * 不需要身份、不连房间；返回的数据只含昵称，不含 userId。对局一直保存，不清理。
  */
 const GAME_PATH = /^\/api\/games\/([\w-]{8,64})$/;

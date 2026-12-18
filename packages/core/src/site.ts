@@ -296,7 +296,7 @@ export const WEB_FEATURES = {
   studyCode: '复盘推演：粘贴局面代码导入',
   studyImage: '复盘推演：图片识谱导入',
   historyStudy: '房间历史对局：可以“去复盘”跳到复盘推演',
-  sharedStudy: '棋谱分享页：“推演”按钮',
+  sharedStudy: '历史对局：点棋盘推演（关掉就只能前进后退）',
   copyCode: '复盘：复制局面代码',
 } as const;
 export type WebFeature = keyof typeof WEB_FEATURES;

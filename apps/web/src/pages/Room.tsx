@@ -38,13 +38,14 @@ import {
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, rememberRoom, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
+import { getAvatar, getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, hasChosenNickname, hasForbiddenHintsPref, rememberRoom, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
+import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { leaveTo } from '../pageFx.ts';
 import { AvatarCircle } from '../components/Profile.tsx';
@@ -179,11 +180,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
   const [showHistory, setShowHistory] = useState(false);
   // 记下是不是输入房间号进的，然后把地址栏里的 ?via=id 去掉（微信里转发的是地址栏链接）
-  const byId = useMemo(() => {
-    const v = new URLSearchParams(location.search).get('via') === 'id';
-    if (v) history.replaceState(null, '', location.pathname);
-    return v;
+  const byId = useMemo(() => new URLSearchParams(location.search).get('via') === 'id', []);
+  // 怎么进的房间（看网址）：?g=对局号 是点别人分享的某一局进来的，按观众进、直接打开那一局；
+  // ?back=1 是从复盘推演点“返回房间”回来的，保持原来身份；都没有就有空位先坐下。读完把网址收拾干净
+  const entry = useMemo(() => {
+    const q = new URLSearchParams(location.search);
+    const g = q.get('g');
+    const out = { game: g && /^[\w-]{8,64}$/.test(g) ? g : null, back: q.get('back') === '1' };
+    history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
+    return out;
   }, []);
+  // 没起过名字：先进房间看到页面，再在上面弹起名框；起好名字才自动入座
+  const [named, setNamed] = useState(hasChosenNickname());
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 手数、坐标、声音：本机记住；没改过的用后台默认
@@ -235,7 +243,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
   const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(!!entry.game);
+  /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
+  const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
+  const openHistory = (gameId: string | null = null) => (setHistoryGame(gameId), setHistoryOpen(true));
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
   const [memberAnchor, setMemberAnchor] = useState<DOMRect | null>(null);
@@ -387,20 +398,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => unlockAudio(), []);
 
-  // 进房先坐空位，坐满了才留在观战席。同一个浏览器标签只在第一次进这个房间时自动坐，
-  // 从复盘回来、刷新页面都保持原来的身份（观众还是观众；坐着的人服务器会保留座位）
+  // 进房先坐空位，坐满了才留在观战席；起好名字才坐。点分享的某一局进来、从复盘推演返回的不自动坐
   const autoSat = useRef(false);
   const seatFly = useRef(false);
   useEffect(() => {
-    if (!room || autoSat.current) return;
+    if (!room || !named || autoSat.current) return;
     autoSat.current = true;
-    const key = `renju.entered.${roomId}`;
-    let entered = false;
-    try {
-      entered = sessionStorage.getItem(key) === '1';
-      sessionStorage.setItem(key, '1');
-    } catch {}
-    if (entered || room.status !== 'waiting' || mySeat) return;
+    if (entry.game || entry.back || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
     const first = room.hostId === me ? 0 : room.config.firstTeam;
     for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
@@ -410,7 +414,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       send({ t: 'sit', team: t, seat: i });
       return;
     }
-  }, [!!room]);
+  }, [!!room, named]);
   // 入座动效：头像从棋盘中间飞到座位上
   useLayoutEffect(() => {
     if (!seatFly.current || !mySeat) return;
@@ -605,10 +609,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
         <h1 style={{ margin: '24px 0 0', fontSize: '22px' }}>{fatal}</h1>
         <span class="muted">房间 {roomId}</span>
-        {showHistory ? <RoomHistory roomId={roomId} /> : null}
+        {showHistory ? <RoomHistory roomId={roomId} onOpen={(id) => openHistory(id)} /> : null}
         <a class="btn btn-primary" href="/">
           回到首页，新开一局
         </a>
+        <Presence show={historyOpen}>{() => <HistoryDialog roomId={roomId} gameId={historyGame} alive={false} onClose={() => setHistoryOpen(false)} />}</Presence>
       </div>
     );
   }
@@ -939,7 +944,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const barNode = (k: BarItem, inMore: boolean) => {
     const act: Record<BarItem, () => void> = {
       chat: openChat,
-      hist: () => setHistoryOpen(true),
+      hist: () => openHistory(),
       emote: () => setBarPanel(barPanel === 'emote' ? 'none' : 'emote'),
       voice: () => setBarPanel(barPanel === 'voice' ? 'none' : 'voice'),
       guide: () => setGuideOn(true),
@@ -1502,7 +1507,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
-      <Presence show={!!(historyOpen)}>{() => <HistoryDialog roomId={room.id} onClose={() => setHistoryOpen(false)} />}</Presence>
+      <Presence show={historyOpen}>{() => <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />}</Presence>
+      {!named && !historyOpen ? (
+        <NickDialog
+          inRoom={roomId}
+          onDone={() => {
+            send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
+            setNamed(true);
+          }}
+        />
+      ) : null}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>
@@ -1770,8 +1784,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <button
                 class="btn grow"
                 onClick={async () => {
-                  const out = await shareGame(game.id, roomId, `五子棋对局 · ${resultText(game, gameTeamName).title} · 共 ${game.moves.length} 手`);
-                  if (shareToast[out]) flash(shareToast[out]);
+                  const out = await shareGame(roomId, game.id, `五子棋对局 · ${resultText(game, gameTeamName).title} · 共 ${game.moves.length} 手`);
+                  if (out === 'guide') openHistory(game.id);
+                  else if (shareToast[out]) flash(shareToast[out]);
                 }}
               >
                 分享这盘
