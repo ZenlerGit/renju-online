@@ -153,6 +153,7 @@ export function Home() {
   const site = useSite();
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [welcome, setWelcome] = useState(() => !guideSeen('home'));
   // 第一次来先起昵称，起好再弹欢迎框
   const [named, setNamed] = useState(hasChosenNickname);
@@ -340,8 +341,11 @@ export function Home() {
         <button class="small home-link" onClick={() => setGuideOn(true)}>新手指引</button>
         <span class="muted" aria-hidden="true">·</span>
         <button class="small home-link" onClick={() => setFeedback(true)}>意见反馈</button>
+        <span class="muted" aria-hidden="true">·</span>
+        <button class="small home-link" onClick={() => setDownloadOpen(true)}>下载到本地</button>
       </div>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
+      {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
       <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
       <Presence show={!!welcome && named}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入', '设置']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
@@ -371,6 +375,57 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
           跳过，直接开始
         </button>
         <span class="tiny muted" style={{ textAlign: 'center' }}>页面底部「新手指引」随时可以再看</span>
+      </div>
+    </div>
+  );
+}
+
+/** 下载到本地 / 添加到桌面弹窗：先选安卓或苹果，安卓直链下载 APK，苹果给 Safari 手动添加引导 */
+function DownloadAppDialog({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState<'pick' | 'ios'>('pick');
+  const isWechat = /MicroMessenger/i.test(navigator.userAgent);
+  const startAndroidDownload = () => {
+    const a = document.createElement('a');
+    a.href = '/download/renju.apk';
+    a.download = '五子棋多人混战.apk';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  return (
+    <div class="overlay" style={{ alignItems: 'center', justifyContent: 'center', padding: '24px' }} onClick={onClose}>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dl-title" onClick={(e) => e.stopPropagation()} style={{ textAlign: 'left' }}>
+        <div id="dl-title" class="bold" style={{ fontSize: '18px', textAlign: 'center' }}>
+          {step === 'pick' ? '添加到手机桌面' : '苹果 iPhone 添加步骤'}
+        </div>
+        {step === 'pick' ? (
+          <>
+            <span class="small muted" style={{ textAlign: 'center' }}>请选择你的手机系统</span>
+            <button class="btn btn-primary btn-block" onClick={startAndroidDownload}>
+              安卓 Android · 直接下载安装包
+            </button>
+            <button class="btn btn-block" onClick={() => setStep('ios')}>
+              苹果 iPhone · 查看添加方法
+            </button>
+            {isWechat ? (
+              <span class="tiny" style={{ color: 'var(--warn)', textAlign: 'center' }}>
+                当前在微信内打开，如无法下载请点右上角「···」选「在浏览器打开」
+              </span>
+            ) : null}
+            <button class="small home-link" style={{ alignSelf: 'center', marginTop: '4px' }} onClick={onClose}>关闭</button>
+          </>
+        ) : (
+          <>
+            <div class="stack small" style={{ gap: '8px', lineHeight: 1.5 }}>
+              <div>1. 请用 <strong>Safari 浏览器</strong> 打开本网站（微信内请先点右上角「···」→「在浏览器打开」）。</div>
+              <div>2. 点屏幕底部中间的 <strong>「分享」按钮</strong>（方块向上箭头）。</div>
+              <div>3. 下滑点击 <strong>「添加到主屏幕」</strong>，再点右上角 <strong>「添加」</strong>。</div>
+              <div class="tiny muted">添加后桌面会出现五子棋图标，打开即全屏直达，网站更新会自动同步。</div>
+            </div>
+            <button class="btn btn-primary btn-block" onClick={onClose}>知道了</button>
+            <button class="small home-link" style={{ alignSelf: 'center' }} onClick={() => setStep('pick')}>返回重选</button>
+          </>
+        )}
       </div>
     </div>
   );
