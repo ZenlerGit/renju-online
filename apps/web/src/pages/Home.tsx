@@ -129,6 +129,13 @@ export function Home() {
     await Promise.race([done(outs), new Promise((r) => setTimeout(r, 260))]);
     location.href = '/study';
   };
+  const openEndgame = async (el: HTMLElement) => {
+    const others = Array.from(document.querySelectorAll('[data-home-item]')).filter((x) => x !== el);
+    const outs = others.map((x) => popOut(x, scatter(x)));
+    outs.push(popOut(el, { dy: -24 }));
+    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 240))]);
+    location.href = '/endgame';
+  };
   const jumpTo = (open: boolean) => {
     lobbyRef.current = open;
     setLobby(open);
@@ -212,13 +219,19 @@ export function Home() {
               </span>
             </a>
           ) : null}
-          <div class={`tile tile-glass tile-r tile-off${site.web.features.study ? '' : ' tile-wide'}`} aria-disabled="true" data-home-item>
+          <a
+            class={`tile tile-glass tile-r${site.web.features.study ? '' : ' tile-wide'}`}
+            href="/endgame"
+            data-home-item
+            data-nofx
+            onClick={(e) => (e.preventDefault(), void openEndgame(e.currentTarget as HTMLElement))}
+          >
             <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z" /></svg>
             <span>
               <span class="tile-name">残局挑战</span>
-              <span class="tile-note">敬请期待</span>
+              <span class="tile-note">VCF 闯关、练习、PK</span>
             </span>
-          </div>
+          </a>
         </div>
       ) : (
         <>

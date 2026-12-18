@@ -31,6 +31,9 @@ if (/^\/manage\/?$/.test(location.pathname)) {
 } else if (/^\/study\/?$/.test(location.pathname)) {
   // 复盘推演：自己导入、摆变化、AI 分析；不用起昵称
   void import('./pages/StudyPage.tsx').then(({ StudyPage }) => render(<StudyPage />, root));
+} else if (/^\/(endgame|vcf)\/?$/.test(location.pathname)) {
+  // 残局：VCF 挑战、练习、试下与 PK 预览
+  void import('./pages/EndgamePage.tsx').then(({ EndgamePage }) => render(<EndgamePage />, root));
 } else if (/^\/r\/(\d{6})\/?$/.test(location.pathname)) {
   // 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx）
   render(<RoomPage roomId={/^\/r\/(\d{6})/.exec(location.pathname)![1]!} />, root);
