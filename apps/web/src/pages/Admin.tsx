@@ -30,6 +30,13 @@ import {
   ruleGroupName,
   shortDuration,
   COMMON_PHRASE_GROUP,
+  BOARD_SKINS,
+  type BoardSkinId,
+  VIEW_DEFAULT_SWITCHES,
+  BAR_STATES,
+  BAR_ITEMS,
+  DEFAULT_ROOM_BAR,
+  type BarState,
 } from '@renju/core';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
@@ -1067,6 +1074,38 @@ function PatternEditor({ pattern, onChange }: { pattern: OpeningLabel['pattern']
   );
 }
 
+/** 房间底栏：每种状态一列，拖动排序。底栏从左往右按这个顺序放，放不下的收进「更多」 */
+function RoomBarEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const states = Object.keys(BAR_STATES) as BarState[];
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">房间底栏按钮顺序</h2>
+      <p class="adm-hint" style={{ margin: '0 0 10px' }}>
+        拖动排序。底栏从左往右按这个顺序放，屏幕放不下的按钮收进「更多」，都放得下就不显示「更多」。「大」是带字的宽按钮，其余是图标。按钮在当时用不了的（比如房主关了表情、不能托管）会自动跳过。
+      </p>
+      <div class="adm-bar-orders">
+        {states.map((st) => (
+          <div key={st} class="adm-bar-order">
+            <div class="adm-bar-head">
+              <b>{BAR_STATES[st]}</b>
+              <button class="adm-btn adm-btn-sm" onClick={() => set((x) => (x.roomBar[st] = [...DEFAULT_ROOM_BAR[st]]))}>恢复默认</button>
+            </div>
+            <div class="adm-groups">
+              {c.roomBar[st].map((k, i) => (
+                <div key={k} class="adm-group-row" data-sort-row>
+                  <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.roomBar[st], a, b))} label={BAR_ITEMS[k].name} />
+                  <span>{i + 1}. {BAR_ITEMS[k].name}</span>
+                  {BAR_ITEMS[k].big ? <span class="adm-hint">大</span> : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const d = c.defaults;
   const enabled = c.rules.filter((r) => r.enabled);
@@ -1149,6 +1188,26 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
         </div>
       </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">玩家设置默认值</h2>
+        <p class="adm-hint" style={{ margin: '0 0 10px' }}>玩家自己没改过的显示项按这里来；玩家在设置里改过就按他自己的。</p>
+        <div class="adm-form">
+          <Field label="棋盘皮肤">
+            <Select<BoardSkinId>
+              label="默认棋盘皮肤"
+              value={d.view.skin}
+              options={(Object.keys(BOARD_SKINS) as BoardSkinId[]).map((k) => [k, BOARD_SKINS[k]])}
+              onChange={(v) => set((x) => (x.defaults.view.skin = v))}
+            />
+          </Field>
+          {(Object.keys(VIEW_DEFAULT_SWITCHES) as (keyof typeof VIEW_DEFAULT_SWITCHES)[]).map((k) => (
+            <Field key={k} label={VIEW_DEFAULT_SWITCHES[k]}>
+              <Toggle on={d.view[k]} label={`默认${VIEW_DEFAULT_SWITCHES[k]}`} onChange={(v) => set((x) => (x.defaults.view[k] = v))} />
+            </Field>
+          ))}
+        </div>
+      </section>
+      <RoomBarEditor c={c} set={set} />
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">机器人</h2>
         <div class="adm-form">

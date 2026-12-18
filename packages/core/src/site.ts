@@ -92,6 +92,8 @@ export interface SiteConfig {
     showCoords: boolean;
     /** 默认打开声音 */
     sound: boolean;
+    /** 新用户的其他个人设置默认值（主题、单机落子、各项特效）；玩家自己改过就按他的 */
+    view: ViewDefaults;
   };
   options: {
     minutes: number[];
@@ -127,6 +129,105 @@ export interface SiteConfig {
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
   fx: Record<FxSwitch, boolean>;
+  /** 房间底栏：每种状态下按钮的顺序（后台拖动排序） */
+  roomBar: Record<BarState, BarItem[]>;
+}
+
+/** 棋盘主题 */
+export const BOARD_SKINS = { pine: '暖木', jade: '青瓷', sunset: '丹霞', midnight: '星夜' } as const;
+export type BoardSkinId = keyof typeof BOARD_SKINS;
+
+/** 玩家个人设置里的开关（齿轮菜单），后台可以定新用户的默认值 */
+export const VIEW_DEFAULT_SWITCHES = {
+  oneTap: '单机落子（点一下直接落子）',
+  fxMove: '落子特效',
+  fxEmote: '表情特效',
+  fxProp: '道具特效',
+  voice: '快捷语语音',
+  danmaku: '观众弹幕',
+  result: '结算动画',
+  bubble: '聊天气泡',
+  hideSpecChat: '对局中屏蔽观众聊天',
+} as const;
+export type ViewDefaultSwitch = keyof typeof VIEW_DEFAULT_SWITCHES;
+export type ViewDefaults = { skin: BoardSkinId } & Record<ViewDefaultSwitch, boolean>;
+export const DEFAULT_VIEW_DEFAULTS: ViewDefaults = {
+  skin: 'pine',
+  oneTap: false,
+  fxMove: true,
+  fxEmote: true,
+  fxProp: true,
+  voice: true,
+  danmaku: true,
+  result: true,
+  bubble: true,
+  hideSpecChat: false,
+};
+
+/** 补齐、清理个人设置默认值：不认识的字段丢掉，缺的用出厂值 */
+export function fixViewDefaults(raw: unknown): ViewDefaults {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: ViewDefaults = { ...DEFAULT_VIEW_DEFAULTS };
+  if (typeof r.skin === 'string' && r.skin in BOARD_SKINS) out.skin = r.skin as BoardSkinId;
+  for (const k of Object.keys(VIEW_DEFAULT_SWITCHES) as ViewDefaultSwitch[]) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  return out;
+}
+
+/**
+ * 房间底栏：每种状态能出现哪些按钮、默认顺序。后台只能拖动调顺序，不能增删（某个按钮这时用不了就自动不显示）。
+ * 房间里按顺序从左往右放：大按钮固定宽度，图标按钮放在剩下的位置；一行放不下的收进「更多」，没有收进去的就不显示「更多」。
+ */
+export const BAR_STATES = {
+  seat: '开局前 · 座位上',
+  seatReview: '开局前 · 座位上看棋盘',
+  preWatch: '开局前 · 观众',
+  watchReview: '开局前 · 观众看棋盘',
+  play: '对局中 · 选手',
+  watch: '对局中 · 观众',
+} as const;
+export type BarState = keyof typeof BAR_STATES;
+
+export const BAR_ITEMS = {
+  chat: { name: '聊天', big: false },
+  hist: { name: '历史对局', big: false },
+  emote: { name: '表情', big: false },
+  voice: { name: '语音包', big: false },
+  guide: { name: '新手指引', big: false },
+  auto: { name: '托管', big: false },
+  reset: { name: '回到终局', big: false },
+  view: { name: '查看棋盘', big: true },
+  unreview: { name: '显示规则', big: true },
+  bwd: { name: '后退', big: true },
+  fwd: { name: '前进', big: true },
+  rules: { name: '想换规则', big: true },
+  undo: { name: '悔棋', big: true },
+  resign: { name: '认输', big: true },
+  draw: { name: '求和', big: true },
+} as const;
+export type BarItem = keyof typeof BAR_ITEMS;
+
+export const DEFAULT_ROOM_BAR: Record<BarState, BarItem[]> = {
+  seat: ['chat', 'view', 'rules', 'hist', 'emote', 'voice', 'guide'],
+  seatReview: ['chat', 'unreview', 'bwd', 'fwd', 'reset', 'hist', 'emote', 'voice', 'guide'],
+  preWatch: ['chat', 'view', 'hist', 'emote', 'voice', 'guide'],
+  watchReview: ['chat', 'unreview', 'hist', 'emote', 'voice', 'guide'],
+  play: ['chat', 'undo', 'resign', 'draw', 'emote', 'voice', 'hist', 'auto'],
+  watch: ['chat', 'hist', 'emote', 'voice'],
+};
+
+/** 补齐、清理底栏顺序：每种状态只留它能用的按钮，去重，漏掉的按出厂顺序补在后面 */
+export function fixRoomBar(raw: unknown): Record<BarState, BarItem[]> {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out = {} as Record<BarState, BarItem[]>;
+  for (const st of Object.keys(BAR_STATES) as BarState[]) {
+    const allowed = DEFAULT_ROOM_BAR[st];
+    const got = Array.isArray(r[st]) ? (r[st] as unknown[]) : [];
+    const list: BarItem[] = [];
+    for (const k of got) if (typeof k === 'string' && (allowed as string[]).includes(k) && !list.includes(k as BarItem)) list.push(k as BarItem);
+    for (const k of allowed) if (!list.includes(k)) list.push(k);
+    out[st] = list;
+  }
+  return out;
 }
 
 /** 特效与聊天显示的开关：后台总开关、玩家自己的开关都用这几项 */
@@ -247,6 +348,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     showNumbers: true,
     showCoords: true,
     sound: true,
+    view: DEFAULT_VIEW_DEFAULTS,
   },
   options: {
     minutes: [3, 5, 10, 15, 20, 30],
@@ -266,6 +368,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
+  roomBar: DEFAULT_ROOM_BAR,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -301,7 +404,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
       : d.rules,
     ruleGroups: [],
-    defaults: { ...d.defaults, ...r.defaults },
+    defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
@@ -314,6 +417,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     away: { ...d.away, ...r.away },
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
+    roomBar: fixRoomBar(r.roomBar),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

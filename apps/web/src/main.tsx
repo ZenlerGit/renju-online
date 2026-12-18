@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import './styles.css';
 import { initPageFx } from './pageFx.ts';
+import { loadSite } from './site.ts';
 
 const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
 const applyBoardSkin = (value: string | null) => {
@@ -10,6 +11,8 @@ applyBoardSkin(localStorage.getItem('renju.board-skin'));
 window.addEventListener('storage', (event) => {
   if (event.key === 'renju.board-skin') applyBoardSkin(event.newValue);
 });
+// 自己没选过主题：用后台定的默认主题（取到站点配置后换上）
+if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !localStorage.getItem('renju.board-skin') && applyBoardSkin(s.defaults.view.skin));
 
 initPageFx();
 import { Home } from './pages/Home.tsx';

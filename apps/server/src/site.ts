@@ -20,6 +20,8 @@ import {
   type RuleGroupItem,
   defaultConfig,
   normalizeSiteConfig,
+  fixRoomBar,
+  fixViewDefaults,
   type GameConfig,
   type OpeningId,
   type RuleId,
@@ -306,6 +308,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       showNumbers: d.showNumbers !== false,
       showCoords: d.showCoords !== false,
       sound: d.sound !== false,
+      view: fixViewDefaults(d.view),
     };
 
     need(isObj(raw.bots), '机器人设置格式不对');
@@ -397,7 +400,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -432,6 +435,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.away, after.away)) parts.push('掉线与托管');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
+  if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

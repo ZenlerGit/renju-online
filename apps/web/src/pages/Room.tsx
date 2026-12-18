@@ -32,6 +32,9 @@ import {
   type VoteView,
   EMOTES,
   writableChannels,
+  BAR_ITEMS,
+  type BarItem,
+  type BarState,
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
@@ -187,8 +190,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const siteDefaults = site.defaults;
   const [showNumbers, setShowNumbersS] = useState(() => getViewPref('numbers') ?? siteDefaults.showNumbers);
   const [showCoords, setShowCoordsS] = useState(() => getViewPref('coords') ?? siteDefaults.showCoords);
-  // 特效和语音开关（本机）：有人觉得乱，可以关掉；默认打开
-  const [fx, setFxS] = useState<FxPrefs>(loadFxPrefs);
+  // 特效和语音开关（本机）：有人觉得乱，可以关掉；没改过的按后台默认值
+  const [fx, setFxS] = useState<FxPrefs>(() => loadFxPrefs(siteDefaults.view));
   // 屏蔽的人（本机）：看不到他说的话、表情、道具，也听不到他的语音
   const [blocked, setBlockedS] = useState<BlockedUser[]>(getBlocked);
   const blockedIds = useMemo(() => new Set(blocked.map((b) => b.userId)), [blocked]);
@@ -210,7 +213,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setViewPref('numbers', on);
   };
   // 单机落子：点一下直接落子，不用再点一次确认（本机记住）
-  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? false);
+  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? siteDefaults.view.oneTap);
   const setOneTap = (on: boolean) => {
     setOneTapS(on);
     setViewPref('oneTap', on);
@@ -223,9 +226,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (getViewPref('numbers') === null) setShowNumbersS(siteDefaults.showNumbers);
     if (getViewPref('coords') === null) setShowCoordsS(siteDefaults.showCoords);
     if (!hasForbiddenHintsPref()) setHintsOn(siteDefaults.forbiddenHints);
+    if (getViewPref('oneTap') === null) setOneTapS(siteDefaults.view.oneTap);
+    setFxS(loadFxPrefs(siteDefaults.view));
     applyDefaultSound(siteDefaults.sound);
     setMutedState(isMuted());
-  }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints]);
+  }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints, JSON.stringify(siteDefaults.view)]);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
@@ -838,7 +843,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const inRoster = playing && !!mySeat;
   // 底栏：开局后的观众平铺（watch）；开局前观众「查看棋盘 / 显示规则」；选手开局前「查看棋盘」「想换规则」，看棋盘时「显示规则」「后退」「前进」；对局中「悔棋」「认输」「求和」
   const barMode: 'watch' | 'pre-watch' | 'watch-review' | 'seat' | 'seat-review' | 'play' = inRoster ? 'play' : playing ? 'watch' : mySeat ? (review ? 'seat-review' : 'seat') : review ? 'watch-review' : 'pre-watch';
-  const flat = barMode === 'watch';
   const closePanels = () => setBarPanel('none');
 
   // 两队座位放一行还是两行：按页面宽度算一行装不装得下（头像 48 宽），装得下就一行，
@@ -865,7 +869,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>坐下后点棋盘中间的<b>「准备」</b>。全员准备后三秒开局，倒计时里点「取消准备」可以叫停。</> },
     { target: 'status', chapter: '规则', title: '想玩别的规则', body: <>棋盘中间是本局规则。点底栏<b>「想换规则」</b>改规则：房主改完直接生效；其他人提交后座位上的人投票，有人反对就不改。改完所有人重新准备。</> },
     { target: 'free', chapter: '复盘', title: '查看棋盘', body: <>点底栏<b>「查看棋盘」</b>，上一局的终局留在棋盘上，<b>座位上的人</b>可以接着摆、后退、前进（第一局前也能空盘摆），观众只能看。点「显示规则」回来。看棋盘会自动取消准备。</> },
-    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>在<b>「历史对局」</b>（坐下后在「更多」里）看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以接着摆、让 AI 分析。</> },
+    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>在底栏<b>「历史对局」</b>（底栏放不下时在「更多」里）看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以接着摆、让 AI 分析。</> },
     { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新几条消息显示在棋盘下方，观战的人在底栏上方。昵称和头像在首页右上角修改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
     { target: 'settings', chapter: '聊天', title: '觉得乱？可以关掉', onEnter: () => setSheet('none'), body: <>右上角<b>齿轮</b>：换主题，还有<b>「特效与聊天」</b>：落子、表情、道具特效，语音、弹幕、气泡、结算动画都能关；下棋时还能屏蔽观众聊天。点别人头像可以<b>屏蔽 TA</b>。{isHost ? <>你是房主，也可以在这里关掉整个房间的道具、表情和语音。</> : null}</> },
@@ -901,25 +905,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
     bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14v.2M15 14v.2"/>',
   };
-  const chatBtn = (cls: string) => (
-    <button key="chat" data-k="chat" class={cls} onClick={() => (closePanels(), openChat())} data-guide="chat" aria-label={unread ? `聊天，${unread} 条新消息` : '聊天'}>
-      {icon(IC.chat)}
-      <span>聊天</span>
-      {unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
-    </button>
-  );
   const moreBtn = (cls: string) => (
     <button key="more" data-k="more" class={`${cls}${barPanel === 'more' ? ' on' : ''}`} aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
       {icon(IC.more)}
       <span>更多</span>
     </button>
   );
-  const bigBtn = (k: string, label: string, kind: 'dark' | 'light' | 'warn', onClick: () => void, extra: Record<string, unknown> = {}) => (
-    <button key={k} data-k={k} class={`rb-big ${kind}`} onClick={() => (closePanels(), onClick())} {...extra}>
-      {label}
-    </button>
-  );
-
   /** 规则卡（棋盘中间）：本局规则 / 刚改的规则 / 正在投票的提议 */
   const ruleCard = (
     <div class={`rcard${where === 'flash' ? ' flash' : ''}`} ref={(el) => void (where !== 'top' && (ruleEl.current = el))} data-guide="status">
@@ -933,6 +924,93 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)}</p> : null}
     </div>
   );
+
+  // ---------- 底栏 ----------
+  const barState: BarState = barMode === 'pre-watch' ? 'preWatch' : barMode === 'watch-review' ? 'watchReview' : barMode === 'seat-review' ? 'seatReview' : barMode;
+  /** 这个按钮现在能不能出现（比如表情被房主关了、不能托管、没有上一局可回） */
+  const barAvail = (k: BarItem): boolean =>
+    k === 'emote' ? emotesOn
+    : k === 'auto' ? canAuto && (away.manual || away.premium)
+    : k === 'reset' ? barState === 'seatReview' && !!free?.gameId
+    : k === 'rules' ? canPropose
+    : k === 'guide' ? !playing
+    : true;
+  /** 一个按钮：在底栏上（大按钮或图标），或者在「更多」里 */
+  const barNode = (k: BarItem, inMore: boolean) => {
+    const act: Record<BarItem, () => void> = {
+      chat: openChat,
+      hist: () => setHistoryOpen(true),
+      emote: () => setBarPanel(barPanel === 'emote' ? 'none' : 'emote'),
+      voice: () => setBarPanel(barPanel === 'voice' ? 'none' : 'voice'),
+      guide: () => setGuideOn(true),
+      auto: () => (away.premium ? setSheet('auto') : send({ t: 'auto', on: true })),
+      reset: () => free && freeLive && send({ t: 'free', op: { op: 'reset' }, rev: free.rev }),
+      view: enterReview,
+      unreview: () => setReview(false),
+      bwd: () => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev }),
+      fwd: () => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev }),
+      rules: () => (proposeWhy ? flash(proposeWhy) : setSheet('settings')),
+      undo: () => send({ t: 'undo' }),
+      resign: () => setSheet('resign'),
+      draw: () => send({ t: 'draw' }),
+    };
+    const disabled =
+      k === 'auto' ? !!myAuto
+      : k === 'reset' ? freeAtEnd
+      : k === 'bwd' ? !free?.moves.length
+      : k === 'fwd' ? !nextFree
+      : k === 'undo' ? !!request || undoLeftMine === 0 || !canUndoNow
+      : k === 'resign' || k === 'draw' ? !!request
+      : false;
+    const label = k === 'undo' ? `悔棋 ${undoLeftMine}` : BAR_ITEMS[k].name;
+    const guide = k === 'chat' ? 'chat' : k === 'hist' ? 'history' : k === 'view' ? 'free' : undefined;
+    const ic = k === 'chat' ? IC.chat : k === 'hist' ? IC.hist : k === 'emote' ? IC.emo : k === 'voice' ? IC.voice : k === 'auto' || k === 'reset' ? (k === 'auto' ? IC.bot : IC.hist) : null;
+    // 聊天、表情、语音包点了是打开面板，其余点了先收起面板
+    const click = () => (k === 'emote' || k === 'voice' ? act[k]() : (closePanels(), act[k]()));
+    if (inMore)
+      return (
+        <button key={k} class="bp-item" role="menuitem" data-guide={guide} disabled={disabled} onClick={click}>
+          {ic ? icon(ic) : k === 'guide' ? <span class="bp-q" aria-hidden="true">?</span> : null}
+          {label}
+        </button>
+      );
+    if (BAR_ITEMS[k].big) {
+      const kind = k === 'unreview' || k === 'rules' ? 'dark' : k === 'resign' ? 'warn' : 'light';
+      return (
+        <button key={k} data-k={k} class={`rb-big ${kind}`} data-guide={guide} disabled={disabled} onClick={click}>
+          {label}
+        </button>
+      );
+    }
+    return (
+      <button key={k} data-k={k} class={`rb-ic${(k === 'emote' || k === 'voice') && barPanel === k ? ' on' : ''}`} data-guide={guide} disabled={disabled} onClick={click} aria-label={k === 'chat' && unread ? `聊天，${unread} 条新消息` : label}>
+        {ic ? icon(ic) : k === 'guide' ? <span class="bp-q" aria-hidden="true">?</span> : null}
+        <span>{label}</span>
+        {k === 'chat' && unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
+      </button>
+    );
+  };
+  /** 按页面宽度算哪些放在底栏上、哪些收进「更多」：按顺序放，放不下的跳过（后面小的还能塞进去） */
+  const barLayout = (() => {
+    const order = (site.roomBar[barState] ?? []).filter(barAvail);
+    const BIG = 74, ICON = 46, GAP = 4;
+    const width = Math.min(456, pageW - 24) - 16;
+    const w = (k: BarItem) => (BAR_ITEMS[k].big ? BIG : ICON);
+    const total = order.reduce((n, k, i) => n + w(k) + (i ? GAP : 0), 0);
+    if (total <= width) return { shown: order, hidden: [] as BarItem[] };
+    const cap = width - ICON - GAP;
+    const shown: BarItem[] = [];
+    const hidden: BarItem[] = [];
+    let used = 0;
+    for (const k of order) {
+      const need = w(k) + (shown.length ? GAP : 0);
+      if (used + need <= cap) {
+        shown.push(k);
+        used += need;
+      } else hidden.push(k);
+    }
+    return { shown, hidden };
+  })();
 
   return (
     <div class="page room-page" ref={pageRef}>
@@ -1385,40 +1463,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
       </div>
 
-      {/* 底栏：开局后的观众平铺；有状态按钮时，除聊天外的都收进“更多” */}
+      {/* 底栏：按后台定的顺序从左往右放，大按钮固定宽度，放不下的收进「更多」；没有收进去的就不显示「更多」 */}
       {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={closePanels} /> : null}
       {barPanel === 'more' ? (
         <div class="bar-panel more" role="menu" aria-label="更多">
-          {!flat ? (
-            <button class="bp-item" role="menuitem" data-guide="history" onClick={() => (closePanels(), setHistoryOpen(true))}>
-              {icon(IC.hist)}历史对局
-            </button>
-          ) : null}
-          {!flat && emotesOn ? (
-            <button class="bp-item" role="menuitem" onClick={() => setBarPanel('emote')}>
-              {icon(IC.emo)}表情
-            </button>
-          ) : null}
-          {!flat ? (
-            <button class="bp-item" role="menuitem" onClick={() => setBarPanel('voice')}>
-              {icon(IC.voice)}语音包
-            </button>
-          ) : null}
-          {barMode === 'seat-review' && free?.gameId ? (
-            <button class="bp-item" role="menuitem" disabled={freeAtEnd} onClick={() => (closePanels(), freeLive && send({ t: 'free', op: { op: 'reset' }, rev: free.rev }))}>
-              {icon(IC.hist)}回到终局
-            </button>
-          ) : null}
-          {canAuto && (away.manual || away.premium) ? (
-            <button class="bp-item" role="menuitem" disabled={!!myAuto} onClick={() => (closePanels(), away.premium ? setSheet('auto') : send({ t: 'auto', on: true }))}>
-              {icon(IC.bot)}托管
-            </button>
-          ) : null}
-          {!playing ? (
-            <button class="bp-item" role="menuitem" onClick={() => (closePanels(), setGuideOn(true))}>
-              <span class="bp-q" aria-hidden="true">?</span>新手指引
-            </button>
-          ) : null}
+          {barLayout.hidden.map((k) => barNode(k, true))}
         </div>
       ) : barPanel === 'emote' ? (
         <div class="bar-panel" role="group" aria-label="发表情">
@@ -1437,52 +1486,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <PhraseGroups phrases={site.chat.phrases} disabled={room.muted.includes(me) || chatSilenced} voiceOn={site.fx.voice && !room.config.noVoice} onPick={sayQuick} />
         </div>
       ) : null}
-      <div class={`room-bar glass${flat ? ' flat' : ''}`} ref={barRef}>
-        {flat ? (
-          <>
-            {chatBtn('rb-ic wide')}
-            <button key="hist" data-k="hist" class="rb-ic wide" onClick={() => (closePanels(), setHistoryOpen(true))} data-guide="history">
-              {icon(IC.hist)}
-              <span>历史对局</span>
-            </button>
-            {emotesOn ? (
-              <button key="emo" data-k="emo" class={`rb-ic wide${barPanel === 'emote' ? ' on' : ''}`} onClick={() => setBarPanel(barPanel === 'emote' ? 'none' : 'emote')}>
-                {icon(IC.emo)}
-                <span>表情</span>
-              </button>
-            ) : null}
-            <button key="voice" data-k="voice" class={`rb-ic wide${barPanel === 'voice' ? ' on' : ''}`} onClick={() => setBarPanel(barPanel === 'voice' ? 'none' : 'voice')}>
-              {icon(IC.voice)}
-              <span>语音包</span>
-            </button>
-            {moreBtn('rb-ic wide')}
-          </>
-        ) : (
-          <>
-            {chatBtn('rb-ic')}
-            {moreBtn('rb-ic')}
-            {barMode === 'pre-watch'
-              ? bigBtn('view', '查看棋盘', 'light', enterReview, { 'data-guide': 'free' })
-              : barMode === 'watch-review'
-                ? bigBtn('unreview', '显示规则', 'dark', () => setReview(false))
-                : barMode === 'seat-review'
-                  ? [
-                      bigBtn('unreview', '显示规则', 'dark', () => setReview(false)),
-                      bigBtn('bwd', '后退', 'light', () => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev }), { disabled: !free?.moves.length }),
-                      bigBtn('fwd', '前进', 'light', () => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev }), { disabled: !nextFree }),
-                    ]
-                  : barMode === 'seat'
-                    ? [
-                        bigBtn('view', '查看棋盘', 'light', enterReview, { 'data-guide': 'free' }),
-                        ...(canPropose ? [bigBtn('rules', '想换规则', 'dark', () => (proposeWhy ? flash(proposeWhy) : setSheet('settings')))] : []),
-                      ]
-                    : [
-                        bigBtn('undo', `悔棋 ${undoLeftMine}`, 'light', () => send({ t: 'undo' }), { disabled: !!request || undoLeftMine === 0 || !canUndoNow }),
-                        bigBtn('resign', '认输', 'warn', () => setSheet('resign'), { disabled: !!request }),
-                        bigBtn('draw', '求和', 'light', () => send({ t: 'draw' }), { disabled: !!request }),
-                      ]}
-          </>
-        )}
+      <div class="room-bar glass" ref={barRef}>
+        {barLayout.shown.map((k) => barNode(k, false))}
+        {barLayout.hidden.length ? moreBtn('rb-ic') : null}
       </div>
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}

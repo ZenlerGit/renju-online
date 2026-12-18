@@ -785,13 +785,13 @@ html, body { overflow-x: clip; }
 .bp-q { width: 22px; height: 22px; border-radius: 50%; border: 1.8px solid currentColor; display: grid; place-items: center; font-size: 13px; font-weight: 800; box-sizing: border-box; }
 @keyframes bp-in { from { opacity: 0; transform: translate(-50%, 20px) scale(0.96); } }
 
-.room-bar { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); width: min(456px, calc(100vw - 24px)); height: 68px; box-sizing: border-box; border-radius: 24px; display: flex; align-items: center; gap: 4px; padding: 8px; }
-.rb-ic { position: relative; flex: none; width: 46px; height: 52px; border: none; border-radius: 14px; background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; font-size: 11px; white-space: nowrap; }
-.rb-ic.wide { flex: 1 1 0; width: auto; min-width: 0; }
+.room-bar { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); width: min(456px, calc(100vw - 24px)); height: 68px; box-sizing: border-box; border-radius: 24px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px; }
+/* 图标按钮最少 46px，有空余时均分放宽到 72px；大按钮固定 74px（宽度要和 Room.tsx 里算放得下的数一致） */
+.rb-ic { position: relative; flex: 1 1 46px; min-width: 46px; max-width: 72px; width: auto; height: 52px; border: none; border-radius: 14px; background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; font-size: 11px; white-space: nowrap; }
 .rb-ic.on { background: var(--chip); }
 .rb-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rb-ic .unread { top: 2px; right: 2px; }
-.rb-big { flex: 1 1 0; min-width: 0; height: 50px; border: none; border-radius: 17px; font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.rb-big { flex: 0 0 74px; width: 74px; min-width: 0; height: 50px; border: none; border-radius: 17px; font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
 .rb-big.dark { background: var(--accent); color: #fff; }
 :root[data-skin="pine"] .rb-big.dark { background: linear-gradient(150deg, #2e527a, #1a314b); }
 .rb-big.light { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line-strong); }

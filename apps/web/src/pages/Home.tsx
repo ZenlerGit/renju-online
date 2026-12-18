@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { done, flipFrom, morphTo, popIn, popOut } from '../flip.ts';
+import { done, flipFrom, popIn, popOut } from '../flip.ts';
 import { Fragment } from 'preact';
 import { getRule, groupedRules, MAX_TEAM_SIZE, OPENINGS, ROOM_NAME_MAX, shortDuration, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
 import { getRecentRooms, getUserId, hasChosenNickname } from '../identity.ts';
@@ -116,23 +116,16 @@ export function Home() {
     addEventListener('popstate', onPop);
     return () => removeEventListener('popstate', onPop);
   }, []);
-  /** 复盘推演：其他块挪走，它停一下，再弹上去形变成标题，然后进复盘页 */
+  /** 复盘推演：整页淡出，再进复盘页（复盘页那边淡入）。不做形变 */
   const openStudy = async (tile: HTMLElement) => {
     if (busy.current) return;
     busy.current = true;
-    const others = [heroEl.current, ...Array.from(document.querySelectorAll('[data-home-item]'))].filter((el): el is HTMLElement => !!el && el !== tile);
-    const outs = others.map((el) => popOut(el, scatter(el)));
-    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 400))]);
-    await new Promise((r) => setTimeout(r, 140));
-    const title = tile.querySelector('.tile-name')?.getBoundingClientRect();
-    const r = tile.getBoundingClientRect();
-    // 目标：页面顶部标题栏的位置（标题字和块里的名字对齐）
-    const target = { left: 16, top: 12, width: Math.min(innerWidth - 32, 448), height: 44 };
-    const anim = morphTo(tile, title ? { ...target, height: target.height * (r.height / Math.max(1, title.height * 2.2)) } : target, 720);
+    const all = [heroEl.current, tile, ...Array.from(document.querySelectorAll('[data-home-item]'))].filter((el, i, a): el is HTMLElement => !!el && a.indexOf(el) === i);
+    const outs = all.map((el) => popOut(el, { dx: 0, dy: 0, scale: 1, ms: 220 }));
     try {
       sessionStorage.setItem('renju.studyArrive', '1');
     } catch {}
-    await Promise.race([done([anim]), new Promise((r) => setTimeout(r, 760))]);
+    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 260))]);
     location.href = '/study';
   };
   const jumpTo = (open: boolean) => {

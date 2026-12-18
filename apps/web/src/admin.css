@@ -248,4 +248,6 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .sort-dragging { position: relative; z-index: 5; background: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16); }
 .adm-groups { display: flex; flex-direction: column; gap: 6px; }
 .adm-group-row { display: flex; align-items: center; gap: 8px; }
+.adm-bar-orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.adm-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .adm-unit { width: 64px; }

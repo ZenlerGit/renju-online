@@ -1,7 +1,7 @@
-import { useState } from 'preact/hooks';
-import type { FxSwitch, GameConfig } from '@renju/core';
+import { useEffect, useState } from 'preact/hooks';
+import { DEFAULT_VIEW_DEFAULTS, type FxSwitch, type GameConfig, type ViewDefaults } from '@renju/core';
 import { Presence } from './Presence.tsx';
-import { getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
+import { getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, hasForbiddenHintsPref, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
 import { applyDefaultSound, isMuted, setMuted, unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 
@@ -22,16 +22,17 @@ type BoardSkin = (typeof BOARD_SKINS)[number]['id'];
 
 export type FxPrefs = { fxMove: boolean; fxEmote: boolean; fxProp: boolean; voice: boolean; danmaku: boolean; result: boolean; bubble: boolean; hideSpecChat: boolean };
 
-export function loadFxPrefs(): FxPrefs {
+/** 本机的特效开关；自己没改过的按后台定的默认值（v = site.defaults.view） */
+export function loadFxPrefs(v: ViewDefaults = DEFAULT_VIEW_DEFAULTS): FxPrefs {
   return {
-    fxMove: getViewPref('fxMove') ?? true,
-    fxEmote: getViewPref('fxEmote') ?? true,
-    fxProp: getViewPref('fxProp') ?? true,
-    voice: getViewPref('voice') ?? true,
-    danmaku: getViewPref('danmaku') ?? true,
-    result: getViewPref('result') ?? true,
-    bubble: getViewPref('bubble') ?? true,
-    hideSpecChat: getViewPref('hideSpecChat') ?? false,
+    fxMove: getViewPref('fxMove') ?? v.fxMove,
+    fxEmote: getViewPref('fxEmote') ?? v.fxEmote,
+    fxProp: getViewPref('fxProp') ?? v.fxProp,
+    voice: getViewPref('voice') ?? v.voice,
+    danmaku: getViewPref('danmaku') ?? v.danmaku,
+    result: getViewPref('result') ?? v.result,
+    bubble: getViewPref('bubble') ?? v.bubble,
+    hideSpecChat: getViewPref('hideSpecChat') ?? v.hideSpecChat,
   };
 }
 
@@ -82,11 +83,14 @@ export interface SettingsMenuProps {
 
 export function SettingsMenu(p: SettingsMenuProps) {
   const [sub, setSub] = useState<'none' | 'board' | 'fx' | 'blocked'>('none');
-  const [skin, setSkin] = useState<BoardSkin>(() => {
+  const siteAll = useSite();
+  const [skinSaved, setSkin] = useState<BoardSkin | null>(() => {
     const saved = localStorage.getItem('renju.board-skin');
-    return BOARD_SKINS.some((s) => s.id === saved) ? (saved as BoardSkin) : 'pine';
+    return BOARD_SKINS.some((s) => s.id === saved) ? (saved as BoardSkin) : null;
   });
-  const site = useSite().fx;
+  // 自己没选过主题：显示后台定的默认主题
+  const skin: BoardSkin = skinSaved ?? siteAll.defaults.view.skin;
+  const site = siteAll.fx;
   const a = p.anchor;
   const back = (title: string) => (
     <button class="pop-item pref-item pref-back" onClick={() => setSub('none')}>
@@ -269,9 +273,17 @@ export function HomeSettings() {
   const [numbers, setNumbersS] = useState(() => getViewPref('numbers') ?? d.showNumbers);
   const [coords, setCoordsS] = useState(() => getViewPref('coords') ?? d.showCoords);
   const [hints, setHintsS] = useState(getForbiddenHints);
-  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? false);
+  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? d.view.oneTap);
   const [muted, setMutedState] = useState(() => (applyDefaultSound(d.sound), isMuted()));
-  const [fx, setFxS] = useState(loadFxPrefs);
+  const [fx, setFxS] = useState(() => loadFxPrefs(d.view));
+  // 站点配置取到后：自己没改过的跟着后台默认值
+  useEffect(() => {
+    if (getViewPref('numbers') === null) setNumbersS(d.showNumbers);
+    if (getViewPref('coords') === null) setCoordsS(d.showCoords);
+    if (!hasForbiddenHintsPref()) setHintsS(d.forbiddenHints);
+    if (getViewPref('oneTap') === null) setOneTapS(d.view.oneTap);
+    setFxS(loadFxPrefs(d.view));
+  }, [d]);
   const [blocked, setBlockedS] = useState(getBlocked);
   return (
     <>

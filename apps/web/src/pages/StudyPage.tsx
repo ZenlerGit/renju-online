@@ -98,13 +98,14 @@ export function StudyPage() {
     void applyCode(`/g/${game}`).then((err) => setLoadErr(err ? '这局棋打不开，可以回房间再试一次' : ''));
   }, []);
 
-  // 从首页点“复盘推演”进来：标题弹出来
+  // 从首页点“复盘推演”进来：整页淡入（只变透明度，不移动不缩放）
   const titleEl = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     try {
       if (sessionStorage.getItem('renju.studyArrive')) {
         sessionStorage.removeItem('renju.studyArrive');
-        popIn(titleEl.current, { dy: 24, scale: 0.8 });
+        const page = titleEl.current?.closest('.page') ?? document.querySelector('main') ?? document.body.firstElementChild;
+        popIn(page, { dy: 0, scale: 1, ms: 320 });
       }
     } catch {}
   }, []);
