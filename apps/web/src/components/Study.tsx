@@ -66,6 +66,8 @@ interface Props {
   onLine?: (line: Point[], at: number) => void;
   /** false：点棋盘不能落子（后台关了“历史对局推演”） */
   canPlay?: boolean;
+  /** false：不显示 AI 分析（复盘推演页不要） */
+  analysis?: boolean;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
@@ -76,7 +78,7 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
  * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, badge, lead, onLine, canPlay = true }: Props) {
+export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, badge, lead, onLine, canPlay = true, analysis = true }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -97,7 +99,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 
   // ---------- AI 分析（个人分析接口：排队、轮询） ----------
-  const analysisOn = site.bots.analysis;
+  const analysisOn = site.bots.analysis && analysis;
   const [results, setResults] = useState<Record<number, Result>>({});
   // 换了一局：节点编号会重复，分析结果一起清掉
   useEffect(() => {
@@ -391,4 +393,5 @@ export const AiIcon = ({ spin }: { spin?: boolean }) =>
 export const PlayIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 8.5v7l6-3.5z" fill="currentColor" /></>);
 export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 9v6M14 9v6" /></>);
 export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
+export const ShareIcon = () => svg(<><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

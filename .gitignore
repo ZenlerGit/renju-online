@@ -14,3 +14,4 @@ apps/server/data/
 
 # 本机一键上线脚本（含服务器地址）
 ship.ps1
+.vcf-relevel/

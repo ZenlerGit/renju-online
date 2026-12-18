@@ -2,6 +2,7 @@ import { BOARD_SIZE, getRule, positionToBoard, type Point, type Position } from 
 import { localAnalyze, localMove } from './local.ts';
 import { RapfiEngine, type RapfiOptions } from './rapfi.ts';
 import { SimpleEngine } from './simple.ts';
+import { Vcf } from './vcf.ts';
 import { EngineError, type Analysis, type BotLevel, type Candidate, type Engine, type SuggestResult } from './types.ts';
 
 /**
@@ -50,7 +51,7 @@ export interface DeepHooks {
   started?: (timeMs: number) => void;
 }
 
-type DeepJob = { pos: Position; timeMs: number; minTimeMs: number; nbest: number; hooks: DeepHooks; resolve: (a: Analysis) => void; reject: (e: unknown) => void };
+type DeepJob = { pos: Position; timeMs: number; nbest: number; hooks: DeepHooks; resolve: (a: Analysis) => void; reject: (e: unknown) => void };
 
 type Job<T> = { priority: number; run: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 
@@ -177,23 +178,25 @@ export class EngineService {
   }
 
   /**
-   * 局面分析（复盘里点一次算一次）：默认算 10 秒，给出前 nbest 个候选点。
+   * 局面分析（复盘里点一次算一次）：先找连续冲四必胜，找到直接返回这一个点；
+   * 找不到再算满 timeMs（默认 10 秒），给出前 nbest 个候选点。
    * 全服一次只算一个，其余排队；同一局面算过直接用缓存。Rapfi 不可用时退回简易 AI（engine 为 simple）。
    */
-  async deepAnalyze(pos: Position, opts: { timeMs?: number; minTimeMs?: number; nbest?: number } = {}, hooks: DeepHooks = {}): Promise<Analysis> {
+  async deepAnalyze(pos: Position, opts: { timeMs?: number; nbest?: number } = {}, hooks: DeepHooks = {}): Promise<Analysis> {
     const nbest = opts.nbest ?? 3;
     const timeMs = opts.timeMs ?? 10_000;
-    const minTimeMs = Math.min(timeMs, opts.minTimeMs ?? timeMs);
     const key = `${positionKey(pos)}|deep${nbest}`;
     const hit = this.cache.get(key);
     if (hit) return hit;
+    const win = getRule(pos.rule).strongEngine ? vcfWin(pos) : null;
+    if (win) return win;
     if (!this.deepFactory || !this.strongAvailable || !getRule(pos.rule).strongEngine) return localAnalyze(pos, nbest);
     if (this.deepQueue.length >= this.maxQueuedDeep) throw new EngineError('unavailable', '现在分析的人太多，稍后再试');
     let result: Analysis | null = null;
     try {
       const a = await new Promise<Analysis>((resolve, reject) => {
         hooks.queued?.(this.deepPending);
-        this.deepQueue.push({ pos, timeMs, minTimeMs, nbest, hooks, resolve, reject });
+        this.deepQueue.push({ pos, timeMs, nbest, hooks, resolve, reject });
         void this.deepDrain();
       });
       a.candidates = a.candidates.filter((c) => this.legal(pos, c.move)).map((c) => this.markWin(pos, c));
@@ -216,10 +219,8 @@ export class EngineService {
       const job = this.deepQueue.shift()!;
       try {
         this.deep ??= this.deepFactory!();
-        // 后面排队的人多时少算一点：每多一个人少 1.5 秒，不少于 minTimeMs
-        const time = Math.max(job.minTimeMs, job.timeMs - 1500 * this.deepQueue.length);
-        job.hooks.started?.(time);
-        job.resolve(await this.deep.analyze(job.pos, { timeMs: time, nbest: job.nbest }));
+        job.hooks.started?.(job.timeMs);
+        job.resolve(await this.deep.analyze(job.pos, { timeMs: job.timeMs, nbest: job.nbest }));
       } catch (e) {
         // 进程出了问题就扔掉，下次重新启动
         if (this.deep !== this.strong) this.deep?.close();
@@ -309,4 +310,36 @@ export class EngineService {
     }
     this.busy = false;
   }
+}
+
+/**
+ * 轮到的一方有连续冲四必胜就给出这一个点和整条冲四线，没有返回 null。
+ * 在主线程上算，所以只按手数从少到多快速找一遍（约 0.3 秒封顶），更长的必胜留给引擎的 10 秒。
+ */
+function vcfWin(pos: Position): Analysis | null {
+  const started = Date.now();
+  const me = pos.toMove;
+  const v = new Vcf(pos.rule, pos.stones);
+  let first: Point | null = null;
+  let depth = 0;
+  while (!first && depth < 20 && Date.now() - started < 300) first = v.solve(me, ++depth, 5_000);
+  if (!first) return null;
+  const pv: Point[] = [];
+  let mate = 0;
+  let move: Point | null = first;
+  while (move && depth > 0) {
+    pv.push(move);
+    mate++;
+    const five = v.winsAt(move.x, move.y, me);
+    const { block, attackerWon } = v.reply(move, me);
+    if (attackerWon || !block) {
+      if (!five) mate++; // 活四、四四或对方挡不了：还要再下一手成五
+      break;
+    }
+    v.board.place(move.x, move.y, me);
+    v.board.place(block.x, block.y, me === 'black' ? 'white' : 'black');
+    pv.push(block);
+    move = v.solve(me, --depth, 5_000);
+  }
+  return { candidates: [{ move: first, winrate: 1, eval: 30000 - mate, mate, pv, depth: mate }], engine: 'vcf', timeMs: Date.now() - started };
 }

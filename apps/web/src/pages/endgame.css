@@ -311,6 +311,15 @@
   text-align: center;
 }
 
+.eg-flash.eg-last10 {
+  padding: 2px 12px;
+  color: #d61f26;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.3;
+  background: none;
+}
+
 .eg-flash.info {
   background: var(--chip);
   color: var(--ink);

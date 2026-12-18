@@ -72,6 +72,9 @@ export const CHALLENGE_COOLDOWN_MINUTES = 0;
 /** PK 房间可选题数：后续可从后台 SiteConfig 下发覆盖 */
 export const PK_COUNT_OPTIONS: number[] = [3, 5, 10];
 
+/** 限时挑战和 PK 最高到几级（6 级步数太多，只放练习） */
+export const CHALLENGE_MAX_LEVEL = 5;
+
 /** 限时挑战每答对几题升一级 */
 export const CHALLENGE_UPGRADE_STEP = 2;
 

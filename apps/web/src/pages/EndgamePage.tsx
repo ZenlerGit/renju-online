@@ -3,6 +3,7 @@ import { otherStone, type Point } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
+  CHALLENGE_MAX_LEVEL,
   CHALLENGE_UPGRADE_STEP,
   coordText,
   ENDGAME_LEVELS,
@@ -82,7 +83,23 @@ export function EndgamePage() {
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
   const [filter, setFilter] = useState<PracticeFilter>('all');
   const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
-  const [solvedIds, setSolvedIds] = useState<Set<string>>(() => new Set(['w-001']));
+  const [solvedIds, setSolvedIds] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('eg_solved') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const markSolved = (id: string) =>
+    setSolvedIds((prev) => {
+      const next = new Set(prev).add(id);
+      try {
+        localStorage.setItem('eg_solved', JSON.stringify([...next]));
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
 
   // 棋盘与解题状态
   const [stones, setStones] = useState<BoardStone[]>([]);
@@ -97,7 +114,7 @@ export function EndgamePage() {
   const [bestLevel, setBestLevel] = useState<EndgameLevelMeta['level']>(() => {
     try {
       const v = Number(localStorage.getItem('eg_best_level'));
-      return v >= 1 && v <= 6 ? (v as EndgameLevelMeta['level']) : 1;
+      return v >= 1 && v <= CHALLENGE_MAX_LEVEL ? (v as EndgameLevelMeta['level']) : 1;
     } catch {
       return 1;
     }
@@ -160,6 +177,10 @@ export function EndgamePage() {
   const replyTimerRef = useRef<number | null>(null);
   const tipTimerRef = useRef<number | null>(null);
   const [replyBusy, setReplyBusy] = useState(false);
+  /** 本轮挑战已经出过的题，同一轮不重复 */
+  const usedRef = useRef<Set<string>>(new Set());
+  /** 离开挑战/PK 时加一，正在加载的下一题就作废，不会把人拉回去 */
+  const runRef = useRef(0);
   const [boardTip, setBoardTip] = useState<string | null>(null);
   const [tipKey, setTipKey] = useState(0);
   const [boardResult, setBoardResult] = useState<'win' | 'lose' | null>(null);
@@ -190,7 +211,13 @@ export function EndgamePage() {
       void findPuzzleById(q).then((hit) => {
         if (hit) {
           setSelectedLevel(hit.level);
-          setActivePuzzle(hit);
+          void loadVcfShard('practice', hit.level).then((list) => {
+            const i = list.findIndex((x) => x.id === hit.id);
+            if (i >= 0) {
+              setPracticePool(list);
+              setPuzzleIdx(i);
+            }
+          });
           loadBoardForPuzzle(hit, 'practice', 0);
         }
       });
@@ -214,6 +241,14 @@ export function EndgamePage() {
       replyTimerRef.current = null;
     }
     setReplyBusy(false);
+  };
+
+  /** 离开做题页：停表、取消还没执行的下一题 */
+  const leave = (to: Screen) => {
+    runRef.current++;
+    clearTimer();
+    clearReplyTimer();
+    setScreen(to);
   };
 
   const showBoardTip = (text: string) => {
@@ -272,7 +307,8 @@ export function EndgamePage() {
 
   // 倒计时逻辑（限时挑战 / 限时练习 / PK 做题）
   useEffect(() => {
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult === 'lose') {
+    // 双方落子（对方自动应手）的时候停表，轮到自己想的时候才走
+    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
       clearTimer();
       return;
     }
@@ -295,42 +331,31 @@ export function EndgamePage() {
       });
     }, 1000);
     return clearTimer;
-  }, [screen, timeTotal, solvedCurrent, boardResult, puzzleIdx, pkIdx]);
+  }, [screen, timeTotal, solvedCurrent, boardResult, replyBusy, puzzleIdx, pkIdx]);
 
-  const advanceChallengeNext = async (nextIdx: number, solvedCount: number) => {
-    const targetLvl = Math.min(6, 1 + Math.floor(solvedCount / CHALLENGE_UPGRADE_STEP)) as EndgameLevelMeta['level'];
-    if (targetLvl > challengeLevel && manifest) {
-      const shard = await loadVcfShard('challenge', targetLvl);
-      if (shard.length > 0) {
-        setChallengeLevel(targetLvl);
-        setChallengeQueue(shard);
-        setPuzzleIdx(0);
-        recordChallengeProgress(targetLvl, score);
-        if (targetLvl < 6) preloadVcfShard('challenge', (targetLvl + 1) as EndgameLevelMeta['level']);
-        loadBoardForPuzzle(shard[0]!, 'challenge', ENDGAME_LEVELS[targetLvl - 1]!.seconds);
-        return;
-      }
-    }
-    if (nextIdx < activeChallengeList.length) {
-      setPuzzleIdx(nextIdx);
-      const np = activeChallengeList[nextIdx]!;
-      const meta = ENDGAME_LEVELS[np.level - 1]!;
-      if (np.level < 6) preloadVcfShard('challenge', (np.level + 1) as EndgameLevelMeta['level']);
-      loadBoardForPuzzle(np, 'challenge', meta.seconds);
+  /** 从某一级随机抽一道本轮没出过的题 */
+  const drawChallenge = async (lvl: EndgameLevelMeta['level']): Promise<EndgamePuzzle | null> => {
+    const shard = await loadVcfShard('challenge', lvl);
+    const pool = (shard.length > 0 ? shard : SAMPLE_PUZZLES.filter((x) => x.level === lvl)).filter((x) => !usedRef.current.has(x.id));
+    if (pool.length === 0) return null;
+    const p = pool[Math.floor(Math.random() * pool.length)]!;
+    usedRef.current.add(p.id);
+    return p;
+  };
+
+  /** 下一题：每答对 CHALLENGE_UPGRADE_STEP 题升一级，最高 CHALLENGE_MAX_LEVEL 级；这一级题出完了往上一级找 */
+  const advanceChallengeNext = async (answered: number, solvedCount: number) => {
+    const run = runRef.current;
+    for (let lvl = Math.min(CHALLENGE_MAX_LEVEL, 1 + Math.floor(solvedCount / CHALLENGE_UPGRADE_STEP)); lvl <= CHALLENGE_MAX_LEVEL; lvl++) {
+      const p = await drawChallenge(lvl as EndgameLevelMeta['level']);
+      if (run !== runRef.current) return; // 已经离开了
+      if (!p) continue;
+      setChallengeLevel(p.level);
+      setPuzzleIdx(answered);
+      recordChallengeProgress(p.level, score);
+      if (p.level < CHALLENGE_MAX_LEVEL) preloadVcfShard('challenge', (p.level + 1) as EndgameLevelMeta['level']);
+      loadBoardForPuzzle(p, 'challenge', ENDGAME_LEVELS[p.level - 1]!.seconds);
       return;
-    }
-    if (challengeLevel < 6 && manifest) {
-      const nextLvl = (challengeLevel + 1) as EndgameLevelMeta['level'];
-      const shard = await loadVcfShard('challenge', nextLvl);
-      if (shard.length > 0) {
-        setChallengeLevel(nextLvl);
-        setChallengeQueue(shard);
-        setPuzzleIdx(0);
-        recordChallengeProgress(nextLvl, score);
-        if (nextLvl < 6) preloadVcfShard('challenge', (nextLvl + 1) as EndgameLevelMeta['level']);
-        loadBoardForPuzzle(shard[0]!, 'challenge', ENDGAME_LEVELS[nextLvl - 1]!.seconds);
-        return;
-      }
     }
     setScreen('result');
   };
@@ -339,16 +364,14 @@ export function EndgamePage() {
     const p = curPuzzle;
     const nextHearts = Math.max(0, hearts - 1);
     setHearts(nextHearts);
+    setBoardResult('lose');
+    clearTimer();
     setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec: timeTotal - timeLeft, note: reason }]);
     setFlash({ kind: 'err', text: `${reason}，失去一颗心。` });
-    if (nextHearts <= 0) {
-      clearTimer();
-      window.setTimeout(() => setScreen('result'), 600);
-    } else {
-      window.setTimeout(() => {
-        void advanceChallengeNext(puzzleIdx + 1, challengeCorrect);
-      }, 700);
-    }
+    replyTimerRef.current = window.setTimeout(
+      () => (nextHearts <= 0 ? setScreen('result') : void advanceChallengeNext(runLog.length + 1, challengeCorrect)),
+      nextHearts <= 0 ? 600 : 700,
+    );
   };
 
   const startChallenge = async () => {
@@ -356,17 +379,12 @@ export function EndgamePage() {
     setScore(0);
     setChallengeCorrect(0);
     setRunLog([]);
-    setPuzzleIdx(0);
     setChallengeLevel(1);
+    usedRef.current = new Set();
+    runRef.current++;
     setPoolLoading(true);
-    const shard = await loadVcfShard('challenge', 1);
+    await advanceChallengeNext(0, 0);
     setPoolLoading(false);
-    const pool = shard.length > 0 ? shard : SAMPLE_PUZZLES;
-    setChallengeQueue(pool);
-    preloadVcfShard('challenge', 2);
-    const p = pool[0]!;
-    const meta = ENDGAME_LEVELS[p.level - 1]!;
-    loadBoardForPuzzle(p, 'challenge', meta.seconds);
   };
 
   const openPracticeSelect = async (lvl: EndgameLevelMeta['level']) => {
@@ -412,7 +430,7 @@ export function EndgamePage() {
       setSolvedCurrent(true);
       setBoardResult('win');
       clearTimer();
-      setSolvedIds((prev) => new Set(prev).add(curPuzzle.id));
+      markSolved(curPuzzle.id);
       const meta = ENDGAME_LEVELS[curPuzzle.level - 1]!;
       if (screen === 'challenge') {
         const gain = meta.baseScore + timeLeft;
@@ -424,7 +442,7 @@ export function EndgamePage() {
         setRunLog((log) => [...log, { puzzle: curPuzzle, ok: true, usedSec: timeTotal - timeLeft, note: `+${gain} 分` }]);
         setFlash({ kind: 'ok', text: `${reply.reason ?? 'VCF 成功'}！+${gain} 分（基础 ${meta.baseScore} + 剩 ${timeLeft}s）` });
         replyTimerRef.current = window.setTimeout(() => {
-          void advanceChallengeNext(puzzleIdx + 1, nextCorrect);
+          void advanceChallengeNext(runLog.length + 1, nextCorrect);
         }, 1250);
       } else if (screen === 'practice') {
         setFlash({ kind: 'ok', text: `解开了！${reply.reason ?? '连续冲四胜'}` });
@@ -503,6 +521,29 @@ export function EndgamePage() {
     }
   };
 
+  const shareResult = () => {
+    const url = `${window.location.origin}/endgame`;
+    const text = `我在 VCF 限时挑战拿了 ${score} 分，打到 ${challengeLevel} 级，来试试：`;
+    if (navigator.share) {
+      void navigator.share({ title: 'VCF 限时挑战', text, url }).catch(() => {
+        /* 用户取消分享，忽略 */
+      });
+      return;
+    }
+    void navigator.clipboard
+      ?.writeText(`${text}${url}`)
+      .then(() => setFlash({ kind: 'ok', text: '已复制，发给朋友吧' }))
+      .catch(() => setFlash({ kind: 'info', text: `请复制链接发给朋友：${url}` }));
+  };
+
+  /** 棋盘上方那一行：最后 10 秒换成大红字倒计时，不盖棋盘 */
+  const flashRow = () =>
+    timeTotal > 0 && timeLeft <= 10 && !solvedCurrent && boardResult === null ? (
+      <div class="eg-flash eg-last10" aria-live="polite">还剩 {timeLeft} 秒</div>
+    ) : flash ? (
+      <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>
+    ) : null;
+
   const filteredNumbers = useMemo(() => {
     const list = activePracticeList.map((puzzle, idx) => ({
       idx,
@@ -537,13 +578,13 @@ export function EndgamePage() {
   // ---------------- 顶栏标题与返回逻辑 ----------------
   const headerMap: Record<Screen, { title: string; back: () => void }> = {
     home: { title: '残局', back: () => (window.location.href = '/') },
-    challenge: { title: `限时挑战 · ${challengeLevel} 级第 ${puzzleIdx + 1} 题`, back: () => setScreen('home') },
+    challenge: { title: `限时挑战 · ${challengeLevel} 级第 ${puzzleIdx + 1} 题`, back: () => leave('home') },
     result: { title: '挑战结算', back: () => setScreen('home') },
     select: { title: `第 ${selectedLevel} 级 · ${ENDGAME_LEVELS[selectedLevel - 1]!.name}`, back: () => setScreen('home') },
-    practice: { title: `练习 · ${curPuzzle.title}`, back: () => setScreen('select') },
+    practice: { title: `练习 · ${curPuzzle.title}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: { title: 'PK 房间 · #830412', back: () => setScreen('pk_lobby') },
-    pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => setScreen('pk_room') },
+    pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => leave('pk_room') },
     pk_result: { title: 'PK 排名', back: () => setScreen('pk_lobby') },
   };
 
@@ -592,12 +633,12 @@ export function EndgamePage() {
                 <div class="eg-stat-lbl">历史最高</div>
               </div>
               <div>
-                <div class="eg-stat-val">+{ENDGAME_LEVELS[Math.min(5, bestLevel - 1)]!.baseScore}</div>
+                <div class="eg-stat-val">+{ENDGAME_LEVELS[Math.min(CHALLENGE_MAX_LEVEL, bestLevel) - 1]!.baseScore}</div>
                 <div class="eg-stat-lbl">本级基础分</div>
               </div>
             </div>
-            <div class="eg-bars" aria-label="6 关进度">
-              {ENDGAME_LEVELS.map((l) => (
+            <div class="eg-bars" aria-label={`${CHALLENGE_MAX_LEVEL} 关进度`}>
+              {ENDGAME_LEVELS.slice(0, CHALLENGE_MAX_LEVEL).map((l) => (
                 <div class="eg-bar-wrap" key={l.level}>
                   <div
                     class={`eg-bar${l.level < bestLevel ? ' done' : l.level === bestLevel ? ' cur' : ''}`}
@@ -608,7 +649,7 @@ export function EndgamePage() {
               ))}
             </div>
             <div class="tiny" style={{ color: 'rgba(255,255,255,0.76)', marginBottom: '10px', textAlign: 'center' }}>
-              计分规则：1–6 级基础分 10/20/30/40/50/60 + 剩余秒数，每答对 {CHALLENGE_UPGRADE_STEP} 题升 1 级
+              计分规则：1–{CHALLENGE_MAX_LEVEL} 级基础分 {ENDGAME_LEVELS.slice(0, CHALLENGE_MAX_LEVEL).map((l) => l.baseScore).join('/')} + 剩余秒数，每答对 {CHALLENGE_UPGRADE_STEP} 题升 1 级
             </div>
             <button class="eg-hero-btn" type="button" onClick={startChallenge} disabled={poolLoading}>
               {poolLoading
@@ -669,7 +710,7 @@ export function EndgamePage() {
               ))}
             </div>
           </div>
-          {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
+          {flashRow()}
           <div class="board-wrap">
             <div class="eg-board-box">
               <Board stones={stones} onPick={onBoardPick} showCoords />
@@ -679,8 +720,8 @@ export function EndgamePage() {
             </div>
           </div>
           <div class="eg-actions">
-            <button class="btn" type="button" onClick={() => handleChallengeMistake('跳过本题')}>跳过（扣 1 心）</button>
-            <button class="btn btn-primary" type="button" onClick={() => setScreen('result')}>提前结算</button>
+            <button class="btn" type="button" disabled={boardResult !== null || replyBusy} onClick={() => handleChallengeMistake('跳过本题')}>跳过（扣 1 心）</button>
+            <button class="btn btn-primary" type="button" onClick={() => leave('result')}>提前结算</button>
           </div>
         </>
       )}
@@ -718,7 +759,7 @@ export function EndgamePage() {
 
           <div class="eg-actions" style={{ padding: '6px 0 0' }}>
             <button class="btn" type="button" onClick={() => setScreen('home')}>回主页</button>
-            <button class="btn" type="button" onClick={() => setFlash({ kind: 'ok', text: '挑战链接已复制' })}>分享</button>
+            <button class="btn" type="button" onClick={shareResult}>分享</button>
             <button class="btn btn-primary" type="button" onClick={startChallenge}>再来一轮</button>
           </div>
           {flash && <div class={`eg-flash ${flash.kind}`} style={{ margin: 0 }}>{flash.text}</div>}
@@ -796,7 +837,7 @@ export function EndgamePage() {
               <div class="tiny muted">{curPuzzle.side === 'black' ? '黑先' : '白先'} · 练习模式（不扣心）</div>
             </div>
           </div>
-          {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
+          {flashRow()}
           <div class="board-wrap">
             <div class="eg-board-box">
               <Board stones={stones} onPick={onBoardPick} hints={hints} showCoords />
@@ -964,7 +1005,7 @@ export function EndgamePage() {
               <div class="tiny muted">同题竞速 · 互不可见落子</div>
             </div>
           </div>
-          {flash && <div class={`eg-flash ${flash.kind}`}>{flash.text}</div>}
+          {flashRow()}
           <div class="board-wrap">
             <div class="eg-board-box">
               <Board stones={stones} onPick={onBoardPick} showCoords />
@@ -974,7 +1015,7 @@ export function EndgamePage() {
             </div>
           </div>
           <div class="eg-actions">
-            <button class="btn btn-primary" type="button" onClick={() => setScreen('pk_result')}>查看排名</button>
+            <button class="btn btn-primary" type="button" onClick={() => leave('pk_result')}>查看排名</button>
           </div>
         </>
       )}

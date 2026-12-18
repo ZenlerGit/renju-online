@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { createReview, movesFromString, movesToString, reviewBack, reviewPlay, type Point, type ReviewState, type RuleId } from '@renju/core';
-import { CameraIcon, IconAction, StudyBoard } from '../components/Study.tsx';
+import { CameraIcon, IconAction, ShareIcon, StudyBoard } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
 import type { ImageReadResult } from '../recognize/index.ts';
 import { useSite } from '../site.ts';
@@ -152,7 +152,6 @@ export function StudyPage() {
       <div class="topbar gp-topbar">
         <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}?back=1` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
-        <button class="btn btn-sm study-share" onClick={() => void share()}>分享</button>
         <HomeSettings />
       </div>
       {note ? <div class="toast" role="status">{note}</div> : null}
@@ -171,6 +170,7 @@ export function StudyPage() {
             numbers={loaded.numbers}
             onCode={f.studyCode ? applyCode : undefined}
             onLine={(line, at) => setCur({ line, at })}
+            analysis={false}
             lead={
               <>
                 {(['freestyle', 'renju'] as const).map((r) => (
@@ -182,7 +182,9 @@ export function StudyPage() {
               </>
             }
             extra={
-              f.studyImage ? (
+              <>
+                <IconAction label="分享" title="分享这盘棋" onClick={() => void share()} icon={<ShareIcon />} />
+                {f.studyImage ? (
                 <>
                   <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
@@ -198,7 +200,8 @@ export function StudyPage() {
                     }}
                   />
                 </>
-              ) : null
+                ) : null}
+              </>
             }
           />
           <Presence show={!!image}>{() => image && (

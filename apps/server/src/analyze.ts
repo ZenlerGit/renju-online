@@ -5,13 +5,12 @@ import type { EngineService } from '@renju/engine';
 /**
  * 个人局面分析（小游戏的“AI 分析次数”用在这里）：不建房间、不广播。
  * - 提交后立刻返回任务号，客户端轮询进度（微信小游戏的请求 10 秒就超时，不能一直等着）。
- * - 全服一次只算一个（和房间复盘的分析共用同一个队列）；默认算 10 秒，
- *   后面排队的人多时每人少算一点，最少 MIN_MS。
+ * - 全服一次只算一个（和房间复盘的分析共用同一个队列）；有连续冲四必胜时直接返回那一个点，
+ *   否则算满 10 秒给前 3 个点。
  * - 任务结果保留 10 分钟。
  */
 
 const ANALYZE_MS = 10_000;
-const MIN_MS = 3_000;
 const NBEST = 3;
 const KEEP_MS = 10 * 60_000;
 const MAX_JOBS = 500;
@@ -49,7 +48,7 @@ export class AnalyzeJobs {
     const job: Job = { id: randomUUID(), status: 'queued', ahead: 0, startedAt: null, seconds: ANALYZE_MS / 1000, points: [], strong: true, now: 0, finishedAt: null };
     this.jobs.set(job.id, job);
     this.engine()
-      .deepAnalyze(pos, { timeMs: ANALYZE_MS, minTimeMs: MIN_MS, nbest: NBEST }, {
+      .deepAnalyze(pos, { timeMs: ANALYZE_MS, nbest: NBEST }, {
         queued: (ahead) => {
           job.ahead = ahead;
         },
