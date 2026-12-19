@@ -1,0 +1,24 @@
+# 只检查不部署：照服务器 deploy/update.sh 的步骤跑一遍，失败的日志在 GitHub 的 Actions 页能看到
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund --loglevel=error
+      - run: npm test
+      - run: npm run build
+      - name: typecheck（服务器不跑这步，失败不影响上线，只是提醒）
+        run: npm run typecheck
+        continue-on-error: true
