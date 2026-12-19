@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { otherStone, type Point } from '@renju/core';
+import { otherStone, VcfJudge, type Point } from '@renju/core';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
@@ -8,7 +8,6 @@ import {
   coordText,
   ENDGAME_LEVELS,
   findPuzzleById,
-  loadPracticeAnswers,
   loadVcfManifest,
   loadVcfShard,
   MOCK_PK_PLAYERS,
@@ -20,7 +19,7 @@ import {
   type EndgamePuzzle,
   type VcfManifest,
 } from '../endgame/puzzles.ts';
-import { Vcf } from '../endgame/vcf.ts';
+
 import { playStone, unlockAudio } from '../sound.ts';
 import './endgame.css';
 
@@ -108,7 +107,6 @@ export function EndgamePage() {
   const [hints, setHints] = useState<(Point & { rank: number; text: string })[]>([]);
   const [solvedCurrent, setSolvedCurrent] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
-  const [answerLoading, setAnswerLoading] = useState(false);
   const [answerSteps, setAnswerSteps] = useState<AnswerStep[]>([]);
   const [answerLine, setAnswerLine] = useState<string[]>([]);
 
@@ -342,7 +340,7 @@ export function EndgamePage() {
     tipTimerRef.current = window.setTimeout(() => setBoardTip(null), 1150);
   };
 
-  const togglePracticeAnswer = async () => {
+  const togglePracticeAnswer = () => {
     if (showAnswer) {
       setShowAnswer(false);
       return;
@@ -351,35 +349,25 @@ export function EndgamePage() {
       setShowAnswer(true);
       return;
     }
-    setAnswerLoading(true);
-    try {
-      const map = await loadPracticeAnswers(curPuzzle.level);
-      const rawLine = map[curPuzzle.id];
-      if (!Array.isArray(rawLine) || rawLine.length === 0) {
-        showBoardTip('本题暂无答案数据');
-        return;
-      }
-      const steps: AnswerStep[] = [];
-      for (let i = 0; i < rawLine.length; i++) {
-        const pt = parseCoordPoint(rawLine[i]!);
-        if (!pt) continue;
-        steps.push({
-          ...pt,
-          stone: i % 2 === 0 ? curPuzzle.side : otherStone(curPuzzle.side),
-          step: i + 1,
-          isEnd: i === rawLine.length - 1,
-        });
-      }
-      if (steps.length === 0) {
-        showBoardTip('本题暂无答案数据');
-        return;
-      }
-      setAnswerSteps(steps);
-      setAnswerLine(rawLine);
-      setShowAnswer(true);
-    } finally {
-      setAnswerLoading(false);
+    const rawLine = curPuzzle.line ?? [];
+    const steps: AnswerStep[] = [];
+    for (let i = 0; i < rawLine.length; i++) {
+      const pt = parseCoordPoint(rawLine[i]!);
+      if (!pt) continue;
+      steps.push({
+        ...pt,
+        stone: i % 2 === 0 ? curPuzzle.side : otherStone(curPuzzle.side),
+        step: i + 1,
+        isEnd: i === rawLine.length - 1,
+      });
     }
+    if (steps.length === 0) {
+      showBoardTip('本题暂无答案数据');
+      return;
+    }
+    setAnswerSteps(steps);
+    setAnswerLine(rawLine);
+    setShowAnswer(true);
   };
 
   const advancePkQuestion = (ok: boolean, _note: string) => {
@@ -421,7 +409,6 @@ export function EndgamePage() {
     setShowAnswer(false);
     setAnswerSteps([]);
     setAnswerLine([]);
-    setAnswerLoading(false);
     setBoardResult(null);
     setBoardTip(null);
     setTimeLeft(limitSec);
@@ -560,7 +547,7 @@ export function EndgamePage() {
     if (screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') return;
     if (solvedCurrent || boardResult === 'lose') return;
 
-    const vcf = new Vcf(curPuzzle.rule, stones);
+    const vcf = new VcfJudge(curPuzzle.rule, stones);
     if (!vcf.isFourMove(pt, curPuzzle.side)) {
       showBoardTip('请形成四');
       setFlash({ kind: 'warn', text: '请形成四（未落子，不扣心）' });
@@ -628,7 +615,7 @@ export function EndgamePage() {
         }
 
         // 允许继续走下去，只有完全没有合法冲四可走时才判失败
-        const nextVcf = new Vcf(curPuzzle.rule, afterDef);
+        const nextVcf = new VcfJudge(curPuzzle.rule, afterDef);
         const nextFours = nextVcf.fourMoves(curPuzzle.side);
         if (nextFours.length === 0) {
           setBoardResult('lose');
@@ -1010,8 +997,8 @@ export function EndgamePage() {
             </div>
           )}
           <div class="eg-actions">
-            <button class="btn" type="button" onClick={togglePracticeAnswer} disabled={answerLoading}>
-              {showAnswer ? '隐藏答案' : answerLoading ? '加载中…' : '看答案'}
+            <button class="btn" type="button" onClick={togglePracticeAnswer}>
+              {showAnswer ? '隐藏答案' : '看答案'}
             </button>
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
             <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>

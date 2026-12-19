@@ -11,6 +11,7 @@ export default defineConfig({
     proxy: {
       '/api': backend,
       '/avatars': backend,
+      '/vcf': backend,
       '/ws': { target: backend.replace(/^http/, 'ws'), ws: true },
     },
   },

@@ -1,9 +1,10 @@
-import { Board, DIRECTIONS, getRule, otherStone, type Point, type RuleId, type RuleSet, type Stone } from '@renju/core';
+import { Board, DIRECTIONS, otherStone, type Point, type Stone } from './board.ts';
+import { getRule, type RuleId, type RuleSet } from './rules/index.ts';
 
 /**
- * 连续冲四取胜（VCF）求解（与 @renju/engine 的 Vcf 逻辑一致，供前端残局页零延迟判题与提示）。
+ * 残局判题（VCF）：残局页判题与提示、后台上传题目时回放校验答案，用的都是这一份。
  */
-export class Vcf {
+export class VcfJudge {
   readonly rule: RuleSet;
   readonly board: Board;
   private budget = 0;
@@ -155,7 +156,7 @@ export class Vcf {
   /** 提取一条最短参考正解（用于看答案/提示） */
   line(attacker: Stone, maxDepth: number): Point[] {
     const seq: Point[] = [];
-    const copy = new Vcf(
+    const copy = new VcfJudge(
       this.rule.id,
       this.dumpStones(),
     );

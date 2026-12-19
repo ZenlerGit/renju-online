@@ -57,7 +57,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
-  { id: 'vcf', name: '残局题库', desc: '按等级和题型精细分配练习题数量，剩余自动进入挑战池，支持随机重抽' },
+  { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -1733,58 +1733,86 @@ function LogList({ tick, dirty, onReverted, onError, onOut }: { tick: number; di
   );
 }
 
-// ---------- 残局题库分配 ----------
+// ---------- 残局题库 ----------
 
 type VcfKind = 'black_five' | 'white_five' | 'white_forbidden';
 
-const VCF_KIND_ROWS: { key: VcfKind; label: string }[] = [
-  { key: 'black_five', label: '黑先VCF' },
-  { key: 'white_five', label: '白先VCF' },
-  { key: 'white_forbidden', label: '白先抓禁' },
-];
+const VCF_KIND_LABEL: Record<VcfKind, string> = {
+  black_five: '黑先VCF',
+  white_five: '白先VCF',
+  white_forbidden: '白先抓禁',
+};
 
-interface VcfLevelStats {
+interface VcfBucket {
+  key: string;
+  source: string;
+  kind: VcfKind;
+  ply: number;
+  count: number;
   level: number;
-  label: string;
-  total: number;
+  challengePct: number;
+  defaultLevel: number;
   challenge: number;
   practice: number;
-  totalKinds: Record<VcfKind, number>;
-  challengeKinds: Record<VcfKind, number>;
-  practiceKinds: Record<VcfKind, number>;
 }
 
 interface VcfPoolResponse {
-  totalUnique: number;
-  challengeCount: number;
-  practiceCount: number;
-  levels: Record<string, VcfLevelStats>;
-  allocation: Record<string, Record<VcfKind, number>> | null;
-  pkCountOptions?: number[];
+  buckets: VcfBucket[];
+  levelLabels: Record<string, string>;
+  manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
+  baseDropped: { id: string; reason: string }[];
+  pkCountOptions: number[];
 }
 
-function buildAllocFromStats(stats: VcfPoolResponse): Record<string, Record<VcfKind, number>> {
-  const out: Record<string, Record<VcfKind, number>> = {};
-  for (let lvl = 1; lvl <= 6; lvl++) {
-    const lk = String(lvl);
-    const l = stats.levels[lk];
-    out[lk] = {
-      black_five: l?.practiceKinds.black_five ?? 0,
-      white_five: l?.practiceKinds.white_five ?? 0,
-      white_forbidden: l?.practiceKinds.white_forbidden ?? 0,
-    };
-  }
-  return out;
+type BucketEdit = Record<string, { level: number; challengePct: number }>;
+
+const LEVEL_OPTIONS: [number, string][] = [[0, '不用'], [1, '1 级'], [2, '2 级'], [3, '3 级'], [4, '4 级'], [5, '5 级'], [6, '6 级（只练习）']];
+
+/** 拆成小块发，单次请求不超过服务器的大小限制 */
+const UPLOAD_CHUNK = 300;
+
+interface UploadCheck {
+  id: string;
+  status: 'ok' | 'dup' | 'bad';
+  reason?: string;
+  key?: string;
+  source?: string;
+  kind?: VcfKind;
+  ply?: number;
+  bucket?: string;
+  defaultLevel?: number;
+}
+
+interface UploadState {
+  fileName: string;
+  items: Record<string, unknown>[];
+  results: UploadCheck[];
+  /** 组 → 是否加入、等级 */
+  pick: Record<string, { on: boolean; level: number }>;
+}
+
+/** 只留判题要用的字段，文件里其他统计不发给服务器 */
+function compactEntry(raw: unknown): Record<string, unknown> {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return { id: r.id ?? r.rawId, solved: r.solved, side: r.side, black: r.black, white: r.white, line: r.line, source: r.source };
 }
 
 function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
   const [stats, setStats] = useState<VcfPoolResponse | null>(null);
-  const [alloc, setAlloc] = useState<Record<string, Record<VcfKind, number>>>({});
-  const [activeLvl, setActiveLvl] = useState<number>(1);
+  const [edit, setEdit] = useState<BucketEdit>({});
   const [pkCounts, setPkCounts] = useState<number[]>([3, 5, 10]);
   const [pkInput, setPkInput] = useState('');
-  const [busy, setBusy] = useState<'save' | 'shuffle' | 'pk' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'shuffle' | 'pk' | 'check' | 'add' | null>(null);
+  const [progress, setProgress] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [upload, setUpload] = useState<UploadState | null>(null);
+  const [showDropped, setShowDropped] = useState(false);
+
+  const take = (data: VcfPoolResponse) => {
+    setStats(data);
+    setEdit(Object.fromEntries(data.buckets.map((b) => [b.key, { level: b.level, challengePct: b.challengePct }])));
+    if (Array.isArray(data.pkCountOptions) && data.pkCountOptions.length > 0) setPkCounts(data.pkCountOptions);
+  };
 
   const load = async () => {
     setErrMsg('');
@@ -1795,74 +1823,41 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       setErrMsg(msg);
       return onError(msg);
     }
-    setStats(r.data);
-    setAlloc(buildAllocFromStats(r.data));
-    if (Array.isArray(r.data.pkCountOptions) && r.data.pkCountOptions.length > 0) {
-      setPkCounts(r.data.pkCountOptions);
-    }
+    take(r.data);
   };
 
   useEffect(() => {
     void load();
   }, []);
 
-  const totals = useMemo(() => {
-    if (!stats) return { total: 0, practice: 0, challenge: 0 };
-    let practice = 0;
-    for (let lvl = 1; lvl <= 6; lvl++) {
-      const lk = String(lvl);
-      const a = alloc[lk];
-      if (!a) continue;
-      practice += (a.black_five || 0) + (a.white_five || 0) + (a.white_forbidden || 0);
+  /** 按当前编辑算每级练习 / 挑战题数（和服务端同一算法） */
+  const preview = useMemo(() => {
+    const out: Record<number, { practice: number; challenge: number }> = {};
+    for (let l = 1; l <= 6; l++) out[l] = { practice: 0, challenge: 0 };
+    for (const b of stats?.buckets ?? []) {
+      const e = edit[b.key] ?? b;
+      if (e.level < 1) continue;
+      const c = e.level > 5 ? 0 : Math.round((b.count * e.challengePct) / 100);
+      out[e.level]!.challenge += c;
+      out[e.level]!.practice += b.count - c;
     }
-    return {
-      total: stats.totalUnique,
-      practice,
-      challenge: Math.max(0, stats.totalUnique - practice),
-    };
-  }, [stats, alloc]);
+    return out;
+  }, [stats, edit]);
 
-  const setKindPractice = (lvl: number, kind: VcfKind, val: number, max: number) => {
-    const safe = Math.max(0, Math.min(max, Math.floor(Number.isFinite(val) ? val : 0)));
-    setAlloc((prev) => ({
-      ...prev,
-      [String(lvl)]: {
-        ...(prev[String(lvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 }),
-        [kind]: safe,
-      },
-    }));
-  };
+  const dirty = !!stats && stats.buckets.some((b) => edit[b.key]?.level !== b.level || edit[b.key]?.challengePct !== b.challengePct);
 
-  const applyPresetForLevel = (lvl: number, ratio: number) => {
-    const l = stats?.levels[String(lvl)];
-    if (!l) return;
-    setAlloc((prev) => ({
-      ...prev,
-      [String(lvl)]: {
-        black_five: Math.round(l.totalKinds.black_five * ratio),
-        white_five: Math.round(l.totalKinds.white_five * ratio),
-        white_forbidden: Math.round(l.totalKinds.white_forbidden * ratio),
-      },
-    }));
-  };
+  const setBucket = (key: string, patch: Partial<{ level: number; challengePct: number }>) =>
+    setEdit((prev) => ({ ...prev, [key]: { ...prev[key]!, ...patch } }));
 
-  const submit = async (shuffle: boolean) => {
+  const submit = async (reshuffle: boolean) => {
     if (busy || !stats) return;
-    setBusy(shuffle ? 'shuffle' : 'save');
-    const r = await call<VcfPoolResponse>('POST', '/api/manage/vcf/apply', {
-      allocation: alloc,
-      shuffle,
-    });
+    setBusy(reshuffle ? 'shuffle' : 'save');
+    const r = await call<VcfPoolResponse>('POST', '/api/manage/vcf/apply', { buckets: edit, reshuffle });
     setBusy(null);
     if (r.status === 401) return onOut();
-    if (!r.ok) return onError(r.data.error ?? '应用分配失败');
-    setStats(r.data);
-    setAlloc(buildAllocFromStats(r.data));
-    onOk(
-      shuffle
-        ? `已随机重抽并更新题库：练习 ${r.data.practiceCount} 题，挑战 ${r.data.challengeCount} 题`
-        : `已保存并更新题库：练习 ${r.data.practiceCount} 题，挑战 ${r.data.challengeCount} 题`,
-    );
+    if (!r.ok) return onError(r.data.error ?? '保存失败');
+    take(r.data);
+    onOk(`${reshuffle ? '已重新随机分配' : '已保存'}：练习 ${r.data.manifest.practiceCount} 题，挑战 ${r.data.manifest.challengeCount} 题，玩家刷新后生效`);
   };
 
   const addPkCount = () => {
@@ -1883,6 +1878,81 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     onOk(`已保存 PK 题数选项：${r.data.pkCountOptions.map((n) => `${n}题`).join(' / ')}`);
   };
 
+  const pickFile = async (f: File | undefined) => {
+    if (!f || busy) return;
+    setUpload(null);
+    let items: Record<string, unknown>[];
+    try {
+      const data = JSON.parse(await f.text()) as unknown;
+      const list = Array.isArray(data) ? data : (data as { problems?: unknown }).problems;
+      if (!Array.isArray(list) || list.length === 0) return onError('文件里没找到题目（要有 problems 列表）');
+      items = list.map(compactEntry);
+    } catch {
+      return onError('文件不是有效的 JSON');
+    }
+    const fileName = f.name.replace(/\.json$/i, '');
+    setBusy('check');
+    const results: UploadCheck[] = [];
+    for (let i = 0; i < items.length; i += UPLOAD_CHUNK) {
+      setProgress(`校验中 ${i} / ${items.length}`);
+      const r = await call<{ results: UploadCheck[] }>('POST', '/api/manage/vcf/upload/check', { fileName, items: items.slice(i, i + UPLOAD_CHUNK) });
+      if (r.status === 401) {
+        setBusy(null);
+        return onOut();
+      }
+      if (!r.ok) {
+        setBusy(null);
+        setProgress('');
+        return onError(r.data.error ?? '校验失败');
+      }
+      results.push(...r.data.results);
+    }
+    // 文件里同一局面出现多次，只留第一次
+    const seen = new Set<string>();
+    for (const x of results) {
+      if (x.status !== 'ok' || !x.key) continue;
+      if (seen.has(x.key)) Object.assign(x, { status: 'dup', reason: '文件里重复' });
+      else seen.add(x.key);
+    }
+    const pick: UploadState['pick'] = {};
+    for (const x of results) if (x.status === 'ok' && x.bucket && !pick[x.bucket]) pick[x.bucket] = { on: (x.defaultLevel ?? 0) > 0, level: x.defaultLevel ?? 0 };
+    setBusy(null);
+    setProgress('');
+    setUpload({ fileName, items, results, pick });
+  };
+
+  const addUpload = async () => {
+    if (!upload || busy) return;
+    const levels: Record<string, number> = {};
+    for (const [k, v] of Object.entries(upload.pick)) if (v.on && v.level > 0) levels[k] = v.level;
+    const send = upload.items.filter((_, i) => {
+      const x = upload.results[i]!;
+      return x.status === 'ok' && !!x.bucket && levels[x.bucket] !== undefined;
+    });
+    if (send.length === 0) return onError('没有选中要加入的题');
+    setBusy('add');
+    let added = 0;
+    for (let i = 0; i < send.length; i += UPLOAD_CHUNK) {
+      setProgress(`加入中 ${i} / ${send.length}`);
+      const r = await call<{ added: number; skipped: number }>('POST', '/api/manage/vcf/upload/add', { fileName: upload.fileName, items: send.slice(i, i + UPLOAD_CHUNK), levels });
+      if (r.status === 401) {
+        setBusy(null);
+        return onOut();
+      }
+      if (!r.ok) {
+        setBusy(null);
+        setProgress('');
+        return onError(r.data.error ?? '加入失败');
+      }
+      added += r.data.added;
+    }
+    setBusy(null);
+    setProgress('');
+    setUpload(null);
+    await load();
+    onOk(`已加入 ${added} 道题到练习，可在上面的分组里再调等级和挑战占比`);
+  };
+
   if (errMsg && !stats) {
     return (
       <div class="adm-card adm-pad">
@@ -1893,12 +1963,22 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   }
   if (!stats) return <p class="adm-muted">加载题库统计中…</p>;
 
-  const cur = stats.levels[String(activeLvl)]!;
-  const curAlloc = alloc[String(activeLvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 };
-  const curPracticeSum = curAlloc.black_five + curAlloc.white_five + curAlloc.white_forbidden;
-  const curChallengeSum = Math.max(0, cur.total - curPracticeSum);
+  const levelOpts = LEVEL_OPTIONS;
+  const sources = [...new Set(stats.buckets.map((b) => b.source))];
   const pkInputNum = Number(pkInput.trim());
   const pkCanAdd = pkInput.trim() !== '' && Number.isInteger(pkInputNum) && pkInputNum >= 1 && pkInputNum <= 50 && !pkCounts.includes(pkInputNum) && pkCounts.length < 8;
+  const totalP = Object.values(preview).reduce((n, x) => n + x.practice, 0);
+  const totalC = Object.values(preview).reduce((n, x) => n + x.challenge, 0);
+
+  const upOk = upload ? upload.results.filter((x) => x.status === 'ok') : [];
+  const upDup = upload ? upload.results.filter((x) => x.status === 'dup') : [];
+  const upBad = upload ? upload.results.filter((x) => x.status === 'bad') : [];
+  const upGroups = upload
+    ? Object.keys(upload.pick).map((k) => {
+        const first = upOk.find((x) => x.bucket === k)!;
+        return { key: k, source: first.source!, kind: first.kind!, ply: first.ply!, count: upOk.filter((x) => x.bucket === k).length };
+      })
+    : [];
 
   return (
     <div class="adm-stack">
@@ -1906,17 +1986,149 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-row-between">
           <div>
             <h2 class="adm-h2">题库总览</h2>
-            <p class="adm-hint">共收录 {totals.total} 道题 · 当前待应用：练习池 {totals.practice} 题，挑战池 {totals.challenge} 题（两者严格互斥）</p>
+            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 只用 1–5 级）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
           <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             <button class="adm-btn" disabled={busy !== null} onClick={() => void submit(true)}>
-              {busy === 'shuffle' ? '重抽中…' : '随机重抽并应用'}
+              {busy === 'shuffle' ? '重抽中…' : '随机重抽并保存'}
             </button>
-            <button class="adm-btn adm-btn-primary" disabled={busy !== null} onClick={() => void submit(false)}>
-              {busy === 'save' ? '保存中…' : '保存当前分配'}
+            <button class="adm-btn adm-btn-primary" disabled={busy !== null || !dirty} onClick={() => void submit(false)}>
+              {busy === 'save' ? '保存中…' : '保存'}
             </button>
           </div>
         </div>
+        <div class="adm-table-wrap" style={{ marginTop: '12px' }}>
+          <table class="adm-table">
+            <thead>
+              <tr><th>等级</th><th>难度</th><th>练习</th><th>挑战</th></tr>
+            </thead>
+            <tbody>
+              {[1, 2, 3, 4, 5, 6].map((l) => (
+                <tr key={l}>
+                  <td>{l} 级</td>
+                  <td>{stats.levelLabels[String(l)]}</td>
+                  <td>{preview[l]!.practice}</td>
+                  <td>{l > 5 ? '—' : preview[l]!.challenge}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {stats.baseDropped.length > 0 ? (
+          <p class="adm-hint" style={{ marginTop: '8px' }}>
+            五子棋冒险结果文件里有 {stats.baseDropped.length} 道题按游戏判题走不通或重复，没有收进来。
+            <button type="button" class="adm-btn adm-btn-sm" style={{ marginLeft: '6px' }} onClick={() => setShowDropped(!showDropped)}>{showDropped ? '收起' : '看是哪些'}</button>
+          </p>
+        ) : null}
+        {showDropped ? (
+          <ul class="adm-hint" style={{ margin: '6px 0 0 18px' }}>
+            {stats.baseDropped.map((d) => <li key={d.id}>{d.id}：{d.reason}</li>)}
+          </ul>
+        ) : null}
+      </section>
+
+      {sources.map((src) => (
+        <section class="adm-card adm-pad" key={src}>
+          <h2 class="adm-h2">{src}</h2>
+          <p class="adm-hint">每组题选放进哪一级、多少比例进挑战，其余进练习；「不用」就不出现在玩家端。6 级只进练习。</p>
+          <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
+            <table class="adm-table">
+              <thead>
+                <tr><th>题型</th><th>手数</th><th>题数</th><th>放进</th><th>挑战占比</th><th>练 / 挑</th></tr>
+              </thead>
+              <tbody>
+                {stats.buckets.filter((b) => b.source === src).map((b) => {
+                  const e = edit[b.key] ?? b;
+                  const c = e.level < 1 || e.level > 5 ? 0 : Math.round((b.count * e.challengePct) / 100);
+                  return (
+                    <tr key={b.key} class={e.level < 1 ? 'off' : ''}>
+                      <td>{VCF_KIND_LABEL[b.kind]}</td>
+                      <td>{b.ply} 手</td>
+                      <td>{b.count}</td>
+                      <td>
+                        <Select label="等级" value={e.level} options={levelOpts.map(([v, t]): [number, string] => [v, v === b.defaultLevel ? `${t}（默认）` : t])} onChange={(v) => setBucket(b.key, { level: v })} />
+                      </td>
+                      <td>
+                        <input
+                          class="adm-input adm-input-xs"
+                          type="number"
+                          min={0}
+                          max={100}
+                          style={{ width: '72px' }}
+                          disabled={e.level < 1 || e.level > 5}
+                          value={e.challengePct}
+                          onInput={(ev) => {
+                            const n = Math.round(Number((ev.target as HTMLInputElement).value));
+                            setBucket(b.key, { challengePct: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0 });
+                          }}
+                        />{' '}%
+                      </td>
+                      <td>{e.level < 1 ? '—' : `${b.count - c} / ${c}`}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">上传求解结果</h2>
+        <p class="adm-hint">选求解器跑出来的结果文件（和 gomoku_quest_solved.json 同格式，有 problems 列表）。每道题会用游戏的判题把答案走一遍，再和题库按旋转 / 镜像去重；你选好哪些组加入、放进几级，加入后默认只进练习。</p>
+        <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
+          <input type="file" accept=".json,application/json" disabled={busy !== null} onChange={(e) => void pickFile((e.target as HTMLInputElement).files?.[0])} />
+          {progress ? <span class="adm-hint">{progress}</span> : null}
+        </div>
+        {upload ? (
+          <div style={{ marginTop: '12px' }}>
+            <p class="adm-hint">
+              「{upload.fileName}」共 {upload.results.length} 题：可加入 {upOk.length}，重复 {upDup.length}（题库已有或文件里重复），没解出 / 判题不过 {upBad.length}
+            </p>
+            {upGroups.length > 0 ? (
+              <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
+                <table class="adm-table">
+                  <thead>
+                    <tr><th>加入</th><th>来源</th><th>题型</th><th>手数</th><th>题数</th><th>放进</th></tr>
+                  </thead>
+                  <tbody>
+                    {upGroups.map((g) => {
+                      const pk = upload.pick[g.key]!;
+                      return (
+                        <tr key={g.key} class={pk.on ? '' : 'off'}>
+                          <td>
+                            <input type="checkbox" checked={pk.on} onChange={(e) => setUpload({ ...upload, pick: { ...upload.pick, [g.key]: { ...pk, on: (e.target as HTMLInputElement).checked } } })} />
+                          </td>
+                          <td>{g.source}</td>
+                          <td>{VCF_KIND_LABEL[g.kind]}</td>
+                          <td>{g.ply} 手</td>
+                          <td>{g.count}</td>
+                          <td>
+                            <Select label="等级" value={pk.level} options={levelOpts.filter(([v]) => v > 0)} onChange={(v) => setUpload({ ...upload, pick: { ...upload.pick, [g.key]: { on: true, level: v } } })} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {upBad.length > 0 ? (
+              <details style={{ marginTop: '8px' }}>
+                <summary class="adm-hint">没解出 / 判题不过的 {upBad.length} 题</summary>
+                <ul class="adm-hint" style={{ margin: '6px 0 0 18px', maxHeight: '240px', overflow: 'auto' }}>
+                  {upBad.map((x, i) => <li key={`${x.id}-${i}`}>{x.id}：{x.reason}</li>)}
+                </ul>
+              </details>
+            ) : null}
+            <div class="adm-row" style={{ gap: '8px', marginTop: '10px' }}>
+              <button class="adm-btn adm-btn-primary" disabled={busy !== null || upGroups.every((g) => !upload.pick[g.key]!.on)} onClick={() => void addUpload()}>
+                {busy === 'add' ? '加入中…' : '加入练习'}
+              </button>
+              <button class="adm-btn" disabled={busy !== null} onClick={() => setUpload(null)}>取消</button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <section class="adm-card adm-pad">
@@ -1958,72 +2170,6 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             />
             <button type="button" class="adm-btn adm-btn-sm" disabled={!pkCanAdd} onClick={addPkCount}>添加</button>
           </div>
-        </div>
-      </section>
-
-      <section class="adm-card adm-pad">
-        <div class="adm-chips" style={{ marginBottom: '16px' }}>
-          {[1, 2, 3, 4, 5, 6].map((lvl) => {
-            const l = stats.levels[String(lvl)]!;
-            const a = alloc[String(lvl)] ?? { black_five: 0, white_five: 0, white_forbidden: 0 };
-            const pSum = a.black_five + a.white_five + a.white_forbidden;
-            return (
-              <button
-                key={lvl}
-                type="button"
-                class={`adm-chip${activeLvl === lvl ? ' on' : ''}`}
-                onClick={() => setActiveLvl(lvl)}
-              >
-                {lvl} 级（{l.label.split('（')[0]}）· 练 {pSum} / 挑 {Math.max(0, l.total - pSum)}
-              </button>
-            );
-          })}
-        </div>
-
-        <div class="adm-row-between" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2 class="adm-h2">第 {activeLvl} 级 · {cur.label}</h2>
-            <p class="adm-hint">本级共 {cur.total} 题：练习 {curPracticeSum} 题，剩余 {curChallengeSum} 题自动放入挑战池</p>
-          </div>
-          <div class="adm-row" style={{ gap: '6px' }}>
-            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 1)}>全给练习</button>
-            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0.75)}>75% 练习</button>
-            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0.5)}>各半</button>
-            <button type="button" class="adm-btn adm-btn-sm" onClick={() => applyPresetForLevel(activeLvl, 0)}>全给挑战</button>
-          </div>
-        </div>
-
-        <div class="adm-form">
-          {VCF_KIND_ROWS.map(({ key, label }) => {
-            const total = cur.totalKinds[key] ?? 0;
-            const pVal = curAlloc[key] ?? 0;
-            const cVal = Math.max(0, total - pVal);
-            return (
-              <Field
-                key={key}
-                label={label}
-                hint={`本级共 ${total} 道，剩余 ${cVal} 道将进入挑战池`}
-                wide
-              >
-                <div class="adm-row" style={{ gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span class="adm-hint" style={{ minWidth: '72px' }}>总数：{total}</span>
-                  <label class="adm-row" style={{ gap: '6px', alignItems: 'center' }}>
-                    <span class="small">练习</span>
-                    <input
-                      class="adm-input adm-input-xs"
-                      type="number"
-                      min={0}
-                      max={total}
-                      style={{ width: '92px' }}
-                      value={pVal}
-                      onInput={(e) => setKindPractice(activeLvl, key, Number((e.target as HTMLInputElement).value), total)}
-                    />
-                  </label>
-                  <span class="small" style={{ color: 'var(--ok)', fontWeight: 600 }}>剩余挑战：{cVal}</span>
-                </div>
-              </Field>
-            );
-          })}
         </div>
       </section>
     </div>

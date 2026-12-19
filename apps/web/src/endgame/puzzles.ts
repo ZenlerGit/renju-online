@@ -14,6 +14,8 @@ export interface EndgamePuzzle {
   stones: (Point & { stone: Stone })[];
   hint: string;
   source: string;
+  /** 正解：进攻、防守交替的坐标，最后一手是进攻方取胜 */
+  line?: string[];
 }
 
 export interface EndgameLevelMeta {
@@ -64,6 +66,7 @@ interface RawShardPuzzle {
   title: string;
   hint?: string;
   source: string;
+  line?: string[];
 }
 
 /** 限时挑战冷却时间（分钟）：0 = 默认不限制，后续可从后台 SiteConfig 下发覆盖 */
@@ -85,12 +88,12 @@ export const PUZZLE_KIND_LABELS: Record<PuzzleKind, string> = {
 };
 
 export const ENDGAME_LEVELS: EndgameLevelMeta[] = [
-  { level: 1, name: '初出茅庐', movesLabel: '3 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 60, baseScore: 10, totalCount: 1319 },
-  { level: 2, name: '渐入佳境', movesLabel: '5 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 54, baseScore: 20, totalCount: 1875 },
-  { level: 3, name: '连珠成线', movesLabel: '7 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 48, baseScore: 30, totalCount: 1156 },
-  { level: 4, name: '一气呵成', movesLabel: '9 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 42, baseScore: 40, totalCount: 1878 },
-  { level: 5, name: '长驱直入', movesLabel: '11 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 36, baseScore: 50, totalCount: 2199 },
-  { level: 6, name: '抓禁高手', movesLabel: '13 手+', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 30, baseScore: 60, totalCount: 1309 },
+  { level: 1, name: '初出茅庐', movesLabel: '连五 3 手 · 抓禁 1 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 60, baseScore: 10, totalCount: 1319 },
+  { level: 2, name: '渐入佳境', movesLabel: '连五 5 手 · 抓禁 3 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 54, baseScore: 20, totalCount: 1875 },
+  { level: 3, name: '连珠成线', movesLabel: '连五 7 手 · 抓禁 5 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 48, baseScore: 30, totalCount: 1156 },
+  { level: 4, name: '一气呵成', movesLabel: '连五 9 手 · 抓禁 7 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 42, baseScore: 40, totalCount: 1878 },
+  { level: 5, name: '长驱直入', movesLabel: '连五 11 手 · 抓禁 9 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 36, baseScore: 50, totalCount: 2199 },
+  { level: 6, name: '抓禁高手', movesLabel: '更长，只放练习', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 30, baseScore: 60, totalCount: 1309 },
 ];
 
 /** 解析 "J10I11H9..." 这样的交替黑白坐标串（默认第一颗为黑） */
@@ -149,6 +152,7 @@ function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
     stones,
     hint: raw.hint || '',
     source: raw.source,
+    line: raw.line,
   };
 }
 
@@ -160,7 +164,6 @@ export function coordText(p: Point): string {
 
 let manifestPromise: Promise<VcfManifest | null> | null = null;
 const shardCache = new Map<string, Promise<EndgamePuzzle[]>>();
-const answerCache = new Map<number, Promise<Record<string, string[]>>>();
 
 export function loadVcfManifest(): Promise<VcfManifest | null> {
   if (!manifestPromise) {
@@ -180,17 +183,6 @@ export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']
     .then((list) => (Array.isArray(list) ? list.map(hydrateShardPuzzle) : []))
     .catch(() => []);
   shardCache.set(key, p);
-  return p;
-}
-
-export function loadPracticeAnswers(level: EndgameLevelMeta['level']): Promise<Record<string, string[]>> {
-  const cached = answerCache.get(level);
-  if (cached) return cached;
-  const p: Promise<Record<string, string[]>> = fetch(`/vcf/answers/practice-${level}.json`)
-    .then((res) => (res.ok ? (res.json() as Promise<Record<string, string[]>>) : {}))
-    .then((data) => (data && typeof data === 'object' ? (data as Record<string, string[]>) : {}))
-    .catch(() => ({}));
-  answerCache.set(level, p);
   return p;
 }
 

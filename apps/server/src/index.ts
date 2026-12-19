@@ -29,6 +29,7 @@ import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare } from './gameShare.ts';
 import { AnalyzeJobs } from './analyze.ts';
+import { VcfPool } from './vcfPool.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -42,7 +43,13 @@ const store = new Store(DB_FILE);
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
-const admin = new Admin(store, VOICE_DIR);
+/** 残局题库：基础题库在仓库里，上传的题和后台设置在数据目录，部署不覆盖 */
+const vcfPool = new VcfPool(
+  store,
+  process.env.VCF_DIR ?? join(dirname(DB_FILE), 'vcf'),
+  process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
+);
+const admin = new Admin(store, vcfPool, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -213,6 +220,13 @@ const server = createServer(async (req, res) => {
       } catch {
         return json(res, 404, { error: 'not-found' });
       }
+    }
+    const vcfPath = /^\/vcf\/((?:challenge|practice)-[1-6]|manifest)\.json$/.exec(url.pathname);
+    if (req.method === 'GET' && vcfPath) {
+      const body = vcfPool.file(`${vcfPath[1]}.json`);
+      if (body === null) return json(res, 404, { error: 'not-found' });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
+      return void res.end(body);
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET') return await serveStatic(req, res);
