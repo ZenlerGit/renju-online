@@ -1063,7 +1063,7 @@ export class Room {
     // 开局阶段：有禁手按漱星阁开局知识库交换、打点、选点，书里没有的按规则自动摆（不调用引擎）
     // 先让出事件循环：刚才那一手（真人或上一个机器人）的广播先发出去，再开始算。
     // 简易 AI 是同步计算的，不让开的话要等机器人算完，大家才看到上一手。
-    const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { opening: OpeningAction } =>
+    const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { move: Point } | { opening: OpeningAction } =>
       openingBookMove
         ? { move: openingBookMove }
         : g.opening && turn.opening
