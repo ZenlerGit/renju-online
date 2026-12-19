@@ -731,10 +731,19 @@ html, body { overflow-x: clip; }
 .tb-ai { position: absolute; top: 3px; right: 6px; height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 8px 0 6px; border: 1px solid #d97706; border-radius: 999px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; font-size: 10.5px; font-weight: 800; box-shadow: 0 3px 8px rgba(217, 119, 6, 0.32); cursor: pointer; z-index: 4; }
 .tb-ai svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
-.board-stage { position: relative; margin-top: 4px; }
+.board-stage { position: relative; margin-top: 4px; touch-action: pan-y; overflow-x: clip; }
 .room-page .board-stage .board-wrap { padding: 2px 2px 0; }
 .b-mid, .b-top { position: absolute; inset: 4px 6px 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.b-mid.swipeable { will-change: transform, opacity; transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease; }
+.b-mid.swipeable.dragging { transition: none; }
+.b-mid.swipeable.swiped-away { opacity: 0; transform: translateX(108%); pointer-events: none; }
+.b-mid.swipeable.swiped-away > * { pointer-events: none; }
 .b-mid > *, .b-top > * { pointer-events: auto; }
+.b-swipe-hint { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 62%, transparent); color: #fff; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14); user-select: none; animation: swipe-nudge 2.6s ease-in-out infinite; }
+.b-swipe-hint svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes swipe-nudge { 0%, 60%, 100% { transform: translateX(0); opacity: 0.88; } 75% { transform: translateX(4px); opacity: 1; } 90% { transform: translateX(0); opacity: 0.88; } }
+.b-edge-pull { position: absolute; top: 50%; right: -2px; transform: translateY(-50%); z-index: 5; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 8px 6px; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: color-mix(in srgb, var(--card) 92%, transparent); color: var(--ink); font-size: 10.5px; font-weight: 700; line-height: 1.15; box-shadow: -3px 4px 12px rgba(30, 39, 51, 0.18); cursor: pointer; pointer-events: auto; user-select: none; }
+.b-edge-pull svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .b-top { z-index: 6; background: rgba(30, 39, 51, 0.16); border-radius: 8px; }
 .b-count { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; background: var(--accent); color: #fff; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25); }
 .b-count b { width: 34px; height: 34px; border-radius: 50%; background: #f0c36a; color: #1a314b; display: grid; place-items: center; font-size: 20px; font-weight: 900; }

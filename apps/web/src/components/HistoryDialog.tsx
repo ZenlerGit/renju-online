@@ -158,7 +158,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               initial={initial}
               rule={game.rule}
               hasGame
-              numbers={false}
+              numbers={true}
               autoplay
               analysis={false}
               showCode={false}

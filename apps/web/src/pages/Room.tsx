@@ -389,7 +389,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const myTurn = !!turn && turn.userId === me;
   const isHost = room?.hostId === me;
   const request = room?.request ?? null;
-  const clientNow = useTicker(playing || !!request || !!room?.startAt || !!room?.vote);
+  const hasOfflineSeat = !!room?.seats.some((team) => team.some((s) => s && !s.bot && !s.online && !!s.offlineSince && !s.auto));
+  const clientNow = useTicker(playing || !!request || !!room?.startAt || !!room?.vote || hasOfflineSeat);
   // 开局阶段的输入（摆子、选颜色、打点、选点）
   const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?', getEffectiveOpeningLayout(site), oneTap);
   const serverNow = clientNow - skew.current;
@@ -482,8 +483,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 复盘（局后摆棋）：本机切换，座位上的人进复盘自动取消准备；开局时自动退出
   const [review, setReview] = useState(false);
+  const [ruleDragX, setRuleDragX] = useState<number | null>(null);
+  const ruleSwipe = useRef<{ x: number; y: number; active: boolean; fromReview: boolean; id: number } | null>(null);
   useEffect(() => {
-    if (playing) setReview(false);
+    if (playing) {
+      setReview(false);
+      setRuleDragX(null);
+      ruleSwipe.current = null;
+    }
   }, [playing]);
   /** 顶栏规则胶囊点开的详情 */
   const [ruleTip, setRuleTip] = useState(false);
@@ -1210,7 +1217,52 @@ export function RoomPage({ roomId }: { roomId: string }) {
       </div>
 
       {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
-      <div class="board-stage" ref={stageRef}>
+      <div
+        class="board-stage"
+        ref={stageRef}
+        onPointerDown={(e) => {
+          if (playing || where === 'top') return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          const el = e.target as HTMLElement | null;
+          if (el?.closest('.rc-btns, .rc-corner, button, a, input, .b-edge-pull')) return;
+          ruleSwipe.current = { x: e.clientX, y: e.clientY, active: false, fromReview: review, id: e.pointerId };
+        }}
+        onPointerMove={(e) => {
+          const st = ruleSwipe.current;
+          if (!st || st.id !== e.pointerId) return;
+          const dx = e.clientX - st.x;
+          const dy = e.clientY - st.y;
+          if (!st.active) {
+            if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+            if (Math.abs(dy) > Math.abs(dx)) {
+              ruleSwipe.current = null;
+              return;
+            }
+            if (!st.fromReview && dx < 0) return;
+            if (st.fromReview && dx > 0) return;
+            st.active = true;
+          }
+          setRuleDragX(st.fromReview ? Math.min(0, dx) : Math.max(0, dx));
+        }}
+        onPointerUp={(e) => {
+          const st = ruleSwipe.current;
+          if (!st || st.id !== e.pointerId) return;
+          ruleSwipe.current = null;
+          if (!st.active) {
+            setRuleDragX(null);
+            return;
+          }
+          const dx = e.clientX - st.x;
+          const threshold = Math.max(56, (stageRef.current?.clientWidth ?? 320) * 0.2);
+          if (!st.fromReview && dx > threshold) setReview(true);
+          else if (st.fromReview && -dx > threshold) setReview(false);
+          setRuleDragX(null);
+        }}
+        onPointerCancel={() => {
+          ruleSwipe.current = null;
+          setRuleDragX(null);
+        }}
+      >
         {playing ? (
           <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
             {game ? (
@@ -1302,45 +1354,72 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </span>
         ) : null}
 
-        {/* 棋盘中间：倒计时、规则卡（左右槽位）、开局前按钮与等待准备提示 */}
-        {!playing && ((where !== 'top' && where !== 'under') || startLeft !== null) ? (
-          <div class="b-mid">
-            {startLeft !== null ? (
-              <div class="b-count" role="status" aria-live="polite">
-                <b class="num">{startLeft}</b>
-                <span>秒后开局 · 取消准备可打断</span>
-              </div>
-            ) : null}
-            {where !== 'top' && where !== 'under' ? (
-              <>
-                <div class="rcard-wrap">
-                  {ruleCard}
-                  {ruleLeftActions.length ? (
-                    <div class="rc-corner rc-corner-l">
-                      {ruleLeftActions.map((item, i) => (
-                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
-                      ))}
-                    </div>
-                  ) : null}
-                  {ruleRightActions.length ? (
-                    <div class="rc-corner rc-corner-r">
-                      {ruleRightActions.map((item, i) => (
-                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
-                      ))}
-                    </div>
-                  ) : null}
+        {/* 棋盘中间：倒计时、规则卡（左右槽位）、开局前按钮与等待准备提示；支持右滑整体挪动渐隐查看复盘 */}
+        {!playing && (where !== 'top' || startLeft !== null) ? (
+          <>
+            <div
+              class={`b-mid${where !== 'top' ? ' swipeable' : ''}${ruleDragX !== null ? ' dragging' : ''}${where === 'under' && ruleDragX === null ? ' swiped-away' : ''}`}
+              style={
+                ruleDragX !== null
+                  ? review
+                    ? {
+                        transform: `translateX(${Math.max(0, (stageRef.current?.clientWidth ?? 320) * 0.85 + ruleDragX)}px)`,
+                        opacity: Math.min(1, Math.max(0, -ruleDragX / ((stageRef.current?.clientWidth ?? 320) * 0.7))),
+                      }
+                    : {
+                        transform: `translateX(${Math.max(0, ruleDragX)}px)`,
+                        opacity: Math.max(0, 1 - ruleDragX / ((stageRef.current?.clientWidth ?? 320) * 0.75)),
+                      }
+                  : undefined
+              }
+            >
+              {startLeft !== null ? (
+                <div class="b-count" role="status" aria-live="polite">
+                  <b class="num">{startLeft}</b>
+                  <span>秒后开局 · 取消准备可打断</span>
                 </div>
-                {where === 'card' && cardActions.length ? (
-                  <div class="rc-btns">
-                    {cardActions.map((item, i) => (
-                      <RoomActionButton key={`${item.id}${i}`} item={item} slot="card" rt={resolveRuntime(item.id)} />
-                    ))}
+              ) : null}
+              {where !== 'top' ? (
+                <>
+                  <div class="b-swipe-hint" aria-hidden="true">
+                    <span>右滑查看棋盘 / 复盘</span>
+                    <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
                   </div>
-                ) : null}
-                {where === 'card' && tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
-              </>
+                  <div class="rcard-wrap">
+                    {ruleCard}
+                    {ruleLeftActions.length ? (
+                      <div class="rc-corner rc-corner-l">
+                        {ruleLeftActions.map((item, i) => (
+                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
+                        ))}
+                      </div>
+                    ) : null}
+                    {ruleRightActions.length ? (
+                      <div class="rc-corner rc-corner-r">
+                        {ruleRightActions.map((item, i) => (
+                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  {cardActions.length ? (
+                    <div class="rc-btns">
+                      {cardActions.map((item, i) => (
+                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="card" rt={resolveRuntime(item.id)} />
+                      ))}
+                    </div>
+                  ) : null}
+                  {tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
+                </>
+              ) : null}
+            </div>
+            {where === 'under' ? (
+              <button type="button" class="b-edge-pull" aria-label="左滑或点击返回规则" onClick={() => setReview(false)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+                <span>规<br />则</span>
+              </button>
             ) : null}
-          </div>
+          </>
         ) : null}
 
         {/* 棋盘中间最上层：轮到我投票 / 回应悔棋求和 */}

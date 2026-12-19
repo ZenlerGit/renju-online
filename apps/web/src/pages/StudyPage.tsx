@@ -152,7 +152,12 @@ export function StudyPage() {
       <div class="topbar gp-topbar">
         <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}?back=1` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
-        <HomeSettings />
+        <div class="gp-topbar-actions">
+          <HomeSettings />
+          <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => void share()}>
+            <ShareIcon />
+          </button>
+        </div>
       </div>
       {note ? <div class="toast" role="status">{note}</div> : null}
 
@@ -170,7 +175,7 @@ export function StudyPage() {
             numbers={loaded.numbers}
             onCode={f.studyCode ? applyCode : undefined}
             onLine={(line, at) => setCur({ line, at })}
-            analysis={false}
+            analysis
             lead={
               <>
                 {(['freestyle', 'renju'] as const).map((r) => (
@@ -182,9 +187,7 @@ export function StudyPage() {
               </>
             }
             extra={
-              <>
-                <IconAction label="分享" title="分享这盘棋" onClick={() => void share()} icon={<ShareIcon />} />
-                {f.studyImage ? (
+              f.studyImage ? (
                 <>
                   <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
@@ -200,8 +203,7 @@ export function StudyPage() {
                     }}
                   />
                 </>
-                ) : null}
-              </>
+              ) : null
             }
           />
           <Presence show={!!image}>{() => image && (
