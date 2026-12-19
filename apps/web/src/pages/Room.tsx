@@ -26,7 +26,6 @@ import {
   type SeatView,
   type TeamId,
   isBotId,
-  avatarImage,
   EMOTE_KINDS,
   type EmoteKind,
   type VoteView,
@@ -72,7 +71,7 @@ import {
   getEffectiveRoomLayout,
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
-import { RoomActionButton, SeatAvatar as ChromeSeatAvatar, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { RoomActionButton, SeatAvatar, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -667,10 +666,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
   const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds * 1000 - elapsed, bankLeft(turn.team)) : 0;
-  // 最后 10 秒沉闷读秒提示音（每秒只响一次）
+  // 轮到自己最后 10 秒：沉闷读秒提示音（每秒只响一次）
   const lastTickSecRef = useRef<string>('');
   useEffect(() => {
-    if (!playing || !game || !turn || stepLeft <= 0 || stepLeft > 10_000) {
+    if (!playing || !myTurn || !game || !turn || stepLeft <= 0 || stepLeft > 10_000) {
       lastTickSecRef.current = '';
       return;
     }
@@ -680,7 +679,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       lastTickSecRef.current = key;
       playCountdownTick(sec <= 3);
     }
-  }, [playing, game?.id, game?.moves.length, turn?.team, turn?.seat, Math.ceil(stepLeft / 1000)]);
+  }, [playing, myTurn, game?.id, game?.moves.length, turn?.team, turn?.seat, Math.ceil(stepLeft / 1000)]);
   const offlineSecs = (t: TeamId, i: number) => {
     const since = room.seats[t][i]?.offlineSince;
     return since ? Math.floor((serverNow - since) / 1000) : 0;
@@ -957,13 +956,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const openingLayout = useMemo(() => getEffectiveOpeningLayout(), []);
   const roomLayout = useMemo(() => getEffectiveRoomLayout(createDefaultRoomLayout(site.roomBar)), [site.roomBar]);
   const slots = roomLayout[barState];
-  /** 复盘模式的开局名称与第 3 手前后联动 */
+  /** 复盘也显示开局名：退到第 3 手之前消失（匹配不上），重新打到第 3 手时再弹出，和对局中一样 */
   const reviewOpeningLabel = free ? matchOpeningLabel(free.moves, site.openingLabels) : null;
-  const prevFreeLen = useRef<number>(free?.moves.length ?? 0);
-  const reviewOpeningAnimate = !!reviewOpeningLabel && (free?.moves.length ?? 0) === Math.max(reviewOpeningLabel.pattern.length, 1) && prevFreeLen.current < (free?.moves.length ?? 0);
-  useEffect(() => {
-    prevFreeLen.current = free?.moves.length ?? 0;
-  }, [free?.moves.length, free?.gameId]);
+  const reviewOpeningAnimate = !!reviewOpeningLabel && free!.moves.length === reviewOpeningLabel.pattern.length;
 
   /** 这个按钮现在能不能出现 */
   const actionAvail = (k: RoomActionId): boolean => {
@@ -1163,7 +1158,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 {room.seats[t].map((st, i) => {
                   const seatActive = active && turn?.seat === i;
                   return (
-                    <ChromeSeatAvatar
+                    <SeatAvatar
                       key={i}
                       seat={st}
                       team={t}
@@ -1820,88 +1815,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}</Presence>
 
       {toast ? <div class="toast">{toast}</div> : null}
-    </div>
-  );
-}
-
-/**
- * 选手位上的一个头像。队长（1 号位）头上戴皇冠，房主有“主”角标，机器人有“AI”角标；
- * 已准备直接在头像上盖一个对号；掉线头像变灰，下面挂红色“掉线 N”；对局中轮到的人外圈闪。
- */
-function SeatAvatar({
-  seat,
-  team,
-  index,
-  mine,
-  host,
-  captain,
-  playing,
-  active,
-  say,
-  away,
-  canRemove,
-  onRemove,
-  onTap,
-  stone,
-}: {
-  seat: SeatView | null;
-  team: TeamId;
-  /** 队伍框的棋子颜色：黑或白（不传就用队伍色） */
-  stone?: 'black' | 'white';
-  index: number;
-  mine: boolean;
-  host: boolean;
-  captain: boolean;
-  playing: boolean;
-  active: boolean;
-  /** 刚说的话，显示成头上的气泡 */
-  say?: string;
-  /** 掉线倒计时（秒、剩余比例） */
-  away?: { left: number; frac: number } | null;
-  canRemove: boolean;
-  onRemove: () => void;
-  onTap: () => void;
-}) {
-  const color = stone ? (stone === 'black' ? '#16181c' : '#fbf8f1') : TEAM_COLOR[team];
-  const offline = !!seat && !seat.bot && !seat.online;
-  const ready = !playing && !!seat && (seat.ready || !!seat.bot);
-  const name = !seat ? '空位' : mine ? '我' : seat.bot ? seat.nickname.replace(/^机器人[·・]?/, '') : seat.nickname;
-  const status = !seat ? '空位' : `${seat.nickname}${captain ? '（队长）' : ''}${seat.bot ? '' : offline ? '，掉线' : playing ? '' : seat.ready ? '，已准备' : '，未准备'}`;
-  return (
-    <div class="sv">
-      {say ? <span class="say" key={say}>{say}</span> : null}
-      <button class="sv-btn" onClick={onTap} aria-label={`${index + 1} 号位：${status}`}>
-        <span
-          data-uid={seat?.userId}
-          class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}${active && mine ? ' my-turn' : ''}`}
-          style={seat ? { background: seat.bot ? '#4a453d' : seat.avatar ? '#fff7e6' : color, ['--team' as string]: color, boxShadow: mine && !active ? `0 0 0 2px #fff, 0 0 0 4px #e0a100` : undefined } : undefined}
-        >
-          {captain ? (
-            <svg class="sv-crown" viewBox="0 0 20 13" aria-hidden="true">
-              <path d="M1 12V3l5 4 4-6 4 6 5-4v9z" fill="#e0a100" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
-            </svg>
-          ) : null}
-          {!seat ? '+' : seat.bot ? '机' : avatarImage(seat.avatar) ? <img class="avatar-img" src={avatarImage(seat.avatar)!} alt="" draggable={false} /> : seat.avatar ? <span class="sv-emoji">{seat.avatar}</span> : Array.from(seat.nickname)[0]}
-          {ready ? (
-            <span class="sv-ready" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12l5 5 9-10" />
-              </svg>
-            </span>
-          ) : null}
-          {host ? <span class="sv-badge host">主</span> : null}
-          {seat?.bot ? <span class="sv-badge ai">AI</span> : null}
-          {seat?.auto ? <span class="sv-badge auto">托管</span> : null}
-        </span>
-        {offline ? <span class="sv-off num">掉线{away ? ` ${away.left}` : ''}</span> : <span class="sv-label">{name}</span>}
-      </button>
-      {canRemove ? (
-        <button class="sv-remove" aria-label={`移除 ${index + 1} 号位的机器人`} onClick={onRemove}>
-          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      ) : null}
     </div>
   );
 }

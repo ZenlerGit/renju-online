@@ -188,7 +188,7 @@ export function loadPracticeAnswers(level: EndgameLevelMeta['level']): Promise<R
   if (cached) return cached;
   const p: Promise<Record<string, string[]>> = fetch(`/vcf/answers/practice-${level}.json`)
     .then((res) => (res.ok ? (res.json() as Promise<Record<string, string[]>>) : {}))
-    .then((data) => (data && typeof data === 'object' ? data : {}))
+    .then((data) => (data && typeof data === 'object' ? (data as Record<string, string[]>) : {}))
     .catch(() => ({}));
   answerCache.set(level, p);
   return p;
