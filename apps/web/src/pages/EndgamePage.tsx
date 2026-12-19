@@ -21,6 +21,7 @@ import {
 } from '../endgame/puzzles.ts';
 
 import { playStone, unlockAudio } from '../sound.ts';
+import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import './endgame.css';
 
 type Screen =
@@ -718,7 +719,13 @@ export function EndgamePage() {
     select: { title: `第 ${selectedLevel} 级 · ${ENDGAME_LEVELS[selectedLevel - 1]!.name}`, back: () => setScreen('home') },
     practice: { title: `练习 · ${curPuzzle.title}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
-    pk_room: { title: 'PK 房间 · #830412', back: () => setScreen('pk_lobby') },
+    pk_room: {
+      title: 'PK 房间 · #830412',
+      back: () => {
+        setActiveRoom({ kind: 'pk', roomId: '830412', title: '残局PK', href: '/endgame?tab=pk', updatedAt: Date.now() });
+        setScreen('pk_lobby');
+      },
+    },
     pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => leave('pk_room') },
     pk_result: { title: 'PK 排名', back: () => setScreen('pk_lobby') },
   };

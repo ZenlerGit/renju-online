@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { countPoints, countsText, lookupOpeningBook, openingCounts, pointText, VERDICT_TEXT, type BookHit, type OpeningBook, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
+import { countPoints, countsText, lookupOpeningBook, openingCounts, pointText, toCoord, VERDICT_TEXT, type BookHit, type OpeningBook, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
 import { loadOpeningBook } from '../openingBook.ts';
 import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
@@ -21,11 +21,11 @@ function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: 
   return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
 }
 
-/** 角标上的字：第 3 手开局名，第 4 手加变例名，第 5 手加第几打和结论 */
-function badgeText(label: OpeningLabel, hit: BookHit | null): string {
-  if (!hit?.variant) return label.name;
-  if (!hit.point) return `${label.name} · ${hit.variant.name}`;
-  return `${label.name} · ${hit.variant.name} · ${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}${hit.point.uncertain ? '存疑' : ''}`;
+/** 精简角标：第 3 手开局名（如“花月”），第 4 手加坐标（如“花月 · L4”），第 5 手加打点结论（如“一打平衡”） */
+function badgeText(label: OpeningLabel, hit: BookHit | null, moves?: readonly { x: number; y: number; stone: Stone }[]): string {
+  if (hit?.point) return `${toChineseNum(hit.point.rank)}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}`;
+  if (moves && moves.length >= 4 && moves[3]) return `${label.name} · ${toCoord(moves[3])}`;
+  return label.name;
 }
 
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
@@ -214,9 +214,9 @@ export function OpeningBadge({
         class={`opening-badge${splash && !debugMode ? ' waiting' : ''}`}
         style={badgeStyle}
         onClick={() => setDetails(true)}
-        aria-label={`${badgeText(label, hit)}，查看开局介绍`}
+        aria-label={`${badgeText(label, hit, moves)}，查看开局介绍`}
       >
-        {badgeText(label, hit)} <span aria-hidden="true">ⓘ</span>
+        {badgeText(label, hit, moves)} <span aria-hidden="true">ⓘ</span>
       </button>
       {splash && activeSplash ? (
         <div key={activeSplash.key} ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">

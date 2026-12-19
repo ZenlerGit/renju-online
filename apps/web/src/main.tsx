@@ -18,6 +18,7 @@ initPageFx();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
+import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 
 /**
  * 路由只看网址路径。进入房间用整页跳转（location.href），
@@ -30,10 +31,10 @@ if (/^\/manage\/?$/.test(location.pathname)) {
   void import('./pages/Admin.tsx').then(({ AdminPage }) => render(<AdminPage />, root));
 } else if (/^\/study\/?$/.test(location.pathname)) {
   // 复盘推演：自己导入、摆变化、AI 分析；不用起昵称
-  void import('./pages/StudyPage.tsx').then(({ StudyPage }) => render(<StudyPage />, root));
+  void import('./pages/StudyPage.tsx').then(({ StudyPage }) => render(<><StudyPage /><ActiveRoomFloat /></>, root));
 } else if (/^\/(endgame|vcf)\/?$/.test(location.pathname)) {
   // 残局：VCF 挑战、练习、试下与 PK 预览
-  void import('./pages/EndgamePage.tsx').then(({ EndgamePage }) => render(<EndgamePage />, root));
+  void import('./pages/EndgamePage.tsx').then(({ EndgamePage }) => render(<><EndgamePage /><ActiveRoomFloat /></>, root));
 } else if (/^\/debug\/room\/?$/.test(location.pathname)) {
   // 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查）
   void import('./pages/RoomDebug.tsx').then(({ RoomDebugPage }) => render(<RoomDebugPage />, root));
@@ -42,9 +43,12 @@ if (/^\/manage\/?$/.test(location.pathname)) {
   render(<RoomPage roomId={/^\/r\/(\d{6})/.exec(location.pathname)![1]!} />, root);
 } else {
   render(
-    <NicknameGate>
-      <Home />
-    </NicknameGate>,
+    <>
+      <NicknameGate>
+        <Home />
+      </NicknameGate>
+      <ActiveRoomFloat />
+    </>,
     root,
   );
 }

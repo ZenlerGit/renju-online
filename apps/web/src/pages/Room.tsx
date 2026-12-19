@@ -43,6 +43,7 @@ import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
+import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
@@ -861,10 +862,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const barMode: 'watch' | 'pre-watch' | 'watch-review' | 'seat' | 'seat-review' | 'play' = inRoster ? 'play' : playing ? 'watch' : mySeat ? (review ? 'seat-review' : 'seat') : review ? 'watch-review' : 'pre-watch';
   const closePanels = () => setBarPanel('none');
 
-  // 两队座位放一行还是两行：按页面宽度算一行装不装得下（头像 48 宽），装得下就一行，
-  // 两队的框按需要的宽度分（4v2 时黑方框大约占三分之二）；装不下才每队一行
-  const seatNeed = (n: number) => Math.max(72, n * 48 + Math.max(0, n - 1) * 2 + 16);
-  const oneRow = seatNeed(room.seats[0].length) + seatNeed(room.seats[1].length) + 8 <= pageW - 20;
+  // 两队座位永远保持一行（1v1～4v4 同高不跳动棋盘）；单队 >= 3 人时切紧凑模式，保证 8 人同排且倒计时不重叠
+  const seatNeed = (n: number) => Math.max(58, n * 42 + Math.max(0, n - 1) * 2 + 10);
+  const oneRow = true;
+  const denseTeam = room.seats[0].length >= 3 || room.seats[1].length >= 3;
   /** 加入某一方：坐这一队第一个空位 */
   const sitIn = (t: TeamId) => {
     const i = room.seats[t].findIndex((st) => !st);
@@ -1021,13 +1022,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
           class="ri-icon plain"
           href="/?lobby=1"
           aria-label="返回房间列表"
-          onClick={(e) => {
-            // 房主离开：先提示房主会转给别人（对局中坐在座位上的不能离开，照常返回、座位保留）
+          onClick={() => {
+            // 返回大厅时生成悬浮窗，点击快速回到房间；点悬浮窗上的 × 才真正触发退出提醒/离开
             const others = [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me && p.online);
-            if (isHost && others && !(playing && mySeat)) {
-              e.preventDefault();
-              setLeaveAsk(true);
-            }
+            setActiveRoom({
+              kind: 'room',
+              roomId: room.id,
+              title: roomTitle,
+              href: `/r/${room.id}`,
+              isHost,
+              hasOthers: others,
+              inGame: !!(playing && mySeat),
+              updatedAt: Date.now(),
+            });
           }}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
@@ -1121,8 +1128,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
       {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
-      {/* 座位都在棋盘上方：一共不超过 4 个放一行，超过 4 个每队一排 */}
-      <div class={`seat-strip${oneRow ? ' one' : ''}`} data-guide="teams">
+      {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示 */}
+      <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
         {([0, 1] as const).map((t) => {
           const active = playing && turn?.team === t;
           const black = playing && game ? game.colors[t] === 'black' : null;
@@ -1207,9 +1214,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {game ? (
               <span class="board-state live">
                 <i />
-                对局中 · 第 {game.moves.length + 1} 手{turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}
+                {opening ? `开局 · ${opening.hint}` : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
               </span>
             ) : null}
+            {playing && opening ? opening.panel : null}
             <OpeningBadge
               label={openingLabel}
               moves={stones}
@@ -1396,7 +1404,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {myTurn ? FORCED_TEXT[forced.reason] : `强制着法：${turn!.stone === 'black' ? '黑' : '白'}方${FORCED_TEXT_OTHER[forced.reason]}`}（绿圈是能下的点）
           </div>
         ) : null}
-        {playing && opening ? opening.panel : null}
+        {null}
         {myAuto ? (
           <div class="card row auto-bar" role="status">
             <span class="grow">
