@@ -14,6 +14,7 @@ export function useOpeningInput(
   send: (m: ClientMessage) => void,
   nameOf: (id: string) => string,
   layout?: OpeningLayoutConfig,
+  oneTap?: boolean,
 ) {
   const step = turn?.opening;
   const [staged, setStaged] = useState<Point[]>([]);
@@ -35,15 +36,32 @@ export function useOpeningInput(
   const has = (p: Point) => staged.some((q) => q.x === p.x && q.y === p.y);
   const swapPos = layout?.swap ?? DEFAULT_OPENING_LAYOUT.swap!;
 
+  // 只需要落/选一子且不选打点数时，直接跟着普通落子手势（单机落子直接下；默认点一下预览、再点同一格落子），不弹确定按钮
+  const quickPlace = step.kind === 'place' && step.count === 1 && !step.needCount;
+  const quickPick = step.kind === 'pick';
+  const quickSubmit = quickPlace || quickPick;
+
+  const submit = (action: OpeningAction) => {
+    send({ t: 'opening', action });
+    setStaged([]);
+  };
+
   const maxPoints = step.kind === 'place' ? step.count : step.kind === 'swap2' ? (swap2 === 'white' ? 1 : swap2 === 'more' ? 2 : 0) : step.kind === 'offer' ? Math.max(...step.counts) : step.kind === 'pick' ? 1 : 0;
 
   const onPick = myTurn && maxPoints > 0
     ? (p: Point) => {
         if (step.kind === 'pick') {
-          if (step.offers.some((o) => o.x === p.x && o.y === p.y)) setStaged([p]);
+          if (!step.offers.some((o) => o.x === p.x && o.y === p.y)) return;
+          if (oneTap || has(p)) submit({ type: 'pick', point: p });
+          else setStaged([p]);
           return;
         }
         if (occupied(p)) return;
+        if (quickPlace) {
+          if (oneTap || has(p)) submit({ type: 'place', points: [p] });
+          else setStaged([p]);
+          return;
+        }
         if (has(p)) setStaged(staged.filter((q) => q.x !== p.x || q.y !== p.y));
         else if (staged.length < maxPoints) setStaged([...staged, p]);
         else if (maxPoints === 1) setStaged([p]);
@@ -72,10 +90,6 @@ export function useOpeningInput(
     }
   })();
 
-  const submit = (action: OpeningAction) => {
-    send({ t: 'opening', action });
-    setStaged([]);
-  };
   const confirm = () => {
     switch (step.kind) {
       case 'place':
@@ -110,7 +124,7 @@ export function useOpeningInput(
     transform: `translate(-50%, -50%) scale(${swapPos.scale})`,
   };
 
-  const panel = myTurn ? (
+  const panel = myTurn && !quickSubmit ? (
     step.kind === 'color' ? (
       <div class="of-swap-row" style={swapStyle} role="region" aria-label="是否交换">
         <button type="button" class="of-swap-btn swap" onClick={() => submit({ type: 'color', stone: swapColor })}>

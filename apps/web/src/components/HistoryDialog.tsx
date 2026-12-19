@@ -11,7 +11,7 @@ import {
   type SharedGame,
   type SharedTeam,
 } from '@renju/core';
-import { StudyBoard } from './Study.tsx';
+import { IconAction, ReviewIcon, ShareIcon, StudyBoard } from './Study.tsx';
 import { WeChatMenuArt } from './Guide.tsx';
 import { shareGame, shareToast, takeShareGuide } from '../shareGame.ts';
 import { useSite } from '../site.ts';
@@ -160,21 +160,15 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               hasGame
               numbers={false}
               autoplay
+              analysis={false}
+              showCode={false}
               canPlay={f.sharedStudy}
               autoAt={game.moves.map((m) => !!m.auto)}
               onLine={(l, at) => (line.current = { line: l, at })}
               openingLabel={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : undefined}
+              beforePlay={<IconAction label="分享这局" title="分享这局" onClick={share} icon={<ShareIcon />} />}
+              afterPlay={f.study && f.historyStudy ? <IconAction label="去复盘" title="去复盘" onClick={study} icon={<ReviewIcon />} /> : null}
             />
-            <div class="row" style={{ gap: '6px' }}>
-              <button class="btn btn-sm grow" onClick={share}>
-                分享这局
-              </button>
-              {f.study && f.historyStudy ? (
-                <button class="btn btn-sm btn-primary grow" onClick={study}>
-                  去复盘
-                </button>
-              ) : null}
-            </div>
           </>
         )}
         {note ? (

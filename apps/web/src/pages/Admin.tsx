@@ -1057,18 +1057,35 @@ function ToolIcon({ t }: { t: Tool }) {
 // ---------- 默认设置 ----------
 
 function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
-  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
+  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
   const [generating, setGenerating] = useState<'' | 'freestyle' | 'renju'>('');
   const [poolMessage, setPoolMessage] = useState('');
   const [book, setBook] = useState<OpeningBook | null>(null);
   const [expandedId, setExpandedId] = useState<string>('');
-  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
+  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
   useEffect(() => { refreshPools(); void loadOpeningBook().then(setBook); }, []);
   const generate = async (rule: 'freestyle' | 'renju') => {
     if (generating) return;
-    setGenerating(rule); setPoolMessage('正在用 Rapfi 评分…');
-    const r = await call<{ accepted: number; count: number; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 20 });
-    setGenerating(''); setPoolMessage(r.ok ? `本次收录 ${r.data.accepted} 条，库中共 ${r.data.count} 条。` : r.data.error ?? '生成失败');
+    setGenerating(rule); setPoolMessage('正在用 Rapfi 生成并评分 5 手开局（最多 25 秒）…');
+    const r = await call<{ accepted: number; attempts?: number; timedOut?: boolean; count: number; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 5 });
+    setGenerating('');
+    if (r.ok) {
+      const tip = r.data.timedOut ? '（已达单次超时上限，可再点一次继续生成）' : '';
+      const extra = r.data.attempts ? `（尝试 ${r.data.attempts} 次）` : '';
+      const err = r.data.error ? ` · ${r.data.error}` : '';
+      setPoolMessage(`本次收录 ${r.data.accepted} 条${extra}，库中共 ${r.data.count} 条${tip}${err}`);
+    } else {
+      setPoolMessage(r.data.error ?? '生成失败');
+    }
+    refreshPools();
+  };
+  const clearPool = async (rule: 'freestyle' | 'renju', mode: 'lt5' | 'all') => {
+    if (generating) return;
+    const label = rule === 'freestyle' ? '无禁手' : '有禁手';
+    const msg = mode === 'lt5' ? `确认清理${label}库中少于 5 手的旧开局？` : `确认清空全部${label}平衡开局库？`;
+    if (!window.confirm(msg)) return;
+    const r = await call<{ removed: number; count: number; error?: string }>('POST', '/api/manage/balanced/clear', { rule, mode });
+    setPoolMessage(r.ok ? `已清理 ${r.data.removed} 条，${label}库剩余 ${r.data.count} 条。` : r.data.error ?? '清理失败');
     refreshPools();
   };
   const standards = c.openingLabels.filter((x) => x.kind === 'standard');
@@ -1170,16 +1187,24 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
       </section>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">平衡开局库</h2>
-        <p class="adm-hint">使用服务器 Rapfi 由 AI 试下前 5 手（全盘 15×15 不限落子范围）并按胜率范围筛选平衡局面。每次生成 20 条，建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再手动点击生成。</p>
+        <p class="adm-hint">使用服务器 Rapfi 由 AI 试下前 5 手（全盘 15×15 不限落子范围）并按胜率范围筛选平衡局面。每次生成 5 条（单次最长 25 秒，避免网关超时），可多次点击叠加。建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再手动点击生成。</p>
         <div class="adm-form">
           <Field label="黑方估算胜率下限" hint="0–100%，例如 46"><input class="adm-input" type="number" min="0" max="100" step="1" value={Math.round(c.balancedWinrate.min * 100)} onInput={(e) => set((site) => (site.balancedWinrate.min = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
           <Field label="黑方估算胜率上限" hint="需高于下限"><input class="adm-input" type="number" min="1" max="100" step="1" value={Math.round(c.balancedWinrate.max * 100)} onInput={(e) => set((site) => (site.balancedWinrate.max = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
         </div>
         <div class="adm-row-between" style={{ marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
-          <span class="small">无禁手库：{poolInfo?.counts.freestyle ?? '…'} 条　·　有禁手库：{poolInfo?.counts.renju ?? '…'} 条　·　Rapfi：{poolInfo ? (poolInfo.engineReady ? '可用' : '不可用') : '检查中'}</span>
-          <span class="row" style={{ gap: '8px' }}>
+          <span class="small">
+            无禁手库：{poolInfo?.counts.freestyle ?? '…'} 条{poolInfo?.legacyCounts?.freestyle ? `（旧<5手 ${poolInfo.legacyCounts.freestyle}）` : ''}
+            　·　有禁手库：{poolInfo?.counts.renju ?? '…'} 条{poolInfo?.legacyCounts?.renju ? `（旧<5手 ${poolInfo.legacyCounts.renju}）` : ''}
+            　·　Rapfi：{poolInfo ? (poolInfo.engineReady ? '可用' : '不可用') : '检查中'}
+          </span>
+          <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('freestyle')}>{generating === 'freestyle' ? '生成中…' : '生成无禁平衡'}</button>
             <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('renju')}>{generating === 'renju' ? '生成中…' : '生成有禁平衡'}</button>
+            {poolInfo?.legacyCounts?.freestyle ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('freestyle', 'lt5')}>清理无禁旧&lt;5手</button> : null}
+            {poolInfo?.legacyCounts?.renju ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('renju', 'lt5')}>清理有禁旧&lt;5手</button> : null}
+            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts.freestyle} onClick={() => void clearPool('freestyle', 'all')}>清空无禁库</button>
+            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts.renju} onClick={() => void clearPool('renju', 'all')}>清空有禁库</button>
           </span>
         </div>
         {poolMessage ? <p class="adm-hint" role="status">{poolMessage}</p> : null}

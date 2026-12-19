@@ -210,11 +210,31 @@ export class Admin {
       return true;
     }
     if (m === 'GET' && p === '/api/manage/balanced') {
+      const free = this.readBalanced('freestyle');
+      const renju = this.readBalanced('renju');
       json(res, 200, {
-        counts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length },
+        counts: { freestyle: free.length, renju: renju.length },
+        legacyCounts: {
+          freestyle: free.filter((x) => x.stones.length < 5).length,
+          renju: renju.filter((x) => x.stones.length < 5).length,
+        },
         range: currentSite().balancedWinrate,
         engineReady: sharedEngine().strongAvailable,
       });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/balanced/clear') {
+      const body = (await readBody(1024)) as { rule?: unknown; mode?: unknown };
+      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
+        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+        return true;
+      }
+      const mode = body.mode === 'lt5' ? 'lt5' : 'all';
+      const pool = this.readBalanced(body.rule);
+      const next = mode === 'lt5' ? pool.filter((x) => x.stones.length >= 5) : [];
+      const removed = pool.length - next.length;
+      this.store.setMeta(`balanced:${body.rule}`, JSON.stringify(next));
+      json(res, 200, { removed, count: next.length });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/generate') {
@@ -224,7 +244,7 @@ export class Admin {
         return true;
       }
       const rule = body.rule;
-      const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 20;
+      const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 5;
       const engine = sharedEngine();
       if (!engine.strongAvailable) {
         json(res, 503, { error: 'Rapfi 引擎当前不可用，无法生成平衡开局库' });
@@ -233,11 +253,16 @@ export class Admin {
       const range = currentSite().balancedWinrate;
       const pool = this.readBalanced(rule);
       let accepted = 0;
-      for (let attempt = 0; attempt < count * 8 && accepted < count; attempt++) {
+      let attempts = 0;
+      let lastError = '';
+      const deadline = Date.now() + 25_000;
+      const maxAttempts = Math.max(count * 4, 12);
+      while (attempts < maxAttempts && accepted < count && Date.now() < deadline) {
+        attempts++;
         const seed = await generateBalanced5Moves(rule, engine);
         if (!seed) continue;
         try {
-          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 300, nbest: 1 });
+          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
           const best = analysis.candidates[0];
           if (analysis.engine !== 'rapfi' || !best) continue;
           const blackWinrate = seed.length % 2 === 0 ? best.winrate : 1 - best.winrate;
@@ -247,12 +272,20 @@ export class Admin {
           const id = randomUUID();
           pool.push({ id, name: `平衡开局 ${pool.length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
           accepted++;
-        } catch {
-          // 不可分析的候选继续抽样。
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
         }
       }
       this.store.setMeta(`balanced:${rule}`, JSON.stringify(pool));
-      json(res, 200, { accepted, count: pool.length, range, engineReady: engine.strongAvailable });
+      json(res, 200, {
+        accepted,
+        attempts,
+        timedOut: Date.now() >= deadline && accepted < count,
+        count: pool.length,
+        range,
+        engineReady: engine.strongAvailable,
+        ...(accepted === 0 && lastError ? { error: lastError } : {}),
+      });
       return true;
     }
     // 快捷语语音：传上来存成文件，返回文件名；配到哪句话上要在“快捷短语”里保存才生效
@@ -493,7 +526,7 @@ async function generateBalanced5Moves(
     if (!turn) return null;
     let pick: { x: number; y: number } | undefined;
     try {
-      const res = await engine.analyze(positionFromMoves(rule, points), { timeMs: 120, nbest: 5 });
+      const res = await engine.analyze(positionFromMoves(rule, points), { timeMs: 80, nbest: 5 });
       const cands = res.candidates.filter((c) => !points.some((q) => q.x === c.x && q.y === c.y));
       if (cands.length > 0) {
         // 偏向选接近 50% 或前 3 个高质候选点

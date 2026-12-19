@@ -69,8 +69,14 @@ interface Props {
   onLine?: (line: Point[], at: number) => void;
   /** false：点棋盘不能落子（后台关了“历史对局推演”） */
   canPlay?: boolean;
-  /** false：不显示 AI 分析（复盘推演页不要） */
+  /** false：不显示 AI 分析（复盘推演页、历史对局不要） */
   analysis?: boolean;
+  /** false：不显示局面代码按钮（历史对局不要） */
+  showCode?: boolean;
+  /** 放在“播放”前面的自定义按钮（如历史对局里替换原 AI 分析位置的“分享这局”） */
+  beforePlay?: ComponentChildren;
+  /** 放在“播放”后面的自定义按钮（如历史对局里替换原局面代码位置的“去复盘”） */
+  afterPlay?: ComponentChildren;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看 */
@@ -81,7 +87,7 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
  * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true }: Props) {
+export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true, showCode = true, beforePlay, afterPlay }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -231,6 +237,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
 
       {/* 功能按钮一行：图标 + 小字 */}
       <div class="study-acts">
+        {beforePlay}
         {analysisOn ? (
           <IconAction
             label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
@@ -255,7 +262,8 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
             icon={playing ? <PauseIcon /> : <PlayIcon />}
           />
         ) : null}
-        {onCode || features.copyCode ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
+        {showCode && (onCode || features.copyCode) ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
+        {afterPlay}
         {extra}
       </div>
       {analysisOn && res ? (
@@ -398,4 +406,5 @@ export const PlayIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M1
 export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M10 9v6M14 9v6" /></>);
 export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
 export const ShareIcon = () => svg(<><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5" /></>);
+export const ReviewIcon = () => svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><path d="M9 8h6M9 12h4" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

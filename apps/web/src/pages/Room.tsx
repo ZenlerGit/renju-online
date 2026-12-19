@@ -391,7 +391,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const request = room?.request ?? null;
   const clientNow = useTicker(playing || !!request || !!room?.startAt || !!room?.vote);
   // 开局阶段的输入（摆子、选颜色、打点、选点）
-  const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?', getEffectiveOpeningLayout(site));
+  const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?', getEffectiveOpeningLayout(site), oneTap);
   const serverNow = clientNow - skew.current;
 
   const mySeat = useMemo(() => {

@@ -95,9 +95,18 @@ function splashContent(
     };
   }
   if (moveCount === 4) {
-    const text = variant && coord4 ? `${variant}(${coord4})` : variant || (coord4 ? `${label.name}(${coord4})` : opening3);
+    if (!variant) {
+      if (label.pattern.length <= 3) return null;
+      return {
+        key: `${label.id}:3`,
+        name: opening3,
+        sub: '',
+        extra: null,
+      };
+    }
+    const text = coord4 ? `${variant}(${coord4})` : variant;
     return {
-      key: `${label.id}:4:${variant || coord4 || label.id}`,
+      key: `${label.id}:4:${variant}`,
       name: text,
       sub: '',
       extra: null,
