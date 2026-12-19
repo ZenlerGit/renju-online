@@ -545,25 +545,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
     });
     barRects.current = next;
   });
-  // 整页不上下滑：按屏幕高度缩小棋盘（其他元素高度不变）
+  // 棋盘第一优先级：始终横向铺满可用宽度，不因竖向空间不足而缩小棋盘
   const pageRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const fitKey = useRef('');
   const fitDone = useRef('');
   const fitBoard = () => {
-    const page = pageRef.current;
     const stage = stageRef.current;
-    const end = endRef.current;
-    if (!page || !stage || !end) return;
+    if (!stage) return;
     stage.style.maxWidth = '';
-    const sr = stage.getBoundingClientRect();
-    if (!sr.width || !sr.height) return;
-    const above = sr.top + window.scrollY;
-    const below = end.getBoundingClientRect().top - sr.bottom + parseFloat(getComputedStyle(page).paddingBottom || '0');
-    const avail = window.innerHeight - above - below;
-    const w = Math.floor(Math.max(240, avail) * (sr.width / sr.height));
-    if (w < sr.width) stage.style.maxWidth = `${w}px`;
   };
   useLayoutEffect(() => {
     if (fitDone.current === fitKey.current) return;

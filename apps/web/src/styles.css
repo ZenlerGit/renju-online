@@ -732,7 +732,7 @@ html, body { overflow-x: clip; }
 .tb-ai svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
 .board-stage { position: relative; margin-top: 4px; }
-.room-page .board-stage .board-wrap { padding: 4px 6px 0; }
+.room-page .board-stage .board-wrap { padding: 2px 2px 0; }
 .b-mid, .b-top { position: absolute; inset: 4px 6px 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
 .b-mid > *, .b-top > * { pointer-events: auto; }
 .b-top { z-index: 6; background: rgba(30, 39, 51, 0.16); border-radius: 8px; }
@@ -769,7 +769,7 @@ html, body { overflow-x: clip; }
 .rc-btn:disabled { opacity: 0.45; }
 .rc-why { margin: 0; font-size: 11px; color: var(--ink); background: color-mix(in srgb, var(--card) 85%, transparent); padding: 2px 10px; border-radius: 10px; }
 .b-pending { position: absolute; z-index: 5; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 90%; padding: 5px 12px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.room-page .under-board { flex-direction: column; align-items: stretch; gap: 8px; padding: 6px 10px 0; }
+.room-page .under-board { flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 8px 0; }
 .room-page .under-board:empty { display: none; }
 .room-tip { margin: 8px 16px 0; text-align: center; }
 .room-page .watermark { padding-top: 14px; }
@@ -830,24 +830,24 @@ html, body { overflow-x: clip; }
 .board-mark { text-align: center; font-size: 11px; letter-spacing: 2px; color: var(--muted); opacity: 0.7; line-height: 16px; margin-top: -4px; pointer-events: none; }
 
 /* ---- 房间布局（12-18）：座位在棋盘上方，聊天在棋盘下方，观战条悬浮在底栏上方，整页尽量不滑 ---- */
-.room-page { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
+.room-page { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
 .ri-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; }
 .ri-name svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
-/* 座位区固定占两排的高度：人数变化、一排变两排都不会顶动棋盘 */
-.seat-strip { display: flex; flex-direction: column; min-height: 168px; box-sizing: border-box; }
-.seat-strip.one { flex-direction: row; align-items: center; gap: 8px; margin: 0 10px; padding-top: 8px; }
-.seat-strip.one .tbox { flex: 1 1 0; min-width: 0; margin: 0; min-height: 0; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 8px 6px; }
+/* 座位区按实际内容高度贴合（不再强行占双排高度，优先把空间让给满宽棋盘） */
+.seat-strip { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; }
+.seat-strip.one { flex-direction: row; align-items: center; gap: 6px; margin: 0 8px; padding-top: 4px; }
+.seat-strip.one .tbox { flex: 1 1 0; min-width: 0; margin: 0; min-height: 0; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px 8px 5px; }
 .seat-strip.one .tb-top { width: 100%; }
-/* 棋盘下的消息：固定留 4 行的位置，来消息不会把下面的东西顶来顶去 */
-.room-page .feed-lines { min-height: 89px; justify-content: flex-start; }
+/* 棋盘下的消息优先级最低：不预留 4 行空白，超出部分内部滚动 */
+.room-page .feed-lines { min-height: 0; max-height: 68px; overflow-y: auto; justify-content: flex-start; }
 .seat-strip.one .tb-clock { font-size: 14px; }
 .seat-strip.one .tb-sub { font-size: 10.5px; }
 .seat-strip.one .tb-seats { justify-content: space-between; }
 .seat-strip.one .tbox .sv, .seat-strip.one .tbox .sv-btn { width: 48px; }
 .seat-strip.one .tbox .sv-label { max-width: 48px; }
-.room-page .board-stage { width: 100%; margin: 4px auto 0; }
+.room-page .board-stage { width: 100%; margin: 2px auto 0; }
 .room-page .board-mark { margin-top: 0; }
-.room-page .room-feed { padding-top: 6px; }
+.room-page .room-feed { padding-top: 4px; }
 .tb-sub.last10 { color: #c2272d !important; font-weight: 900; }
 .sv-step { display: block; min-height: 15px; line-height: 15px; font-size: 12px; font-weight: 900; color: transparent; text-align: center; white-space: nowrap; }
 .sv-step.on { color: #e0a100; }
@@ -882,10 +882,10 @@ html, body { overflow-x: clip; }
 .rule-slot-btn { flex: none; height: 36px; min-width: 64px; padding: 0 10px; font-size: 12px; font-weight: 800; box-shadow: 0 6px 14px rgba(30, 39, 51, 0.14); }
 .rule-slot-btn.rc-ic { height: auto; min-height: 44px; flex-direction: column; gap: 2px; border-radius: 14px; font-size: 11px; }
 .rc-status-note { margin: 0; font-size: 12px; font-weight: 700; color: #8a5a12; background: rgba(255, 244, 214, 0.94); border: 1px solid rgba(240, 195, 106, 0.75); border-radius: 999px; padding: 3px 12px; box-shadow: 0 4px 12px rgba(30, 39, 51, 0.12); }
-.under-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.under-actions .rc-btn { flex: 1 1 0; min-width: 64px; height: 38px; font-size: 13px; box-shadow: 0 4px 10px rgba(30, 39, 51, 0.1); }
+.under-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.under-actions .rc-btn { flex: 1 1 0; min-width: 64px; height: 34px; font-size: 13px; box-shadow: 0 4px 10px rgba(30, 39, 51, 0.1); }
 .under-actions .rc-btn.warn { background: var(--card); color: #b4532a; border-color: rgba(180, 83, 42, 0.45); }
-.under-actions .rc-btn.rc-ic { flex: 0 0 auto; min-width: 52px; height: 38px; flex-direction: row; gap: 4px; font-size: 12px; padding: 0 10px; }
+.under-actions .rc-btn.rc-ic { flex: 0 0 auto; min-width: 52px; height: 34px; flex-direction: row; gap: 4px; font-size: 12px; padding: 0 10px; }
 .opening-badge { white-space: nowrap; }
 .opening-splash { z-index: 6; }
 
