@@ -21,7 +21,19 @@ function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: 
   return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
 }
 
-/** 角标文案：默认完整三段“花月 · 花旗 · 1打必胜”，也支持在 /debug/room 自定义模板和后台自定义第 4 手变例名 */
+/** 标准开局编号：direct-3 → 3D，indirect-7 → 7I（对照漱星阁开局指南） */
+function openingCode(label: OpeningLabel): string {
+  const m = /^(direct|indirect)-(\d+)$/.exec(label.id);
+  if (!m) return '';
+  return `${m[2]}${m[1] === 'direct' ? 'D' : 'I'}`;
+}
+
+/**
+ * 角标文案（有禁/无禁统一精简）：
+ * - 第 3 手：3D(疏星)
+ * - 第 4 手：疏遇(H6)（知识库变例名 + 第 4 手坐标）
+ * - 第 5 手及以后：6打黑败 / 1打黑胜 / 1打平衡
+ */
 function badgeText(
   label: OpeningLabel,
   hit: BookHit | null,
@@ -29,12 +41,15 @@ function badgeText(
   template?: string,
 ): string {
   const opening = label.name;
+  const code = openingCode(label);
+  const opening3 = code ? `${code}(${opening})` : opening;
   const rawVariant = hit?.variant?.name ?? '';
   const variant = rawVariant ? (label.variantNames?.[rawVariant] || rawVariant) : '';
   const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}` : '';
   const coord = moves && moves.length >= 4 && moves[3] ? toCoord(moves[3]) : '';
   if (template && template.trim()) {
     const raw = template
+      .replaceAll('{code}', code)
       .replaceAll('{opening}', opening)
       .replaceAll('{variant}', variant)
       .replaceAll('{point}', point)
@@ -46,63 +61,61 @@ function badgeText(
       .join(' · ');
     if (cleaned) return cleaned;
   }
-  const parts = [opening, variant, point].filter(Boolean);
-  return parts.length ? parts.join(' · ') : opening;
+  if (moves && moves.length >= 5 && point) return point;
+  if (moves && moves.length >= 4) {
+    if (variant && coord) return `${variant}(${coord})`;
+    if (variant) return variant;
+    if (coord) return `${opening}(${coord})`;
+  }
+  return opening3;
 }
 
-const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-
-/** 1–99 转中文数字，用于第 5 手弹出大字（如 1 → 一、12 → 十二、20 → 二十） */
-function toChineseNum(n: number): string {
-  if (!Number.isInteger(n) || n <= 0 || n >= 100) return String(n);
-  if (n < 10) return CN_DIGITS[n]!;
-  if (n === 10) return '十';
-  if (n < 20) return `十${CN_DIGITS[n - 10]}`;
-  const tens = Math.floor(n / 10);
-  const ones = n % 10;
-  return `${CN_DIGITS[tens]}十${ones ? CN_DIGITS[ones] : ''}`;
-}
-
-/** 弹出大字的内容：第 3 手开局名，第 4 手变例名（如“疏遇”），第 5 手打点结论（如“一打黑胜”） */
+/** 弹出大字与角标保持一致的极简格式，背景框只包住文字 */
 function splashContent(
   label: OpeningLabel | null,
   hit: BookHit | null,
   moveCount: number,
   debugShowSplash: boolean,
+  moves?: readonly { x: number; y: number; stone: Stone }[],
 ): { key: string; name: string; sub: string; extra: string | null } | null {
   if (!label) return null;
+  const code = openingCode(label);
+  const opening3 = code ? `${code}(${label.name})` : label.name;
+  const rawVariant = hit?.variant?.name ?? '';
+  const variant = rawVariant ? (label.variantNames?.[rawVariant] || rawVariant) : '';
+  const coord4 = moves && moves.length >= 4 && moves[3] ? toCoord(moves[3]) : '';
   if (debugShowSplash && moveCount < 4) {
     return {
       key: `${label.id}:3`,
-      name: label.name,
-      sub: subtitle(label),
-      extra: hit ? countsText(openingCounts(hit.opening)) : null,
+      name: opening3,
+      sub: '',
+      extra: null,
     };
   }
   if (moveCount === 5) {
-    if (!hit?.variant || !hit.point) return null;
+    if (!hit?.point) return null;
     const p = hit.point;
     return {
       key: `${label.id}:5:${p.rank}:${p.prime ? 'p' : 'b'}`,
-      name: `${toChineseNum(p.rank)}${p.prime ? '′' : ''}打${VERDICT_TEXT[p.verdict]}${p.uncertain ? '存疑' : ''}`,
-      sub: `${label.name} · ${hit.variant.name}`,
+      name: `${p.rank}${p.prime ? '′' : ''}打${VERDICT_TEXT[p.verdict]}`,
+      sub: '',
       extra: null,
     };
   }
   if (moveCount === 4) {
-    if (!hit?.variant) return null;
+    const text = variant && coord4 ? `${variant}(${coord4})` : variant || (coord4 ? `${label.name}(${coord4})` : opening3);
     return {
-      key: `${label.id}:4:${hit.variant.name}`,
-      name: hit.variant.name,
-      sub: `${label.name} · 白 4 变例`,
-      extra: countsText(countPoints(hit.variant.points)),
+      key: `${label.id}:4:${variant || coord4 || label.id}`,
+      name: text,
+      sub: '',
+      extra: null,
     };
   }
   return {
     key: `${label.id}:3`,
-    name: label.name,
-    sub: subtitle(label),
-    extra: hit ? countsText(openingCounts(hit.opening)) : null,
+    name: opening3,
+    sub: '',
+    extra: null,
   };
 }
 
@@ -172,7 +185,7 @@ export function OpeningBadge({
 }) {
   const hit = useBookHit(label, moves, rule);
   const moveCount = moves?.length ?? 0;
-  const activeSplash = splashContent(label, hit, moveCount, debugShowSplash);
+  const activeSplash = splashContent(label, hit, moveCount, debugShowSplash, moves);
   const splashKey = activeSplash?.key ?? '';
   const [splash, setSplash] = useState(false);
   const [details, setDetails] = useState(false);
