@@ -1090,49 +1090,70 @@ export class Room {
   }
 
   private lastBotOpeningId = '';
-  private botOpeningPlan: { gameId: string; moves: Point[] } | null = null;
 
-  /** 普通无限制开局下机器人执黑：从后台启用的 26 个标准开局 + 自定义开局中随机轮换 */
+  /**
+   * 普通无限制开局下机器人执黑：
+   * - 第 1 手（黑 1）：直接落天元 (7,7)，不做计算；
+   * - 第 3 手（黑 3，即执黑第二步）：直接按当前棋盘 (黑1, 白2) 在后台启用的 26 个标准开局 + 自定义开局中
+   *   做 8 种旋转/镜像匹配，随机挑一个未连用的开局落第 3 手，绝不回退到引擎计算最稳最强开局。
+   */
   private pickRandomBotOpeningMove(moves: readonly { x: number; y: number; stone: Stone }[]): Point | null {
-    const gameId = this.meta?.id ?? '';
-    if (moves.length === 0) {
-      const candidates = currentSite().openingLabels.filter((x) => x.enabled && x.pattern.length >= 3);
-      if (!candidates.length) return null;
-      const pool = candidates.length > 1 ? candidates.filter((x) => x.id !== this.lastBotOpeningId) : candidates;
-      const chosen = pool[Math.floor(Math.random() * pool.length)]!;
-      this.lastBotOpeningId = chosen.id;
-      const cx = 7;
-      const cy = 7;
-      const syms = [
-        (x: number, y: number) => ({ x, y }),
-        (x: number, y: number) => ({ x: -y, y: x }),
-        (x: number, y: number) => ({ x: -x, y: -y }),
-        (x: number, y: number) => ({ x: y, y: -x }),
-        (x: number, y: number) => ({ x: -x, y }),
-        (x: number, y: number) => ({ x, y: -y }),
-        (x: number, y: number) => ({ x: y, y: x }),
-        (x: number, y: number) => ({ x: -y, y: -x }),
-      ];
-      const t = syms[Math.floor(Math.random() * syms.length)]!;
-      const pts = chosen.pattern.map(([dx, dy]) => {
-        const p = t(dx, dy);
-        return { x: cx + p.x, y: cy + p.y };
-      });
-      if (pts.some((p) => p.x < 0 || p.x > 14 || p.y < 0 || p.y > 14)) return null;
-      this.botOpeningPlan = { gameId, moves: pts };
-      return pts[0]!;
-    }
-    if (moves.length === 2 && this.botOpeningPlan?.gameId === gameId) {
-      const plan = this.botOpeningPlan.moves;
-      const m0 = moves[0]!;
-      const m1 = moves[1]!;
-      if (plan.length >= 3 && plan[0]!.x === m0.x && plan[0]!.y === m0.y && plan[1]!.x === m1.x && plan[1]!.y === m1.y) {
-        return plan[2]!;
+    if (moves.length === 0) return { x: 7, y: 7 };
+    if (moves.length !== 2) return null;
+
+    const m0 = moves[0]!;
+    const m1 = moves[1]!;
+    const dx1 = m1.x - m0.x;
+    const dy1 = m1.y - m0.y;
+    const syms: ((x: number, y: number) => [number, number])[] = [
+      (x, y) => [x, y],
+      (x, y) => [-y, x],
+      (x, y) => [-x, -y],
+      (x, y) => [y, -x],
+      (x, y) => [-x, y],
+      (x, y) => [x, -y],
+      (x, y) => [y, x],
+      (x, y) => [-y, -x],
+    ];
+
+    const matched: { id: string; pt: Point }[] = [];
+    for (const label of currentSite().openingLabels) {
+      if (!label.enabled || label.pattern.length < 3) continue;
+      const p0 = label.pattern[0]!;
+      const p1 = label.pattern[1]!;
+      const p2 = label.pattern[2]!;
+      for (const t of syms) {
+        const [rx1, ry1] = t(p1[0] - p0[0], p1[1] - p0[1]);
+        if (rx1 === dx1 && ry1 === dy1) {
+          const [rx2, ry2] = t(p2[0] - p0[0], p2[1] - p0[1]);
+          const tx = m0.x + rx2;
+          const ty = m0.y + ry2;
+          if (tx >= 0 && tx <= 14 && ty >= 0 && ty <= 14 && !(tx === m0.x && ty === m0.y) && !(tx === m1.x && ty === m1.y)) {
+            matched.push({ id: label.id, pt: { x: tx, y: ty } });
+          }
+        }
       }
-      // 白 2 没按计划走：自然回退到引擎思考
-      this.botOpeningPlan = null;
     }
-    return null;
+
+    if (matched.length > 0) {
+      // 去重同一个开局的对称落点时按开局等概率随机，避免对称开局权重翻倍
+      const ids = [...new Set(matched.map((x) => x.id))];
+      const idPool = ids.length > 1 ? ids.filter((id) => id !== this.lastBotOpeningId) : ids;
+      const pickedId = idPool[Math.floor(Math.random() * idPool.length)]!;
+      this.lastBotOpeningId = pickedId;
+      const pts = matched.filter((x) => x.id === pickedId).map((x) => x.pt);
+      return pts[Math.floor(Math.random() * pts.length)]!;
+    }
+
+    // 白 2 走得很偏没匹配上开局前缀时，也不调用引擎：在黑 1 周围 5×5 内随机选合法空位
+    const nearby: Point[] = [];
+    for (let x = Math.max(0, m0.x - 2); x <= Math.min(14, m0.x + 2); x++) {
+      for (let y = Math.max(0, m0.y - 2); y <= Math.min(14, m0.y + 2); y++) {
+        if ((x === m0.x && y === m0.y) || (x === m1.x && y === m1.y)) continue;
+        nearby.push({ x, y });
+      }
+    }
+    return nearby.length ? nearby[Math.floor(Math.random() * nearby.length)]! : null;
   }
 
   /** 有请求等机器人回应：悔棋同意；和棋按引擎估值，对方不落下风就同意。 */
