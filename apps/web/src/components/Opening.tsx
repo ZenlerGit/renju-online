@@ -101,7 +101,9 @@ export function useOpeningInput(
     transform: `translate(-50%, -50%) scale(${btnsPos.scale})`,
   };
 
-  // 当前决定方原本执白；若点击「交换」则改执黑，点击「不交换」则保持执白
+  // 按决定方当前实际执色计算：交换 = 换成对方颜色，不交换 = 保持当前颜色（修正塔拉山口第2/4手、索索夫第4手后执黑方点“不交换”反而被换色的 bug）
+  const myColor: Stone = game.colors[turn.team];
+  const swapColor: Stone = myColor === 'black' ? 'white' : 'black';
   const swapStyle = {
     left: `${swapPos.x}%`,
     top: `${swapPos.y}%`,
@@ -111,10 +113,10 @@ export function useOpeningInput(
   const panel = myTurn ? (
     step.kind === 'color' ? (
       <div class="of-swap-row" style={swapStyle} role="region" aria-label="是否交换">
-        <button type="button" class="of-swap-btn swap" onClick={() => submit({ type: 'color', stone: 'black' })}>
+        <button type="button" class="of-swap-btn swap" onClick={() => submit({ type: 'color', stone: swapColor })}>
           交换
         </button>
-        <button type="button" class="of-swap-btn keep" onClick={() => submit({ type: 'color', stone: 'white' })}>
+        <button type="button" class="of-swap-btn keep" onClick={() => submit({ type: 'color', stone: myColor })}>
           不交换
         </button>
       </div>
