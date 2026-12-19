@@ -10,8 +10,8 @@ function subtitle(label: OpeningLabel): string {
 }
 
 /**
- * 开局名：开出某个开局时，弹出大图（位置/大小可在 /debug/room 自由调整），停一会儿，
- * 再一边缩小一边飞到角标位置（同样可在 /debug/room 调整）。点角标看介绍。
+ * 开局名：正常对局开出某个开局时，在棋盘下半部分中间弹出大图，停一会儿，再一边缩小一边飞到左下角角标
+ * （和水印同一行）。复盘等非正常对局不传 animate，只显示角标。位置/大小都可在 /debug/room 调。点角标看介绍。
  */
 export function OpeningBadge({
   label,
@@ -66,7 +66,9 @@ export function OpeningBadge({
     left: `${cfg.badge.x}%`,
     top: `${cfg.badge.y}%`,
     bottom: 'auto',
-    transform: `translate(-50%, -50%) scale(${cfg.badge.scale})`,
+    // 角标按左边缘定位（和水印同一行靠左），纵向居中
+    transform: `translate(0, -50%) scale(${cfg.badge.scale})`,
+    transformOrigin: 'left center',
   };
   const splashStyle = {
     left: `${cfg.splash.x}%`,

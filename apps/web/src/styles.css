@@ -926,3 +926,20 @@ html, body { overflow-x: clip; }
 .dbg-drag-handle.splash { border-color: #2f6fdb; background: rgba(47, 111, 219, 0.14); color: #1b2f52; }
 .dbg-drag-handle:active { cursor: grabbing; }
 .dbg-slot-drop { min-height: 36px; border: 1.5px dashed rgba(224, 161, 0, 0.65); border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 2px 6px; font-size: 10px; color: #8a5a12; background: rgba(255, 244, 214, 0.45); }
+
+/* ---------- 12-19 第三批：空位格子、队伍框上的大号读秒、调试台拖放 ---------- */
+.act-gap { flex: 1 1 0; min-width: 64px; height: 38px; visibility: hidden; }
+.rule-slot .act-gap { flex: none; height: 36px; }
+.tb-last10 { position: absolute; z-index: 5; font-size: 54px; font-weight: 900; line-height: 1; color: #d8262c; text-shadow: 0 2px 0 #fff, 0 6px 18px rgba(216, 38, 44, 0.45); pointer-events: none; transform: translate(-50%, -50%) scale(var(--s, 1)); animation: tb-last10-pop 1s ease-out both; }
+@keyframes tb-last10-pop {
+  from { transform: translate(-50%, -50%) scale(calc(var(--s, 1) * 1.6)); opacity: 0.2; }
+  30% { transform: translate(-50%, -50%) scale(var(--s, 1)); opacity: 1; }
+  to { transform: translate(-50%, -50%) scale(var(--s, 1)); opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) { .tb-last10 { animation: none; } }
+.dbg-drop { outline: 2px dashed transparent; outline-offset: 2px; border-radius: 10px; transition: outline-color 0.12s; }
+.dbg-drop.over { outline-color: #e0a100; background: rgba(240, 195, 106, 0.12); }
+.dbg-gap-show .act-gap { visibility: visible; border: 1.5px dashed rgba(138, 90, 18, 0.45); border-radius: 10px; box-sizing: border-box; }
+.tb-last10.dbg-drag { pointer-events: auto; cursor: grab; touch-action: none; outline: 2px dashed #e0a100; outline-offset: 2px; animation: none; opacity: 1; }
+.dbg-phone [draggable='true'] { cursor: grab; }
+.dbg-drop-empty { min-height: 38px; min-width: 64px; flex: 1 1 auto; }

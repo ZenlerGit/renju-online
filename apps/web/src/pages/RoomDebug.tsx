@@ -9,9 +9,9 @@ import { Board, type BoardStone } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { useSite } from '../site.ts';
+import { DragHandle } from '../components/DragSort.tsx';
 import {
   ALL_ACTION_IDS,
-  DEFAULT_OPENING_LAYOUT,
   ROOM_ACTIONS,
   ROOM_STATE_LABELS,
   ROOM_STATE_ORDER,
@@ -22,6 +22,7 @@ import {
   cloneLayout,
   computeBarLayout,
   createDefaultRoomLayout,
+  defaultOpeningLayout,
   isApplyDebugLayoutEnabled,
   itemStyleOf,
   itemToneOf,
@@ -41,6 +42,7 @@ import {
 import {
   ROOM_ICONS,
   RoomActionButton,
+  countdownStyle,
   RoomBottomBar,
   RoomSpecFloat,
   RoomSvgIcon,
@@ -128,6 +130,7 @@ function RoomPreviewFrame({
   height,
   interactive,
   onToast,
+  onDropItem,
 }: {
   state: BarState;
   setState: (s: BarState) => void;
@@ -140,10 +143,65 @@ function RoomPreviewFrame({
   height: number;
   interactive: boolean;
   onToast: (msg: string) => void;
+  /** 在预览里把按钮拖到别的区域 / 别的位置（to.index 为 null 表示放到该区域最后） */
+  onDropItem?: (from: { slot: SlotName; index: number }, to: { slot: SlotName; index: number | null }) => void;
 }) {
   const site = useSite();
   const stageRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<'splash' | 'badge' | null>(null);
+  const dragFrom = useRef<{ slot: SlotName; index: number } | null>(null);
+  const [dropOver, setDropOver] = useState<SlotName | null>(null);
+  const canDnd = interactive && !!onDropItem;
+  /** 预览里的按钮：带上它在布局列表里的位置，好拖 */
+  const dndOf = (slot: SlotName, item: (typeof layout)[BarState][SlotName][number]) =>
+    canDnd ? { slot, index: layout[state][slot].indexOf(item) } : undefined;
+  const dropAttrs = (slot: SlotName) => (canDnd ? { 'data-dnd-drop': slot } : {});
+  const dropCls = (slot: SlotName) => (canDnd ? ` dbg-drop${dropOver === slot ? ' over' : ''}` : '');
+  const onDragStartAny = (e: DragEvent) => {
+    const el = (e.target as HTMLElement).closest?.('[data-dnd-slot]') as HTMLElement | null;
+    if (!el) return;
+    dragFrom.current = { slot: el.dataset.dndSlot as SlotName, index: Number(el.dataset.dndIndex) };
+    e.dataTransfer?.setData('text/plain', 'room-action');
+  };
+  const onDragOverAny = (e: DragEvent) => {
+    if (!dragFrom.current) return;
+    const zone = (e.target as HTMLElement).closest?.('[data-dnd-drop]') as HTMLElement | null;
+    if (!zone) return;
+    e.preventDefault();
+    const slot = zone.dataset.dndDrop as SlotName;
+    if (dropOver !== slot) setDropOver(slot);
+  };
+  const onDropAny = (e: DragEvent) => {
+    const from = dragFrom.current;
+    dragFrom.current = null;
+    setDropOver(null);
+    const zone = (e.target as HTMLElement).closest?.('[data-dnd-drop]') as HTMLElement | null;
+    if (!from || !zone || !onDropItem) return;
+    e.preventDefault();
+    const slot = zone.dataset.dndDrop as SlotName;
+    const before = (e.target as HTMLElement).closest?.('[data-dnd-slot]') as HTMLElement | null;
+    const index = before && before.dataset.dndSlot === slot ? Number(before.dataset.dndIndex) : null;
+    onDropItem(from, { slot, index });
+  };
+  const cdDrag = useRef(false);
+  const onCdDown = (e: PointerEvent) => {
+    if (!interactive) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    cdDrag.current = true;
+  };
+  const onCdMove = (e: PointerEvent) => {
+    if (!cdDrag.current) return;
+    const box = (e.currentTarget as HTMLElement).parentElement;
+    if (!box) return;
+    const r = box.getBoundingClientRect();
+    const x = Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * 1000) / 10;
+    const y = Math.round(((e.clientY - r.top) / Math.max(1, r.height)) * 1000) / 10;
+    onChangeOpening({ ...openingLayout, countdown: { ...openingLayout.countdown, x: Math.min(120, Math.max(-20, x)), y: Math.min(160, Math.max(-60, y)) } });
+  };
+  const onCdUp = () => {
+    cdDrag.current = false;
+  };
 
   const playing = state === 'play' || state === 'watch';
   const review = state === 'seatReview' || state === 'watchReview';
@@ -235,9 +293,16 @@ function RoomPreviewFrame({
   };
 
   return (
-    <div class="dbg-phone" style={{ width: `${width}px`, height: `${height}px` }}>
+    <div
+      class={`dbg-phone${canDnd ? ' dbg-gap-show' : ''}`}
+      style={{ width: `${width}px`, height: `${height}px` }}
+      onDragStart={canDnd ? onDragStartAny : undefined}
+      onDragOver={canDnd ? onDragOverAny : undefined}
+      onDrop={canDnd ? onDropAny : undefined}
+      onDragEnd={canDnd ? () => ((dragFrom.current = null), setDropOver(null)) : undefined}
+    >
       <div class="page room-page">
-        <header class="room-island glass">
+        <header class={`room-island glass${dropCls('top')}`} {...dropAttrs('top')}>
           <a class="ri-icon plain" href="#back" onClick={(e) => e.preventDefault()} aria-label="返回房间列表">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </a>
@@ -255,8 +320,8 @@ function RoomPreviewFrame({
               {review ? null : <i aria-hidden="true">?</i>}
             </button>
           ) : null}
-          {topActions.map((item) => (
-            <RoomActionButton key={item.id} item={item} slot="top" rt={resolveRuntime(item.id)} />
+          {topActions.map((item, i) => (
+            <RoomActionButton key={`${item.id}${i}`} item={item} slot="top" rt={resolveRuntime(item.id)} dnd={dndOf('top', item)} />
           ))}
         </header>
 
@@ -306,6 +371,19 @@ function RoomPreviewFrame({
                     );
                   })}
                 </span>
+                {last10 ? (
+                  <span
+                    class={`tb-last10 num${interactive ? ' dbg-drag' : ''}`}
+                    style={countdownStyle(openingLayout.countdown)}
+                    title="拖动调整读秒位置"
+                    onPointerDown={onCdDown}
+                    onPointerMove={onCdMove}
+                    onPointerUp={onCdUp}
+                    onPointerCancel={onCdUp}
+                  >
+                    7
+                  </span>
+                ) : null}
                 {!playing ? (
                   <button type="button" class="tb-ai" onClick={() => onToast('点击：添加AI机器人')}>
                     <RoomSvgIcon d={ROOM_ICONS.bot} />添加AI机器人
@@ -331,7 +409,7 @@ function RoomPreviewFrame({
                 label={openingLabel}
                 layout={openingLayout}
                 debugMode={true}
-                debugShowSplash={sim.openingSplashPreview}
+                debugShowSplash={sim.openingSplashPreview && !review}
               />
             ) : null}
             <Board
@@ -351,14 +429,14 @@ function RoomPreviewFrame({
               >
                 角标 {openingLayout.badge.x}%,{openingLayout.badge.y}%
               </div>
-              {sim.openingSplashPreview ? (
+              {sim.openingSplashPreview && !review ? (
                 <div
                   class="dbg-drag-handle splash"
                   style={{ left: `${openingLayout.splash.x}%`, top: `${openingLayout.splash.y}%` }}
                   onPointerDown={onDragStart('splash')}
                   title="拖动调整大图位置"
                 >
-                  第3手大图 {openingLayout.splash.x}%,{openingLayout.splash.y}%
+                  开局名大图 {openingLayout.splash.x}%,{openingLayout.splash.y}%
                 </div>
               ) : null}
             </div>
@@ -375,10 +453,10 @@ function RoomPreviewFrame({
               {where !== 'top' ? (
                 <>
                   <div class="rule-row">
-                    <div class="rule-slot">
+                    <div class={`rule-slot${dropCls('ruleLeft')}`} {...dropAttrs('ruleLeft')}>
                       {ruleLeftActions.length ? (
-                        ruleLeftActions.map((item) => (
-                          <RoomActionButton key={item.id} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
+                        ruleLeftActions.map((item, i) => (
+                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} dnd={dndOf('ruleLeft', item)} />
                         ))
                       ) : interactive ? (
                         <span class="dbg-slot-drop">左槽</span>
@@ -396,21 +474,22 @@ function RoomPreviewFrame({
                         <span class="rk-i"><b class="num">不加</b>加时</span>
                       </div>
                     </div>
-                    <div class="rule-slot">
+                    <div class={`rule-slot${dropCls('ruleRight')}`} {...dropAttrs('ruleRight')}>
                       {ruleRightActions.length ? (
-                        ruleRightActions.map((item) => (
-                          <RoomActionButton key={item.id} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
+                        ruleRightActions.map((item, i) => (
+                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} dnd={dndOf('ruleRight', item)} />
                         ))
                       ) : interactive ? (
                         <span class="dbg-slot-drop">右槽</span>
                       ) : null}
                     </div>
                   </div>
-                  {cardActions.length ? (
-                    <div class="rc-btns">
-                      {cardActions.map((item) => (
-                        <RoomActionButton key={item.id} item={item} slot="card" rt={resolveRuntime(item.id)} />
+                  {cardActions.length || canDnd ? (
+                    <div class={`rc-btns${dropCls('card')}`} {...dropAttrs('card')}>
+                      {cardActions.map((item, i) => (
+                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="card" rt={resolveRuntime(item.id)} dnd={dndOf('card', item)} />
                       ))}
+                      {!cardActions.length ? <span class="dbg-slot-drop dbg-drop-empty">规则下</span> : null}
                     </div>
                   ) : null}
                   {!sim.countdown ? (
@@ -451,11 +530,12 @@ function RoomPreviewFrame({
         <div class="board-mark">赫兹出品 · 必属精品</div>
 
         <div class="under-board">
-          {underActions.length ? (
-            <div class="under-actions">
-              {underActions.map((item) => (
-                <RoomActionButton key={item.id} item={item} slot="under" rt={resolveRuntime(item.id)} />
+          {underActions.length || canDnd ? (
+            <div class={`under-actions${dropCls('under')}`} {...dropAttrs('under')}>
+              {underActions.map((item, i) => (
+                <RoomActionButton key={`${item.id}${i}`} item={item} slot="under" rt={resolveRuntime(item.id)} dnd={dndOf('under', item)} />
               ))}
+              {!underActions.length ? <span class="dbg-slot-drop dbg-drop-empty">棋盘下操作栏</span> : null}
             </div>
           ) : null}
           {playing && sim.openingPanel ? (
@@ -508,6 +588,7 @@ function RoomPreviewFrame({
           site={site}
           onEmote={(k) => interactive && (onToast(`发送表情：${k}`), setSim({ barPanel: 'none' }))}
           onQuickPhrase={(txt) => interactive && (onToast(`发送快捷语：${txt}`), setSim({ barPanel: 'none' }))}
+          dndIndexOf={canDnd ? (item) => slots.bar.indexOf(item) : undefined}
         />
       </div>
     </div>
@@ -573,12 +654,26 @@ export function RoomDebugPage() {
     setLayout(next);
   };
 
-  const moveItem = (slot: SlotName, index: number, dir: -1 | 1) => {
+  /** 同一区域内拖动排序（DragSort 的 ≡ 把手） */
+  const sortItem = (slot: SlotName, from: number, to: number) => {
     const next = cloneLayout(layout);
     const list = next[curState][slot];
-    const target = index + dir;
-    if (target < 0 || target >= list.length) return;
-    [list[index], list[target]] = [list[target]!, list[index]!];
+    if (to < 0 || to >= list.length || from === to) return;
+    const [x] = list.splice(from, 1);
+    list.splice(to, 0, x!);
+    commit(next);
+  };
+
+  /** 预览里拖放：放进某个区域（放在某个按钮上就插到它前面，否则放到最后）。底栏放不下的会自动挤进「更多」，拖出来就释放 */
+  const dropItem = (from: { slot: SlotName; index: number }, to: { slot: SlotName; index: number | null }) => {
+    const next = cloneLayout(layout);
+    const src = next[curState][from.slot];
+    const [item] = src.splice(from.index, 1);
+    if (!item) return;
+    const dst = next[curState][to.slot];
+    let at = to.index === null ? dst.length : to.index;
+    if (from.slot === to.slot && to.index !== null && from.index < to.index) at -= 1;
+    dst.splice(Math.max(0, Math.min(at, dst.length)), 0, item);
     commit(next);
   };
 
@@ -593,7 +688,7 @@ export function RoomDebugPage() {
     const next = cloneLayout(layout);
     const [item] = next[curState][fromSlot].splice(index, 1);
     if (!item) return;
-    next[curState][toSlot] = next[curState][toSlot].filter((x) => x.id !== item.id);
+    if (item.id !== 'gap') next[curState][toSlot] = next[curState][toSlot].filter((x) => x.id !== item.id);
     next[curState][toSlot].push(item);
     commit(next);
   };
@@ -626,7 +721,7 @@ export function RoomDebugPage() {
   const addItem = (slot: SlotName, id: RoomActionId) => {
     const next = cloneLayout(layout);
     const curList = next[curState][slot];
-    if (curList.some((x) => x.id === id)) return;
+    if (id !== 'gap' && curList.some((x) => x.id === id)) return;
     const meta = ROOM_ACTIONS[id];
     curList.push({ id, style: meta.defaultStyle, tone: meta.defaultTone });
     commit(next);
@@ -642,8 +737,8 @@ export function RoomDebugPage() {
   const resetAll = () => {
     clearDebugRoomLayout();
     commit(cloneLayout(baseLayout));
-    setOpeningLayout({ splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } });
-    showToast('已全部恢复默认布局与开局坐标');
+    setOpeningLayout(defaultOpeningLayout());
+    showToast('已全部恢复默认布局、开局名和读秒坐标');
   };
 
   const toggleApplyRoom = (on: boolean) => {
@@ -656,7 +751,7 @@ export function RoomDebugPage() {
   const curSlots = layout[curState];
   const usedInState = new Set(SLOT_ORDER.flatMap((s) => curSlots[s].map((x) => x.id)));
   const addableIds = ALL_ACTION_IDS.filter(
-    (id) => !usedInState.has(id) && (sim.showAllActions || ROOM_ACTIONS[id].states.includes(curState)),
+    (id) => id === 'gap' || (!usedInState.has(id) && (sim.showAllActions || ROOM_ACTIONS[id].states.includes(curState))),
   );
   const diffLines = useMemo(() => summarizeLayoutDiff(baseLayout, layout, openingLayout), [baseLayout, layout, openingLayout]);
   const barPreview = computeBarLayout(
@@ -802,28 +897,35 @@ export function RoomDebugPage() {
 
             <div class="dbg-sec">
               <div class="dbg-sec-title">
-                <span>3. 开局名称大图与角标位置/大小</span>
-                <button type="button" class="dbg-mini" onClick={() => setOpeningLayout({ splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } })}>重置</button>
+                <span>3. 开局名称、大号读秒的位置/大小</span>
+                <button type="button" class="dbg-mini" onClick={() => setOpeningLayout(defaultOpeningLayout())}>重置</button>
               </div>
               <div class="dbg-chips">
-                <button type="button" class={`dbg-chip${sim.openingSplashPreview ? ' on' : ''}`} onClick={() => setSim({ openingSplashPreview: !sim.openingSplashPreview })}>显示第3手大图</button>
+                <button type="button" class={`dbg-chip${sim.openingSplashPreview ? ' on' : ''}`} onClick={() => setSim({ openingSplashPreview: !sim.openingSplashPreview })}>显示开局名大图</button>
                 <button type="button" class={`dbg-chip${sim.dragOpening ? ' on' : ''}`} onClick={() => setSim({ dragOpening: !sim.dragOpening })}>允许拖拽定位</button>
               </div>
               <div class="dbg-slot">
-                <span class="tiny bold">第 3 手大图</span>
+                <span class="tiny bold">开局名大图（正常对局第 3 手弹出；复盘只显示角标）</span>
                 <div class="dbg-range-row"><span>X</span><input type="range" min={0} max={100} step={0.5} value={openingLayout.splash.x} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.x}%</span></div>
                 <div class="dbg-range-row"><span>Y</span><input type="range" min={0} max={112} step={0.5} value={openingLayout.splash.y} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.y}%</span></div>
                 <div class="dbg-range-row"><span>大小</span><input type="range" min={0.4} max={1.6} step={0.02} value={openingLayout.splash.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.scale}×</span></div>
               </div>
               <div class="dbg-slot">
-                <span class="tiny bold">缩小角标</span>
+                <span class="tiny bold">缩小角标（左边缘位置，默认和水印同一行）</span>
                 <div class="dbg-range-row"><span>X</span><input type="range" min={0} max={100} step={0.5} value={openingLayout.badge.x} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.x}%</span></div>
                 <div class="dbg-range-row"><span>Y</span><input type="range" min={0} max={110} step={0.5} value={openingLayout.badge.y} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.y}%</span></div>
                 <div class="dbg-range-row"><span>大小</span><input type="range" min={0.6} max={2} step={0.05} value={openingLayout.badge.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.scale}×</span></div>
               </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">最后 10 秒大号读秒（相对行动方队伍框；到「对局中」打开「最后10秒」可直接拖）</span>
+                <div class="dbg-range-row"><span>X</span><input type="range" min={-20} max={120} step={0.5} value={openingLayout.countdown.x} onInput={(e) => setOpeningLayout({ ...openingLayout, countdown: { ...openingLayout.countdown, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.countdown.x}%</span></div>
+                <div class="dbg-range-row"><span>Y</span><input type="range" min={-60} max={160} step={0.5} value={openingLayout.countdown.y} onInput={(e) => setOpeningLayout({ ...openingLayout, countdown: { ...openingLayout.countdown, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.countdown.y}%</span></div>
+                <div class="dbg-range-row"><span>大小</span><input type="range" min={0.3} max={2.5} step={0.05} value={openingLayout.countdown.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, countdown: { ...openingLayout.countdown, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.countdown.scale}×</span></div>
+              </div>
             </div>
 
             <div class="dbg-sec">
+              <span class="tiny muted">右边预览里的按钮可以直接拖到别的区域；底栏放不下会自动挤进「更多」，拖出来就释放。「空位」用来占格子（棋盘下默认 4 格：左 1、左 2、右 1、右 2）。</span>
               <div class="dbg-sec-title">
                 <span>4. 编辑各区域按钮与文字（{ROOM_STATE_LABELS[curState]}）</span>
                 <label class="row" style={{ gap: '4px', fontWeight: 400, cursor: 'pointer' }}>
@@ -846,7 +948,8 @@ export function RoomDebugPage() {
                     <div class="dbg-items">
                       {list.length === 0 ? <span class="tiny muted">暂无按钮，可从下方添加或从别的区挪过来</span> : null}
                       {list.map((item, i) => (
-                        <div key={item.id} class="dbg-item">
+                        <div key={`${item.id}${i}`} class="dbg-item" data-sort-row>
+                          <DragHandle index={i} label={ROOM_ACTIONS[item.id].name} onMove={(from, to) => sortItem(slot, from, to)} />
                           <span class="dbg-item-name">{ROOM_ACTIONS[item.id].name}</span>
                           <input
                             class="dbg-label-input"
@@ -856,8 +959,6 @@ export function RoomDebugPage() {
                             value={item.label ?? ''}
                             onInput={(e) => setLabel(slot, i, (e.currentTarget as HTMLInputElement).value)}
                           />
-                          <button type="button" class="dbg-mini" disabled={i === 0} title="前移" onClick={() => moveItem(slot, i, -1)}>◀</button>
-                          <button type="button" class="dbg-mini" disabled={i === list.length - 1} title="后移" onClick={() => moveItem(slot, i, 1)}>▶</button>
                           <button type="button" class="dbg-mini" title="切换大按钮/图标" onClick={() => toggleStyle(slot, i)}>
                             {itemStyleOf(item) === 'big' ? '大按钮' : '图标'}
                           </button>
@@ -914,6 +1015,7 @@ export function RoomDebugPage() {
               height={curViewport.h}
               interactive={true}
               onToast={showToast}
+              onDropItem={dropItem}
             />
           </main>
         </div>

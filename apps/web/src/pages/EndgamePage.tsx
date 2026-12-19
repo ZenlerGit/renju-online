@@ -184,8 +184,20 @@ export function EndgamePage() {
     loadBoardForPuzzle(pool[0]!, 'pk_play', pkSec);
   };
 
-  // PK 房间：全员准备后等待 3 秒自动开始，期间取消准备或离开会打断倒计时
-  const pkAllReadyInRoom = screen === 'pk_room' && pkSeated && pkReady && pkRole === 'guest';
+  // PK 房间座位（预览数据）：一进房间自动上座；下来观战时由房主和另一位玩家对战，方便看观战和「切换」
+  const pkSeatedPlayers = pkRole === 'host'
+    ? (pkSeated ? [{ name: '你', isHost: true, ready: pkReady }] : [])
+    : pkSeated
+      ? [
+          { name: '房主', isHost: true, ready: true },
+          { name: '你', isHost: false, ready: pkReady },
+        ]
+      : [
+          { name: '房主', isHost: true, ready: true },
+          { name: '小林', isHost: false, ready: true },
+        ];
+  // PK 房间：至少 2 人且全员准备后等待 3 秒自动开始，期间取消准备、下来观战或离开会打断倒计时
+  const pkAllReadyInRoom = screen === 'pk_room' && pkSeatedPlayers.length >= 2 && pkSeatedPlayers.every((p) => p.ready);
   useEffect(() => {
     if (!pkAllReadyInRoom) {
       setPkCountdown(null);
@@ -209,6 +221,8 @@ export function EndgamePage() {
   const createPkRoom = () => {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     setPkRole('host');
+    setPkSeated(true);
+    setPkWatchIdx(0);
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
@@ -222,6 +236,8 @@ export function EndgamePage() {
       return;
     }
     setPkRole('guest');
+    setPkSeated(true);
+    setPkWatchIdx(0);
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
@@ -1046,16 +1062,8 @@ export function EndgamePage() {
       {/* 第 8 屏：PK 房间 */}
       {screen === 'pk_room' && (() => {
         const isHost = pkRole === 'host';
-        // 一进房间自动上座；支持下来观战 / 上去打PK
-        const seatedPlayers = isHost
-          ? (pkSeated ? [{ name: '你', isHost: true, ready: pkReady }] : [])
-          : pkSeated
-            ? [
-                { name: '房主', isHost: true, ready: true },
-                { name: '你', isHost: false, ready: pkReady },
-              ]
-            : [{ name: '房主', isHost: true, ready: true }];
-        const allReady = seatedPlayers.length >= 2 && seatedPlayers.every((p) => p.ready);
+        const seatedPlayers = pkSeatedPlayers;
+        const allReady = pkAllReadyInRoom;
         return (
           <>
             <div class="pad" style={{ paddingBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1142,7 +1150,7 @@ export function EndgamePage() {
               </div>
               {pkCountdown !== null ? (
                 <div class="eg-flash info" style={{ textAlign: 'center', fontWeight: 800 }}>
-                  全员已准备，{pkCountdown} 秒后自动开始（点「取消准备」可打断）
+                  全员已准备，{pkCountdown} 秒后自动开始{pkSeated ? '（点「取消准备」可打断）' : '，你在观战席'}
                 </div>
               ) : !allReady ? (
                 <div class="tiny muted" style={{ textAlign: 'center' }}>
@@ -1190,11 +1198,13 @@ export function EndgamePage() {
       {/* 第 9 屏：PK 做题 */}
       {screen === 'pk_play' && (() => {
         const watching = !pkSeated;
-        const watchedPlayer = MOCK_PK_PLAYERS[pkWatchIdx] ?? MOCK_PK_PLAYERS[0]!;
+        // 观众不在选手里：列出其他选手，每人下面一个「切换」看他的进度
+        const pkPlayers = watching ? MOCK_PK_PLAYERS.filter((p) => p.name !== '你') : MOCK_PK_PLAYERS;
+        const watchedPlayer = pkPlayers[pkWatchIdx] ?? pkPlayers[0]!;
         return (
           <>
             <div class="eg-pk-strip">
-              {MOCK_PK_PLAYERS.map((p, i) => (
+              {pkPlayers.map((p, i) => (
                 <div class={`eg-pk-pill${watching ? (i === pkWatchIdx ? ' me' : '') : i === 0 ? ' me' : ''}`} key={p.name}>
                   <span class="bold">{p.name}</span>
                   <span style={{ color: p.status.startsWith('✓') ? 'var(--ok)' : p.status.startsWith('✗') ? '#b42318' : 'var(--muted)' }}>

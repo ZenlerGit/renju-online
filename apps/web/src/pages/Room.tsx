@@ -71,7 +71,7 @@ import {
   getEffectiveRoomLayout,
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
-import { RoomActionButton, SeatAvatar, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -956,9 +956,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const openingLayout = useMemo(() => getEffectiveOpeningLayout(), []);
   const roomLayout = useMemo(() => getEffectiveRoomLayout(createDefaultRoomLayout(site.roomBar)), [site.roomBar]);
   const slots = roomLayout[barState];
-  /** 复盘也显示开局名：退到第 3 手之前消失（匹配不上），重新打到第 3 手时再弹出，和对局中一样 */
+  /** 复盘（非正常对局）只显示开局名角标、不弹大图：退到第 3 手之前匹配不上自动消失，重新打到第 3 手再出现 */
   const reviewOpeningLabel = free ? matchOpeningLabel(free.moves, site.openingLabels) : null;
-  const reviewOpeningAnimate = !!reviewOpeningLabel && free!.moves.length === reviewOpeningLabel.pattern.length;
 
   /** 这个按钮现在能不能出现 */
   const actionAvail = (k: RoomActionId): boolean => {
@@ -1009,13 +1008,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
         return { label: full ? `${teamName(t)}已满` : `加入${teamName(t)}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
       }
       case 'share': return { onClick: closeAnd(() => setSheet('invite')) };
+      case 'gap': return { onClick: () => {} };
       case 'settings': return { active: !!prefsAnchor, onClick: (e) => setPrefsAnchor(prefsAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect()) };
     }
   };
-  const ruleLeftActions = slots.ruleLeft.filter((x) => actionAvail(x.id));
-  const ruleRightActions = slots.ruleRight.filter((x) => actionAvail(x.id));
-  const cardActions = slots.card.filter((x) => actionAvail(x.id));
-  const underActions = slots.under.filter((x) => actionAvail(x.id));
+  /** 区域里能出现的按钮；只剩「空位」时整块不显示 */
+  const slotActions = (list: typeof slots.under) => {
+    const shown = list.filter((x) => actionAvail(x.id));
+    return shown.some((x) => x.id !== 'gap') ? shown : [];
+  };
+  const ruleLeftActions = slotActions(slots.ruleLeft);
+  const ruleRightActions = slotActions(slots.ruleRight);
+  const cardActions = slotActions(slots.card);
+  const underActions = slotActions(slots.under);
   const barLayout = computeBarLayout(slots.bar, actionAvail, pageW);
 
   return (
@@ -1180,6 +1185,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   );
                 })}
               </span>
+              {/* 最后 10 秒：大号红字读秒放在行动方队伍框上，不挡棋盘；位置/大小可在 /debug/room 调 */}
+              {playing && active && stepLeft > 0 && last10 ? (
+                <span key={Math.ceil(stepLeft / 1000)} class="tb-last10 num" aria-hidden="true" style={countdownStyle(openingLayout.countdown)}>
+                  {Math.ceil(stepLeft / 1000)}
+                </span>
+              ) : null}
               {canManage(t) ? (
                 <button
                   class="tb-ai"
@@ -1252,7 +1263,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </span>
             ) : null}
             {review ? (
-              <OpeningBadge label={reviewOpeningLabel} layout={openingLayout} animate={reviewOpeningAnimate} />
+              <OpeningBadge label={reviewOpeningLabel} layout={openingLayout} />
             ) : null}
             <Board
               winLine={endedHere && game ? winLineOf(game) : undefined}
@@ -1296,24 +1307,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <div class="rule-row">
                   {ruleLeftActions.length ? (
                     <div class="rule-slot">
-                      {ruleLeftActions.map((item) => (
-                        <RoomActionButton key={item.id} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
+                      {ruleLeftActions.map((item, i) => (
+                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
                       ))}
                     </div>
                   ) : null}
                   {ruleCard}
                   {ruleRightActions.length ? (
                     <div class="rule-slot">
-                      {ruleRightActions.map((item) => (
-                        <RoomActionButton key={item.id} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
+                      {ruleRightActions.map((item, i) => (
+                        <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
                       ))}
                     </div>
                   ) : null}
                 </div>
                 {where === 'card' && cardActions.length ? (
                   <div class="rc-btns">
-                    {cardActions.map((item) => (
-                      <RoomActionButton key={item.id} item={item} slot="card" rt={resolveRuntime(item.id)} />
+                    {cardActions.map((item, i) => (
+                      <RoomActionButton key={`${item.id}${i}`} item={item} slot="card" rt={resolveRuntime(item.id)} />
                     ))}
                   </div>
                 ) : null}
@@ -1376,8 +1387,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div class="under-board">
         {underActions.length ? (
           <div class="under-actions">
-            {underActions.map((item) => (
-              <RoomActionButton key={item.id} item={item} slot="under" rt={resolveRuntime(item.id)} />
+            {underActions.map((item, i) => (
+              <RoomActionButton key={`${item.id}${i}`} item={item} slot="under" rt={resolveRuntime(item.id)} />
             ))}
           </div>
         ) : null}

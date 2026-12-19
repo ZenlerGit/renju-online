@@ -11,7 +11,9 @@ export type RoomActionId =
   | 'join0'
   | 'join1'
   | 'share'
-  | 'settings';
+  | 'settings'
+  /** 空位：占一个按钮的位置、不显示，用来把按钮固定在「左 1 / 左 2 / 右 1 / 右 2」这样的格子里；可以放多个 */
+  | 'gap';
 
 export interface SlotItem {
   id: RoomActionId;
@@ -32,14 +34,22 @@ export interface OpeningBoxPos {
 export interface OpeningLayoutConfig {
   splash: OpeningBoxPos;
   badge: OpeningBoxPos;
+  /** 最后 10 秒大号读秒：相对于当前行动方的队伍框（x、y 为队伍框宽高百分比） */
+  countdown: OpeningBoxPos;
 }
 
 export const DEFAULT_OPENING_LAYOUT: OpeningLayoutConfig = {
-  // 刚下第 3 手大图：默认左下角棋盘外偏上，可在 /debug/room 拖动/缩放微调
-  splash: { x: 26, y: 86, scale: 0.72 },
-  // 缩小角标：默认底部中央 F–I / 1–2 行附近，可在 /debug/room 拖动/缩放微调
-  badge: { x: 50, y: 92, scale: 1 },
+  // 开局名大图：棋盘下半部分中间（中心点），可在 /debug/room 拖动/缩放微调
+  splash: { x: 50, y: 72, scale: 0.9 },
+  // 缩小角标：棋盘左下角、和「赫兹出品」水印同一行（左边缘位置），可在 /debug/room 拖动/缩放微调
+  badge: { x: 2, y: 102, scale: 1 },
+  // 大号读秒：当前行动方队伍框正中
+  countdown: { x: 50, y: 50, scale: 1 },
 };
+
+export function defaultOpeningLayout(): OpeningLayoutConfig {
+  return JSON.parse(JSON.stringify(DEFAULT_OPENING_LAYOUT)) as OpeningLayoutConfig;
+}
 
 export type RoomLayoutConfig = Record<BarState, Record<SlotName, SlotItem[]>>;
 
@@ -107,6 +117,7 @@ export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
   guide: { name: '新手指引', defaultStyle: 'icon', defaultTone: 'light', states: ['seat', 'seatReview', 'preWatch', 'watchReview'] },
   share: { name: '分享', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'share' },
   settings: { name: '设置', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'settings' },
+  gap: { name: '空位', defaultStyle: 'big', defaultTone: 'light', states: ALL_STATES },
 };
 
 export const ALL_ACTION_IDS = Object.keys(ROOM_ACTIONS) as RoomActionId[];
@@ -124,7 +135,8 @@ function defaultTools(st: BarState): SlotItem[] {
   return base;
 }
 
-export function createDefaultRoomLayout(_siteRoomBar?: Record<BarState, BarItem[]>): RoomLayoutConfig {
+/** 出厂布局。底栏顺序跟后台「底栏顺序」走（已经放进规则栏、棋盘下的按钮不再重复放进底栏） */
+export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]>): RoomLayoutConfig {
   const out = {} as RoomLayoutConfig;
   for (const st of ROOM_STATE_ORDER) {
     out[st] = {
@@ -152,24 +164,29 @@ export function createDefaultRoomLayout(_siteRoomBar?: Record<BarState, BarItem[
                 { id: 'join1', style: 'big', tone: 'light' },
               ]
             : [],
+      // 棋盘下固定 4 格：左 1、左 2、右 1、右 2（空格用「空位」占住）
       under:
         st === 'play'
           ? [
               { id: 'undo', style: 'big', tone: 'light', label: '悔棋' },
+              { id: 'gap' },
               { id: 'resign', style: 'big', tone: 'warn', label: '认输' },
               { id: 'draw', style: 'big', tone: 'light', label: '求和' },
             ]
           : st === 'seatReview'
             ? [
-                { id: 'bwd', style: 'big', tone: 'light', label: '后退' },
                 { id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' },
+                { id: 'bwd', style: 'big', tone: 'light', label: '后退' },
                 { id: 'fwd', style: 'big', tone: 'light', label: '前进' },
+                { id: 'gap' },
               ]
             : st === 'watchReview'
-              ? [{ id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' }]
+              ? [{ id: 'gap' }, { id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' }, { id: 'gap' }, { id: 'gap' }]
               : [],
-      bar: defaultTools(st),
+      bar: [],
     };
+    const placed = new Set<RoomActionId>(SLOT_ORDER.filter((x) => x !== 'bar').flatMap((x) => out[st][x].map((i) => i.id)));
+    out[st].bar = siteRoomBar?.[st] ? siteRoomBar[st].filter((id) => !placed.has(id)).map((id) => ({ id })) : defaultTools(st);
   }
   return out;
 }
@@ -194,6 +211,7 @@ export function sanitizeRoomLayout(raw: unknown, fallback: RoomLayoutConfig): Ro
           const r = x as Record<string, unknown>;
           const id = r.id as RoomActionId;
           if (!(id in ROOM_ACTIONS) || seen.has(id)) return null;
+          if (id === 'gap') return { id };
           seen.add(id);
           const meta = ROOM_ACTIONS[id];
           const style: ActionStyle = r.style === 'big' || r.style === 'icon' ? r.style : meta.defaultStyle;
@@ -216,6 +234,7 @@ export function sanitizeOpeningLayout(raw: unknown): OpeningLayoutConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const sp = obj.splash && typeof obj.splash === 'object' ? (obj.splash as Record<string, unknown>) : {};
   const bd = obj.badge && typeof obj.badge === 'object' ? (obj.badge as Record<string, unknown>) : {};
+  const cd = obj.countdown && typeof obj.countdown === 'object' ? (obj.countdown as Record<string, unknown>) : {};
   return {
     splash: {
       x: clamp(sp.x, 0, 100, DEFAULT_OPENING_LAYOUT.splash.x),
@@ -227,11 +246,16 @@ export function sanitizeOpeningLayout(raw: unknown): OpeningLayoutConfig {
       y: clamp(bd.y, 0, 110, DEFAULT_OPENING_LAYOUT.badge.y),
       scale: clamp(bd.scale, 0.5, 2.2, DEFAULT_OPENING_LAYOUT.badge.scale),
     },
+    countdown: {
+      x: clamp(cd.x, -20, 120, DEFAULT_OPENING_LAYOUT.countdown.x),
+      y: clamp(cd.y, -60, 160, DEFAULT_OPENING_LAYOUT.countdown.y),
+      scale: clamp(cd.scale, 0.3, 2.5, DEFAULT_OPENING_LAYOUT.countdown.scale),
+    },
   };
 }
 
 const KEY_DEBUG_LAYOUT = 'renju.debug.roomLayout.v2';
-const KEY_DEBUG_OPENING = 'renju.debug.openingLayout.v1';
+const KEY_DEBUG_OPENING = 'renju.debug.openingLayout.v2';
 const KEY_APPLY_ROOM = 'renju.debug.applyRoomLayout.v1';
 
 export function isLocalDebugHost(): boolean {
@@ -263,9 +287,9 @@ export function clearDebugRoomLayout(): void {
 export function loadDebugOpeningLayout(): OpeningLayoutConfig {
   try {
     const raw = localStorage.getItem(KEY_DEBUG_OPENING);
-    return raw ? sanitizeOpeningLayout(JSON.parse(raw)) : { splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } };
+    return raw ? sanitizeOpeningLayout(JSON.parse(raw)) : defaultOpeningLayout();
   } catch {
-    return { splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } };
+    return defaultOpeningLayout();
   }
 }
 
@@ -318,7 +342,7 @@ export function computeBarLayout(
   isAvailable: (id: RoomActionId) => boolean,
   pageW: number,
 ): { shown: SlotItem[]; hidden: SlotItem[] } {
-  const order = items.filter((item) => isAvailable(item.id));
+  const order = items.filter((item) => item.id !== 'gap' && isAvailable(item.id));
   const BIG = 74;
   const ICON = 46;
   const GAP = 4;
@@ -372,9 +396,10 @@ export function summarizeLayoutDiff(
     }
   }
   if (opening && JSON.stringify(opening) !== JSON.stringify(DEFAULT_OPENING_LAYOUT)) {
-    lines.push('【开局名称位置与大小】');
-    lines.push(`  - 第3手大图：x=${opening.splash.x}%, y=${opening.splash.y}%, scale=${opening.splash.scale}`);
-    lines.push(`  - 缩小角标：x=${opening.badge.x}%, y=${opening.badge.y}%, scale=${opening.badge.scale}`);
+    lines.push('【开局名称、读秒位置与大小】');
+    lines.push(`  - 开局名大图（中心点，相对棋盘）：x=${opening.splash.x}%, y=${opening.splash.y}%, scale=${opening.splash.scale}`);
+    lines.push(`  - 开局名角标（左边缘，相对棋盘）：x=${opening.badge.x}%, y=${opening.badge.y}%, scale=${opening.badge.scale}`);
+    lines.push(`  - 最后10秒大号读秒（中心点，相对队伍框）：x=${opening.countdown.x}%, y=${opening.countdown.y}%, scale=${opening.countdown.scale}`);
   }
   return lines;
 }

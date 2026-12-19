@@ -11,6 +11,7 @@ import {
   itemToneOf,
   type RoomActionId,
   type SlotItem,
+  type SlotName,
 } from './roomLayout.ts';
 
 export const ROOM_ICONS = {
@@ -81,12 +82,18 @@ export function RoomActionButton({
   item,
   slot,
   rt,
+  dnd,
 }: {
   item: SlotItem;
   slot: 'top' | 'ruleLeft' | 'ruleRight' | 'card' | 'under' | 'bar' | 'more';
   rt: ActionRuntime;
+  /** 只在 /debug/room 里传：按钮可拖到别的区域（slot 是布局里的区域，index 是它在该区域列表里的位置） */
+  dnd?: { slot: SlotName; index: number };
 }) {
   const id = item.id;
+  const dndAttrs = dnd ? { draggable: true, 'data-dnd-slot': dnd.slot, 'data-dnd-index': String(dnd.index) } : {};
+  // 空位：只占一个格子，不显示
+  if (id === 'gap') return slot === 'more' || slot === 'top' ? null : <span class="act-gap" aria-hidden="true" {...dndAttrs} />;
   const meta = ROOM_ACTIONS[id];
   const label = rt.label ?? itemLabelOf(item);
   const style = itemStyleOf(item);
@@ -98,6 +105,7 @@ export function RoomActionButton({
     if (style === 'big') {
       return (
         <button
+          {...dndAttrs}
           type="button"
           class={`ri-chip-btn ${tone}${rt.active ? ' on' : ''}`}
           data-guide={guide}
@@ -111,6 +119,7 @@ export function RoomActionButton({
     }
     return (
       <button
+          {...dndAttrs}
         type="button"
         class={`ri-icon${rt.active ? ' on' : ''}`}
         data-guide={guide}
@@ -126,7 +135,7 @@ export function RoomActionButton({
 
   if (slot === 'more') {
     return (
-      <button type="button" class="bp-item" role="menuitem" data-guide={guide} disabled={rt.disabled} onClick={rt.onClick}>
+      <button {...dndAttrs} type="button" class="bp-item" role="menuitem" data-guide={guide} disabled={rt.disabled} onClick={rt.onClick}>
         {actionIcon(id)}
         {label}
       </button>
@@ -138,6 +147,7 @@ export function RoomActionButton({
     if (style === 'icon') {
       return (
         <button
+          {...dndAttrs}
           type="button"
           class={`rc-btn rc-ic${isRule ? ' rule-slot-btn' : ''}${rt.active ? ' on' : ''}`}
           data-guide={id === 'ready' ? 'ready' : guide}
@@ -154,6 +164,7 @@ export function RoomActionButton({
     const cls = tone === 'light' ? '' : ` ${tone}`;
     return (
       <button
+          {...dndAttrs}
         type="button"
         class={`rc-btn${isRule ? ' rule-slot-btn' : ''}${cls}`}
         data-guide={id === 'ready' ? 'ready' : guide}
@@ -169,6 +180,7 @@ export function RoomActionButton({
   if (style === 'big') {
     return (
       <button
+          {...dndAttrs}
         type="button"
         data-k={id}
         class={`rb-big ${tone}`}
@@ -182,6 +194,7 @@ export function RoomActionButton({
   }
   return (
     <button
+          {...dndAttrs}
       type="button"
       data-k={id}
       class={`rb-ic${rt.active ? ' on' : ''}`}
@@ -211,6 +224,7 @@ export function RoomBottomBar({
   noVoice,
   onEmote,
   onQuickPhrase,
+  dndIndexOf,
 }: {
   barRef?: RefObject<HTMLDivElement>;
   shown: SlotItem[];
@@ -225,14 +239,17 @@ export function RoomBottomBar({
   noVoice?: boolean;
   onEmote: (k: EmoteKind) => void;
   onQuickPhrase: (text: string) => void;
+  /** 只在 /debug/room 里传：底栏按钮在布局列表里的位置，用来拖放 */
+  dndIndexOf?: (item: SlotItem) => number;
 }) {
+  const dnd = (item: SlotItem) => (dndIndexOf ? { slot: 'bar' as const, index: dndIndexOf(item) } : undefined);
   return (
     <>
       {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={onClosePanels} /> : null}
       {barPanel === 'more' ? (
         <div class="bar-panel more" role="menu" aria-label="更多">
           {hidden.map((item) => (
-            <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} />
+            <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} dnd={dnd(item)} />
           ))}
         </div>
       ) : barPanel === 'emote' ? (
@@ -252,9 +269,9 @@ export function RoomBottomBar({
           <PhraseGroups phrases={site.chat.phrases} disabled={muted || chatSilenced} voiceOn={site.fx.voice && !noVoice} onPick={onQuickPhrase} />
         </div>
       ) : null}
-      <div class="room-bar glass" ref={barRef}>
+      <div class="room-bar glass" ref={barRef} data-dnd-drop={dndIndexOf ? 'bar' : undefined}>
         {shown.map((item) => (
-          <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} />
+          <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} dnd={dnd(item)} />
         ))}
         {hidden.length ? (
           <button
@@ -426,4 +443,9 @@ export function SeatAvatar({
       ) : null}
     </div>
   );
+}
+
+/** 大号读秒的位置：x、y 是队伍框宽高的百分比（中心点），scale 交给 CSS 动画用 */
+export function countdownStyle(pos: { x: number; y: number; scale: number }) {
+  return { left: `${pos.x}%`, top: `${pos.y}%`, ['--s' as string]: String(pos.scale) };
 }
