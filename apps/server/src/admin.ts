@@ -21,6 +21,24 @@ const COOKIE = 'renju_admin';
 const TOKEN_TTL_MS = 7 * 24 * 3600_000;
 const MAX_FAILS = 5;
 const LOCK_MS = 10 * 60_000;
+const TG_TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/;
+
+function maskTgToken(token: string): string {
+  if (!TG_TOKEN.test(token)) return '';
+  return `${token.slice(0, token.indexOf(':') + 4)}…${token.slice(-4)}`;
+}
+
+async function tgCall(token: string, method: string, body?: Record<string, unknown>): Promise<unknown> {
+  const r = await fetch(`${process.env.TG_API || 'https://api.telegram.org'}/bot${token}/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const d = (await r.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: unknown };
+  if (!d.ok) throw new Error(d.description ? `Telegram：${d.description}` : `Telegram 返回 ${r.status}`);
+  return d.result;
+}
 
 /** 按文件头认音频：mp3 / ogg / wav / m4a */
 export function audioKind(b: Buffer): 'mp3' | 'ogg' | 'wav' | 'm4a' | null {
@@ -272,6 +290,83 @@ export class Admin {
     }
     if (m === 'GET' && p === '/api/manage/feedback') {
       json(res, 200, { feedback: this.store.listFeedback(200) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/tg') {
+      const token = (this.store.getMeta('tg_token') ?? '').trim();
+      const chatId = (this.store.getMeta('tg_chat_id') ?? '').trim();
+      const bot = (this.store.getMeta('tg_bot') ?? '').trim();
+      json(res, 200, {
+        hasToken: TG_TOKEN.test(token),
+        tokenMask: maskTgToken(token),
+        chatId: /^-?\d{3,20}$/.test(chatId) ? chatId : '',
+        bot,
+      });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/tg/detect') {
+      const body = (await readBody(4096)) as { tgToken?: unknown };
+      const input = typeof body?.tgToken === 'string' ? body.tgToken.trim() : '';
+      const token = input || (this.store.getMeta('tg_token') ?? '').trim();
+      if (!TG_TOKEN.test(token)) {
+        json(res, 400, { error: 'Token 格式不对，应该像 123456789:AAH…，从 @BotFather 复制' });
+        return true;
+      }
+      try {
+        const me = (await tgCall(token, 'getMe')) as { username?: string };
+        const ups = (await tgCall(token, 'getUpdates', { limit: 50, allowed_updates: ['message'] })) as {
+          message?: { chat?: { id?: number; type?: string; first_name?: string; last_name?: string } };
+        }[];
+        const msg = ups.map((u) => u.message).filter((x) => x?.chat?.type === 'private' && x.chat.id != null).pop();
+        if (!msg?.chat?.id) {
+          json(res, 404, { error: `还没收到消息：在 Telegram 里搜 @${me.username ?? ''}，点「开始」或随便发一句话，再点这个按钮。` });
+          return true;
+        }
+        const chatId = String(msg.chat.id);
+        const bot = String(me.username ?? '');
+        this.store.setMeta('tg_token', token);
+        this.store.setMeta('tg_chat_id', chatId);
+        this.store.setMeta('tg_bot', bot);
+        await tgCall(token, 'sendMessage', {
+          chat_id: chatId,
+          text: '✅ 已绑定 renju-online 后台。以后每次自动部署完成或失败会在这里通知你。',
+        });
+        json(res, 200, {
+          ok: true,
+          chatId,
+          bot,
+          tokenMask: maskTgToken(token),
+          name: [msg.chat.first_name, msg.chat.last_name].filter(Boolean).join(' '),
+        });
+      } catch (e) {
+        json(res, 502, { error: e instanceof Error ? e.message : 'Telegram 调用失败' });
+      }
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/tg/test') {
+      const token = (this.store.getMeta('tg_token') ?? '').trim();
+      const chatId = (this.store.getMeta('tg_chat_id') ?? '').trim();
+      if (!TG_TOKEN.test(token) || !/^-?\d{3,20}$/.test(chatId)) {
+        json(res, 400, { error: '还没绑定 Telegram' });
+        return true;
+      }
+      try {
+        await tgCall(token, 'sendMessage', {
+          chat_id: chatId,
+          text: '🔔 测试通知\nrenju-online 后台：Telegram 通知设置成功。',
+          disable_web_page_preview: true,
+        });
+        json(res, 200, { ok: true });
+      } catch (e) {
+        json(res, 502, { error: e instanceof Error ? e.message : '发送失败' });
+      }
+      return true;
+    }
+    if (m === 'DELETE' && p === '/api/manage/tg') {
+      this.store.setMeta('tg_token', '');
+      this.store.setMeta('tg_chat_id', '');
+      this.store.setMeta('tg_bot', '');
+      json(res, 200, { ok: true });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/vcf') {

@@ -263,11 +263,36 @@ function expectedOffers(s: OpeningState): number {
 const BOT_MAX_DECLARE = 5;
 const countRange = ([lo, hi]: [number, number]): number[] => Array.from({ length: Math.max(1, Math.min(hi, BOT_MAX_DECLARE) - lo + 1) }, (_, i) => lo + i);
 
+/**
+ * 预留扩展口子：后续导入的棋谱 / 精确路线。
+ * 若传入，会在默认漱星阁打点查表之前优先匹配当前开局状态。
+ */
+export interface OpeningLineOverride {
+  /** 仅匹配指定开局规则；不填表示所有有禁手开局规则通用 */
+  openingId?: OpeningState['id'];
+  /** 返回 OpeningAction 则优先采用；返回 null 继续走默认打点平衡策略 */
+  resolve(state: OpeningState, rule: RuleId, hit: BookHit | null): OpeningAction | null;
+}
+
 export interface BookBotOptions {
   book: OpeningBook;
-  /** true：严格按书（中等及以上）；false：在平衡点里随便挑，偶尔犯错 */
+  /** true：严格按书（中等及以上）；false：在平衡点里随便挑，尽量不走死棋 */
   strict: boolean;
+  /** 可选：外部棋谱/精确路线覆盖钩子（预留给后续投喂棋谱） */
+  overrides?: readonly OpeningLineOverride[];
   rand?: () => number;
+}
+
+/**
+ * 塔拉山口 10 第 4 手后（黑 5 前）的局势检查：
+ * 若 9×9 内没有平衡点，且前 10 打里依然全部偏黑（下哪都是黑优、自己下必被换），
+ * 则应当把黑 5 交由对方下，等对方下完黑 5 后再按第 5 手价值决定是否换回。
+ */
+function taraguchiNoBalanceAtMove5(moves4: readonly Point[], map: BookMapper, variant: BookVariant, maxOffers: number): { hasBalancedSingle: boolean; allWinningEvenAtMax: boolean } {
+  const ranked = rankedPoints(moves4, map, variant);
+  const hasBalancedSingle = ranked.some((r) => r.score === 0.5 && inCenterSquare(r.p, 9));
+  const allWinningEvenAtMax = valueWith(ranked, maxOffers) > 0.5;
+  return { hasBalancedSingle, allWinningEvenAtMax };
 }
 
 /**
@@ -278,10 +303,20 @@ export function bookOpeningAction(s: OpeningState, rule: RuleId, opts: BookBotOp
   if (rule !== 'renju') return null;
   const step = openingStep(s);
   if (!step) return null;
-  const { book, strict } = opts;
+  const { book, strict, overrides } = opts;
   const rand = opts.rand ?? Math.random;
   const placed: Placed[] = s.moves.map((m, i) => ({ x: m.x, y: m.y, stone: i % 2 === 0 ? 'black' : 'white' }));
   const hit = lookupOpeningBook(book, placed);
+
+  // 预留扩展口子：若后续导入了更精确的棋谱路线，优先采用
+  if (overrides?.length) {
+    for (const ov of overrides) {
+      if (ov.openingId && ov.openingId !== s.id) continue;
+      const custom = ov.resolve(s, rule, hit);
+      if (custom) return custom;
+    }
+  }
+
   const err = () => !strict && rand() < 0.25;
   const pickOne = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
   /** 分最接近 0.5 的前三个里随便挑一个（每局不总是同一个开局） */
@@ -303,6 +338,16 @@ export function bookOpeningAction(s: OpeningState, rule: RuleId, opts: BookBotOp
 
   switch (step.kind) {
     case 'color': {
+      // 塔拉山口 10（白 4 后、黑 5 前）：若 9×9 无平衡点且 10 打内仍然全是黑优，
+      // 自己执黑下会被对手交换，此时应交给对方执黑下黑 5，对方下完黑 5 后再看情况换回保住优势。
+      if (s.id === 'taraguchi10' && s.moves.length === 4 && hit?.variant) {
+        const { hasBalancedSingle, allWinningEvenAtMax } = taraguchiNoBalanceAtMove5(s.moves, hit.maps[0]!, hit.variant, 10);
+        if (!hasBalancedSingle && allWinningEvenAtMax) {
+          let want: Stone = 'white';
+          if (err()) want = 'black';
+          return { type: 'color', stone: want };
+        }
+      }
       const v = blackValue();
       if (v === null) return null;
       const mine: Stone = s.blackTeam === step.team ? 'black' : 'white';
@@ -384,13 +429,12 @@ export function bookOpeningAction(s: OpeningState, rule: RuleId, opts: BookBotOp
       let chosen: Point[];
       if (strict) chosen = ranked.slice(0, n).map((r) => r.p);
       else {
-        // 先在平衡的点里随便挑，不够再从其余点里随便补；偶尔混进一个黑败的点
+        // 先在平衡点里挑，不够再补黑胜点，最后才用黑败点（尽量不走死棋）
         const shuffle = <T>(a: T[]) => a.map((x) => ({ x, k: rand() })).sort((a, b) => a.k - b.k).map((o) => o.x);
         const balanced = shuffle(ranked.filter((r) => r.score === 0.5));
-        const rest = shuffle(ranked.filter((r) => r.score !== 0.5));
-        chosen = [...balanced, ...rest].slice(0, n).map((r) => r.p);
-        const bad = ranked.filter((r) => r.score === 0 && !chosen.some((c) => same(c, r.p)));
-        if (chosen.length && bad.length && err()) chosen[chosen.length - 1] = pickOne(bad).p;
+        const winning = shuffle(ranked.filter((r) => r.score > 0.5));
+        const losing = shuffle(ranked.filter((r) => r.score === 0));
+        chosen = [...balanced, ...winning, ...losing].slice(0, n).map((r) => r.p);
       }
       // 书里的点不够：在中心附近补不对称的点
       for (let d = 1; chosen.length < n && d < BOARD_SIZE; d++) {

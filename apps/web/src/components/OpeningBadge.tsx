@@ -28,6 +28,62 @@ function badgeText(label: OpeningLabel, hit: BookHit | null): string {
   return `${label.name} · ${hit.variant.name} · ${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}${hit.point.uncertain ? '存疑' : ''}`;
 }
 
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/** 1–99 转中文数字，用于第 5 手弹出大字（如 1 → 一、12 → 十二、20 → 二十） */
+function toChineseNum(n: number): string {
+  if (!Number.isInteger(n) || n <= 0 || n >= 100) return String(n);
+  if (n < 10) return CN_DIGITS[n]!;
+  if (n === 10) return '十';
+  if (n < 20) return `十${CN_DIGITS[n - 10]}`;
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return `${CN_DIGITS[tens]}十${ones ? CN_DIGITS[ones] : ''}`;
+}
+
+/** 弹出大字的内容：第 3 手开局名，第 4 手变例名（如“疏遇”），第 5 手打点结论（如“一打黑胜”） */
+function splashContent(
+  label: OpeningLabel | null,
+  hit: BookHit | null,
+  moveCount: number,
+  debugShowSplash: boolean,
+): { key: string; name: string; sub: string; extra: string | null } | null {
+  if (!label) return null;
+  if (debugShowSplash && moveCount < 4) {
+    return {
+      key: `${label.id}:3`,
+      name: label.name,
+      sub: subtitle(label),
+      extra: hit ? countsText(openingCounts(hit.opening)) : null,
+    };
+  }
+  if (moveCount === 5) {
+    if (!hit?.variant || !hit.point) return null;
+    const p = hit.point;
+    return {
+      key: `${label.id}:5:${p.rank}:${p.prime ? 'p' : 'b'}`,
+      name: `${toChineseNum(p.rank)}${p.prime ? '′' : ''}打${VERDICT_TEXT[p.verdict]}${p.uncertain ? '存疑' : ''}`,
+      sub: `${label.name} · ${hit.variant.name}`,
+      extra: null,
+    };
+  }
+  if (moveCount === 4) {
+    if (!hit?.variant) return null;
+    return {
+      key: `${label.id}:4:${hit.variant.name}`,
+      name: hit.variant.name,
+      sub: `${label.name} · 白 4 变例`,
+      extra: countsText(countPoints(hit.variant.points)),
+    };
+  }
+  return {
+    key: `${label.id}:3`,
+    name: label.name,
+    sub: subtitle(label),
+    extra: hit ? countsText(openingCounts(hit.opening)) : null,
+  };
+}
+
 /** 介绍下面的知识块：开局的胜负统计；下到第 4 手是哪个变例和它的打点；第 5 手是第几打 */
 function BookInfo({ hit, moveCount }: { hit: BookHit; moveCount: number }) {
   const { opening, variant, point } = hit;
@@ -71,7 +127,8 @@ function BookInfo({ hit, moveCount }: { hit: BookHit; moveCount: number }) {
 
 /**
  * 开局名：正常对局开出某个开局时，在棋盘下半部分中间弹出大图，停一会儿，再一边缩小一边飞到左下角角标
- * （和水印同一行）。复盘等非正常对局不传 animate，只显示角标。位置/大小都可在 /debug/room 调。点角标看介绍。
+ * （和水印同一行）；若第 4 手变例、第 5 手打点在知识库里有匹配，也在同一位置短暂弹出。
+ * 复盘等非正常对局不传 animate，只显示角标。位置/大小都可在 /debug/room 调。点角标看介绍。
  */
 export function OpeningBadge({
   label,
@@ -92,6 +149,9 @@ export function OpeningBadge({
   debugShowSplash?: boolean;
 }) {
   const hit = useBookHit(label, moves, rule);
+  const moveCount = moves?.length ?? 0;
+  const activeSplash = splashContent(label, hit, moveCount, debugShowSplash);
+  const splashKey = activeSplash?.key ?? '';
   const [splash, setSplash] = useState(false);
   const [details, setDetails] = useState(false);
   const badge = useRef<HTMLButtonElement>(null);
@@ -100,17 +160,17 @@ export function OpeningBadge({
 
   useEffect(() => {
     if (debugMode) {
-      setSplash(debugShowSplash);
+      setSplash(debugShowSplash && !!activeSplash);
       return;
     }
-    if (!label || !animate) {
+    if (!splashKey || !animate) {
       setSplash(false);
       return;
     }
     setSplash(true);
     const timer = window.setTimeout(() => setSplash(false), 2300);
     return () => window.clearTimeout(timer);
-  }, [label?.id, animate, debugMode, debugShowSplash]);
+  }, [splashKey, animate, debugMode, debugShowSplash]);
 
   // 算出大字飞到角标的位移和缩放，交给 CSS 动画
   useLayoutEffect(() => {
@@ -123,8 +183,11 @@ export function OpeningBadge({
     c.style.setProperty('--dx', `${br.left + br.width / 2 - (cr.left + cr.width / 2)}px`);
     c.style.setProperty('--dy', `${br.top + br.height / 2 - (cr.top + cr.height / 2)}px`);
     c.style.setProperty('--s', String(Math.max(0.15, br.width / Math.max(1, cr.width))));
+    c.classList.remove('go');
+    // 强制重排以让第 4、5 手复用元素时动画重新开始
+    void c.offsetWidth;
     c.classList.add('go');
-  }, [splash, label?.id, debugMode]);
+  }, [splash, splashKey, debugMode]);
 
   if (!label) return null;
 
@@ -155,11 +218,11 @@ export function OpeningBadge({
       >
         {badgeText(label, hit)} <span aria-hidden="true">ⓘ</span>
       </button>
-      {splash ? (
-        <div ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">
-          <span class="opening-splash-name">{label.name}</span>
-          <span class="opening-splash-sub">{subtitle(label)}</span>
-          {hit ? <span class="opening-splash-sub">{countsText(openingCounts(hit.opening))}</span> : null}
+      {splash && activeSplash ? (
+        <div key={activeSplash.key} ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">
+          <span class="opening-splash-name">{activeSplash.name}</span>
+          <span class="opening-splash-sub">{activeSplash.sub}</span>
+          {activeSplash.extra ? <span class="opening-splash-sub">{activeSplash.extra}</span> : null}
         </div>
       ) : null}
       {details ? (

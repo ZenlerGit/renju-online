@@ -136,4 +136,46 @@ describe('机器人按书走开局', () => {
     const s = createOpening('rif', 0);
     expect(bookOpeningAction(s, 'freestyle', { book, strict: true })).toBeNull();
   });
+
+  it('塔拉山口 10：白 4 后 9×9 无平衡点且 10 打内全黑优时先让白交给对方下黑 5，对方下完黑 5 再换回', () => {
+    // 疏星 → 疏遇（14 个打点全部黑胜，无平衡点）
+    const shuxing = book.openings.find((o) => o.code === 'd3')!;
+    const shuyu = shuxing.variants.find((v) => v.name === '疏遇')!;
+    const moves4 = place(four(shuxing, shuyu), 0).map(({ x, y }) => ({ x, y }));
+    const beforeM5: OpeningState = {
+      ...createOpening('taraguchi10', 0),
+      blackTeam: 0,
+      moves: moves4,
+      stage: 'color',
+      decider: 1,
+      afterColor: 'tara',
+    };
+    expect(botAction(beforeM5, true)).toEqual({ type: 'color', stone: 'white' });
+
+    // 对方被迫下出疏遇里的一个黑胜第 5 手后，轮到我方选色：应换回执黑保住优势
+    const m5 = place([[0, 0], [shuyu.points[0]!.x, shuyu.points[0]!.y]], 0)[1]!;
+    const afterM5: OpeningState = {
+      ...beforeM5,
+      moves: [...moves4, { x: m5.x, y: m5.y }],
+      decider: 0,
+      afterColor: 'done',
+    };
+    expect(botAction(afterM5, true)).toEqual({ type: 'color', stone: 'black' });
+  });
+
+  it('预留扩展口子 overrides 优先于默认打点查表', () => {
+    const s = createOpening('rif', 0);
+    const custom: Point[] = [{ x: 7, y: 7 }, { x: 7, y: 6 }, { x: 6, y: 5 }];
+    const action = bookOpeningAction(s, 'renju', {
+      book,
+      strict: true,
+      overrides: [
+        {
+          openingId: 'rif',
+          resolve: () => ({ type: 'place', points: custom }),
+        },
+      ],
+    });
+    expect(action).toEqual({ type: 'place', points: custom });
+  });
 });

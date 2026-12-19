@@ -48,7 +48,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'feedback' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'feedback' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -59,6 +59,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
   { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
+  { id: 'tg', name: 'Telegram 通知', desc: '绑定你的 Telegram 机器人，每次服务器自动部署完成或失败时推送消息' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
 
@@ -292,7 +293,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' && section !== 'feedback' && section !== 'vcf' ? (
+          {section !== 'log' && section !== 'feedback' && section !== 'vcf' && section !== 'tg' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -340,6 +341,13 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {section === 'feedback' ? <FeedbackList /> : null}
+          {section === 'tg' ? (
+            <TelegramForm
+              onOk={(t) => setToast({ kind: 'ok', text: t })}
+              onError={(t) => setToast({ kind: 'err', text: t })}
+              onOut={onOut}
+            />
+          ) : null}
           {section === 'log' ? (
             <LogList
               tick={logTick}
@@ -456,6 +464,101 @@ function FeedbackList() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Telegram 部署通知配置（和门禁卡工坊一样的绑定流程） */
+function TelegramForm({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
+  const [token, setToken] = useState('');
+  const [state, setState] = useState<{ hasToken: boolean; tokenMask: string; chatId: string; bot: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const r = await call<{ hasToken: boolean; tokenMask: string; chatId: string; bot: string }>('GET', '/api/manage/tg');
+    if (r.status === 401) return onOut();
+    if (r.ok && r.data) setState(r.data);
+    else onError(r.data?.error ?? '读取 Telegram 配置失败');
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const bind = async () => {
+    setBusy(true);
+    try {
+      const r = await call<{ ok: boolean; chatId: string; bot: string; name: string; tokenMask: string }>('POST', '/api/manage/tg/detect', {
+        tgToken: token.trim() || undefined,
+      });
+      if (r.status === 401) return onOut();
+      if (!r.ok) return onError(r.data?.error ?? '绑定失败');
+      setToken('');
+      setState({ hasToken: true, tokenMask: r.data.tokenMask, chatId: r.data.chatId, bot: r.data.bot });
+      onOk(`已绑定 ${r.data.name || r.data.bot || r.data.chatId}，Telegram 里应该收到了一条确认消息`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async () => {
+    setBusy(true);
+    try {
+      const r = await call<{ ok: boolean }>('POST', '/api/manage/tg/test', {});
+      if (r.status === 401) return onOut();
+      if (!r.ok) return onError(r.data?.error ?? '发送失败');
+      onOk('已发送测试消息，看看 Telegram');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async () => {
+    setBusy(true);
+    try {
+      const r = await call<{ ok: boolean }>('DELETE', '/api/manage/tg');
+      if (r.status === 401) return onOut();
+      if (!r.ok) return onError(r.data?.error ?? '解绑失败');
+      setToken('');
+      setState({ hasToken: false, tokenMask: '', chatId: '', bot: '' });
+      onOk('已解除 Telegram 绑定');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!state) return <p class="adm-hint">正在读取…</p>;
+  const bound = state.hasToken && !!state.chatId;
+  return (
+    <div class="adm-card" style={{ maxWidth: 560 }}>
+      <label class="adm-field">
+        <span>机器人 Token（从 @BotFather 复制）</span>
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={bound ? `已保存（${state.tokenMask}），不改可留空` : '123456789:AAH…'}
+          value={token}
+          onInput={(e) => setToken((e.currentTarget as HTMLInputElement).value)}
+        />
+      </label>
+      <p class="adm-hint" style={{ marginTop: 8 }}>
+        {bound
+          ? `已绑定${state.bot ? ` @${state.bot}` : ''}（Chat ID: ${state.chatId}），每次服务器自动部署完成或失败会推送到你的 Telegram。`
+          : '先填入 Token，在 Telegram 里给你的机器人点「开始」或随便发一句话，再点下面的「绑定我的 Telegram」。'}
+      </p>
+      <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+        <button class="adm-btn adm-btn-primary" onClick={() => void bind()} disabled={busy}>
+          {busy ? '处理中…' : '绑定我的 Telegram'}
+        </button>
+        <button class="adm-btn" onClick={() => void test()} disabled={busy || !bound}>
+          发测试消息
+        </button>
+        {bound ? (
+          <button class="adm-btn" onClick={() => void clear()} disabled={busy}>
+            解除绑定
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
