@@ -68,9 +68,10 @@ export function Home() {
   }, []);
 
   const [showCreate, setShowCreate] = useState(false);
-  // 首页 ⇄ 大厅：点中的块先不动，其他块散开，它再移到上方展开；返回时倒放
-  const [lobby, setLobby] = useState(false);
-  const lobbyRef = useRef(false);
+  // 首页 ⇄ 大厅：点中的块先不动，其他块散开，它再移到上方展开；返回时倒放；支持 ?lobby=1 直达房间列表
+  const initLobby = new URLSearchParams(location.search).get('lobby') === '1';
+  const [lobby, setLobby] = useState(initLobby);
+  const lobbyRef = useRef(initLobby);
   const busy = useRef(false);
   const flipBox = useRef<DOMRect | null>(null);
   const heroEl = useRef<HTMLButtonElement>(null);
@@ -229,7 +230,7 @@ export function Home() {
             <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z" /></svg>
             <span>
               <span class="tile-name">残局挑战</span>
-              <span class="tile-note">VCF 闯关、练习、PK</span>
+              <span class="tile-note">VCF闯关、练习、好友PK</span>
             </span>
           </a>
         </div>
@@ -284,10 +285,16 @@ export function Home() {
           </button>
         </div>
         {recent.length > 0 ? (
-          <div class="recent-rooms">
+          <div class="recent-rooms" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
             <span class="tiny muted">最近进过的房间</span>
             {recent.slice(0, 3).map((r) => (
-              <a key={r.id} href={`/r/${r.id}`} class="recent-room" title={`${timeLabel(r.at)}进过`}>
+              <a
+                key={r.id}
+                href={`/r/${r.id}`}
+                class="btn btn-sm"
+                style={{ textDecoration: 'none', minHeight: '30px', padding: '0 10px' }}
+                title={`${timeLabel(r.at)}进过`}
+              >
                 {r.name || `房间 ${r.id}`}
               </a>
             ))}
@@ -350,6 +357,7 @@ export function Home() {
       </section>
       ) : null}
 
+      {!lobby ? (
       <div class="row home-links" data-home-item>
         <button class="small home-link" onClick={() => setGuideOn(true)}>新手指引</button>
         <span class="muted" aria-hidden="true">·</span>
@@ -357,6 +365,7 @@ export function Home() {
         <span class="muted" aria-hidden="true">·</span>
         <button class="small home-link" onClick={() => setDownloadOpen(true)}>下载到本地</button>
       </div>
+      ) : null}
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
       <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>

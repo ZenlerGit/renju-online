@@ -1,0 +1,950 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import {
+  matchOpeningLabel,
+  type BarState,
+  type SeatView,
+  type TeamId,
+} from '@renju/core';
+import { Board, type BoardStone } from '../components/Board.tsx';
+import { OpeningBadge } from '../components/OpeningBadge.tsx';
+import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { useSite } from '../site.ts';
+import {
+  ALL_ACTION_IDS,
+  DEFAULT_OPENING_LAYOUT,
+  ROOM_ACTIONS,
+  ROOM_STATE_LABELS,
+  ROOM_STATE_ORDER,
+  SLOT_LABELS,
+  SLOT_ORDER,
+  TONE_LABELS,
+  clearDebugRoomLayout,
+  cloneLayout,
+  computeBarLayout,
+  createDefaultRoomLayout,
+  isApplyDebugLayoutEnabled,
+  itemStyleOf,
+  itemToneOf,
+  loadDebugOpeningLayout,
+  loadDebugRoomLayout,
+  saveDebugOpeningLayout,
+  saveDebugRoomLayout,
+  setApplyDebugLayoutEnabled,
+  summarizeLayoutDiff,
+  type ActionStyle,
+  type ActionTone,
+  type OpeningLayoutConfig,
+  type RoomActionId,
+  type RoomLayoutConfig,
+  type SlotName,
+} from '../components/room/roomLayout.ts';
+import {
+  ROOM_ICONS,
+  RoomActionButton,
+  RoomBottomBar,
+  RoomSpecFloat,
+  RoomSvgIcon,
+  SeatAvatar,
+  type ActionRuntime,
+} from '../components/room/RoomChrome.tsx';
+
+type TeamPreset = '1v1' | '2v2' | '4v2';
+type SkinId = 'pine' | 'jade' | 'sunset' | 'midnight';
+
+interface SimFlags {
+  teamPreset: TeamPreset;
+  myReady: boolean;
+  countdown: boolean;
+  myTurn: boolean;
+  last10: boolean;
+  openingPanel: boolean;
+  openingSplashPreview: boolean;
+  dragOpening: boolean;
+  voteOverlay: boolean;
+  reqOverlay: boolean;
+  autoBar: boolean;
+  specOpen: boolean;
+  barPanel: 'none' | 'more' | 'emote' | 'voice';
+  showAllActions: boolean;
+  reviewMoveCount: number;
+}
+
+const SAMPLE_MOVES: BoardStone[] = [
+  { x: 7, y: 7, stone: 'black' },
+  { x: 8, y: 6, stone: 'white' },
+  { x: 8, y: 8, stone: 'black' },
+  { x: 6, y: 6, stone: 'white' },
+  { x: 6, y: 8, stone: 'black' },
+  { x: 7, y: 8, stone: 'white' },
+  { x: 5, y: 7, stone: 'black' },
+];
+
+const VIEWPORTS = [
+  { key: '360', label: '360×667 小屏', w: 360, h: 667 },
+  { key: '390', label: '390×844 手机', w: 390, h: 844 },
+  { key: '430', label: '430×932 大屏', w: 430, h: 932 },
+  { key: '480', label: '480×800 宽窗', w: 480, h: 800 },
+] as const;
+
+const TONES: ActionTone[] = ['dark', 'light', 'go', 'cancel', 'warn'];
+
+const MOCK_SPECTATORS = [
+  { userId: 'sp1', nickname: '阿明', avatar: '🐱', online: true },
+  { userId: 'sp2', nickname: '小红', avatar: '🦊', online: true },
+  { userId: 'sp3', nickname: '路人甲', avatar: '', online: false },
+];
+
+function makeMockSeats(preset: TeamPreset, inSeat: boolean, myReady: boolean): [Array<SeatView | null>, Array<SeatView | null>] {
+  const sizes: [number, number] = preset === '1v1' ? [1, 1] : preset === '2v2' ? [2, 2] : [4, 2];
+  const mk = (t: TeamId, i: number): SeatView => {
+    const isMe = inSeat && t === 0 && i === 0;
+    const isBot = t === 1 && i === sizes[1] - 1;
+    return {
+      userId: isMe ? 'me' : isBot ? `bot:3:b${t}${i}` : `u-${t}-${i}`,
+      nickname: isMe ? '林小满' : isBot ? '机器人·中等' : t === 0 ? ['张三', '李四', '王五', '赵六'][i]! : ['林七', '陈八', '周九', '吴十'][i]!,
+      avatar: isMe ? '🐼' : isBot ? '' : ['🐶', '🐯', '🐸', '🐧'][i % 4]!,
+      online: true,
+      offlineSince: null,
+      ready: isMe ? myReady : true,
+      bot: isBot ? 3 : undefined,
+      auto: undefined,
+    };
+  };
+  return [
+    Array.from({ length: sizes[0] }, (_, i) => mk(0, i)),
+    Array.from({ length: sizes[1] }, (_, i) => mk(1, i)),
+  ];
+}
+
+function RoomPreviewFrame({
+  state,
+  setState,
+  layout,
+  openingLayout,
+  onChangeOpening,
+  sim,
+  setSim,
+  width,
+  height,
+  interactive,
+  onToast,
+}: {
+  state: BarState;
+  setState: (s: BarState) => void;
+  layout: RoomLayoutConfig;
+  openingLayout: OpeningLayoutConfig;
+  onChangeOpening: (next: OpeningLayoutConfig) => void;
+  sim: SimFlags;
+  setSim: (patch: Partial<SimFlags>) => void;
+  width: number;
+  height: number;
+  interactive: boolean;
+  onToast: (msg: string) => void;
+}) {
+  const site = useSite();
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef<'splash' | 'badge' | null>(null);
+
+  const playing = state === 'play' || state === 'watch';
+  const review = state === 'seatReview' || state === 'watchReview';
+  const inSeat = state === 'seat' || state === 'seatReview' || state === 'play';
+  const seats = useMemo(() => makeMockSeats(sim.teamPreset, inSeat, sim.myReady), [sim.teamPreset, inSeat, sim.myReady]);
+  const spectators = inSeat ? MOCK_SPECTATORS : [{ userId: 'me', nickname: '林小满', avatar: '🐼', online: true }, ...MOCK_SPECTATORS];
+  const where: 'card' | 'top' = playing || review ? 'top' : 'card';
+  const seatNeed = (n: number) => Math.max(72, n * 48 + Math.max(0, n - 1) * 2 + 16);
+  const oneRow = seatNeed(seats[0].length) + seatNeed(seats[1].length) + 8 <= width - 20;
+  const slots = layout[state];
+  const myTurn = state === 'play' && sim.myTurn;
+  const turnTeam: TeamId = state === 'play' ? (sim.myTurn ? 0 : 1) : 0;
+
+  const avail = (k: RoomActionId): boolean => {
+    if (k === 'ready' || k === 'stand') return !playing && inSeat;
+    if (k === 'join0' || k === 'join1') return !playing && !inSeat;
+    if (k === 'view') return !playing && !review;
+    if (k === 'unreview') return !playing && review;
+    if (k === 'bwd' || k === 'fwd' || k === 'reset') return !playing && review && inSeat;
+    if (k === 'undo' || k === 'resign' || k === 'draw' || k === 'auto') return playing && inSeat;
+    if (k === 'rules') return !playing && inSeat;
+    if (k === 'guide') return !playing;
+    return true;
+  };
+
+  const resolveRuntime = (k: RoomActionId): ActionRuntime => {
+    const note = (msg: string) => () => interactive && onToast(msg);
+    switch (k) {
+      case 'ready':
+        return {
+          label: sim.myReady ? '取消准备' : undefined,
+          tone: sim.myReady ? 'cancel' : 'go',
+          onClick: () => interactive && setSim({ myReady: !sim.myReady }),
+        };
+      case 'stand':
+        return { onClick: () => interactive && setState(review ? 'watchReview' : 'preWatch') };
+      case 'join0':
+        return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
+      case 'join1':
+        return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
+      case 'view':
+        return { onClick: () => interactive && setState(inSeat ? 'seatReview' : 'watchReview') };
+      case 'unreview':
+        return { onClick: () => interactive && setState(inSeat ? 'seat' : 'preWatch') };
+      case 'undo':
+        return { onClick: note('点击：请求悔棋') };
+      case 'emote':
+        return { active: sim.barPanel === 'emote', onClick: () => interactive && setSim({ barPanel: sim.barPanel === 'emote' ? 'none' : 'emote' }) };
+      case 'voice':
+        return { active: sim.barPanel === 'voice', onClick: () => interactive && setSim({ barPanel: sim.barPanel === 'voice' ? 'none' : 'voice' }) };
+      case 'chat':
+        return { unread: 2, onClick: note('点击：打开聊天面板') };
+      default:
+        return { onClick: note(`点击：${ROOM_ACTIONS[k].name}`) };
+    }
+  };
+
+  const topActions = slots.top.filter((x) => avail(x.id));
+  const ruleLeftActions = slots.ruleLeft.filter((x) => avail(x.id));
+  const ruleRightActions = slots.ruleRight.filter((x) => avail(x.id));
+  const cardActions = slots.card.filter((x) => avail(x.id));
+  const underActions = slots.under.filter((x) => avail(x.id));
+  const barLayout = computeBarLayout(slots.bar, avail, width);
+
+  const boardMoves = review ? SAMPLE_MOVES.slice(0, sim.reviewMoveCount) : SAMPLE_MOVES;
+  const openingLabel = matchOpeningLabel(playing || review ? boardMoves : SAMPLE_MOVES.slice(0, 3), site.openingLabels);
+  const showOpeningOnBoard = (playing || review || sim.openingSplashPreview) && !!openingLabel;
+
+  const onDragStart = (which: 'splash' | 'badge') => (e: PointerEvent) => {
+    if (!interactive || !sim.dragOpening) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragging.current = which;
+  };
+  const onDragMove = (e: PointerEvent) => {
+    const which = dragging.current;
+    const stage = stageRef.current;
+    if (!which || !stage) return;
+    const rect = stage.getBoundingClientRect();
+    const x = Math.round(Math.min(100, Math.max(0, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)) * 10) / 10;
+    const y = Math.round(Math.min(112, Math.max(0, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100)) * 10) / 10;
+    onChangeOpening({
+      ...openingLayout,
+      [which]: { ...openingLayout[which], x, y },
+    });
+  };
+  const onDragEnd = () => {
+    dragging.current = null;
+  };
+
+  return (
+    <div class="dbg-phone" style={{ width: `${width}px`, height: `${height}px` }}>
+      <div class="page room-page">
+        <header class="room-island glass">
+          <a class="ri-icon plain" href="#back" onClick={(e) => e.preventDefault()} aria-label="返回房间列表">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </a>
+          <span class="ri-title">
+            <button type="button" class="ri-name" onClick={() => onToast('点击：改房间名')}>
+              <b>测试房间</b>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            </button>
+            <span class="num">房间号 881234</span>
+          </span>
+          <span class="grow" />
+          {where === 'top' ? (
+            <button type="button" class={`ri-chip${review ? '' : ' q'}`} onClick={() => onToast('点击：查看规则')}>
+              <span class="ri-chip-t">{sim.teamPreset} · 索索夫-8</span>
+              {review ? null : <i aria-hidden="true">?</i>}
+            </button>
+          ) : null}
+          {topActions.map((item) => (
+            <RoomActionButton key={item.id} item={item} slot="top" rt={resolveRuntime(item.id)} />
+          ))}
+        </header>
+
+        <div class={`seat-strip${oneRow ? ' one' : ''}`}>
+          {([0, 1] as const).map((t) => {
+            const active = playing && turnTeam === t;
+            const dark = t === 0;
+            const last10 = active && sim.last10;
+            return (
+              <div
+                key={t}
+                class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn ? ' turn-pulse' : ''}`}
+                style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', ...(oneRow ? { flex: `${seatNeed(seats[t].length)} 1 0` } : null) }}
+              >
+                <div class="tb-top">
+                  <span class="tb-n">
+                    <i class={`tb-dot ${dark ? 'bk' : 'wh'}`} aria-hidden="true" />
+                    <b>{t === 0 ? '黑方(林小满队)' : '白方(林七队)'}</b>
+                  </span>
+                  {playing ? (
+                    <span class="tb-clock num" style={last10 ? { color: '#e03131' } : undefined}>14:28</span>
+                  ) : (
+                    <span class="tb-sub">{t === 0 ? '先手' : '后手'}</span>
+                  )}
+                </div>
+                <span class="tb-seats">
+                  {seats[t].map((st, i) => {
+                    const seatActive = active && i === 0;
+                    return (
+                      <SeatAvatar
+                        key={i}
+                        seat={st}
+                        team={t}
+                        index={i}
+                        stone={dark ? 'black' : 'white'}
+                        mine={!!st && st.userId === 'me'}
+                        host={t === 0 && i === 0}
+                        captain={i === 0 && !!st && !st.bot}
+                        playing={playing}
+                        active={seatActive}
+                        stepText={seatActive ? (last10 ? '0:07' : '0:42') : undefined}
+                        last10={seatActive && last10}
+                        canRemove={!playing && !!st?.bot}
+                        onRemove={() => onToast('点击：移除机器人')}
+                        onTap={() => onToast(`点击：座位 ${i + 1}`)}
+                      />
+                    );
+                  })}
+                </span>
+                {!playing ? (
+                  <button type="button" class="tb-ai" onClick={() => onToast('点击：添加AI机器人')}>
+                    <RoomSvgIcon d={ROOM_ICONS.bot} />添加AI机器人
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        <div class="board-stage" ref={stageRef}>
+          <div class={`board-wrap${review ? ' sandbox' : ''}`}>
+            {playing ? (
+              <span class="board-state live">
+                <i />
+                对局中 · 第 8 手 · {myTurn ? '轮到你' : '轮到 机器人·中等'}
+              </span>
+            ) : review ? (
+              <span class="board-state sandbox">{inSeat ? `摆棋 · 第 ${sim.reviewMoveCount} 手` : `看棋盘 · 第 ${sim.reviewMoveCount} 手`}</span>
+            ) : null}
+            {showOpeningOnBoard ? (
+              <OpeningBadge
+                label={openingLabel}
+                layout={openingLayout}
+                debugMode={true}
+                debugShowSplash={sim.openingSplashPreview}
+              />
+            ) : null}
+            <Board
+              stones={playing || review ? boardMoves : []}
+              showNumbers={true}
+              showCoords={true}
+            />
+          </div>
+
+          {interactive && sim.dragOpening && showOpeningOnBoard ? (
+            <div class="dbg-drag-layer" onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
+              <div
+                class="dbg-drag-handle"
+                style={{ left: `${openingLayout.badge.x}%`, top: `${openingLayout.badge.y}%` }}
+                onPointerDown={onDragStart('badge')}
+                title="拖动调整角标位置"
+              >
+                角标 {openingLayout.badge.x}%,{openingLayout.badge.y}%
+              </div>
+              {sim.openingSplashPreview ? (
+                <div
+                  class="dbg-drag-handle splash"
+                  style={{ left: `${openingLayout.splash.x}%`, top: `${openingLayout.splash.y}%` }}
+                  onPointerDown={onDragStart('splash')}
+                  title="拖动调整大图位置"
+                >
+                  第3手大图 {openingLayout.splash.x}%,{openingLayout.splash.y}%
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!playing && (where !== 'top' || sim.countdown) ? (
+            <div class="b-mid">
+              {sim.countdown ? (
+                <div class="b-count" role="status">
+                  <b class="num">3</b>
+                  <span>秒后开局 · 取消准备可打断</span>
+                </div>
+              ) : null}
+              {where !== 'top' ? (
+                <>
+                  <div class="rule-row">
+                    <div class="rule-slot">
+                      {ruleLeftActions.length ? (
+                        ruleLeftActions.map((item) => (
+                          <RoomActionButton key={item.id} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
+                        ))
+                      ) : interactive ? (
+                        <span class="dbg-slot-drop">左槽</span>
+                      ) : null}
+                    </div>
+                    <div class="rcard">
+                      <p class="rc-lb">
+                        本局规则
+                        <RuleHelpButton rule="renju" opening="soosorv8" />
+                      </p>
+                      <p class="rc-nm">{sim.teamPreset} · 索索夫-8</p>
+                      <div class="rk">
+                        <span class="rk-i"><b class="num">15 分</b>局时</span>
+                        <span class="rk-i"><b class="num">1分</b>步时</span>
+                        <span class="rk-i"><b class="num">不加</b>加时</span>
+                      </div>
+                    </div>
+                    <div class="rule-slot">
+                      {ruleRightActions.length ? (
+                        ruleRightActions.map((item) => (
+                          <RoomActionButton key={item.id} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
+                        ))
+                      ) : interactive ? (
+                        <span class="dbg-slot-drop">右槽</span>
+                      ) : null}
+                    </div>
+                  </div>
+                  {cardActions.length ? (
+                    <div class="rc-btns">
+                      {cardActions.map((item) => (
+                        <RoomActionButton key={item.id} item={item} slot="card" rt={resolveRuntime(item.id)} />
+                      ))}
+                    </div>
+                  ) : null}
+                  {!sim.countdown ? (
+                    <p class="rc-status-note">
+                      {inSeat ? (sim.myReady ? '全员准备后三秒开局' : '还差 1 人准备，都准备好就自动开局') : '你在观战席，点「加入」或空位 + 入座'}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
+          {sim.voteOverlay ? (
+            <div class="b-top">
+              <div class="bo-box">
+                <p class="rc-lb"><b>林七</b> 发起，想改为</p>
+                <p class="rc-nm">{sim.teamPreset} · 山口</p>
+                <div class="rc-btns">
+                  <button type="button" class="rc-btn" onClick={() => setSim({ voteOverlay: false })}>拒绝</button>
+                  <button type="button" class="rc-btn dark" onClick={() => setSim({ voteOverlay: false })}>同意 12</button>
+                </div>
+              </div>
+            </div>
+          ) : sim.reqOverlay && playing ? (
+            <div class="b-top">
+              <div class="bo-box num">
+                <p class="rc-nm sm">林七 请求悔棋</p>
+                <p class="rc-hint">同意后撤回双方各最近一手，由原来的人重新下。计时不暂停，14 秒内不回应视为拒绝。</p>
+                <div class="rc-btns">
+                  <button type="button" class="rc-btn" onClick={() => setSim({ reqOverlay: false })}>拒绝</button>
+                  <button type="button" class="rc-btn dark" onClick={() => setSim({ reqOverlay: false })}>同意</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div class="board-mark">赫兹出品 · 必属精品</div>
+
+        <div class="under-board">
+          {underActions.length ? (
+            <div class="under-actions">
+              {underActions.map((item) => (
+                <RoomActionButton key={item.id} item={item} slot="under" rt={resolveRuntime(item.id)} />
+              ))}
+            </div>
+          ) : null}
+          {playing && sim.openingPanel ? (
+            <div class="opening-bar">
+              <div class="opening-head">
+                <b>黑方提出第 5 手打点（请在棋盘上点选 3 个点）</b>
+              </div>
+              <div class="opening-actions">
+                <button type="button" class="btn btn-sm" onClick={() => setSim({ openingPanel: false })}>清空</button>
+                <button type="button" class="btn btn-primary btn-sm" onClick={() => setSim({ openingPanel: false })}>确定</button>
+              </div>
+            </div>
+          ) : null}
+          {playing && sim.autoBar ? (
+            <div class="card row auto-bar">
+              <span class="grow"><b>托管中</b> · 机器人正在替你下棋</span>
+              <button type="button" class="btn btn-primary btn-sm" style={{ minHeight: '40px' }} onClick={() => setSim({ autoBar: false })}>取消托管</button>
+            </div>
+          ) : null}
+        </div>
+
+        <div class="room-feed">
+          <button type="button" class="feed-lines" onClick={() => onToast('点击：打开聊天')}>
+            <span class="feed-line sys">第 1 局开始 · 索索夫-8</span>
+            <span class="feed-line"><b style={{ color: 'var(--team-a)' }}>林小满（我）：</b>这手先摆花月试一下</span>
+            <span class="feed-line"><b style={{ color: 'var(--team-b)' }}>林七：</b>好的，来！</span>
+          </button>
+        </div>
+
+        <RoomSpecFloat
+          specOpen={sim.specOpen}
+          onToggle={(open) => interactive && setSim({ specOpen: open })}
+          spectators={spectators}
+          hostId="me"
+          me="me"
+          mutedIds={[]}
+          isHost={true}
+          onOpenMember={(s) => onToast(`点击观众：${s.nickname}`)}
+        />
+
+        <RoomBottomBar
+          shown={barLayout.shown}
+          hidden={barLayout.hidden}
+          barPanel={sim.barPanel}
+          onToggleMore={() => interactive && setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}
+          onClosePanels={() => interactive && setSim({ barPanel: 'none' })}
+          resolveRuntime={resolveRuntime}
+          muted={false}
+          chatSilenced={false}
+          site={site}
+          onEmote={(k) => interactive && (onToast(`发送表情：${k}`), setSim({ barPanel: 'none' }))}
+          onQuickPhrase={(txt) => interactive && (onToast(`发送快捷语：${txt}`), setSim({ barPanel: 'none' }))}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function RoomDebugPage() {
+  const site = useSite();
+  const baseLayout = useMemo(() => createDefaultRoomLayout(site.roomBar), [site.roomBar]);
+  const [layout, setLayout] = useState<RoomLayoutConfig>(() => loadDebugRoomLayout(baseLayout));
+  const [openingLayout, setOpeningLayout] = useState<OpeningLayoutConfig>(() => loadDebugOpeningLayout());
+  const [undoStack, setUndoStack] = useState<RoomLayoutConfig[]>([]);
+  const [curState, setCurState] = useState<BarState>('seat');
+  const [mode, setMode] = useState<'single' | 'grid'>('single');
+  const [vp, setVp] = useState<(typeof VIEWPORTS)[number]['key']>('390');
+  const [skin, setSkin] = useState<SkinId>(() => (document.documentElement.dataset.skin as SkinId) || 'pine');
+  const [applyToRoom, setApplyToRoom] = useState<boolean>(isApplyDebugLayoutEnabled);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [toast, setToast] = useState('');
+  const [sim, setSimState] = useState<SimFlags>({
+    teamPreset: '1v1',
+    myReady: false,
+    countdown: false,
+    myTurn: true,
+    last10: false,
+    openingPanel: false,
+    openingSplashPreview: false,
+    dragOpening: true,
+    voteOverlay: false,
+    reqOverlay: false,
+    autoBar: false,
+    specOpen: false,
+    barPanel: 'none',
+    showAllActions: false,
+    reviewMoveCount: 5,
+  });
+
+  const setSim = (patch: Partial<SimFlags>) => setSimState((old) => ({ ...old, ...patch }));
+
+  useEffect(() => {
+    document.title = '房间布局调试台 · 五子棋多人混战';
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.skin = skin;
+  }, [skin]);
+
+  useEffect(() => {
+    saveDebugRoomLayout(layout);
+  }, [layout]);
+
+  useEffect(() => {
+    saveDebugOpeningLayout(openingLayout);
+  }, [openingLayout]);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 1800);
+  };
+
+  const commit = (next: RoomLayoutConfig) => {
+    setUndoStack((old) => [cloneLayout(layout), ...old].slice(0, 25));
+    setLayout(next);
+  };
+
+  const moveItem = (slot: SlotName, index: number, dir: -1 | 1) => {
+    const next = cloneLayout(layout);
+    const list = next[curState][slot];
+    const target = index + dir;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target]!, list[index]!];
+    commit(next);
+  };
+
+  const removeItem = (slot: SlotName, index: number) => {
+    const next = cloneLayout(layout);
+    next[curState][slot].splice(index, 1);
+    commit(next);
+  };
+
+  const moveToSlot = (fromSlot: SlotName, index: number, toSlot: SlotName) => {
+    if (fromSlot === toSlot) return;
+    const next = cloneLayout(layout);
+    const [item] = next[curState][fromSlot].splice(index, 1);
+    if (!item) return;
+    next[curState][toSlot] = next[curState][toSlot].filter((x) => x.id !== item.id);
+    next[curState][toSlot].push(item);
+    commit(next);
+  };
+
+  const toggleStyle = (slot: SlotName, index: number) => {
+    const next = cloneLayout(layout);
+    const item = next[curState][slot][index];
+    if (!item) return;
+    const nextStyle: ActionStyle = itemStyleOf(item) === 'big' ? 'icon' : 'big';
+    item.style = nextStyle;
+    commit(next);
+  };
+
+  const setTone = (slot: SlotName, index: number, tone: ActionTone) => {
+    const next = cloneLayout(layout);
+    const item = next[curState][slot][index];
+    if (!item) return;
+    item.tone = tone;
+    commit(next);
+  };
+
+  const setLabel = (slot: SlotName, index: number, label: string) => {
+    const next = cloneLayout(layout);
+    const item = next[curState][slot][index];
+    if (!item) return;
+    item.label = label.trim() ? label : undefined;
+    setLayout(next);
+  };
+
+  const addItem = (slot: SlotName, id: RoomActionId) => {
+    const next = cloneLayout(layout);
+    const curList = next[curState][slot];
+    if (curList.some((x) => x.id === id)) return;
+    const meta = ROOM_ACTIONS[id];
+    curList.push({ id, style: meta.defaultStyle, tone: meta.defaultTone });
+    commit(next);
+  };
+
+  const resetCurrentState = () => {
+    const next = cloneLayout(layout);
+    next[curState] = cloneLayout(baseLayout)[curState];
+    commit(next);
+    showToast(`已重置「${ROOM_STATE_LABELS[curState]}」`);
+  };
+
+  const resetAll = () => {
+    clearDebugRoomLayout();
+    commit(cloneLayout(baseLayout));
+    setOpeningLayout({ splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } });
+    showToast('已全部恢复默认布局与开局坐标');
+  };
+
+  const toggleApplyRoom = (on: boolean) => {
+    setApplyToRoom(on);
+    setApplyDebugLayoutEnabled(on);
+    showToast(on ? '已开启：进本地真实房间将套用此布局与开局坐标' : '已关闭：真实房间恢复默认布局');
+  };
+
+  const curViewport = VIEWPORTS.find((v) => v.key === vp) ?? VIEWPORTS[1];
+  const curSlots = layout[curState];
+  const usedInState = new Set(SLOT_ORDER.flatMap((s) => curSlots[s].map((x) => x.id)));
+  const addableIds = ALL_ACTION_IDS.filter(
+    (id) => !usedInState.has(id) && (sim.showAllActions || ROOM_ACTIONS[id].states.includes(curState)),
+  );
+  const diffLines = useMemo(() => summarizeLayoutDiff(baseLayout, layout, openingLayout), [baseLayout, layout, openingLayout]);
+  const barPreview = computeBarLayout(
+    curSlots.bar,
+    (id) => {
+      if (id === 'ready' || id === 'stand') return curState === 'seat' || curState === 'seatReview';
+      if (id === 'join0' || id === 'join1') return curState === 'preWatch' || curState === 'watchReview';
+      if (id === 'view') return curState === 'seat' || curState === 'preWatch';
+      if (id === 'unreview') return curState === 'seatReview' || curState === 'watchReview';
+      if (id === 'bwd' || id === 'fwd' || id === 'reset') return curState === 'seatReview';
+      if (id === 'undo' || id === 'resign' || id === 'draw' || id === 'auto') return curState === 'play';
+      if (id === 'rules') return curState === 'seat' || curState === 'seatReview';
+      if (id === 'guide') return curState !== 'play' && curState !== 'watch';
+      return true;
+    },
+    curViewport.w,
+  );
+
+  const exportText = useMemo(() => {
+    const summary = diffLines.length ? diffLines.join('\n') : '（当前与默认布局完全一致，无修改）';
+    return `${summary}\n\n--- JSON ---\n${JSON.stringify({ layout, opening: openingLayout }, null, 2)}`;
+  }, [diffLines, layout, openingLayout]);
+
+  return (
+    <div class="dbg-wrap">
+      <header class="dbg-head glass">
+        <a class="btn btn-sm" href="/">‹ 回首页</a>
+        <h1>房间布局调试台</h1>
+        <div class="dbg-chips">
+          <button type="button" class={`dbg-chip${mode === 'single' ? ' on' : ''}`} onClick={() => setMode('single')}>单屏精调</button>
+          <button type="button" class={`dbg-chip${mode === 'grid' ? ' on' : ''}`} onClick={() => setMode('grid')}>6 状态全览</button>
+        </div>
+        {mode === 'single' ? (
+          <div class="dbg-chips">
+            {VIEWPORTS.map((v) => (
+              <button key={v.key} type="button" class={`dbg-chip${vp === v.key ? ' on' : ''}`} onClick={() => setVp(v.key)}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <select class="dbg-sel" aria-label="棋盘主题" value={skin} onChange={(e) => setSkin((e.currentTarget as HTMLSelectElement).value as SkinId)}>
+          <option value="pine">主题：松木</option>
+          <option value="jade">主题：翡翠</option>
+          <option value="sunset">主题：夕阳</option>
+          <option value="midnight">主题：子夜</option>
+        </select>
+        <label class="row small" style={{ gap: '6px', marginLeft: 'auto', cursor: 'pointer' }}>
+          <input type="checkbox" checked={applyToRoom} onChange={(e) => toggleApplyRoom((e.currentTarget as HTMLInputElement).checked)} />
+          <span>套用到本地真实房间</span>
+        </label>
+        <button type="button" class="btn btn-sm" disabled={undoStack.length === 0} onClick={() => {
+          const [prev, ...rest] = undoStack;
+          if (prev) { setLayout(prev); setUndoStack(rest); }
+        }}>
+          撤销 ({undoStack.length})
+        </button>
+        <button type="button" class="btn btn-sm" onClick={resetCurrentState}>重置当前状态</button>
+        <button type="button" class="btn btn-sm" onClick={resetAll}>全部恢复默认</button>
+        <button type="button" class="btn btn-sm btn-primary" onClick={() => setExportOpen(true)}>
+          查看/复制改动{diffLines.length ? ` (${diffLines.filter((l) => l.startsWith('【')).length})` : ''}
+        </button>
+      </header>
+
+      {mode === 'grid' ? (
+        <div class="dbg-grid">
+          {ROOM_STATE_ORDER.map((st) => (
+            <div key={st} class="dbg-grid-card">
+              <div class="dbg-grid-head">
+                <b>{ROOM_STATE_LABELS[st]}</b>
+                <button type="button" class="btn btn-sm btn-primary" onClick={() => { setCurState(st); setMode('single'); }}>
+                  编辑此状态
+                </button>
+              </div>
+              <RoomPreviewFrame
+                state={st}
+                setState={setCurState}
+                layout={layout}
+                openingLayout={openingLayout}
+                onChangeOpening={setOpeningLayout}
+                sim={sim}
+                setSim={setSim}
+                width={375}
+                height={700}
+                interactive={false}
+                onToast={showToast}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div class="dbg-body">
+          <aside class="dbg-panel glass">
+            <div class="dbg-sec">
+              <div class="dbg-sec-title">1. 切换要调的状态</div>
+              <div class="dbg-chips">
+                {ROOM_STATE_ORDER.map((st) => (
+                  <button key={st} type="button" class={`dbg-chip${curState === st ? ' on' : ''}`} onClick={() => setCurState(st)}>
+                    {ROOM_STATE_LABELS[st]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div class="dbg-sec">
+              <div class="dbg-sec-title">2. 模拟场景条件（只影响预览画面）</div>
+              <div class="dbg-chips">
+                {(['1v1', '2v2', '4v2'] as TeamPreset[]).map((p) => (
+                  <button key={p} type="button" class={`dbg-chip${sim.teamPreset === p ? ' on' : ''}`} onClick={() => setSim({ teamPreset: p })}>{p}</button>
+                ))}
+                <button type="button" class={`dbg-chip${sim.specOpen ? ' on' : ''}`} onClick={() => setSim({ specOpen: !sim.specOpen })}>观战展开</button>
+                <button type="button" class={`dbg-chip${sim.voteOverlay ? ' on' : ''}`} onClick={() => setSim({ voteOverlay: !sim.voteOverlay })}>改规则投票</button>
+                {curState === 'seat' || curState === 'seatReview' ? (
+                  <>
+                    <button type="button" class={`dbg-chip${sim.myReady ? ' on' : ''}`} onClick={() => setSim({ myReady: !sim.myReady })}>我已准备</button>
+                    <button type="button" class={`dbg-chip${sim.countdown ? ' on' : ''}`} onClick={() => setSim({ countdown: !sim.countdown })}>3秒倒计时</button>
+                  </>
+                ) : null}
+                {curState === 'seatReview' || curState === 'watchReview' ? (
+                  <div class="dbg-range-row" style={{ width: '100%' }}>
+                    <span>复盘手数</span>
+                    <input type="range" min={0} max={SAMPLE_MOVES.length} step={1} value={sim.reviewMoveCount} onInput={(e) => setSim({ reviewMoveCount: Number((e.currentTarget as HTMLInputElement).value) })} />
+                    <span class="num">{sim.reviewMoveCount} 手</span>
+                  </div>
+                ) : null}
+                {curState === 'play' || curState === 'watch' ? (
+                  <>
+                    <button type="button" class={`dbg-chip${sim.myTurn ? ' on' : ''}`} onClick={() => setSim({ myTurn: !sim.myTurn })}>轮到我</button>
+                    <button type="button" class={`dbg-chip${sim.last10 ? ' on' : ''}`} onClick={() => setSim({ last10: !sim.last10 })}>最后10秒</button>
+                    <button type="button" class={`dbg-chip${sim.openingPanel ? ' on' : ''}`} onClick={() => setSim({ openingPanel: !sim.openingPanel })}>开局打点面板</button>
+                    <button type="button" class={`dbg-chip${sim.reqOverlay ? ' on' : ''}`} onClick={() => setSim({ reqOverlay: !sim.reqOverlay })}>悔棋请求框</button>
+                    <button type="button" class={`dbg-chip${sim.autoBar ? ' on' : ''}`} onClick={() => setSim({ autoBar: !sim.autoBar })}>托管条</button>
+                  </>
+                ) : null}
+              </div>
+              <div class="dbg-chips">
+                <span class="tiny muted" style={{ alignSelf: 'center' }}>底栏浮层：</span>
+                {([['none', '关'], ['more', '更多'], ['emote', '表情'], ['voice', '语音']] as const).map(([k, lbl]) => (
+                  <button key={k} type="button" class={`dbg-chip${sim.barPanel === k ? ' on' : ''}`} onClick={() => setSim({ barPanel: k })}>{lbl}</button>
+                ))}
+              </div>
+            </div>
+
+            <div class="dbg-sec">
+              <div class="dbg-sec-title">
+                <span>3. 开局名称大图与角标位置/大小</span>
+                <button type="button" class="dbg-mini" onClick={() => setOpeningLayout({ splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } })}>重置</button>
+              </div>
+              <div class="dbg-chips">
+                <button type="button" class={`dbg-chip${sim.openingSplashPreview ? ' on' : ''}`} onClick={() => setSim({ openingSplashPreview: !sim.openingSplashPreview })}>显示第3手大图</button>
+                <button type="button" class={`dbg-chip${sim.dragOpening ? ' on' : ''}`} onClick={() => setSim({ dragOpening: !sim.dragOpening })}>允许拖拽定位</button>
+              </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">第 3 手大图</span>
+                <div class="dbg-range-row"><span>X</span><input type="range" min={0} max={100} step={0.5} value={openingLayout.splash.x} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.x}%</span></div>
+                <div class="dbg-range-row"><span>Y</span><input type="range" min={0} max={112} step={0.5} value={openingLayout.splash.y} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.y}%</span></div>
+                <div class="dbg-range-row"><span>大小</span><input type="range" min={0.4} max={1.6} step={0.02} value={openingLayout.splash.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.scale}×</span></div>
+              </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">缩小角标</span>
+                <div class="dbg-range-row"><span>X</span><input type="range" min={0} max={100} step={0.5} value={openingLayout.badge.x} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.x}%</span></div>
+                <div class="dbg-range-row"><span>Y</span><input type="range" min={0} max={110} step={0.5} value={openingLayout.badge.y} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.y}%</span></div>
+                <div class="dbg-range-row"><span>大小</span><input type="range" min={0.6} max={2} step={0.05} value={openingLayout.badge.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.scale}×</span></div>
+              </div>
+            </div>
+
+            <div class="dbg-sec">
+              <div class="dbg-sec-title">
+                <span>4. 编辑各区域按钮与文字（{ROOM_STATE_LABELS[curState]}）</span>
+                <label class="row" style={{ gap: '4px', fontWeight: 400, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={sim.showAllActions} onChange={(e) => setSim({ showAllActions: (e.currentTarget as HTMLInputElement).checked })} />
+                  <span>显示全部按钮</span>
+                </label>
+              </div>
+              {SLOT_ORDER.map((slot) => {
+                const list = curSlots[slot];
+                return (
+                  <div key={slot} class="dbg-slot">
+                    <div class="dbg-sec-title">
+                      <span>{SLOT_LABELS[slot]}（{list.length}）</span>
+                      {slot === 'bar' ? (
+                        <span class="tiny muted">
+                          实放 {barPreview.shown.length} · 进「更多」{barPreview.hidden.length}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div class="dbg-items">
+                      {list.length === 0 ? <span class="tiny muted">暂无按钮，可从下方添加或从别的区挪过来</span> : null}
+                      {list.map((item, i) => (
+                        <div key={item.id} class="dbg-item">
+                          <span class="dbg-item-name">{ROOM_ACTIONS[item.id].name}</span>
+                          <input
+                            class="dbg-label-input"
+                            aria-label="自定义文字"
+                            maxLength={12}
+                            placeholder={ROOM_ACTIONS[item.id].name}
+                            value={item.label ?? ''}
+                            onInput={(e) => setLabel(slot, i, (e.currentTarget as HTMLInputElement).value)}
+                          />
+                          <button type="button" class="dbg-mini" disabled={i === 0} title="前移" onClick={() => moveItem(slot, i, -1)}>◀</button>
+                          <button type="button" class="dbg-mini" disabled={i === list.length - 1} title="后移" onClick={() => moveItem(slot, i, 1)}>▶</button>
+                          <button type="button" class="dbg-mini" title="切换大按钮/图标" onClick={() => toggleStyle(slot, i)}>
+                            {itemStyleOf(item) === 'big' ? '大按钮' : '图标'}
+                          </button>
+                          <select
+                            class="dbg-sel"
+                            aria-label="色调"
+                            value={itemToneOf(item)}
+                            onChange={(e) => setTone(slot, i, (e.currentTarget as HTMLSelectElement).value as ActionTone)}
+                          >
+                            {TONES.map((t) => (
+                              <option key={t} value={t}>{TONE_LABELS[t]}</option>
+                            ))}
+                          </select>
+                          <select
+                            class="dbg-sel"
+                            aria-label="挪到区域"
+                            value={slot}
+                            onChange={(e) => moveToSlot(slot, i, (e.currentTarget as HTMLSelectElement).value as SlotName)}
+                          >
+                            {SLOT_ORDER.map((s) => (
+                              <option key={s} value={s}>{SLOT_LABELS[s]}</option>
+                            ))}
+                          </select>
+                          <button type="button" class="dbg-mini del" title="移除" onClick={() => removeItem(slot, i)}>×</button>
+                        </div>
+                      ))}
+                    </div>
+                    {addableIds.length ? (
+                      <div class="dbg-add-row">
+                        <span class="tiny muted">＋添加到{SLOT_LABELS[slot]}：</span>
+                        {addableIds.map((id) => (
+                          <button key={id} type="button" class="dbg-add-btn" onClick={() => addItem(slot, id)}>
+                            +{ROOM_ACTIONS[id].name}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+
+          <main class="dbg-stage">
+            <RoomPreviewFrame
+              state={curState}
+              setState={setCurState}
+              layout={layout}
+              openingLayout={openingLayout}
+              onChangeOpening={setOpeningLayout}
+              sim={sim}
+              setSim={setSim}
+              width={curViewport.w}
+              height={curViewport.h}
+              interactive={true}
+              onToast={showToast}
+            />
+          </main>
+        </div>
+      )}
+
+      {exportOpen ? (
+        <div class="overlay" onClick={() => setExportOpen(false)}>
+          <div class="dialog" style={{ width: 'min(540px, 94vw)', textAlign: 'left', gap: '10px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="布局修改摘要与配置">
+            <div class="row" style={{ justifyContent: 'space-between' }}>
+              <b>布局修改摘要与配置</b>
+              <button type="button" class="btn btn-sm" onClick={() => setExportOpen(false)}>关闭</button>
+            </div>
+            <span class="tiny muted">下面会自动列出和出厂默认不一样的地方；你满意后把这段发给我，我就直接落盘到正式代码。</span>
+            <pre class="dbg-pre">{exportText}</pre>
+            <div class="row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(exportText);
+                  showToast('已复制到剪贴板');
+                }}
+              >
+                复制摘要与 JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {toast ? <div class="toast" role="status">{toast}</div> : null}
+    </div>
+  );
+}

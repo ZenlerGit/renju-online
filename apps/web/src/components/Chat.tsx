@@ -99,11 +99,10 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
     onSend(channel, clean);
     setText('');
   };
-  /** 选了一句快捷语：填进输入框，回到聊天，确认后再发 */
+  /** 选了一句快捷语：点击直接发送，不用再放进输入框点发送 */
   const pickPhrase = (t: string) => {
-    setText(t);
+    submit(t);
     setView('chat');
-    window.setTimeout(() => input.current?.focus());
   };
 
   return (
@@ -150,7 +149,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                   </span>
                 ) : null}
                 <span class="bold" style={{ color: m.userId === me ? 'var(--team-a)' : 'var(--ink)' }}>
-                  {m.userId === me ? '我' : m.nickname}
+                  {m.userId === me ? `${m.nickname}（我）` : m.nickname}
                 </span>
                 <span class="muted">：</span>
                 {m.text}

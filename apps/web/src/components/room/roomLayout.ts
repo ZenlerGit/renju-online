@@ -1,0 +1,380 @@
+import { BAR_ITEMS, type BarItem, type BarState } from '@renju/core';
+
+export type SlotName = 'top' | 'ruleLeft' | 'ruleRight' | 'card' | 'under' | 'bar';
+export type ActionStyle = 'big' | 'icon';
+export type ActionTone = 'dark' | 'light' | 'go' | 'cancel' | 'warn';
+
+export type RoomActionId =
+  | BarItem
+  | 'ready'
+  | 'stand'
+  | 'join0'
+  | 'join1'
+  | 'share'
+  | 'settings';
+
+export interface SlotItem {
+  id: RoomActionId;
+  style?: ActionStyle;
+  tone?: ActionTone;
+  label?: string;
+}
+
+export interface OpeningBoxPos {
+  /** 相对于棋盘舞台宽度的百分比 (0..100) */
+  x: number;
+  /** 相对于棋盘舞台高度的百分比 (0..100) */
+  y: number;
+  /** 缩放倍率 (0.4..2.0) */
+  scale: number;
+}
+
+export interface OpeningLayoutConfig {
+  splash: OpeningBoxPos;
+  badge: OpeningBoxPos;
+}
+
+export const DEFAULT_OPENING_LAYOUT: OpeningLayoutConfig = {
+  // 刚下第 3 手大图：默认左下角棋盘外偏上，可在 /debug/room 拖动/缩放微调
+  splash: { x: 26, y: 86, scale: 0.72 },
+  // 缩小角标：默认底部中央 F–I / 1–2 行附近，可在 /debug/room 拖动/缩放微调
+  badge: { x: 50, y: 92, scale: 1 },
+};
+
+export type RoomLayoutConfig = Record<BarState, Record<SlotName, SlotItem[]>>;
+
+export const ROOM_STATE_ORDER: BarState[] = ['seat', 'seatReview', 'preWatch', 'watchReview', 'play', 'watch'];
+
+export const ROOM_STATE_LABELS: Record<BarState, string> = {
+  seat: '开局前 · 座位上',
+  seatReview: '开局前 · 座位看棋盘',
+  preWatch: '开局前 · 观众',
+  watchReview: '开局前 · 观众看棋盘',
+  play: '对局中 · 选手',
+  watch: '对局中 · 观众',
+};
+
+export const SLOT_ORDER: SlotName[] = ['top', 'ruleLeft', 'ruleRight', 'card', 'under', 'bar'];
+
+export const SLOT_LABELS: Record<SlotName, string> = {
+  top: '顶栏右侧',
+  ruleLeft: '规则栏左侧',
+  ruleRight: '规则栏右侧',
+  card: '棋盘中（规则下）',
+  under: '棋盘下方操作栏',
+  bar: '底栏',
+};
+
+export const TONE_LABELS: Record<ActionTone, string> = {
+  dark: '深主色',
+  light: '浅白',
+  go: '绿色',
+  cancel: '红色',
+  warn: '橙警',
+};
+
+export interface RoomActionMeta {
+  name: string;
+  defaultStyle: ActionStyle;
+  defaultTone: ActionTone;
+  states: readonly BarState[];
+  guide?: string;
+}
+
+const ALL_STATES: readonly BarState[] = ['seat', 'seatReview', 'preWatch', 'watchReview', 'play', 'watch'];
+const SEAT_PRE: readonly BarState[] = ['seat', 'seatReview'];
+const WATCH_PRE: readonly BarState[] = ['preWatch', 'watchReview'];
+
+export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
+  ready: { name: '准备/取消', defaultStyle: 'big', defaultTone: 'go', states: ['seat', 'seatReview'] },
+  stand: { name: '下来观战', defaultStyle: 'big', defaultTone: 'light', states: SEAT_PRE },
+  join0: { name: '加入黑方', defaultStyle: 'big', defaultTone: 'dark', states: WATCH_PRE },
+  join1: { name: '加入白方', defaultStyle: 'big', defaultTone: 'light', states: WATCH_PRE },
+  view: { name: '查看棋盘', defaultStyle: 'big', defaultTone: 'light', states: ['seat', 'preWatch'], guide: 'free' },
+  unreview: { name: '返回准备规则', defaultStyle: 'big', defaultTone: 'dark', states: ['seatReview', 'watchReview'] },
+  bwd: { name: '后退', defaultStyle: 'big', defaultTone: 'light', states: ['seatReview'] },
+  fwd: { name: '前进', defaultStyle: 'big', defaultTone: 'light', states: ['seatReview'] },
+  reset: { name: '回到终局', defaultStyle: 'icon', defaultTone: 'light', states: ['seatReview'] },
+  rules: { name: '换规则', defaultStyle: 'big', defaultTone: 'dark', states: SEAT_PRE },
+  undo: { name: '悔棋', defaultStyle: 'big', defaultTone: 'light', states: ['play'] },
+  resign: { name: '认输', defaultStyle: 'big', defaultTone: 'warn', states: ['play'] },
+  draw: { name: '求和', defaultStyle: 'big', defaultTone: 'light', states: ['play'] },
+  auto: { name: '托管', defaultStyle: 'icon', defaultTone: 'light', states: ['play'] },
+  chat: { name: '聊天', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'chat' },
+  hist: { name: '历史对局', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'history' },
+  emote: { name: '表情', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
+  voice: { name: '语音包', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
+  guide: { name: '新手指引', defaultStyle: 'icon', defaultTone: 'light', states: ['seat', 'seatReview', 'preWatch', 'watchReview'] },
+  share: { name: '分享', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'share' },
+  settings: { name: '设置', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'settings' },
+};
+
+export const ALL_ACTION_IDS = Object.keys(ROOM_ACTIONS) as RoomActionId[];
+
+function defaultTools(st: BarState): SlotItem[] {
+  const base: SlotItem[] = [
+    { id: 'chat', style: 'icon', tone: 'light' },
+    { id: 'hist', style: 'icon', tone: 'light' },
+    { id: 'emote', style: 'icon', tone: 'light' },
+    { id: 'voice', style: 'icon', tone: 'light' },
+  ];
+  if (st === 'play') base.push({ id: 'auto', style: 'icon', tone: 'light' });
+  if (st === 'seatReview') base.push({ id: 'reset', style: 'icon', tone: 'light' });
+  if (st !== 'play' && st !== 'watch') base.push({ id: 'guide', style: 'icon', tone: 'light' });
+  return base;
+}
+
+export function createDefaultRoomLayout(_siteRoomBar?: Record<BarState, BarItem[]>): RoomLayoutConfig {
+  const out = {} as RoomLayoutConfig;
+  for (const st of ROOM_STATE_ORDER) {
+    out[st] = {
+      top: [
+        { id: 'share', style: 'icon', tone: 'light' },
+        { id: 'settings', style: 'icon', tone: 'light' },
+      ],
+      ruleLeft:
+        st === 'seat' || st === 'preWatch'
+          ? [{ id: 'view', style: 'big', tone: 'light', label: '查看棋盘' }]
+          : [],
+      ruleRight:
+        st === 'seat' || st === 'seatReview'
+          ? [{ id: 'rules', style: 'big', tone: 'dark', label: '换规则' }]
+          : [],
+      card:
+        st === 'seat'
+          ? [
+              { id: 'stand', style: 'big', tone: 'light', label: '下来观战' },
+              { id: 'ready', style: 'big', tone: 'go' },
+            ]
+          : st === 'preWatch'
+            ? [
+                { id: 'join0', style: 'big', tone: 'dark' },
+                { id: 'join1', style: 'big', tone: 'light' },
+              ]
+            : [],
+      under:
+        st === 'play'
+          ? [
+              { id: 'undo', style: 'big', tone: 'light', label: '悔棋' },
+              { id: 'resign', style: 'big', tone: 'warn', label: '认输' },
+              { id: 'draw', style: 'big', tone: 'light', label: '求和' },
+            ]
+          : st === 'seatReview'
+            ? [
+                { id: 'bwd', style: 'big', tone: 'light', label: '后退' },
+                { id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' },
+                { id: 'fwd', style: 'big', tone: 'light', label: '前进' },
+              ]
+            : st === 'watchReview'
+              ? [{ id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' }]
+              : [],
+      bar: defaultTools(st),
+    };
+  }
+  return out;
+}
+
+export function cloneLayout(cfg: RoomLayoutConfig): RoomLayoutConfig {
+  return JSON.parse(JSON.stringify(cfg)) as RoomLayoutConfig;
+}
+
+export function sanitizeRoomLayout(raw: unknown, fallback: RoomLayoutConfig): RoomLayoutConfig {
+  if (!raw || typeof raw !== 'object') return cloneLayout(fallback);
+  const obj = raw as Record<string, unknown>;
+  const out = {} as RoomLayoutConfig;
+  for (const st of ROOM_STATE_ORDER) {
+    const srcState = (obj[st] && typeof obj[st] === 'object' ? obj[st] : {}) as Record<string, unknown>;
+    out[st] = { top: [], ruleLeft: [], ruleRight: [], card: [], under: [], bar: [] };
+    for (const slot of SLOT_ORDER) {
+      const list = Array.isArray(srcState[slot]) ? srcState[slot] : fallback[st][slot];
+      const seen = new Set<RoomActionId>();
+      out[st][slot] = (list as unknown[])
+        .map((x): SlotItem | null => {
+          if (!x || typeof x !== 'object') return null;
+          const r = x as Record<string, unknown>;
+          const id = r.id as RoomActionId;
+          if (!(id in ROOM_ACTIONS) || seen.has(id)) return null;
+          seen.add(id);
+          const meta = ROOM_ACTIONS[id];
+          const style: ActionStyle = r.style === 'big' || r.style === 'icon' ? r.style : meta.defaultStyle;
+          const tone: ActionTone =
+            r.tone === 'dark' || r.tone === 'light' || r.tone === 'go' || r.tone === 'cancel' || r.tone === 'warn'
+              ? r.tone
+              : meta.defaultTone;
+          const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 12) : undefined;
+          return label ? { id, style, tone, label } : { id, style, tone };
+        })
+        .filter((x): x is SlotItem => x !== null);
+    }
+  }
+  return out;
+}
+
+export function sanitizeOpeningLayout(raw: unknown): OpeningLayoutConfig {
+  const clamp = (v: unknown, min: number, max: number, dft: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v * 100) / 100)) : dft;
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const sp = obj.splash && typeof obj.splash === 'object' ? (obj.splash as Record<string, unknown>) : {};
+  const bd = obj.badge && typeof obj.badge === 'object' ? (obj.badge as Record<string, unknown>) : {};
+  return {
+    splash: {
+      x: clamp(sp.x, 0, 100, DEFAULT_OPENING_LAYOUT.splash.x),
+      y: clamp(sp.y, 0, 115, DEFAULT_OPENING_LAYOUT.splash.y),
+      scale: clamp(sp.scale, 0.35, 2, DEFAULT_OPENING_LAYOUT.splash.scale),
+    },
+    badge: {
+      x: clamp(bd.x, 0, 100, DEFAULT_OPENING_LAYOUT.badge.x),
+      y: clamp(bd.y, 0, 110, DEFAULT_OPENING_LAYOUT.badge.y),
+      scale: clamp(bd.scale, 0.5, 2.2, DEFAULT_OPENING_LAYOUT.badge.scale),
+    },
+  };
+}
+
+const KEY_DEBUG_LAYOUT = 'renju.debug.roomLayout.v2';
+const KEY_DEBUG_OPENING = 'renju.debug.openingLayout.v1';
+const KEY_APPLY_ROOM = 'renju.debug.applyRoomLayout.v1';
+
+export function isLocalDebugHost(): boolean {
+  return import.meta.env.DEV || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+}
+
+export function loadDebugRoomLayout(fallback: RoomLayoutConfig): RoomLayoutConfig {
+  try {
+    const raw = localStorage.getItem(KEY_DEBUG_LAYOUT);
+    return raw ? sanitizeRoomLayout(JSON.parse(raw), fallback) : cloneLayout(fallback);
+  } catch {
+    return cloneLayout(fallback);
+  }
+}
+
+export function saveDebugRoomLayout(cfg: RoomLayoutConfig): void {
+  try {
+    localStorage.setItem(KEY_DEBUG_LAYOUT, JSON.stringify(cfg));
+  } catch {}
+}
+
+export function clearDebugRoomLayout(): void {
+  try {
+    localStorage.removeItem(KEY_DEBUG_LAYOUT);
+    localStorage.removeItem(KEY_DEBUG_OPENING);
+  } catch {}
+}
+
+export function loadDebugOpeningLayout(): OpeningLayoutConfig {
+  try {
+    const raw = localStorage.getItem(KEY_DEBUG_OPENING);
+    return raw ? sanitizeOpeningLayout(JSON.parse(raw)) : { splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } };
+  } catch {
+    return { splash: { ...DEFAULT_OPENING_LAYOUT.splash }, badge: { ...DEFAULT_OPENING_LAYOUT.badge } };
+  }
+}
+
+export function saveDebugOpeningLayout(cfg: OpeningLayoutConfig): void {
+  try {
+    localStorage.setItem(KEY_DEBUG_OPENING, JSON.stringify(cfg));
+  } catch {}
+}
+
+export function isApplyDebugLayoutEnabled(): boolean {
+  if (!isLocalDebugHost()) return false;
+  try {
+    return localStorage.getItem(KEY_APPLY_ROOM) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setApplyDebugLayoutEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(KEY_APPLY_ROOM, on ? '1' : '0');
+  } catch {}
+}
+
+export function getEffectiveRoomLayout(fallback: RoomLayoutConfig): RoomLayoutConfig {
+  if (isApplyDebugLayoutEnabled()) return loadDebugRoomLayout(fallback);
+  return fallback;
+}
+
+export function getEffectiveOpeningLayout(): OpeningLayoutConfig {
+  if (isApplyDebugLayoutEnabled()) return loadDebugOpeningLayout();
+  return DEFAULT_OPENING_LAYOUT;
+}
+
+export function itemStyleOf(item: SlotItem): ActionStyle {
+  return item.style ?? ROOM_ACTIONS[item.id].defaultStyle;
+}
+
+export function itemToneOf(item: SlotItem): ActionTone {
+  return item.tone ?? ROOM_ACTIONS[item.id].defaultTone;
+}
+
+export function itemLabelOf(item: SlotItem): string {
+  return item.label || ROOM_ACTIONS[item.id].name;
+}
+
+/** 底栏宽度计算：大按钮 74px，图标按钮 46px，间距 4px，放不下的自动进「更多」 */
+export function computeBarLayout(
+  items: readonly SlotItem[],
+  isAvailable: (id: RoomActionId) => boolean,
+  pageW: number,
+): { shown: SlotItem[]; hidden: SlotItem[] } {
+  const order = items.filter((item) => isAvailable(item.id));
+  const BIG = 74;
+  const ICON = 46;
+  const GAP = 4;
+  const width = Math.min(456, pageW - 24) - 16;
+  const w = (item: SlotItem) => (itemStyleOf(item) === 'big' ? BIG : ICON);
+  const total = order.reduce((n, item, i) => n + w(item) + (i ? GAP : 0), 0);
+  if (total <= width) return { shown: order, hidden: [] };
+  const cap = width - ICON - GAP;
+  const shown: SlotItem[] = [];
+  const hidden: SlotItem[] = [];
+  let used = 0;
+  for (const item of order) {
+    const need = w(item) + (shown.length ? GAP : 0);
+    if (used + need <= cap) {
+      shown.push(item);
+      used += need;
+    } else {
+      hidden.push(item);
+    }
+  }
+  return { shown, hidden };
+}
+
+export function summarizeLayoutDiff(
+  base: RoomLayoutConfig,
+  cur: RoomLayoutConfig,
+  opening?: OpeningLayoutConfig,
+): string[] {
+  const lines: string[] = [];
+  const fmt = (items: SlotItem[]) =>
+    items.length === 0
+      ? '（空）'
+      : items
+          .map((x) => {
+            const name = itemLabelOf(x);
+            const st = itemStyleOf(x) === 'big' ? '大' : '图';
+            const tn = TONE_LABELS[itemToneOf(x)];
+            return `${name}[${st}/${tn}]`;
+          })
+          .join(' → ');
+  for (const st of ROOM_STATE_ORDER) {
+    const diffs: string[] = [];
+    for (const slot of SLOT_ORDER) {
+      const norm = (arr: SlotItem[]) =>
+        JSON.stringify(arr.map((x) => ({ id: x.id, style: itemStyleOf(x), tone: itemToneOf(x), label: x.label || '' })));
+      if (norm(base[st][slot]) !== norm(cur[st][slot])) diffs.push(`  - ${SLOT_LABELS[slot]}：${fmt(cur[st][slot])}`);
+    }
+    if (diffs.length) {
+      lines.push(`【${ROOM_STATE_LABELS[st]}】`);
+      lines.push(...diffs);
+    }
+  }
+  if (opening && JSON.stringify(opening) !== JSON.stringify(DEFAULT_OPENING_LAYOUT)) {
+    lines.push('【开局名称位置与大小】');
+    lines.push(`  - 第3手大图：x=${opening.splash.x}%, y=${opening.splash.y}%, scale=${opening.splash.scale}`);
+    lines.push(`  - 缩小角标：x=${opening.badge.x}%, y=${opening.badge.y}%, scale=${opening.badge.scale}`);
+  }
+  return lines;
+}

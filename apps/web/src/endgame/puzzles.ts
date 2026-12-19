@@ -113,13 +113,18 @@ export function parseAltStones(raw: string): (Point & { stone: Stone })[] {
   return out;
 }
 
-function parseSingleCoord(raw: string, stone: Stone): (Point & { stone: Stone }) | null {
+export function parseCoordPoint(raw: string): Point | null {
   const m = raw.trim().match(/^([A-Oa-o])(\d{1,2})$/);
   if (!m) return null;
   const col = COLUMN_LETTERS.indexOf(m[1]!.toUpperCase());
   const rowNum = Number(m[2]);
   if (col < 0 || rowNum < 1 || rowNum > BOARD_SIZE) return null;
-  return { x: col, y: BOARD_SIZE - rowNum, stone };
+  return { x: col, y: BOARD_SIZE - rowNum };
+}
+
+function parseSingleCoord(raw: string, stone: Stone): (Point & { stone: Stone }) | null {
+  const pt = parseCoordPoint(raw);
+  return pt ? { ...pt, stone } : null;
 }
 
 function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
@@ -155,6 +160,7 @@ export function coordText(p: Point): string {
 
 let manifestPromise: Promise<VcfManifest | null> | null = null;
 const shardCache = new Map<string, Promise<EndgamePuzzle[]>>();
+const answerCache = new Map<number, Promise<Record<string, string[]>>>();
 
 export function loadVcfManifest(): Promise<VcfManifest | null> {
   if (!manifestPromise) {
@@ -174,6 +180,17 @@ export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']
     .then((list) => (Array.isArray(list) ? list.map(hydrateShardPuzzle) : []))
     .catch(() => []);
   shardCache.set(key, p);
+  return p;
+}
+
+export function loadPracticeAnswers(level: EndgameLevelMeta['level']): Promise<Record<string, string[]>> {
+  const cached = answerCache.get(level);
+  if (cached) return cached;
+  const p: Promise<Record<string, string[]>> = fetch(`/vcf/answers/practice-${level}.json`)
+    .then((res) => (res.ok ? (res.json() as Promise<Record<string, string[]>>) : {}))
+    .then((data) => (data && typeof data === 'object' ? data : {}))
+    .catch(() => ({}));
+  answerCache.set(level, p);
   return p;
 }
 

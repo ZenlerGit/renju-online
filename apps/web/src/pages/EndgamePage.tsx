@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { otherStone, type Point } from '@renju/core';
-import { Board, type BoardStone } from '../components/Board.tsx';
+import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
   CHALLENGE_MAX_LEVEL,
@@ -8,10 +8,11 @@ import {
   coordText,
   ENDGAME_LEVELS,
   findPuzzleById,
+  loadPracticeAnswers,
   loadVcfManifest,
   loadVcfShard,
   MOCK_PK_PLAYERS,
-  MOCK_PK_ROOMS,
+  parseCoordPoint,
   PK_COUNT_OPTIONS,
   preloadVcfShard,
   SAMPLE_PUZZLES,
@@ -106,6 +107,10 @@ export function EndgamePage() {
   const [flash, setFlash] = useState<{ kind: 'info' | 'warn' | 'ok' | 'err'; text: string } | null>(null);
   const [hints, setHints] = useState<(Point & { rank: number; text: string })[]>([]);
   const [solvedCurrent, setSolvedCurrent] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [answerLoading, setAnswerLoading] = useState(false);
+  const [answerSteps, setAnswerSteps] = useState<AnswerStep[]>([]);
+  const [answerLine, setAnswerLine] = useState<string[]>([]);
 
   // 挑战态（动态升级与本地记录）
   const [hearts, setHearts] = useState(3);
@@ -155,10 +160,73 @@ export function EndgamePage() {
   const [pkCountOptions, setPkCountOptions] = useState<number[]>(PK_COUNT_OPTIONS);
   const [pkCount, setPkCount] = useState(5);
   const [pkSec, setPkSec] = useState(60);
+  const [pkRole, setPkRole] = useState<'host' | 'guest'>('host');
   const [pkReady, setPkReady] = useState(false);
+  const [pkSeated, setPkSeated] = useState(true);
+  const [pkCountdown, setPkCountdown] = useState<number | null>(null);
+  const [pkWatchIdx, setPkWatchIdx] = useState(0);
   const [pkRoomCode, setPkRoomCode] = useState('');
+  const [pkActiveCode, setPkActiveCode] = useState('');
+  const [pkLobbyTip, setPkLobbyTip] = useState('');
   const [pkIdx, setPkIdx] = useState(0);
   const [pkResults, setPkResults] = useState<boolean[]>([]);
+
+  const launchPkMatch = async () => {
+    setPkCountdown(null);
+    setPkIdx(0);
+    setPkResults([]);
+    setPoolLoading(true);
+    const shard = await loadVcfShard('challenge', 1);
+    setPoolLoading(false);
+    const pool = shard.length > 0 ? shard : SAMPLE_PUZZLES;
+    setChallengeQueue(pool);
+    setPuzzleIdx(0);
+    loadBoardForPuzzle(pool[0]!, 'pk_play', pkSec);
+  };
+
+  // PK 房间：全员准备后等待 3 秒自动开始，期间取消准备或离开会打断倒计时
+  const pkAllReadyInRoom = screen === 'pk_room' && pkSeated && pkReady && pkRole === 'guest';
+  useEffect(() => {
+    if (!pkAllReadyInRoom) {
+      setPkCountdown(null);
+      return;
+    }
+    setPkCountdown(3);
+    const t = window.setInterval(() => {
+      setPkCountdown((c) => {
+        if (c === null) return null;
+        if (c <= 1) {
+          window.clearInterval(t);
+          void launchPkMatch();
+          return null;
+        }
+        return c - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [pkAllReadyInRoom]);
+
+  const createPkRoom = () => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setPkRole('host');
+    setPkActiveCode(code);
+    setPkReady(false);
+    setPkLobbyTip('');
+    setScreen('pk_room');
+  };
+
+  const joinPkRoom = () => {
+    const code = pkRoomCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setPkLobbyTip('请输入 6 位数字房间号');
+      return;
+    }
+    setPkRole('guest');
+    setPkActiveCode(code);
+    setPkReady(false);
+    setPkLobbyTip('');
+    setScreen('pk_room');
+  };
 
   // 静态分片题库状态（按需加载与缓存）
   const [manifest, setManifest] = useState<VcfManifest | null>(null);
@@ -258,6 +326,46 @@ export function EndgamePage() {
     tipTimerRef.current = window.setTimeout(() => setBoardTip(null), 1150);
   };
 
+  const togglePracticeAnswer = async () => {
+    if (showAnswer) {
+      setShowAnswer(false);
+      return;
+    }
+    if (answerSteps.length > 0) {
+      setShowAnswer(true);
+      return;
+    }
+    setAnswerLoading(true);
+    try {
+      const map = await loadPracticeAnswers(curPuzzle.level);
+      const rawLine = map[curPuzzle.id];
+      if (!Array.isArray(rawLine) || rawLine.length === 0) {
+        showBoardTip('本题暂无答案数据');
+        return;
+      }
+      const steps: AnswerStep[] = [];
+      for (let i = 0; i < rawLine.length; i++) {
+        const pt = parseCoordPoint(rawLine[i]!);
+        if (!pt) continue;
+        steps.push({
+          ...pt,
+          stone: i % 2 === 0 ? curPuzzle.side : otherStone(curPuzzle.side),
+          step: i + 1,
+          isEnd: i === rawLine.length - 1,
+        });
+      }
+      if (steps.length === 0) {
+        showBoardTip('本题暂无答案数据');
+        return;
+      }
+      setAnswerSteps(steps);
+      setAnswerLine(rawLine);
+      setShowAnswer(true);
+    } finally {
+      setAnswerLoading(false);
+    }
+  };
+
   const advancePkQuestion = (ok: boolean, _note: string) => {
     setPkResults((prev) => [...prev, ok]);
     replyTimerRef.current = window.setTimeout(() => {
@@ -294,6 +402,10 @@ export function EndgamePage() {
     setStones(initStones);
     setHints([]);
     setSolvedCurrent(false);
+    setShowAnswer(false);
+    setAnswerSteps([]);
+    setAnswerLine([]);
+    setAnswerLoading(false);
     setBoardResult(null);
     setBoardTip(null);
     setTimeLeft(limitSec);
@@ -305,7 +417,7 @@ export function EndgamePage() {
     setScreen(nextScreen);
   };
 
-  // 倒计时逻辑（限时挑战 / 限时练习 / PK 做题）
+  // 倒计时逻辑（只负责每秒递减，不在 state updater 里触发副作用）
   useEffect(() => {
     // 双方落子（对方自动应手）的时候停表，轮到自己想的时候才走
     if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
@@ -313,25 +425,27 @@ export function EndgamePage() {
       return;
     }
     timerRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearTimer();
-          setBoardResult('lose');
-          if (screen === 'challenge') {
-            handleChallengeMistake('超时未完成');
-          } else if (screen === 'practice') {
-            setFlash({ kind: 'err', text: '时间到，本题失败！点「重来」再试，或点「求助」发给朋友。' });
-          } else if (screen === 'pk_play') {
-            setFlash({ kind: 'err', text: '时间到，跳过进入下一题…' });
-            advancePkQuestion(false, '超时');
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return clearTimer;
   }, [screen, timeTotal, solvedCurrent, boardResult, replyBusy, puzzleIdx, pkIdx]);
+
+  // 时间归零时统一结算超时（避免 state updater 副作用与闭包陈旧）
+  useEffect(() => {
+    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
+      return;
+    }
+    clearTimer();
+    setBoardResult('lose');
+    if (screen === 'challenge') {
+      handleChallengeMistake('超时未完成', timeTotal);
+    } else if (screen === 'practice') {
+      setFlash({ kind: 'err', text: '时间到，本题失败！点「重来」再试，或点「求助」发给朋友。' });
+    } else if (screen === 'pk_play') {
+      setFlash({ kind: 'err', text: '时间到，跳过进入下一题…' });
+      advancePkQuestion(false, '超时');
+    }
+  }, [timeLeft, timeTotal, screen, solvedCurrent, boardResult]);
 
   /** 从某一级随机抽一道本轮没出过的题 */
   const drawChallenge = async (lvl: EndgameLevelMeta['level']): Promise<EndgamePuzzle | null> => {
@@ -360,13 +474,14 @@ export function EndgamePage() {
     setScreen('result');
   };
 
-  const handleChallengeMistake = (reason: string) => {
+  const handleChallengeMistake = (reason: string, usedSecOverride?: number) => {
     const p = curPuzzle;
     const nextHearts = Math.max(0, hearts - 1);
+    const usedSec = usedSecOverride ?? Math.max(0, timeTotal - timeLeft);
     setHearts(nextHearts);
     setBoardResult('lose');
     clearTimer();
-    setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec: timeTotal - timeLeft, note: reason }]);
+    setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec, note: reason }]);
     setFlash({ kind: 'err', text: `${reason}，失去一颗心。` });
     replyTimerRef.current = window.setTimeout(
       () => (nextHearts <= 0 ? setScreen('result') : void advanceChallengeNext(runLog.length + 1, challengeCorrect)),
@@ -387,13 +502,17 @@ export function EndgamePage() {
     setPoolLoading(false);
   };
 
+  const practiceReqRef = useRef(0);
+
   const openPracticeSelect = async (lvl: EndgameLevelMeta['level']) => {
+    const reqId = ++practiceReqRef.current;
     setSelectedLevel(lvl);
     setPracticePage(0);
     setFilter('all');
     setScreen('select');
     setPoolLoading(true);
     const shard = await loadVcfShard('practice', lvl);
+    if (reqId !== practiceReqRef.current) return;
     setPracticePool(shard.length > 0 ? shard : SAMPLE_PUZZLES);
     setPoolLoading(false);
   };
@@ -402,6 +521,19 @@ export function EndgamePage() {
     const safeIdx = idx % activePracticeList.length;
     setPuzzleIdx(safeIdx);
     loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', practiceSec);
+  };
+
+  const openNextPracticePuzzle = () => {
+    const candidates = filter === 'all'
+      ? activePracticeList.map((p, i) => ({ p, i }))
+      : activePracticeList.map((p, i) => ({ p, i })).filter(({ p }) => p.kind === filter);
+    if (candidates.length === 0) {
+      openPracticePuzzle((puzzleIdx + 1) % activePracticeList.length);
+      return;
+    }
+    const pos = candidates.findIndex(({ i }) => i === puzzleIdx);
+    const next = candidates[(pos + 1) % candidates.length]!;
+    openPracticePuzzle(next.i);
   };
 
   const onBoardPick = (pt: Point) => {
@@ -840,19 +972,37 @@ export function EndgamePage() {
           {flashRow()}
           <div class="board-wrap">
             <div class="eg-board-box">
-              <Board stones={stones} onPick={onBoardPick} hints={hints} showCoords />
+              <Board stones={stones} onPick={onBoardPick} hints={hints} showCoords answerSteps={showAnswer ? answerSteps : undefined} />
               {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
               {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
               {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}
             </div>
           </div>
+          {showAnswer && answerLine.length > 0 && (
+            <div class="eg-answer-bar" aria-label="正确答案步骤">
+              <span class="tiny muted">参考答案：</span>
+              {answerLine.map((coord, i) => {
+                const stone = i % 2 === 0 ? curPuzzle.side : otherStone(curPuzzle.side);
+                const isEnd = i === answerLine.length - 1;
+                return (
+                  <span class="eg-answer-step" key={`${i}-${coord}`}>
+                    <span class={`eg-answer-badge ${stone === 'black' ? 'bk' : 'wh'}${isEnd ? ' end' : ''}`}>{i + 1}</span>
+                    <span>{coord}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <div class="eg-actions">
+            <button class="btn" type="button" onClick={togglePracticeAnswer} disabled={answerLoading}>
+              {showAnswer ? '隐藏答案' : answerLoading ? '加载中…' : '看答案'}
+            </button>
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
             <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
             <button
               class="btn btn-primary"
               type="button"
-              onClick={() => openPracticePuzzle((puzzleIdx + 1) % activePracticeList.length)}
+              onClick={openNextPracticePuzzle}
             >
               下一题
             </button>
@@ -864,7 +1014,7 @@ export function EndgamePage() {
       {screen === 'pk_lobby' && (
         <div class="pad stack" style={{ paddingTop: '14px' }}>
           <div class="row">
-            <button class="btn btn-primary grow" type="button" onClick={() => setScreen('pk_room')}>开个房间</button>
+            <button class="btn btn-primary grow" type="button" onClick={createPkRoom}>+开个房间</button>
             <button class="btn grow" type="button" disabled>匹配对手 · 以后</button>
           </div>
           <div class="row">
@@ -872,153 +1022,219 @@ export function EndgamePage() {
               class="input grow"
               placeholder="输入 6 位房间号"
               value={pkRoomCode}
-              onInput={(e) => setPkRoomCode((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                setPkRoomCode((e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6));
+                if (pkLobbyTip) setPkLobbyTip('');
+              }}
               maxLength={6}
             />
-            <button class="btn" type="button" onClick={() => setScreen('pk_room')}>加入</button>
+            <button class="btn" type="button" onClick={joinPkRoom}>加入</button>
           </div>
+          {pkLobbyTip && (
+            <div class="tiny" style={{ color: '#b42318' }}>{pkLobbyTip}</div>
+          )}
           <div class="bold small" style={{ marginTop: '6px' }}>等待中的房间</div>
-          {MOCK_PK_ROOMS.map((r) => (
-            <div class="eg-result-row" key={r.id}>
-              <div class="grow">
-                <div class="bold small">#{r.id} · {r.host}的房</div>
-                <div class="tiny muted">{r.players}/{r.cap} 人 · {r.range} · {r.count} 题 · {r.sec}s/题</div>
-              </div>
-              <button class="btn btn-sm btn-primary" type="button" onClick={() => setScreen('pk_room')}>进入</button>
+          <div class="card" style={{ padding: '16px', textAlign: 'center' }}>
+            <div class="small muted">当前暂无等待中的房间</div>
+            <div class="tiny muted" style={{ marginTop: '4px' }}>
+              点击「开个房间」创建并分享房间号给好友
             </div>
-          ))}
+          </div>
         </div>
       )}
 
       {/* 第 8 屏：PK 房间 */}
-      {screen === 'pk_room' && (
-        <>
-          <div class="eg-seat-row">
-            {Array.from({ length: pkSeats }, (_, i) => {
-              const p = i < 2 ? MOCK_PK_PLAYERS[i] : null;
-              return (
-                <div class={`eg-seat-box${p ? ' taken' : ''}`} key={i}>
-                  {p ? (
-                    <>
-                      <div class="eg-avatar">{p.name[0]}</div>
-                      <span class="bold">{p.name}</span>
-                      <span class="tiny" style={{ color: i === 0 ? (pkReady ? 'var(--ok)' : 'var(--muted)') : 'var(--ok)' }}>
-                        {i === 0 ? (pkReady ? '已准备' : '房主') : '已准备'}
-                      </span>
-                    </>
+      {screen === 'pk_room' && (() => {
+        const isHost = pkRole === 'host';
+        // 一进房间自动上座；支持下来观战 / 上去打PK
+        const seatedPlayers = isHost
+          ? (pkSeated ? [{ name: '你', isHost: true, ready: pkReady }] : [])
+          : pkSeated
+            ? [
+                { name: '房主', isHost: true, ready: true },
+                { name: '你', isHost: false, ready: pkReady },
+              ]
+            : [{ name: '房主', isHost: true, ready: true }];
+        const allReady = seatedPlayers.length >= 2 && seatedPlayers.every((p) => p.ready);
+        return (
+          <>
+            <div class="pad" style={{ paddingBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span class="bold small">房间号：{pkActiveCode || '------'}</span>
+              <span class="tiny muted">{pkSeated ? (isHost ? '你是房主 · 已上座' : '已上座') : '观战席'}</span>
+            </div>
+            <div class="eg-seat-row">
+              {Array.from({ length: pkSeats }, (_, i) => {
+                const p = seatedPlayers[i] ?? null;
+                return (
+                  <div class={`eg-seat-box${p ? ' taken' : ''}`} key={i}>
+                    {p ? (
+                      <>
+                        <div class="eg-avatar">{p.name[0]}</div>
+                        <span class="bold">{p.name}</span>
+                        <span class="tiny" style={{ color: p.ready ? 'var(--ok)' : 'var(--muted)' }}>
+                          {p.isHost ? (p.ready ? '房主 · 已准备' : '房主') : p.ready ? '已准备' : '未准备'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ width: '34px', height: '34px', borderRadius: '50%', border: '1px dashed #bdb5a4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</div>
+                        <span>空位</span>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div class="pad stack">
+              <div class="card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div class="row" style={{ justifyContent: 'space-between' }}>
+                  <span class="small muted">人数上限（2–8 人真人）</span>
+                  {isHost ? (
+                    <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        class="chip"
+                        style={{ minHeight: '28px', minWidth: '30px', padding: '0 8px' }}
+                        disabled={pkSeats <= Math.max(2, seatedPlayers.length)}
+                        onClick={() => setPkSeats((n) => Math.max(2, seatedPlayers.length, n - 1))}
+                      >
+                        −
+                      </button>
+                      <span class="bold small num" style={{ minWidth: '36px', textAlign: 'center' }}>{pkSeats} 人</span>
+                      <button
+                        type="button"
+                        class="chip"
+                        style={{ minHeight: '28px', minWidth: '30px', padding: '0 8px' }}
+                        disabled={pkSeats >= 8}
+                        onClick={() => setPkSeats((n) => Math.min(8, n + 1))}
+                      >
+                        +
+                      </button>
+                    </div>
                   ) : (
-                    <>
-                      <div style={{ width: '34px', height: '34px', borderRadius: '50%', border: '1px dashed #bdb5a4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</div>
-                      <span>空位</span>
-                    </>
+                    <span class="bold small num">{pkSeats} 人</span>
                   )}
                 </div>
-              );
-            })}
-          </div>
-          <div class="pad stack">
-            <div class="card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div class="row" style={{ justifyContent: 'space-between' }}>
-                <span class="small muted">人数上限（2–8 人真人）</span>
-                <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    class="chip"
-                    style={{ minHeight: '28px', minWidth: '30px', padding: '0 8px' }}
-                    disabled={pkSeats <= 2}
-                    onClick={() => setPkSeats((n) => Math.max(2, n - 1))}
-                  >
-                    −
-                  </button>
-                  <span class="bold small num" style={{ minWidth: '36px', textAlign: 'center' }}>{pkSeats} 人</span>
-                  <button
-                    type="button"
-                    class="chip"
-                    style={{ minHeight: '28px', minWidth: '30px', padding: '0 8px' }}
-                    disabled={pkSeats >= 8}
-                    onClick={() => setPkSeats((n) => Math.min(8, n + 1))}
-                  >
-                    +
-                  </button>
+                <div class="row" style={{ justifyContent: 'space-between' }}>
+                  <span class="small muted">题数</span>
+                  {isHost ? (
+                    <div class="row" style={{ gap: '4px', flexWrap: 'wrap' }}>
+                      {pkCountOptions.map((n) => (
+                        <button key={n} type="button" class={`chip${pkCount === n ? ' on' : ''}`} style={{ minHeight: '28px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPkCount(n)}>{n}题</button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span class="bold small num">{pkCount}题</span>
+                  )}
+                </div>
+                <div class="row" style={{ justifyContent: 'space-between' }}>
+                  <span class="small muted">每题限时</span>
+                  {isHost ? (
+                    <div class="row" style={{ gap: '4px' }}>
+                      {[30, 45, 60].map((s) => (
+                        <button key={s} type="button" class={`chip${pkSec === s ? ' on' : ''}`} style={{ minHeight: '28px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPkSec(s)}>{s}s</button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span class="bold small num">{pkSec}s</span>
+                  )}
                 </div>
               </div>
-              <div class="row" style={{ justifyContent: 'space-between' }}>
-                <span class="small muted">题数</span>
-                <div class="row" style={{ gap: '4px', flexWrap: 'wrap' }}>
-                  {pkCountOptions.map((n) => (
-                    <button key={n} type="button" class={`chip${pkCount === n ? ' on' : ''}`} style={{ minHeight: '28px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPkCount(n)}>{n}题</button>
-                  ))}
+              {pkCountdown !== null ? (
+                <div class="eg-flash info" style={{ textAlign: 'center', fontWeight: 800 }}>
+                  全员已准备，{pkCountdown} 秒后自动开始（点「取消准备」可打断）
                 </div>
-              </div>
-              <div class="row" style={{ justifyContent: 'space-between' }}>
-                <span class="small muted">每题限时</span>
-                <div class="row" style={{ gap: '4px' }}>
-                  {[30, 45, 60].map((s) => (
-                    <button key={s} type="button" class={`chip${pkSec === s ? ' on' : ''}`} style={{ minHeight: '28px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPkSec(s)}>{s}s</button>
-                  ))}
+              ) : !allReady ? (
+                <div class="tiny muted" style={{ textAlign: 'center' }}>
+                  至少 2 人且全员准备后，等待 3 秒自动开始 PK
                 </div>
+              ) : null}
+              <div class="row">
+                {pkSeated ? (
+                  <>
+                    <button
+                      class="btn grow"
+                      type="button"
+                      onClick={() => {
+                        setPkReady(false);
+                        setPkCountdown(null);
+                        setPkSeated(false);
+                      }}
+                    >
+                      下来观战
+                    </button>
+                    <button
+                      class={`btn grow${pkReady ? ' btn-ok-soft' : ' btn-primary'}`}
+                      type="button"
+                      disabled={poolLoading}
+                      onClick={() => setPkReady((r) => !r)}
+                    >
+                      {pkReady ? '取消准备' : '准备'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    class="btn btn-primary grow"
+                    type="button"
+                    onClick={() => setPkSeated(true)}
+                  >
+                    上去打PK
+                  </button>
+                )}
               </div>
             </div>
-            <div class="row">
-              <button class={`btn grow${pkReady ? ' btn-ok-soft' : ''}`} type="button" onClick={() => setPkReady((r) => !r)}>
-                {pkReady ? '已准备 ✓' : '准备'}
-              </button>
-              <button
-                class="btn btn-primary grow"
-                type="button"
-                onClick={async () => {
-                  setPkIdx(0);
-                  setPkResults([]);
-                  setPoolLoading(true);
-                  const shard = await loadVcfShard('challenge', 1);
-                  setPoolLoading(false);
-                  const pool = shard.length > 0 ? shard : SAMPLE_PUZZLES;
-                  setChallengeQueue(pool);
-                  setPuzzleIdx(0);
-                  loadBoardForPuzzle(pool[0]!, 'pk_play', pkSec);
-                }}
-              >
-                {poolLoading ? '加载题库…' : '开始 PK'}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+          </>
+        );
+      })()}
 
       {/* 第 9 屏：PK 做题 */}
-      {screen === 'pk_play' && (
-        <>
-          <div class="eg-pk-strip">
-            {MOCK_PK_PLAYERS.map((p, i) => (
-              <div class={`eg-pk-pill${i === 0 ? ' me' : ''}`} key={p.name}>
-                <span class="bold">{p.name}</span>
-                <span style={{ color: p.status.startsWith('✓') ? 'var(--ok)' : p.status.startsWith('✗') ? '#b42318' : 'var(--muted)' }}>
-                  {i === 0 ? (solvedCurrent ? '✓ 完成' : '做题中') : p.status}
-                </span>
+      {screen === 'pk_play' && (() => {
+        const watching = !pkSeated;
+        const watchedPlayer = MOCK_PK_PLAYERS[pkWatchIdx] ?? MOCK_PK_PLAYERS[0]!;
+        return (
+          <>
+            <div class="eg-pk-strip">
+              {MOCK_PK_PLAYERS.map((p, i) => (
+                <div class={`eg-pk-pill${watching ? (i === pkWatchIdx ? ' me' : '') : i === 0 ? ' me' : ''}`} key={p.name}>
+                  <span class="bold">{p.name}</span>
+                  <span style={{ color: p.status.startsWith('✓') ? 'var(--ok)' : p.status.startsWith('✗') ? '#b42318' : 'var(--muted)' }}>
+                    {i === 0 && !watching ? (solvedCurrent ? '✓ 完成' : '做题中') : p.status}
+                  </span>
+                  {watching ? (
+                    <button
+                      type="button"
+                      class={`chip${i === pkWatchIdx ? ' on' : ''}`}
+                      style={{ minHeight: '22px', fontSize: '11px', padding: '0 8px', marginTop: '2px' }}
+                      onClick={() => setPkWatchIdx(i)}
+                    >
+                      {i === pkWatchIdx ? '查看中' : '切换'}
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <div class="eg-hud">
+              <CountdownRing left={timeLeft} total={timeTotal} />
+              <div class="grow">
+                <div class="bold small">{curPuzzle.title}</div>
+                <div class="tiny muted">{watching ? `正在观看 ${watchedPlayer.name} 的进度` : '同题竞速 · 互不可见落子'}</div>
               </div>
-            ))}
-          </div>
-          <div class="eg-hud">
-            <CountdownRing left={timeLeft} total={timeTotal} />
-            <div class="grow">
-              <div class="bold small">{curPuzzle.title}</div>
-              <div class="tiny muted">同题竞速 · 互不可见落子</div>
             </div>
-          </div>
-          {flashRow()}
-          <div class="board-wrap">
-            <div class="eg-board-box">
-              <Board stones={stones} onPick={onBoardPick} showCoords />
-              {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
-              {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
-              {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}
+            {flashRow()}
+            <div class="board-wrap">
+              <div class="eg-board-box">
+                <Board stones={stones} onPick={watching ? undefined : onBoardPick} showCoords />
+                {boardTip && <div class="eg-overlay-tip" key={tipKey}><span>{boardTip}</span></div>}
+                {boardResult === 'win' && <div class="eg-overlay-win"><span>胜利</span></div>}
+                {boardResult === 'lose' && <div class="eg-overlay-lose"><span>失败</span></div>}
+              </div>
             </div>
-          </div>
-          <div class="eg-actions">
-            <button class="btn btn-primary" type="button" onClick={() => leave('pk_result')}>查看排名</button>
-          </div>
-        </>
-      )}
+            <div class="eg-actions">
+              <button class="btn btn-primary" type="button" onClick={() => leave('pk_result')}>查看排名</button>
+            </div>
+          </>
+        );
+      })()}
 
       {/* 第 10 屏：PK 排名 */}
       {screen === 'pk_result' && (
@@ -1029,7 +1245,7 @@ export function EndgamePage() {
               <div class="grow">
                 <div class="bold small">{p.name}</div>
                 <div class="tiny muted">
-                  答对 {p.results.filter(Boolean).length}/5 · 总用时 {p.time || 68}s
+                  答对 {p.results.filter(Boolean).length}/{pkCount} · 总用时 {p.time || 68}s
                 </div>
               </div>
               <div class="row" style={{ gap: '3px', fontSize: '12px' }}>
@@ -1042,7 +1258,7 @@ export function EndgamePage() {
             </div>
           ))}
           <div class="eg-actions" style={{ padding: '6px 0 0' }}>
-            <button class="btn" type="button" onClick={() => openPracticeSelect(1)}>看这 5 题</button>
+            <button class="btn" type="button" onClick={() => openPracticeSelect(1)}>看这 {pkCount} 题</button>
             <button class="btn" type="button" onClick={() => setScreen('pk_lobby')}>返回大厅</button>
             <button class="btn btn-primary" type="button" onClick={() => setScreen('pk_room')}>再来一局</button>
           </div>

@@ -4,6 +4,12 @@ export interface BoardStone extends Point {
   stone: Stone;
 }
 
+export interface AnswerStep extends Point {
+  stone: Stone;
+  step: number;
+  isEnd?: boolean;
+}
+
 interface Props {
   stones: readonly BoardStone[];
   /** 可落子时传入：点击交叉点 */
@@ -32,6 +38,8 @@ interface Props {
   badMove?: Point | null;
   /** 隐藏最后一手的红三角/红圈标记（用于残局初始摆盘，避免误导先手方） */
   hideLastMark?: boolean;
+  /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
+  answerSteps?: readonly AnswerStep[];
 }
 
 const M = 22; // 边距（放坐标）
@@ -44,7 +52,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -168,6 +176,28 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           />
           <text x={at(h.x)} y={at(h.y) + 3.2} font-size="8.5" font-weight="700" text-anchor="middle" fill={h.rank === 0 ? '#ffffff' : '#1a6440'}>
             {h.text}
+          </text>
+        </g>
+      ))}
+      {answerSteps?.map((a) => (
+        <g key={`ans-${a.step}-${a.x}-${a.y}`} style={{ pointerEvents: 'none' }}>
+          <circle
+            cx={at(a.x)}
+            cy={at(a.y)}
+            r={a.isEnd ? 11 : 10.5}
+            fill={a.stone === 'black' ? 'rgba(28, 27, 25, 0.92)' : 'rgba(255, 255, 255, 0.95)'}
+            stroke={a.isEnd ? '#e5242b' : a.stone === 'black' ? '#f08c00' : '#2563eb'}
+            stroke-width={a.isEnd ? 2.4 : 1.8}
+          />
+          <text
+            x={at(a.x)}
+            y={at(a.y) + 3.6}
+            font-size={a.step >= 10 ? '9.2' : '10.5'}
+            font-weight="800"
+            text-anchor="middle"
+            fill={a.stone === 'black' ? '#ffd166' : '#1d4ed8'}
+          >
+            {a.step}
           </text>
         </g>
       ))}

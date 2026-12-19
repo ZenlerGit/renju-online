@@ -26,7 +26,8 @@ const SRC_DIR = arg('--src', 'D:\\zProject\\gomoku-lab\\public\\puzzles');
 const GQ_FILE = arg('--gq', 'D:\\zProject\\gomoku-quest-download\\vcf_export\\gomoku_quest_vcf.json');
 const OUT_DIR = arg('--out', path.resolve('data/vcf'));
 const WEB_OUT_DIR = arg('--web-out', path.resolve('apps/web/public/vcf'));
-const CHALLENGE_RATIO = Math.min(0.5, Math.max(0.05, Number(arg('--ratio', '0.25')) || 0.25));
+const CHALLENGE_RATIO = Math.min(0.95, Math.max(0.05, Number(arg('--ratio', '0.75')) || 0.75));
+const RESET_POOL = hasFlag('--reset-pool');
 const ENABLE_SOLVER = !hasFlag('--no-solve');
 
 const COLS = 'ABCDEFGHIJKLMNO';
@@ -891,8 +892,21 @@ if (fs.existsSync(kaibaoDir)) {
   }
 }
 
-// ===== 按难度分组，互斥切分挑战池与练习池 =====
+// ===== 按难度分组，优先保留服务端分配配置（allocation.json 与现有分池），互斥切分挑战池与练习池 =====
 
+const existingPracticeIds = new Set();
+const existingChallengeIds = new Set();
+let savedAllocation = null;
+if (!RESET_POOL) {
+  const prevPractice = readJson(path.join(OUT_DIR, 'practice.json'));
+  const prevChallenge = readJson(path.join(OUT_DIR, 'challenge.json'));
+  if (Array.isArray(prevPractice)) for (const x of prevPractice) if (x?.id) existingPracticeIds.add(x.id);
+  if (Array.isArray(prevChallenge)) for (const x of prevChallenge) if (x?.id) existingChallengeIds.add(x.id);
+  const allocData = readJson(path.join(OUT_DIR, 'allocation.json'));
+  if (allocData && typeof allocData === 'object') savedAllocation = allocData;
+}
+
+const VCF_KINDS_ORDER = ['black_five', 'white_five', 'white_forbidden'];
 const challenge = [];
 const practice = [];
 const byLevel = new Map();
@@ -905,6 +919,7 @@ for (const item of all) {
 const summary = {
   totalUnique: all.length,
   challengeRatio: CHALLENGE_RATIO,
+  usedServerAllocation: Boolean(savedAllocation),
   challengeCount: 0,
   practiceCount: 0,
   ...stats,
@@ -914,21 +929,63 @@ const summary = {
   levels: {},
 };
 
+const countByKind = (arr) =>
+  arr.reduce(
+    (acc, x) => {
+      acc[x.kind] = (acc[x.kind] || 0) + 1;
+      return acc;
+    },
+    { black_five: 0, white_five: 0, white_forbidden: 0 },
+  );
+
 for (let lvl = 1; lvl <= 6; lvl++) {
   const group = (byLevel.get(lvl) || []).sort((a, b) => a._hash - b._hash);
-  const splitAt = Math.min(group.length, Math.max(group.length > 0 ? 1 : 0, Math.round(group.length * CHALLENGE_RATIO)));
-  const cSlice = group.slice(0, splitAt).map(({ _hash, ...rest }) => ({ ...rest, pool: 'challenge' }));
-  const pSlice = group.slice(splitAt).map(({ _hash, ...rest }) => ({ ...rest, pool: 'practice' }));
+  const lvlAlloc = savedAllocation?.[String(lvl)];
+  const cSlice = [];
+  const pSlice = [];
+
+  for (const kind of VCF_KINDS_ORDER) {
+    const bucket = group.filter((x) => x.kind === kind);
+    if (bucket.length === 0) continue;
+
+    // 优先沿用已有练习/挑战归属，避免每次更新把题重新洗牌
+    const keptPractice = bucket.filter((x) => existingPracticeIds.has(x.id));
+    const keptChallenge = bucket.filter((x) => !existingPracticeIds.has(x.id) && existingChallengeIds.has(x.id));
+    const fresh = bucket.filter((x) => !existingPracticeIds.has(x.id) && !existingChallengeIds.has(x.id));
+
+    let ordered = [...keptPractice, ...keptChallenge, ...fresh];
+    let targetPractice;
+
+    const allocVal = lvlAlloc?.[kind];
+    if (Number.isInteger(allocVal) && allocVal >= 0) {
+      // 严格按服务端 allocation.json 的练习题数
+      targetPractice = Math.min(ordered.length, Math.max(0, allocVal));
+    } else if (existingPracticeIds.size > 0 || existingChallengeIds.size > 0) {
+      // 没有 allocation.json 但有现有分池：保留现有归属，新增题按 (1 - CHALLENGE_RATIO) 分配
+      const newPracticeCount = Math.round(fresh.length * (1 - CHALLENGE_RATIO));
+      targetPractice = Math.min(ordered.length, keptPractice.length + newPracticeCount);
+      ordered = [...keptPractice, ...fresh.slice(0, newPracticeCount), ...keptChallenge, ...fresh.slice(newPracticeCount)];
+    } else {
+      // 全新初始化：默认少部分练习（1 - CHALLENGE_RATIO），大部分挑战（CHALLENGE_RATIO）
+      const challengeCount = Math.min(
+        ordered.length,
+        Math.max(ordered.length > 0 ? 1 : 0, Math.round(ordered.length * CHALLENGE_RATIO)),
+      );
+      targetPractice = ordered.length - challengeCount;
+    }
+
+    for (let i = 0; i < ordered.length; i++) {
+      const { _hash, ...rest } = ordered[i];
+      if (i < targetPractice) {
+        pSlice.push({ ...rest, pool: 'practice' });
+      } else {
+        cSlice.push({ ...rest, pool: 'challenge' });
+      }
+    }
+  }
+
   challenge.push(...cSlice);
   practice.push(...pSlice);
-  const countByKind = (arr) =>
-    arr.reduce(
-      (acc, x) => {
-        acc[x.kind] = (acc[x.kind] || 0) + 1;
-        return acc;
-      },
-      { black_five: 0, white_five: 0, white_forbidden: 0 },
-    );
   summary.levels[lvl] = {
     total: group.length,
     challenge: cSlice.length,
@@ -992,8 +1049,8 @@ const reportLines = [
   `- 入库前去重移除：**${stats.duplicatesRemoved}**（完全相同坐标：**${stats.duplicatesExact}**，旋转/镜像对称重复：**${stats.duplicatesSymmetry}**）`,
   `- 平移疑似重复（仅统计未剔除，因靠边可能改变 VCF 成立性）：**${stats.suspectedTranslated}**`,
   `- 总入库去重题数：**${summary.totalUnique}**`,
-  `- 挑战池（${Math.round(CHALLENGE_RATIO * 100)}%）：**${summary.challengeCount}**`,
-  `- 练习池（${Math.round((1 - CHALLENGE_RATIO) * 100)}%）：**${summary.practiceCount}**`,
+  `- 挑战池（${summary.totalUnique ? Math.round((summary.challengeCount / summary.totalUnique) * 100) : 0}%）：**${summary.challengeCount}**`,
+  `- 练习池（${summary.totalUnique ? Math.round((summary.practiceCount / summary.totalUnique) * 100) : 0}%）：**${summary.practiceCount}**`,
   ...(topDupPairs.length
     ? [
         '',

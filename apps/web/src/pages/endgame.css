@@ -552,3 +552,54 @@
   0% { opacity: 0; transform: scale(0.65); }
   100% { opacity: 1; transform: scale(1); }
 }
+
+/* 练习看答案步骤条 */
+.eg-answer-bar {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.eg-answer-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.eg-answer-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.eg-answer-badge.bk {
+  background: #1c1b19;
+  color: #ffd166;
+  border: 1.5px solid #f08c00;
+}
+
+.eg-answer-badge.wh {
+  background: #ffffff;
+  color: #1d4ed8;
+  border: 1.5px solid #2563eb;
+}
+
+.eg-answer-badge.end {
+  border-color: #e5242b;
+}

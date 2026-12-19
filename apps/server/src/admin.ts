@@ -530,6 +530,7 @@ export class Admin {
     await Promise.all([
       writeFile(join(dataDir, 'challenge.json'), JSON.stringify(nextChallenge)),
       writeFile(join(dataDir, 'practice.json'), JSON.stringify(nextPractice)),
+      writeFile(join(dataDir, 'allocation.json'), JSON.stringify(normalizedAlloc, null, 2)),
     ]);
 
     const writeShards = async (dir: string) => {

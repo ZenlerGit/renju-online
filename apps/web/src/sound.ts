@@ -120,6 +120,27 @@ export function playTurn(): void {
   });
 }
 
+/** 倒计时最后 10 秒读秒提示音：低频沉闷木质敲击感，不刺耳 */
+export function playCountdownTick(urgent = false): void {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime;
+  const osc = a.createOscillator();
+  const filter = a.createBiquadFilter();
+  const g = a.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(urgent ? 235 : 195, t);
+  osc.frequency.exponentialRampToValueAtTime(urgent ? 120 : 95, t + 0.08);
+  filter.type = 'lowpass';
+  filter.frequency.value = urgent ? 620 : 480;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(urgent ? 0.22 : 0.16, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+  osc.connect(filter).connect(g).connect(a.destination);
+  osc.start(t);
+  osc.stop(t + 0.12);
+}
+
 function tone(a: AudioContext, freq: number, at: number, dur: number, type: OscillatorType, vol: number): void {
   const o = a.createOscillator();
   const g = a.createGain();

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { OpeningLabel } from '@renju/core';
+import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
 /** 开局名下面那行小字：标准开局写“直指 · D4”，别的写“自定义开局” */
 function subtitle(label: OpeningLabel): string {
@@ -9,48 +10,99 @@ function subtitle(label: OpeningLabel): string {
 }
 
 /**
- * 开局名：开出某个开局时，棋盘中间盖章一样弹出大字，停一会儿，
- * 再一边缩小一边飞到左下角，落成角标。点角标看介绍。
+ * 开局名：开出某个开局时，弹出大图（位置/大小可在 /debug/room 自由调整），停一会儿，
+ * 再一边缩小一边飞到角标位置（同样可在 /debug/room 调整）。点角标看介绍。
  */
-export function OpeningBadge({ label, animate = false }: { label: OpeningLabel | null; animate?: boolean }) {
+export function OpeningBadge({
+  label,
+  animate = false,
+  layout,
+  debugMode,
+  debugShowSplash = false,
+}: {
+  label: OpeningLabel | null;
+  animate?: boolean;
+  layout?: OpeningLayoutConfig;
+  debugMode?: boolean;
+  debugShowSplash?: boolean;
+}) {
   const [splash, setSplash] = useState(false);
   const [details, setDetails] = useState(false);
   const badge = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  const cfg = layout ?? DEFAULT_OPENING_LAYOUT;
+
   useEffect(() => {
-    if (!label || !animate) { setSplash(false); return; }
+    if (debugMode) {
+      setSplash(debugShowSplash);
+      return;
+    }
+    if (!label || !animate) {
+      setSplash(false);
+      return;
+    }
     setSplash(true);
     const timer = window.setTimeout(() => setSplash(false), 2300);
     return () => window.clearTimeout(timer);
-  }, [label?.id]);
+  }, [label?.id, animate, debugMode, debugShowSplash]);
+
   // 算出大字飞到角标的位移和缩放，交给 CSS 动画
   useLayoutEffect(() => {
-    const b = badge.current, c = card.current;
+    if (debugMode) return;
+    const b = badge.current,
+      c = card.current;
     if (!splash || !b || !c) return;
-    const br = b.getBoundingClientRect(), cr = c.getBoundingClientRect();
+    const br = b.getBoundingClientRect(),
+      cr = c.getBoundingClientRect();
     c.style.setProperty('--dx', `${br.left + br.width / 2 - (cr.left + cr.width / 2)}px`);
     c.style.setProperty('--dy', `${br.top + br.height / 2 - (cr.top + cr.height / 2)}px`);
-    c.style.setProperty('--s', String(Math.max(0.15, br.width / cr.width)));
+    c.style.setProperty('--s', String(Math.max(0.15, br.width / Math.max(1, cr.width))));
     c.classList.add('go');
-  }, [splash, label?.id]);
+  }, [splash, label?.id, debugMode]);
+
   if (!label) return null;
-  return <>
-    <button ref={badge} class={`opening-badge${splash ? ' waiting' : ''}`} onClick={() => setDetails(true)} aria-label={`${label.name}开局，查看介绍`}>
-      {label.name} <span aria-hidden="true">ⓘ</span>
-    </button>
-    {splash ? (
-      <div ref={card} class="opening-splash" aria-hidden="true">
-        <span class="opening-splash-name">{label.name}</span>
-        <span class="opening-splash-sub">{subtitle(label)}</span>
-      </div>
-    ) : null}
-    {details ? <div class="opening-modal-backdrop" onClick={() => setDetails(false)} role="presentation">
-      <section class="opening-modal" role="dialog" aria-modal="true" aria-label={`${label.name}开局介绍`} onClick={(e) => e.stopPropagation()}>
-        <button class="opening-modal-close" aria-label="关闭" onClick={() => setDetails(false)}>×</button>
-        <span class="tiny muted">{subtitle(label)}</span>
-        <h2>{label.name}</h2>
-        <p>{label.intro || '暂无开局介绍。'}</p>
-      </section>
-    </div> : null}
-  </>;
+
+  const badgeStyle = {
+    left: `${cfg.badge.x}%`,
+    top: `${cfg.badge.y}%`,
+    bottom: 'auto',
+    transform: `translate(-50%, -50%) scale(${cfg.badge.scale})`,
+  };
+  const splashStyle = {
+    left: `${cfg.splash.x}%`,
+    top: `${cfg.splash.y}%`,
+    transform: `translate(-50%, -50%) scale(${cfg.splash.scale})`,
+    ...(debugMode && debugShowSplash ? { opacity: 1, animation: 'none' } : null),
+  };
+
+  return (
+    <>
+      <button
+        ref={badge}
+        type="button"
+        class={`opening-badge${splash && !debugMode ? ' waiting' : ''}`}
+        style={badgeStyle}
+        onClick={() => setDetails(true)}
+        aria-label={`${label.name}开局，查看介绍`}
+      >
+        {label.name} <span aria-hidden="true">ⓘ</span>
+      </button>
+      {splash ? (
+        <div ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">
+          <span class="opening-splash-name">{label.name}</span>
+          <span class="opening-splash-sub">{subtitle(label)}</span>
+        </div>
+      ) : null}
+      {details ? (
+        <div class="opening-modal-backdrop" onClick={() => setDetails(false)} role="presentation">
+          <section class="opening-modal" role="dialog" aria-modal="true" aria-label={`${label.name}开局介绍`} onClick={(e) => e.stopPropagation()}>
+            <button class="opening-modal-close" aria-label="关闭" onClick={() => setDetails(false)}>×</button>
+            <span class="tiny muted">{subtitle(label)}</span>
+            <h2>{label.name}</h2>
+            <p>{label.intro || '暂无开局介绍。'}</p>
+          </section>
+        </div>
+      ) : null}
+    </>
+  );
 }
