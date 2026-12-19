@@ -901,10 +901,22 @@ html, body { overflow-x: clip; }
 .rc-corner { position: absolute; top: 8px; z-index: 2; display: flex; gap: 4px; }
 .rc-corner-l { left: 8px; }
 .rc-corner-r { right: 8px; }
-.rc-corner .rule-slot-btn { height: 26px; min-width: 54px; padding: 0 9px; font-size: 11px; font-weight: 800; background: #1a314b; color: #fff; border: 1px solid rgba(255, 255, 255, 0.25); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.2); }
-.rc-corner-l .rule-slot-btn { background: #334155; }
-.rc-corner-r .rule-slot-btn { background: #b45309; }
+:root[data-skin] .rc-corner .rc-btn,
+:root .rc-corner .rule-slot-btn,
+.rc-corner .rule-slot-btn { height: 26px; min-width: 56px; padding: 0 10px; font-size: 11px; font-weight: 800; color: #fff; border: none; box-shadow: 0 3px 8px rgba(15, 23, 42, 0.22); }
+:root[data-skin] .rc-corner-l .rc-btn,
+:root .rc-corner-l .rule-slot-btn,
+.rc-corner-l .rule-slot-btn { background: #2d4663; color: #fff; }
+:root[data-skin] .rc-corner-r .rc-btn,
+:root .rc-corner-r .rule-slot-btn,
+.rc-corner-r .rule-slot-btn { background: #b45309; color: #fff; }
 .rc-corner .rule-slot-btn.rc-ic { height: 26px; min-height: 26px; flex-direction: row; gap: 3px; border-radius: 999px; font-size: 10.5px; }
+/* 复盘模式：左右两端大箭头（无文字，不紧贴棋盘）+ 居中缩小的「返回准备规则」按钮 */
+.review-nav-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px 2px; box-sizing: border-box; width: 100%; }
+.review-arrow-btn { width: 48px; height: 38px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); color: var(--ink); display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12); cursor: pointer; flex: none; }
+.review-arrow-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.review-arrow-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.review-return-pill { flex: 0 1 auto; min-width: 112px; height: 36px; padding: 0 16px; border: none; border-radius: 999px; background: #2d4663; color: #fff; font-size: 12.5px; font-weight: 800; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22); cursor: pointer; white-space: nowrap; }
 .of-swap-row { position: absolute; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 14px; pointer-events: auto; }
 .of-swap-btn { min-width: 96px; height: 42px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 900; border: none; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28); cursor: pointer; white-space: nowrap; }
 .of-swap-btn.swap { background: #1a314b; color: #fff; }

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { loadOpeningBook } from '../openingBook.ts';
+import type { OpeningBook } from '@renju/core';
 import {
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
@@ -1058,8 +1060,10 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
   const [generating, setGenerating] = useState<'' | 'freestyle' | 'renju'>('');
   const [poolMessage, setPoolMessage] = useState('');
+  const [book, setBook] = useState<OpeningBook | null>(null);
+  const [expandedId, setExpandedId] = useState<string>('');
   const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
-  useEffect(() => { refreshPools(); }, []);
+  useEffect(() => { refreshPools(); void loadOpeningBook().then(setBook); }, []);
   const generate = async (rule: 'freestyle' | 'renju') => {
     if (generating) return;
     setGenerating(rule); setPoolMessage('正在用 Rapfi 评分…');
@@ -1090,23 +1094,60 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
         {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
-            {standards.filter((x) => x.id.startsWith(prefix)).map((label) => (
-              <div key={label.id} class={`op-row${label.enabled ? '' : ' off'}`}>
-                <OpeningShape pattern={label.pattern} />
-                <div class="op-main">
-                  <div class="op-line">
-                    <span class="op-code">{label.id.replace('indirect-', 'I').replace('direct-', 'D')}</span>
-                    <input class="adm-input op-name" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
-                    <span class="grow" />
-                    <span class="adm-hint">显示知识库</span>
-                    <Toggle on={!!label.book} label={`${label.name}显示知识库`} onChange={(v) => update(label.id, (x) => (v ? (x.book = true) : delete x.book))} />
-                    <span class="adm-hint">启用</span>
-                    <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
+            {standards.filter((x) => x.id.startsWith(prefix)).map((label) => {
+              const bookEntry = book?.openings?.find((o) => o.id === label.id || o.name === label.name);
+              const isExp = expandedId === label.id;
+              return (
+                <div key={label.id} class={`op-row${label.enabled ? '' : ' off'}`}>
+                  <OpeningShape pattern={label.pattern} />
+                  <div class="op-main">
+                    <div class="op-line">
+                      <span class="op-code">{label.id.replace('indirect-', 'I').replace('direct-', 'D')}</span>
+                      <input class="adm-input op-name" aria-label={`${label.name}名称`} value={label.name} maxLength={30} onInput={(e) => update(label.id, (x) => (x.name = (e.target as HTMLInputElement).value))} />
+                      <span class="grow" />
+                      {bookEntry?.variants?.length ? (
+                        <button type="button" class="adm-btn adm-btn-sm" onClick={() => setExpandedId(isExp ? '' : label.id)}>
+                          {isExp ? '收起第4手' : `展开第4手 (${bookEntry.variants.length})`}
+                        </button>
+                      ) : null}
+                      <span class="adm-hint">显示知识库</span>
+                      <Toggle on={!!label.book} label={`${label.name}显示知识库`} onChange={(v) => update(label.id, (x) => (v ? (x.book = true) : delete x.book))} />
+                      <span class="adm-hint">启用</span>
+                      <Toggle on={label.enabled} label={`启用${label.name}`} onChange={(v) => update(label.id, (x) => (x.enabled = v))} />
+                    </div>
+                    <textarea class="adm-input adm-textarea op-intro" rows={3} aria-label={`${label.name}介绍`} maxLength={500} placeholder="开局介绍（点开角标时显示）" value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} />
+                    {isExp && bookEntry?.variants?.length ? (
+                      <div class="adm-card adm-pad" style={{ marginTop: '8px', display: 'grid', gap: '8px', background: 'rgba(0,0,0,0.02)' }}>
+                        <span class="adm-hint">展开自定义每个第 4 手变例的显示名（留空则用原书名称）</span>
+                        {bookEntry.variants.map((v) => (
+                          <div key={v.name} class="row" style={{ gap: '8px', alignItems: 'center' }}>
+                            <b style={{ minWidth: '58px', fontSize: '13px' }}>{v.name}</b>
+                            <span class="adm-hint" style={{ minWidth: '72px' }}>{v.points.length} 个打点</span>
+                            <input
+                              class="adm-input"
+                              style={{ flex: 1, minWidth: '120px' }}
+                              placeholder={`显示名称（默认：${v.name}）`}
+                              value={label.variantNames?.[v.name] ?? ''}
+                              maxLength={24}
+                              onInput={(e) => {
+                                const val = (e.target as HTMLInputElement).value;
+                                update(label.id, (x) => {
+                                  const next = { ...(x.variantNames ?? {}) };
+                                  if (val) next[v.name] = val;
+                                  else delete next[v.name];
+                                  if (Object.keys(next).length) x.variantNames = next;
+                                  else delete x.variantNames;
+                                });
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
-                  <textarea class="adm-input adm-textarea op-intro" rows={3} aria-label={`${label.name}介绍`} maxLength={500} placeholder="开局介绍（点开角标时显示）" value={label.intro} onInput={(e) => update(label.id, (x) => (x.intro = (e.target as HTMLTextAreaElement).value))} />
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ))}
       </section>

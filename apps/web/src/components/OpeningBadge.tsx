@@ -21,7 +21,7 @@ function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: 
   return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
 }
 
-/** 角标文案：默认完整三段“花月 · 花旗 · 1打必胜”，也支持在 /debug/room 自定义模板 */
+/** 角标文案：默认完整三段“花月 · 花旗 · 1打必胜”，也支持在 /debug/room 自定义模板和后台自定义第 4 手变例名 */
 function badgeText(
   label: OpeningLabel,
   hit: BookHit | null,
@@ -29,7 +29,8 @@ function badgeText(
   template?: string,
 ): string {
   const opening = label.name;
-  const variant = hit?.variant?.name ?? '';
+  const rawVariant = hit?.variant?.name ?? '';
+  const variant = rawVariant ? (label.variantNames?.[rawVariant] || rawVariant) : '';
   const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}` : '';
   const coord = moves && moves.length >= 4 && moves[3] ? toCoord(moves[3]) : '';
   if (template && template.trim()) {

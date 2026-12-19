@@ -809,7 +809,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const canPropose = !playing && (isHost || !!mySeat);
   const proposeWhy = room.startAt ? '倒计时中不能改规则' : vote && !isHost ? '正在投票，等这次结束' : '';
   const resultShowing = !!game?.result && !playing && ((!!fxFor && game.id === fxFor) || (!!resultFor && game.id === resultFor));
-  const where: 'card' | 'flash' | 'top' = ruleFlash && !playing ? 'flash' : playing || review || resultShowing ? 'top' : 'card';
+  // 只有开始对局/显示结算时才把规则框飞到顶栏；点「查看棋盘」（review）时缩小成棋盘下方正中的返回按钮
+  const where: 'card' | 'flash' | 'top' | 'under' = ruleFlash && !playing ? 'flash' : playing || resultShowing ? 'top' : review ? 'under' : 'card';
   ruleWhereNow.current = where;
   const ruleName = (c: GameConfig) => `${versusLabel(c)} · ${ruleChoiceOf(c).name}`;
   const gameMin = (c: GameConfig) => Math.round((c.clock.gameSeconds / 60) * 100) / 100;
@@ -1302,7 +1303,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : null}
 
         {/* 棋盘中间：倒计时、规则卡（左右槽位）、开局前按钮与等待准备提示 */}
-        {!playing && (where !== 'top' || startLeft !== null) ? (
+        {!playing && ((where !== 'top' && where !== 'under') || startLeft !== null) ? (
           <div class="b-mid">
             {startLeft !== null ? (
               <div class="b-count" role="status" aria-live="polite">
@@ -1310,7 +1311,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <span>秒后开局 · 取消准备可打断</span>
               </div>
             ) : null}
-            {where !== 'top' ? (
+            {where !== 'top' && where !== 'under' ? (
               <>
                 <div class="rcard-wrap">
                   {ruleCard}
@@ -1393,7 +1394,36 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">
-        {underActions.length ? (
+        {!playing && review ? (
+          <div class="review-nav-row">
+            <button
+              type="button"
+              class="review-arrow-btn"
+              aria-label="后退一手"
+              disabled={!mySeat || !free?.moves.length}
+              onClick={() => mySeat && free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev })}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+            </button>
+            <button
+              type="button"
+              class="review-return-pill"
+              ref={(el) => void (el && (ruleEl.current = el))}
+              onClick={() => setReview(false)}
+            >
+              返回准备规则
+            </button>
+            <button
+              type="button"
+              class="review-arrow-btn"
+              aria-label="前进一手"
+              disabled={!mySeat || !nextFree}
+              onClick={() => mySeat && free && freeLive && nextFree && send({ t: 'free', op: { op: 'put', x: nextFree.x, y: nextFree.y }, rev: free.rev })}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+        ) : underActions.length ? (
           <div class="under-actions">
             {underActions.map((item, i) => (
               <RoomActionButton key={`${item.id}${i}`} item={item} slot="under" rt={resolveRuntime(item.id)} />

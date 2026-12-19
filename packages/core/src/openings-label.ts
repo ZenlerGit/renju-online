@@ -13,6 +13,8 @@ export interface OpeningLabel {
   anywhere?: boolean;
   /** 标准开局：点开角标时显示漱星阁开局知识库（白 4 变例、第 5 手打点的胜负统计）；只在有禁手对局里显示 */
   book?: boolean;
+  /** 可选：自定义第 4 手变例的显示名称（键为原书变例名，值为自定义显示名） */
+  variantNames?: Record<string, string>;
 }
 
 const direct = [
