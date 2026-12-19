@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { countPoints, countsText, lookupOpeningBook, openingCounts, pointText, toCoord, VERDICT_TEXT, type BookHit, type OpeningBook, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
-import { loadOpeningBook } from '../openingBook.ts';
+import { loadOpeningBook, loadOpeningBookImages } from '../openingBook.ts';
 import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
 /** 开局名下面那行小字：标准开局写“直指 · D4”，别的写“自定义开局” */
@@ -247,6 +247,17 @@ export function OpeningBadge({
   };
   const bText = badgeText(label, hit, moves, cfg.badgeFormat);
 
+  const [imgMap, setImgMap] = useState<Record<string, string> | null>(null);
+  const [imgFailed, setImgFailed] = useState('');
+  useEffect(() => {
+    if (details && hit?.variant && !imgMap) {
+      void loadOpeningBookImages().then(setImgMap);
+    }
+  }, [details, hit?.variant?.name]);
+  const bookCode = hit?.opening?.code ?? '';
+  const bookImgFile = bookCode && hit?.variant ? imgMap?.[`${bookCode}:${hit.variant.name}`] ?? '' : '';
+  const bookImgSrc = bookImgFile && imgFailed !== bookImgFile ? `/opening-book/imgs/${bookImgFile}` : '';
+
   return (
     <>
       <button
@@ -272,7 +283,16 @@ export function OpeningBadge({
             <button class="opening-modal-close" aria-label="关闭" onClick={() => setDetails(false)}>×</button>
             <span class="tiny muted">{subtitle(label)}</span>
             <h2>{openingCode(label) ? `${openingCode(label)}(${label.name})` : label.name}</h2>
-            <OpeningMiniDiagram pattern={label.pattern} />
+            {bookImgSrc ? (
+              <img
+                src={bookImgSrc}
+                alt={`${label.name} · ${hit?.variant?.name ?? ''} 原书图`}
+                style={{ display: 'block', margin: '8px auto 10px', maxWidth: '100%', maxHeight: '240px', borderRadius: '6px', background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,0.12)' }}
+                onError={() => setImgFailed(bookImgFile)}
+              />
+            ) : (
+              <OpeningMiniDiagram pattern={label.pattern} />
+            )}
             <p>{label.intro || '暂无开局介绍。'}</p>
             {hit && moves ? <BookInfo hit={hit} moveCount={moves.length} /> : null}
           </section>
