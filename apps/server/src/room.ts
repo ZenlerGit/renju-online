@@ -1049,11 +1049,26 @@ export class Room {
     // 计时紧时少想一点：最多用剩余时间的四分之一
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
     const pos = positionFromMoves(g.config.rule, g.moves);
+    // 普通无限制开局（有禁/无禁）下机器人执黑：随机轮换后台启用的 26 个标准开局与自定义开局，不总下最强开局
+    let openingBookMove: Point | null = null;
+    if (
+      !g.opening &&
+      g.config.opening === 'none' &&
+      (g.config.rule === 'renju' || g.config.rule === 'freestyle') &&
+      turn.stone === 'black' &&
+      g.moves.length < 3
+    ) {
+      openingBookMove = this.pickRandomBotOpeningMove(g.moves);
+    }
     // 开局阶段：有禁手按漱星阁开局知识库交换、打点、选点，书里没有的按规则自动摆（不调用引擎）
     // 先让出事件循环：刚才那一手（真人或上一个机器人）的广播先发出去，再开始算。
     // 简易 AI 是同步计算的，不让开的话要等机器人算完，大家才看到上一手。
     const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { opening: OpeningAction } =>
-      g.opening && turn.opening ? { opening: botOpeningAction(g.opening, g.config.rule, level) } : this.engine.botMove(pos, level, maxTimeMs),
+      openingBookMove
+        ? { move: openingBookMove }
+        : g.opening && turn.opening
+          ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
+          : this.engine.botMove(pos, level, maxTimeMs),
     );
     think
       .then(async (res) => {
@@ -1072,6 +1087,52 @@ export class Room {
         if (this.botThinking === key) this.botThinking = null;
         console.error(`房间 ${this.id} 机器人思考出错`, e);
       });
+  }
+
+  private lastBotOpeningId = '';
+  private botOpeningPlan: { gameId: string; moves: Point[] } | null = null;
+
+  /** 普通无限制开局下机器人执黑：从后台启用的 26 个标准开局 + 自定义开局中随机轮换 */
+  private pickRandomBotOpeningMove(moves: readonly { x: number; y: number; stone: Stone }[]): Point | null {
+    const gameId = this.meta?.id ?? '';
+    if (moves.length === 0) {
+      const candidates = currentSite().openingLabels.filter((x) => x.enabled && x.pattern.length >= 3);
+      if (!candidates.length) return null;
+      const pool = candidates.length > 1 ? candidates.filter((x) => x.id !== this.lastBotOpeningId) : candidates;
+      const chosen = pool[Math.floor(Math.random() * pool.length)]!;
+      this.lastBotOpeningId = chosen.id;
+      const cx = 7;
+      const cy = 7;
+      const syms = [
+        (x: number, y: number) => ({ x, y }),
+        (x: number, y: number) => ({ x: -y, y: x }),
+        (x: number, y: number) => ({ x: -x, y: -y }),
+        (x: number, y: number) => ({ x: y, y: -x }),
+        (x: number, y: number) => ({ x: -x, y }),
+        (x: number, y: number) => ({ x, y: -y }),
+        (x: number, y: number) => ({ x: y, y: x }),
+        (x: number, y: number) => ({ x: -y, y: -x }),
+      ];
+      const t = syms[Math.floor(Math.random() * syms.length)]!;
+      const pts = chosen.pattern.map(([dx, dy]) => {
+        const p = t(dx, dy);
+        return { x: cx + p.x, y: cy + p.y };
+      });
+      if (pts.some((p) => p.x < 0 || p.x > 14 || p.y < 0 || p.y > 14)) return null;
+      this.botOpeningPlan = { gameId, moves: pts };
+      return pts[0]!;
+    }
+    if (moves.length === 2 && this.botOpeningPlan?.gameId === gameId) {
+      const plan = this.botOpeningPlan.moves;
+      const m0 = moves[0]!;
+      const m1 = moves[1]!;
+      if (plan.length >= 3 && plan[0]!.x === m0.x && plan[0]!.y === m0.y && plan[1]!.x === m1.x && plan[1]!.y === m1.y) {
+        return plan[2]!;
+      }
+      // 白 2 没按计划走：自然回退到引擎思考
+      this.botOpeningPlan = null;
+    }
+    return null;
   }
 
   /** 有请求等机器人回应：悔棋同意；和棋按引擎估值，对方不落下风就同意。 */

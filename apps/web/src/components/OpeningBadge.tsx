@@ -29,10 +29,8 @@ function openingCode(label: OpeningLabel): string {
 }
 
 /**
- * 角标文案（有禁/无禁统一精简）：
- * - 第 3 手：3D(疏星)
- * - 第 4 手：疏遇(H6)（知识库变例名 + 第 4 手坐标）
- * - 第 5 手及以后：6打黑败 / 1打黑胜 / 1打平衡
+ * 小角标文案：三段式（无编号、无坐标），例如“疏星 · 疏遇 · 4打黑败”
+ * 大字弹出仍保持极简：第 3 手 3D(疏星)、第 4 手 疏遇(H6)、第 5 手 6打黑败
  */
 function badgeText(
   label: OpeningLabel,
@@ -42,7 +40,6 @@ function badgeText(
 ): string {
   const opening = label.name;
   const code = openingCode(label);
-  const opening3 = code ? `${code}(${opening})` : opening;
   const rawVariant = hit?.variant?.name ?? '';
   const variant = rawVariant ? (label.variantNames?.[rawVariant] || rawVariant) : '';
   const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}` : '';
@@ -61,13 +58,8 @@ function badgeText(
       .join(' · ');
     if (cleaned) return cleaned;
   }
-  if (moves && moves.length >= 5 && point) return point;
-  if (moves && moves.length >= 4) {
-    if (variant && coord) return `${variant}(${coord})`;
-    if (variant) return variant;
-    if (coord) return `${opening}(${coord})`;
-  }
-  return opening3;
+  const parts = [opening, variant, point].filter(Boolean);
+  return parts.length ? parts.join(' · ') : opening;
 }
 
 /** 弹出大字与角标保持一致的极简格式，背景框只包住文字 */
@@ -270,12 +262,48 @@ export function OpeningBadge({
           <section class="opening-modal" role="dialog" aria-modal="true" aria-label={`${label.name}开局介绍`} onClick={(e) => e.stopPropagation()}>
             <button class="opening-modal-close" aria-label="关闭" onClick={() => setDetails(false)}>×</button>
             <span class="tiny muted">{subtitle(label)}</span>
-            <h2>{label.name}</h2>
+            <h2>{openingCode(label) ? `${openingCode(label)}(${label.name})` : label.name}</h2>
+            <OpeningMiniDiagram pattern={label.pattern} />
             <p>{label.intro || '暂无开局介绍。'}</p>
             {hit && moves ? <BookInfo hit={hit} moveCount={moves.length} /> : null}
           </section>
         </div>
       ) : null}
     </>
+  );
+}
+
+/** 弹窗内的开局棋形示意图（根据开局棋形直接绘制，无需外部图片） */
+function OpeningMiniDiagram({ pattern }: { pattern: OpeningLabel['pattern'] }) {
+  const r = Math.max(2, ...pattern.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
+  const n = r * 2 + 1;
+  const size = 112;
+  const cell = size / (n - 1 + 1.2);
+  const pad = cell * 0.6;
+  const at = (v: number) => pad + (v + r) * cell;
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} style={{ display: 'block', margin: '8px auto 10px', background: '#e8c98f', borderRadius: '8px', boxShadow: 'inset 0 0 0 1px rgba(91,65,31,0.28)' }} aria-label="开局示意图">
+      {Array.from({ length: n }, (_, i) => {
+        const p = pad + i * cell;
+        return (
+          <g key={i} stroke="#7a5428" stroke-width="0.9" opacity="0.75">
+            <line x1={pad} y1={p} x2={size - pad} y2={p} />
+            <line x1={p} y1={pad} x2={p} y2={size - pad} />
+          </g>
+        );
+      })}
+      <circle cx={at(0)} cy={at(0)} r="2" fill="#7a5428" />
+      {pattern.map(([x, y, stone], i) => {
+        const dark = stone === 'black';
+        return (
+          <g key={`${i}-${x}-${y}`}>
+            <circle cx={at(x)} cy={at(y)} r={cell * 0.43} fill={dark ? '#1e242b' : '#fbfaf7'} stroke={dark ? '#0f1419' : '#6c6356'} stroke-width="0.8" />
+            <text x={at(x)} y={at(y) + cell * 0.14} text-anchor="middle" font-size={cell * 0.46} font-weight="800" fill={dark ? '#fff' : '#1e242b'}>
+              {i + 1}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
