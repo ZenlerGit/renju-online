@@ -11,6 +11,7 @@ import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { invalidateSite, loadSite, useSite } from '../site.ts';
 import { DragHandle } from '../components/DragSort.tsx';
+import { getTickSound, playCountdownTick, setTickSound, TICK_SOUND_OPTIONS, type TickSoundId } from '../sound.ts';
 import {
   ALL_ACTION_IDS,
   ROOM_ACTIONS,
@@ -988,10 +989,47 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                 <div class="dbg-range-row"><span>大小</span><input type="range" min={0.4} max={1.6} step={0.02} value={openingLayout.splash.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, splash: { ...openingLayout.splash, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.splash.scale}×</span></div>
               </div>
               <div class="dbg-slot">
-                <span class="tiny bold">缩小角标（左边缘位置，默认和水印同一行）</span>
+                <span class="tiny bold">缩小角标（左边缘位置、模板与边框大小）</span>
                 <div class="dbg-range-row"><span>X</span><input type="range" min={0} max={100} step={0.5} value={openingLayout.badge.x} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, x: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.x}%</span></div>
                 <div class="dbg-range-row"><span>Y</span><input type="range" min={0} max={110} step={0.5} value={openingLayout.badge.y} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, y: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.y}%</span></div>
                 <div class="dbg-range-row"><span>大小</span><input type="range" min={0.6} max={2} step={0.05} value={openingLayout.badge.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, badge: { ...openingLayout.badge, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.badge.scale}×</span></div>
+                <div class="dbg-range-row">
+                  <span>文案</span>
+                  <input class="dbg-sel" style={{ flex: 1 }} type="text" value={openingLayout.badgeFormat ?? '{opening} · {variant} · {point}'} onInput={(e) => setOpeningLayout({ ...openingLayout, badgeFormat: (e.currentTarget as HTMLInputElement).value })} />
+                </div>
+                <div class="dbg-range-row"><span>字号</span><input type="range" min={9} max={15} step={0.5} value={openingLayout.badgeFont ?? 10.5} onInput={(e) => setOpeningLayout({ ...openingLayout, badgeFont: Number((e.currentTarget as HTMLInputElement).value) })} /><span class="num">{openingLayout.badgeFont ?? 10.5}px</span></div>
+                <div class="dbg-range-row"><span>横边距</span><input type="range" min={2} max={16} step={1} value={openingLayout.badgePadX ?? 7} onInput={(e) => setOpeningLayout({ ...openingLayout, badgePadX: Number((e.currentTarget as HTMLInputElement).value) })} /><span class="num">{openingLayout.badgePadX ?? 7}px</span></div>
+                <div class="dbg-range-row"><span>纵边距</span><input type="range" min={0} max={8} step={1} value={openingLayout.badgePadY ?? 2} onInput={(e) => setOpeningLayout({ ...openingLayout, badgePadY: Number((e.currentTarget as HTMLInputElement).value) })} /><span class="num">{openingLayout.badgePadY ?? 2}px</span></div>
+              </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">交换 / 不交换悬浮按钮（相对棋盘）</span>
+                <div class="dbg-range-row"><span>X</span><input type="range" min={15} max={85} step={1} value={openingLayout.swap?.x ?? 50} onInput={(e) => setOpeningLayout({ ...openingLayout, swap: { x: Number((e.currentTarget as HTMLInputElement).value), y: openingLayout.swap?.y ?? 84, scale: openingLayout.swap?.scale ?? 1.08 } })} /><span class="num">{openingLayout.swap?.x ?? 50}%</span></div>
+                <div class="dbg-range-row"><span>Y</span><input type="range" min={15} max={96} step={1} value={openingLayout.swap?.y ?? 84} onInput={(e) => setOpeningLayout({ ...openingLayout, swap: { x: openingLayout.swap?.x ?? 50, y: Number((e.currentTarget as HTMLInputElement).value), scale: openingLayout.swap?.scale ?? 1.08 } })} /><span class="num">{openingLayout.swap?.y ?? 84}%</span></div>
+                <div class="dbg-range-row"><span>大小</span><input type="range" min={0.7} max={1.5} step={0.04} value={openingLayout.swap?.scale ?? 1.08} onInput={(e) => setOpeningLayout({ ...openingLayout, swap: { x: openingLayout.swap?.x ?? 50, y: openingLayout.swap?.y ?? 84, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.swap?.scale ?? 1.08}×</span></div>
+              </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">添加 AI 机器人按钮（相对队伍框）</span>
+                <div class="dbg-range-row"><span>X</span><input type="range" min={50} max={100} step={1} value={openingLayout.aiBtn?.x ?? 96} onInput={(e) => setOpeningLayout({ ...openingLayout, aiBtn: { x: Number((e.currentTarget as HTMLInputElement).value), y: openingLayout.aiBtn?.y ?? 10, scale: openingLayout.aiBtn?.scale ?? 1 } })} /><span class="num">{openingLayout.aiBtn?.x ?? 96}%</span></div>
+                <div class="dbg-range-row"><span>Y</span><input type="range" min={-20} max={40} step={1} value={openingLayout.aiBtn?.y ?? 10} onInput={(e) => setOpeningLayout({ ...openingLayout, aiBtn: { x: openingLayout.aiBtn?.x ?? 96, y: Number((e.currentTarget as HTMLInputElement).value), scale: openingLayout.aiBtn?.scale ?? 1 } })} /><span class="num">{openingLayout.aiBtn?.y ?? 10}%</span></div>
+                <div class="dbg-range-row"><span>大小</span><input type="range" min={0.7} max={1.4} step={0.05} value={openingLayout.aiBtn?.scale ?? 1} onInput={(e) => setOpeningLayout({ ...openingLayout, aiBtn: { x: openingLayout.aiBtn?.x ?? 96, y: openingLayout.aiBtn?.y ?? 10, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.aiBtn?.scale ?? 1}×</span></div>
+              </div>
+              <div class="dbg-slot">
+                <span class="tiny bold">读秒倒计时音效（点选立即试听并保存到本机）</span>
+                <div class="dbg-chips">
+                  {TICK_SOUND_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      class={`dbg-chip${getTickSound() === opt.id ? ' on' : ''}`}
+                      onClick={() => {
+                        setTickSound(opt.id as TickSoundId);
+                        playCountdownTick(false, opt.id);
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div class="dbg-slot">
                 <span class="tiny bold">最后 10 秒大号读秒（相对行动方队伍框；到「对局中」打开「最后10秒」可直接拖）</span>

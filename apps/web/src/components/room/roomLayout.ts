@@ -36,15 +36,32 @@ export interface OpeningLayoutConfig {
   badge: OpeningBoxPos;
   /** 最后 10 秒大号读秒：相对于当前行动方的队伍框（x、y 为队伍框宽高百分比） */
   countdown: OpeningBoxPos;
+  /** 交换 / 不交换悬浮按钮：相对于棋盘舞台（默认底部居中偏下） */
+  swap?: OpeningBoxPos;
+  /** 添加 AI 机器人按钮：相对于队伍框 */
+  aiBtn?: OpeningBoxPos;
+  /** 角标自定义样式与文案模板（支持 {opening} {variant} {point} {coord}） */
+  badgeFormat?: string;
+  badgeFont?: number;
+  badgePadX?: number;
+  badgePadY?: number;
 }
 
 export const DEFAULT_OPENING_LAYOUT: OpeningLayoutConfig = {
   // 开局名大图：棋盘下半部分中间（中心点），可在 /debug/room 拖动/缩放微调
   splash: { x: 50, y: 72, scale: 0.9 },
-  // 缩小角标：棋盘左下角、和「赫兹出品」水印同一行（左边缘位置），可在 /debug/room 拖动/缩放微调
+  // 缩小角标：棋盘左下角、和水印同一行（左边缘位置），可在 /debug/room 拖动/缩放/改文案格式
   badge: { x: 2, y: 102, scale: 1 },
   // 大号读秒：当前行动方队伍框正中
   countdown: { x: 50, y: 50, scale: 1 },
+  // 交换 / 不交换按钮：居中偏下，比角落更顺手
+  swap: { x: 50, y: 84, scale: 1.08 },
+  // 添加 AI 机器人按钮：队伍框右上内侧，不再被顶栏挡住
+  aiBtn: { x: 96, y: 10, scale: 1 },
+  badgeFormat: '{opening} · {variant} · {point}',
+  badgeFont: 10.5,
+  badgePadX: 7,
+  badgePadY: 2,
 };
 
 export function defaultOpeningLayout(): OpeningLayoutConfig {

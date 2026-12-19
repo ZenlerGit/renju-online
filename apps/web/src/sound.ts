@@ -120,25 +120,91 @@ export function playTurn(): void {
   });
 }
 
-/** 倒计时最后 10 秒读秒提示音：低频沉闷木质敲击感，不刺耳 */
-export function playCountdownTick(urgent = false): void {
+export type TickSoundId = 'soft' | 'crisp' | 'wood' | 'beep' | 'off';
+
+export const TICK_SOUND_OPTIONS: { id: TickSoundId; label: string }[] = [
+  { id: 'crisp', label: '清脆滴答' },
+  { id: 'wood', label: '木鱼轻敲' },
+  { id: 'beep', label: '短促提示' },
+  { id: 'soft', label: '低频沉闷' },
+  { id: 'off', label: '关闭' },
+];
+
+const TICK_SOUND_KEY = 'renju.tickSound.v1';
+
+export function getTickSound(): TickSoundId {
+  try {
+    const v = localStorage.getItem(TICK_SOUND_KEY) as TickSoundId | null;
+    if (v && TICK_SOUND_OPTIONS.some((o) => o.id === v)) return v;
+  } catch {
+    /* ignore */
+  }
+  return 'crisp';
+}
+
+export function setTickSound(id: TickSoundId): void {
+  try {
+    localStorage.setItem(TICK_SOUND_KEY, id);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 倒计时最后 10 秒读秒提示音：支持玩家/调试台自定义音色 */
+export function playCountdownTick(urgent = false, override?: TickSoundId): void {
+  const kind = override ?? getTickSound();
+  if (kind === 'off') return;
   const a = audio();
   if (!a) return;
   const t = a.currentTime;
   const osc = a.createOscillator();
-  const filter = a.createBiquadFilter();
   const g = a.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(urgent ? 235 : 195, t);
-  osc.frequency.exponentialRampToValueAtTime(urgent ? 120 : 95, t + 0.08);
-  filter.type = 'lowpass';
-  filter.frequency.value = urgent ? 620 : 480;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(urgent ? 0.22 : 0.16, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-  osc.connect(filter).connect(g).connect(a.destination);
-  osc.start(t);
-  osc.stop(t + 0.12);
+  if (kind === 'crisp') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(urgent ? 1080 : 880, t);
+    osc.frequency.exponentialRampToValueAtTime(urgent ? 720 : 580, t + 0.045);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(urgent ? 0.16 : 0.11, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+    osc.connect(g).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + 0.075);
+  } else if (kind === 'wood') {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(urgent ? 520 : 420, t);
+    osc.frequency.exponentialRampToValueAtTime(urgent ? 240 : 190, t + 0.055);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(urgent ? 0.22 : 0.16, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    osc.connect(g).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + 0.09);
+  } else if (kind === 'beep') {
+    osc.type = 'square';
+    const filter = a.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = urgent ? 1800 : 1400;
+    osc.frequency.setValueAtTime(urgent ? 880 : 660, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(urgent ? 0.07 : 0.045, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+    osc.connect(filter).connect(g).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + 0.085);
+  } else {
+    const filter = a.createBiquadFilter();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(urgent ? 235 : 195, t);
+    osc.frequency.exponentialRampToValueAtTime(urgent ? 120 : 95, t + 0.08);
+    filter.type = 'lowpass';
+    filter.frequency.value = urgent ? 620 : 480;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(urgent ? 0.22 : 0.16, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    osc.connect(filter).connect(g).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  }
 }
 
 function tone(a: AudioContext, freq: number, at: number, dur: number, type: OscillatorType, vol: number): void {

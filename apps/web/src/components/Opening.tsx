@@ -1,18 +1,26 @@
 import { useEffect, useState } from 'preact/hooks';
 import { toCoord, type ClientMessage, type GameView, type OpeningAction, type OpeningStep, type Point, type Stone, type Turn } from '@renju/core';
+import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
 /**
- * 开局阶段的输入：浮在棋盘左下 / 右下角，不占用棋盘外的任何垂直空间。
- * Swap2 / 任意打点可能点到角落，支持一键收起/展开，并给出顶部简短状态提示。
+ * 开局阶段的输入：浮在棋盘内，不占用棋盘外的任何垂直空间。
+ * - 选色阶段（「交换」/「不交换」）：居中聚拢、尺寸加大，位置和大小可在 /debug/room 调节；
+ * - 其它开局阶段（摆子 / 打点 / Swap2 三选一）：停靠左下 / 右下角，可一键收起防止挡角落。
  */
-export function useOpeningInput(game: GameView | null, turn: Turn | null, myTurn: boolean, send: (m: ClientMessage) => void, nameOf: (id: string) => string) {
+export function useOpeningInput(
+  game: GameView | null,
+  turn: Turn | null,
+  myTurn: boolean,
+  send: (m: ClientMessage) => void,
+  nameOf: (id: string) => string,
+  layout?: OpeningLayoutConfig,
+) {
   const step = turn?.opening;
   const [staged, setStaged] = useState<Point[]>([]);
   const [count, setCount] = useState(1);
   const [swap2, setSwap2] = useState<'white' | 'more' | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const stepKey = `${game?.id}#${game?.moves.length}#${step?.kind}#${turn?.userId}`;
-  // 换了一步就清空并展开
   useEffect(() => {
     setStaged([]);
     setSwap2(null);
@@ -25,8 +33,8 @@ export function useOpeningInput(game: GameView | null, turn: Turn | null, myTurn
   const stoneAt = (i: number): Stone => ((n + i) % 2 === 0 ? 'black' : 'white');
   const occupied = (p: Point) => game.moves.some((m) => m.x === p.x && m.y === p.y);
   const has = (p: Point) => staged.some((q) => q.x === p.x && q.y === p.y);
+  const swapPos = layout?.swap ?? DEFAULT_OPENING_LAYOUT.swap!;
 
-  /** 这一步最多能点几个点 */
   const maxPoints = step.kind === 'place' ? step.count : step.kind === 'swap2' ? (swap2 === 'white' ? 1 : swap2 === 'more' ? 2 : 0) : step.kind === 'offer' ? Math.max(...step.counts) : step.kind === 'pick' ? 1 : 0;
 
   const onPick = myTurn && maxPoints > 0
@@ -86,71 +94,79 @@ export function useOpeningInput(game: GameView | null, turn: Turn | null, myTurn
   const targetLabel = step.kind === 'place' ? `${staged.length}/${step.count}` : step.kind === 'offer' ? `${staged.length}/${step.counts.join('或')}` : step.kind === 'swap2' && swap2 ? `${staged.length}/${swap2 === 'white' ? 1 : 2}` : step.kind === 'pick' ? `${staged.length}/1` : '';
   const cornerRisk = step.kind === 'swap2' || step.kind === 'offer' || (step.kind === 'place' && step.area[0] === undefined);
 
+  // 当前决定方原本执白；若点击「交换」则改执黑，点击「不交换」则保持执白
+  const swapStyle = {
+    left: `${swapPos.x}%`,
+    top: `${swapPos.y}%`,
+    transform: `translate(-50%, -50%) scale(${swapPos.scale})`,
+  };
+
   const panel = myTurn ? (
-    <div class={`opening-float${collapsed ? ' min' : ''}`} role="region" aria-label="开局操作">
-      {collapsed ? (
-        <button type="button" class="of-pill of-toggle" onClick={() => setCollapsed(false)}>
-          开局操作{targetLabel ? ` ${targetLabel}` : ''} · 展开
+    step.kind === 'color' ? (
+      <div class="of-swap-row" style={swapStyle} role="region" aria-label="是否交换">
+        <button type="button" class="of-swap-btn swap" onClick={() => submit({ type: 'color', stone: 'black' })}>
+          交换
         </button>
-      ) : (
-        <>
-          <div class="of-left">
-            {cornerRisk ? (
-              <button type="button" class="of-pill of-toggle" onClick={() => setCollapsed(true)} aria-label="收起开局操作">
-                收起
-              </button>
-            ) : null}
-            {step.kind === 'color' ? (
-              <button type="button" class="of-pill of-btn" onClick={() => submit({ type: 'color', stone: 'black' })}>
-                我方执黑
-              </button>
-            ) : null}
-            {step.kind === 'swap2' ? (
-              <div class="of-stack">
-                <button type="button" class={`of-pill of-btn${swap2 === 'white' ? ' on' : ''}`} onClick={() => (setSwap2('white'), setStaged([]))}>
-                  执白+第4手
+        <button type="button" class="of-swap-btn keep" onClick={() => submit({ type: 'color', stone: 'white' })}>
+          不交换
+        </button>
+      </div>
+    ) : (
+      <div class={`opening-float${collapsed ? ' min' : ''}`} role="region" aria-label="开局操作">
+        {collapsed ? (
+          <button type="button" class="of-pill of-toggle" onClick={() => setCollapsed(false)}>
+            开局操作{targetLabel ? ` ${targetLabel}` : ''} · 展开
+          </button>
+        ) : (
+          <>
+            <div class="of-left">
+              {cornerRisk ? (
+                <button type="button" class="of-pill of-toggle" onClick={() => setCollapsed(true)} aria-label="收起开局操作">
+                  收起
                 </button>
-                <button type="button" class={`of-pill of-btn${swap2 === 'more' ? ' on' : ''}`} onClick={() => (setSwap2('more'), setStaged([]))}>
-                  再摆2子交回
-                </button>
-              </div>
-            ) : null}
-            {step.kind === 'place' && step.needCount ? (
-              <div class="of-counts" aria-label="第 5 手打点数">
-                <span class="of-ct-lbl">打点</span>
-                {Array.from({ length: step.needCount[1] - step.needCount[0] + 1 }, (_, i) => step.needCount![0] + i).map((v) => (
-                  <button key={v} type="button" class={`of-ct${count === v ? ' on' : ''}`} onClick={() => setCount(v)}>
-                    {v}
+              ) : null}
+              {step.kind === 'swap2' ? (
+                <div class="of-stack">
+                  <button type="button" class={`of-pill of-btn${swap2 === 'white' ? ' on' : ''}`} onClick={() => (setSwap2('white'), setStaged([]))}>
+                    不交换+第4手
                   </button>
-                ))}
-              </div>
-            ) : null}
-            {maxPoints > 0 ? (
-              <button type="button" class="of-pill of-btn" disabled={!staged.length} onClick={() => setStaged([])}>
-                清空{targetLabel ? ` ${targetLabel}` : ''}
-              </button>
-            ) : null}
-          </div>
-          <div class="of-right">
-            {step.kind === 'color' ? (
-              <button type="button" class="of-pill of-btn primary" onClick={() => submit({ type: 'color', stone: 'white' })}>
-                我方执白
-              </button>
-            ) : null}
-            {step.kind === 'swap2' && !swap2 ? (
-              <button type="button" class="of-pill of-btn primary" onClick={() => submit({ type: 'swap2', choice: 'black' })}>
-                直接执黑
-              </button>
-            ) : null}
-            {maxPoints > 0 ? (
-              <button type="button" class="of-pill of-btn primary" disabled={!ready} onClick={confirm}>
-                确定{step.kind === 'place' && step.needCount ? `(${count}点)` : staged.length === 1 && step.kind === 'pick' ? `(${toCoord(staged[0]!)})` : ''}
-              </button>
-            ) : null}
-          </div>
-        </>
-      )}
-    </div>
+                  <button type="button" class={`of-pill of-btn${swap2 === 'more' ? ' on' : ''}`} onClick={() => (setSwap2('more'), setStaged([]))}>
+                    再摆2子交回
+                  </button>
+                </div>
+              ) : null}
+              {step.kind === 'place' && step.needCount ? (
+                <div class="of-counts" aria-label="第 5 手打点数">
+                  <span class="of-ct-lbl">打点</span>
+                  {Array.from({ length: step.needCount[1] - step.needCount[0] + 1 }, (_, i) => step.needCount![0] + i).map((v) => (
+                    <button key={v} type="button" class={`of-ct${count === v ? ' on' : ''}`} onClick={() => setCount(v)}>
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {maxPoints > 0 ? (
+                <button type="button" class="of-pill of-btn" disabled={!staged.length} onClick={() => setStaged([])}>
+                  清空{targetLabel ? ` ${targetLabel}` : ''}
+                </button>
+              ) : null}
+            </div>
+            <div class="of-right">
+              {step.kind === 'swap2' && !swap2 ? (
+                <button type="button" class="of-pill of-btn primary" onClick={() => submit({ type: 'swap2', choice: 'black' })}>
+                  交换
+                </button>
+              ) : null}
+              {maxPoints > 0 ? (
+                <button type="button" class="of-pill of-btn primary" disabled={!ready} onClick={confirm}>
+                  确定{step.kind === 'place' && step.needCount ? `(${count}点)` : staged.length === 1 && step.kind === 'pick' ? `(${toCoord(staged[0]!)})` : ''}
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+    )
   ) : null;
 
   return { ghosts, onPick, panel, hint };
@@ -158,7 +174,6 @@ export function useOpeningInput(game: GameView | null, turn: Turn | null, myTurn
 
 const AREA_NAMES: Record<number, string> = { 1: '天元', 3: '3×3内', 5: '5×5内', 7: '7×7内', 9: '9×9内' };
 
-/** 这一步要做什么（精简一句话，放到棋盘顶部状态胶囊里） */
 function shortDescribe(step: OpeningStep, n: number, mine: boolean): string {
   switch (step.kind) {
     case 'place': {
@@ -170,9 +185,9 @@ function shortDescribe(step: OpeningStep, n: number, mine: boolean): string {
       return `下第 ${n + 1} 手${area ? `(${area})` : ''}${step.needCount ? `·选打点${step.needCount[0]}~${step.needCount[1]}` : ''}`;
     }
     case 'color':
-      return mine ? '选执黑或执白' : '正在选颜色';
+      return mine ? '选择交换或不交换' : '考虑是否交换';
     case 'swap2':
-      return '执黑 / 执白+第4手 / 再摆2子';
+      return '交换 / 不交换+第4手 / 再摆2子';
     case 'offer':
       return step.counts.length > 1
         ? `9×9内下1手 或 打${step.counts[1]}点`

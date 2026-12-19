@@ -728,7 +728,7 @@ html, body { overflow-x: clip; }
 .tbox .sv-circle.empty { border: 2px dashed currentColor; box-shadow: none; color: inherit; opacity: 0.7; }
 .tbox .sv-label { max-width: 54px; font-size: 11.5px; color: inherit; }
 .tbox .sv .say { bottom: calc(100% + 4px); }
-.tb-ai { position: absolute; top: -11px; right: 10px; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px 0 8px; border: 1px solid #d97706; border-radius: 999px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 3px 10px rgba(217, 119, 6, 0.35); cursor: pointer; z-index: 4; }
+.tb-ai { position: absolute; top: 3px; right: 6px; height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 8px 0 6px; border: 1px solid #d97706; border-radius: 999px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; font-size: 10.5px; font-weight: 800; box-shadow: 0 3px 8px rgba(217, 119, 6, 0.32); cursor: pointer; z-index: 4; }
 .tb-ai svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
 .board-stage { position: relative; margin-top: 4px; }
@@ -833,27 +833,28 @@ html, body { overflow-x: clip; }
 .room-page { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
 .ri-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; }
 .ri-name svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
-/* 座位区永远单排固定 92px 高：1v1～4v4 增减人数棋盘都不会上下跳动 */
-.seat-strip { display: flex; flex-direction: column; flex: 0 0 92px; height: 92px; min-height: 92px; box-sizing: border-box; overflow: visible; }
+/* 座位区永远单排固定 108px 高：无论 1～4 人，头像统一按 4 人尺寸固定（34px），名字下步时倒计时稳稳留在框内 */
+.seat-strip { display: flex; flex-direction: column; flex: 0 0 108px; height: 108px; min-height: 108px; box-sizing: border-box; overflow: visible; }
 .seat-strip.one { flex-direction: row; align-items: stretch; gap: 6px; margin: 0 6px; padding-top: 4px; }
-.seat-strip.one .tbox { flex: 1 1 0; min-width: 0; margin: 0; min-height: 0; height: 100%; box-sizing: border-box; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 2px; padding: 5px 6px 4px; }
+.seat-strip.one .tbox { position: relative; flex: 1 1 0; min-width: 0; margin: 0; min-height: 0; height: 100%; box-sizing: border-box; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 3px; padding: 6px 6px 6px; overflow: hidden; }
 .seat-strip.one .tb-top { width: 100%; }
 /* 聊天区优先级最低：吃掉剩余全部高度，超出内部滚动，整页锁死不滑 */
 .room-page .room-feed { flex: 1 1 0; min-height: 0; overflow: hidden; padding-top: 4px; }
 .room-page .feed-lines { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; justify-content: flex-start; width: 100%; }
 .seat-strip.one .tb-clock { font-size: 13px; }
 .seat-strip.one .tb-sub { font-size: 10px; }
-.seat-strip.one .tb-seats { justify-content: space-between; align-items: flex-end; gap: 2px; min-width: 0; }
-.seat-strip.one .tbox .sv, .seat-strip.one .tbox .sv-btn { flex: 1 1 0; min-width: 0; max-width: 48px; width: auto; }
-.seat-strip.one .tbox .sv-label { max-width: 100%; font-size: 10.5px; }
-.seat-strip.one.dense .tbox { padding: 4px 4px 3px; }
-.seat-strip.one.dense .tbox .sv-circle { width: 30px; height: 30px; font-size: 12px; }
-.seat-strip.one.dense .tbox .sv-label { font-size: 9.5px; line-height: 11px; }
-.seat-strip.one.dense .sv-step { font-size: 9.5px; min-height: 12px; line-height: 12px; font-variant-numeric: tabular-nums; }
+.seat-strip.one .tb-seats { justify-content: flex-start; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.seat-strip.one .tbox .sv, .seat-strip.one .tbox .sv-btn { flex: 0 1 44px; min-width: 0; max-width: 46px; width: 42px; }
+.seat-strip.one .tbox .sv-circle { width: 34px; height: 34px; font-size: 13px; flex: none; }
+.seat-strip.one .tbox .sv-label { max-width: 100%; font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-strip.one.dense .tbox { padding: 5px 4px 5px; }
+.seat-strip.one.dense .tbox .sv-circle { width: 34px; height: 34px; font-size: 13px; }
+.seat-strip.one.dense .tbox .sv-label { font-size: 9.5px; line-height: 12px; }
+.seat-strip.one.dense .sv-step { font-size: 10px; min-height: 14px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .room-page .board-stage { flex: 0 0 auto; width: 100%; margin: 2px auto 0; }
 .room-page .board-mark { flex: 0 0 auto; margin-top: 0; text-align: right; padding-right: 10px; }
 .tb-sub.last10 { color: #c2272d !important; font-weight: 900; }
-.sv-step { display: block; min-height: 13px; line-height: 13px; font-size: 10.5px; font-weight: 900; color: transparent; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sv-step { display: block; min-height: 14px; line-height: 14px; font-size: 10.5px; font-weight: 900; color: transparent; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sv-step.on { color: #e0a100; }
 .tbox.fr-light .sv-step.on { color: #b4540a; }
 .sv-step.on.last10 { color: #e03131 !important; animation: last10 1s ease-in-out infinite; }
@@ -895,6 +896,19 @@ html, body { overflow-x: clip; }
 
 /* ---------- 12-19：开局规则悬浮层（棋盘左下 / 右下角，不占棋盘外高度） ---------- */
 .opening-float { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 6; display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; pointer-events: none; }
+.rcard-wrap { position: relative; width: min(304px, 90%); display: flex; justify-content: center; }
+.rcard-wrap .rcard { width: 100%; padding-top: 34px; box-sizing: border-box; }
+.rc-corner { position: absolute; top: 8px; z-index: 2; display: flex; gap: 4px; }
+.rc-corner-l { left: 8px; }
+.rc-corner-r { right: 8px; }
+.rc-corner .rule-slot-btn { height: 26px; min-width: 54px; padding: 0 9px; font-size: 11px; font-weight: 800; background: #1a314b; color: #fff; border: 1px solid rgba(255, 255, 255, 0.25); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.2); }
+.rc-corner-l .rule-slot-btn { background: #334155; }
+.rc-corner-r .rule-slot-btn { background: #b45309; }
+.rc-corner .rule-slot-btn.rc-ic { height: 26px; min-height: 26px; flex-direction: row; gap: 3px; border-radius: 999px; font-size: 10.5px; }
+.of-swap-row { position: absolute; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 14px; pointer-events: auto; }
+.of-swap-btn { min-width: 96px; height: 42px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 900; border: none; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28); cursor: pointer; white-space: nowrap; }
+.of-swap-btn.swap { background: #1a314b; color: #fff; }
+.of-swap-btn.keep { background: #fffdf8; color: #1f2a37; border: 1.5px solid rgba(30, 39, 51, 0.28); }
 .opening-float.min { justify-content: flex-start; }
 .of-left, .of-right { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px; max-width: 72%; pointer-events: auto; }
 .of-right { justify-content: flex-end; max-width: 46%; }

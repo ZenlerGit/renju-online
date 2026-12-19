@@ -21,11 +21,32 @@ function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: 
   return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
 }
 
-/** 精简角标：第 3 手开局名（如“花月”），第 4 手加坐标（如“花月 · L4”），第 5 手加打点结论（如“一打平衡”） */
-function badgeText(label: OpeningLabel, hit: BookHit | null, moves?: readonly { x: number; y: number; stone: Stone }[]): string {
-  if (hit?.point) return `${toChineseNum(hit.point.rank)}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}`;
-  if (moves && moves.length >= 4 && moves[3]) return `${label.name} · ${toCoord(moves[3])}`;
-  return label.name;
+/** 角标文案：默认完整三段“花月 · 花旗 · 1打必胜”，也支持在 /debug/room 自定义模板 */
+function badgeText(
+  label: OpeningLabel,
+  hit: BookHit | null,
+  moves?: readonly { x: number; y: number; stone: Stone }[],
+  template?: string,
+): string {
+  const opening = label.name;
+  const variant = hit?.variant?.name ?? '';
+  const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}` : '';
+  const coord = moves && moves.length >= 4 && moves[3] ? toCoord(moves[3]) : '';
+  if (template && template.trim()) {
+    const raw = template
+      .replaceAll('{opening}', opening)
+      .replaceAll('{variant}', variant)
+      .replaceAll('{point}', point)
+      .replaceAll('{coord}', coord);
+    const cleaned = raw
+      .split('·')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(' · ');
+    if (cleaned) return cleaned;
+  }
+  const parts = [opening, variant, point].filter(Boolean);
+  return parts.length ? parts.join(' · ') : opening;
 }
 
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
@@ -195,9 +216,13 @@ export function OpeningBadge({
     left: `${cfg.badge.x}%`,
     top: `${cfg.badge.y}%`,
     bottom: 'auto',
-    // 角标按左边缘定位（和水印同一行靠左），纵向居中
+    // 角标按左边缘定位（和水印同一行靠左），纵向居中；字号/内边距可在 /debug/room 自定义
     transform: `translate(0, -50%) scale(${cfg.badge.scale})`,
     transformOrigin: 'left center',
+    fontSize: cfg.badgeFont ? `${cfg.badgeFont}px` : undefined,
+    padding: cfg.badgePadY !== undefined || cfg.badgePadX !== undefined
+      ? `${cfg.badgePadY ?? 2}px ${cfg.badgePadX ?? 7}px`
+      : undefined,
   };
   const splashStyle = {
     left: `${cfg.splash.x}%`,
@@ -205,6 +230,7 @@ export function OpeningBadge({
     transform: `translate(-50%, -50%) scale(${cfg.splash.scale})`,
     ...(debugMode && debugShowSplash ? { opacity: 1, animation: 'none' } : null),
   };
+  const bText = badgeText(label, hit, moves, cfg.badgeFormat);
 
   return (
     <>
@@ -214,9 +240,9 @@ export function OpeningBadge({
         class={`opening-badge${splash && !debugMode ? ' waiting' : ''}`}
         style={badgeStyle}
         onClick={() => setDetails(true)}
-        aria-label={`${badgeText(label, hit, moves)}，查看开局介绍`}
+        aria-label={`${bText}，查看开局介绍`}
       >
-        {badgeText(label, hit, moves)} <span aria-hidden="true">ⓘ</span>
+        {bText} <span aria-hidden="true">ⓘ</span>
       </button>
       {splash && activeSplash ? (
         <div key={activeSplash.key} ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">

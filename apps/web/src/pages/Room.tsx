@@ -391,7 +391,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const request = room?.request ?? null;
   const clientNow = useTicker(playing || !!request || !!room?.startAt || !!room?.vote);
   // 开局阶段的输入（摆子、选颜色、打点、选点）
-  const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?');
+  const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?', getEffectiveOpeningLayout(site));
   const serverNow = clientNow - skew.current;
 
   const mySeat = useMemo(() => {
@@ -1191,6 +1191,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {canManage(t) ? (
                 <button
                   class="tb-ai"
+                  style={openingLayout.aiBtn ? { top: `${openingLayout.aiBtn.y}%`, right: `${100 - openingLayout.aiBtn.x}%`, transform: `scale(${openingLayout.aiBtn.scale})`, transformOrigin: 'right top' } : undefined}
                   aria-label={`给${sideOf(t)}加机器人`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1311,17 +1312,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
             ) : null}
             {where !== 'top' ? (
               <>
-                <div class="rule-row">
+                <div class="rcard-wrap">
+                  {ruleCard}
                   {ruleLeftActions.length ? (
-                    <div class="rule-slot">
+                    <div class="rc-corner rc-corner-l">
                       {ruleLeftActions.map((item, i) => (
                         <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} />
                       ))}
                     </div>
                   ) : null}
-                  {ruleCard}
                   {ruleRightActions.length ? (
-                    <div class="rule-slot">
+                    <div class="rc-corner rc-corner-r">
                       {ruleRightActions.map((item, i) => (
                         <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} />
                       ))}
