@@ -131,6 +131,11 @@ export interface SiteConfig {
   fx: Record<FxSwitch, boolean>;
   /** 房间底栏：每种状态下按钮的顺序（后台拖动排序） */
   roomBar: Record<BarState, BarItem[]>;
+  /**
+   * 房间布局（/debug/room 调好后「发布」的）：各区域按钮、开局名和读秒位置。null 用出厂布局。
+   * 内容由网页端 roomLayout.ts 解析和兜底，这里只原样存。发布后底栏也以它为准。
+   */
+  roomLayout: { layout: unknown; opening: unknown } | null;
 }
 
 /** 棋盘主题 */
@@ -369,6 +374,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
+  roomLayout: null,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -418,6 +424,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
+    roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

@@ -256,6 +256,13 @@ export class Admin {
       json(res, 200, { voice: name });
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/room-layout') {
+      // 调试台「发布」：{ layout, opening }；「恢复默认」：{ layout: null }
+      const body = (await readBody(128 * 1024)) as { layout?: unknown; opening?: unknown } | null;
+      const roomLayout = body && body.layout ? { layout: body.layout, opening: body.opening ?? null } : null;
+      this.save(res, json, { ...currentSite(), roomLayout }, ip);
+      return true;
+    }
     if (m === 'PUT' && p === '/api/manage/site') {
       const body = await readBody(512 * 1024);
       const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;

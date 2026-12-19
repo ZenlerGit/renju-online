@@ -1,4 +1,4 @@
-import { BAR_ITEMS, type BarItem, type BarState } from '@renju/core';
+import { BAR_ITEMS, type BarItem, type BarState, type SiteConfig } from '@renju/core';
 
 export type SlotName = 'top' | 'ruleLeft' | 'ruleRight' | 'card' | 'under' | 'bar';
 export type ActionStyle = 'big' | 'icon';
@@ -284,12 +284,12 @@ export function clearDebugRoomLayout(): void {
   } catch {}
 }
 
-export function loadDebugOpeningLayout(): OpeningLayoutConfig {
+export function loadDebugOpeningLayout(fallback: OpeningLayoutConfig): OpeningLayoutConfig {
   try {
     const raw = localStorage.getItem(KEY_DEBUG_OPENING);
-    return raw ? sanitizeOpeningLayout(JSON.parse(raw)) : defaultOpeningLayout();
+    return raw ? sanitizeOpeningLayout(JSON.parse(raw)) : JSON.parse(JSON.stringify(fallback));
   } catch {
-    return defaultOpeningLayout();
+    return JSON.parse(JSON.stringify(fallback)) as OpeningLayoutConfig;
   }
 }
 
@@ -299,8 +299,8 @@ export function saveDebugOpeningLayout(cfg: OpeningLayoutConfig): void {
   } catch {}
 }
 
+/** 只有在调试台里打开过「套用到我这台浏览器的真实房间」才会是 true，只影响这台浏览器 */
 export function isApplyDebugLayoutEnabled(): boolean {
-  if (!isLocalDebugHost()) return false;
   try {
     return localStorage.getItem(KEY_APPLY_ROOM) === '1';
   } catch {
@@ -314,14 +314,25 @@ export function setApplyDebugLayoutEnabled(on: boolean): void {
   } catch {}
 }
 
-export function getEffectiveRoomLayout(fallback: RoomLayoutConfig): RoomLayoutConfig {
-  if (isApplyDebugLayoutEnabled()) return loadDebugRoomLayout(fallback);
-  return fallback;
+/** 已发布的房间布局（后台站点配置里的），没发布过就是出厂布局 */
+export function publishedRoomLayout(site: SiteConfig): RoomLayoutConfig {
+  const base = createDefaultRoomLayout(site.roomBar);
+  return site.roomLayout?.layout ? sanitizeRoomLayout(site.roomLayout.layout, base) : base;
 }
 
-export function getEffectiveOpeningLayout(): OpeningLayoutConfig {
-  if (isApplyDebugLayoutEnabled()) return loadDebugOpeningLayout();
-  return DEFAULT_OPENING_LAYOUT;
+export function publishedOpeningLayout(site: SiteConfig): OpeningLayoutConfig {
+  return site.roomLayout?.opening ? sanitizeOpeningLayout(site.roomLayout.opening) : defaultOpeningLayout();
+}
+
+/** 房间实际用的布局：这台浏览器开了「套用调试台布局」就用调试台里还没发布的，否则用已发布的 */
+export function getEffectiveRoomLayout(site: SiteConfig): RoomLayoutConfig {
+  const pub = publishedRoomLayout(site);
+  return isApplyDebugLayoutEnabled() ? loadDebugRoomLayout(pub) : pub;
+}
+
+export function getEffectiveOpeningLayout(site: SiteConfig): OpeningLayoutConfig {
+  const pub = publishedOpeningLayout(site);
+  return isApplyDebugLayoutEnabled() ? loadDebugOpeningLayout(pub) : pub;
 }
 
 export function itemStyleOf(item: SlotItem): ActionStyle {

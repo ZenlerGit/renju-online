@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   matchOpeningLabel,
+  type SiteConfig,
   type BarState,
   type SeatView,
   type TeamId,
@@ -8,7 +9,7 @@ import {
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
-import { useSite } from '../site.ts';
+import { invalidateSite, loadSite, useSite } from '../site.ts';
 import { DragHandle } from '../components/DragSort.tsx';
 import {
   ALL_ACTION_IDS,
@@ -23,6 +24,9 @@ import {
   computeBarLayout,
   createDefaultRoomLayout,
   defaultOpeningLayout,
+  isLocalDebugHost,
+  publishedOpeningLayout,
+  publishedRoomLayout,
   isApplyDebugLayoutEnabled,
   itemStyleOf,
   itemToneOf,
@@ -595,11 +599,42 @@ function RoomPreviewFrame({
   );
 }
 
+/**
+ * 房间布局调试台。本地（localhost）直接用；线上要先登录 /manage 后台，没登录的玩家进不来。
+ * 在这里改的只存在这台浏览器；点「发布」才存到服务器，所有玩家刷新后用新布局；「恢复默认」清掉已发布的布局。
+ */
 export function RoomDebugPage() {
+  const [gate, setGate] = useState<{ site: SiteConfig; ok: boolean } | null>(null);
+  useEffect(() => {
+    const authed = isLocalDebugHost()
+      ? Promise.resolve(true)
+      : fetch('/api/manage/me').then((r) => r.json()).then((j: { authed?: boolean }) => !!j.authed).catch(() => false);
+    void Promise.all([loadSite(), authed]).then(([site, ok]) => setGate({ site, ok }));
+  }, []);
+  if (!gate) return <div class="page" style={{ justifyContent: 'center', alignItems: 'center' }}><span class="muted">正在打开调试台…</span></div>;
+  if (!gate.ok)
+    return (
+      <div class="page" style={{ justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
+        <span>房间布局调试台只给管理员用，请先登录后台。</span>
+        <a class="btn btn-primary" href="/manage">去登录后台</a>
+      </div>
+    );
+  return <RoomDebugEditor initialSite={gate.site} />;
+}
+
+function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const site = useSite();
+  /** 出厂布局：「查看/复制改动」按它对比 */
   const baseLayout = useMemo(() => createDefaultRoomLayout(site.roomBar), [site.roomBar]);
-  const [layout, setLayout] = useState<RoomLayoutConfig>(() => loadDebugRoomLayout(baseLayout));
-  const [openingLayout, setOpeningLayout] = useState<OpeningLayoutConfig>(() => loadDebugOpeningLayout());
+  /** 线上已发布的布局（没发布过就是出厂布局） */
+  const [published, setPublished] = useState(() => ({
+    layout: publishedRoomLayout(initialSite),
+    opening: publishedOpeningLayout(initialSite),
+    on: !!initialSite.roomLayout,
+  }));
+  const [busy, setBusy] = useState(false);
+  const [layout, setLayout] = useState<RoomLayoutConfig>(() => loadDebugRoomLayout(published.layout));
+  const [openingLayout, setOpeningLayout] = useState<OpeningLayoutConfig>(() => loadDebugOpeningLayout(published.opening));
   const [undoStack, setUndoStack] = useState<RoomLayoutConfig[]>([]);
   const [curState, setCurState] = useState<BarState>('seat');
   const [mode, setMode] = useState<'single' | 'grid'>('single');
@@ -729,22 +764,61 @@ export function RoomDebugPage() {
 
   const resetCurrentState = () => {
     const next = cloneLayout(layout);
-    next[curState] = cloneLayout(baseLayout)[curState];
+    next[curState] = cloneLayout(published.layout)[curState];
     commit(next);
-    showToast(`已重置「${ROOM_STATE_LABELS[curState]}」`);
+    showToast(`「${ROOM_STATE_LABELS[curState]}」已回到线上版本`);
   };
 
+  /** 放弃这台浏览器里没发布的改动，回到线上版本 */
   const resetAll = () => {
     clearDebugRoomLayout();
+    commit(cloneLayout(published.layout));
+    setOpeningLayout(JSON.parse(JSON.stringify(published.opening)) as OpeningLayoutConfig);
+    showToast('已回到线上版本');
+  };
+
+  const postLayout = async (body: { layout: RoomLayoutConfig | null; opening?: OpeningLayoutConfig }): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const r = await fetch('/api/manage/room-layout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) {
+        showToast(r.status === 401 ? '请先登录后台（/manage）再发布' : j.error || `发布失败（${r.status}）`);
+        return false;
+      }
+      invalidateSite();
+      return true;
+    } catch {
+      showToast('连不上服务器，没发布');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 发布：存到服务器，所有玩家刷新后用这个布局 */
+  const publish = async () => {
+    if (!(await postLayout({ layout, opening: openingLayout }))) return;
+    setPublished({ layout: cloneLayout(layout), opening: JSON.parse(JSON.stringify(openingLayout)) as OpeningLayoutConfig, on: true });
+    showToast('已发布，玩家刷新后生效');
+  };
+
+  /** 恢复默认：清掉已发布的布局，线上和这里都回到出厂布局 */
+  const restoreDefault = async () => {
+    if (!window.confirm('线上房间布局恢复成出厂默认？所有玩家刷新后生效。')) return;
+    if (!(await postLayout({ layout: null }))) return;
+    clearDebugRoomLayout();
+    setPublished({ layout: cloneLayout(baseLayout), opening: defaultOpeningLayout(), on: false });
     commit(cloneLayout(baseLayout));
     setOpeningLayout(defaultOpeningLayout());
-    showToast('已全部恢复默认布局、开局名和读秒坐标');
+    showToast('已恢复默认，玩家刷新后生效');
   };
+  const dirty = JSON.stringify(layout) !== JSON.stringify(published.layout) || JSON.stringify(openingLayout) !== JSON.stringify(published.opening);
 
   const toggleApplyRoom = (on: boolean) => {
     setApplyToRoom(on);
     setApplyDebugLayoutEnabled(on);
-    showToast(on ? '已开启：进本地真实房间将套用此布局与开局坐标' : '已关闭：真实房间恢复默认布局');
+    showToast(on ? '已开启：这台浏览器进真实房间会用这里还没发布的布局' : '已关闭：这台浏览器进房间用线上布局');
   };
 
   const curViewport = VIEWPORTS.find((v) => v.key === vp) ?? VIEWPORTS[1];
@@ -801,7 +875,7 @@ export function RoomDebugPage() {
         </select>
         <label class="row small" style={{ gap: '6px', marginLeft: 'auto', cursor: 'pointer' }}>
           <input type="checkbox" checked={applyToRoom} onChange={(e) => toggleApplyRoom((e.currentTarget as HTMLInputElement).checked)} />
-          <span>套用到本地真实房间</span>
+          <span>在我这台浏览器的真实房间里先试用</span>
         </label>
         <button type="button" class="btn btn-sm" disabled={undoStack.length === 0} onClick={() => {
           const [prev, ...rest] = undoStack;
@@ -809,8 +883,11 @@ export function RoomDebugPage() {
         }}>
           撤销 ({undoStack.length})
         </button>
-        <button type="button" class="btn btn-sm" onClick={resetCurrentState}>重置当前状态</button>
-        <button type="button" class="btn btn-sm" onClick={resetAll}>全部恢复默认</button>
+        <button type="button" class="btn btn-sm" onClick={resetCurrentState}>当前状态回到线上</button>
+        <button type="button" class="btn btn-sm" disabled={!dirty} onClick={resetAll}>放弃未发布的改动</button>
+        <span class="tiny muted">线上：{published.on ? '已发布的布局' : '出厂默认'}{dirty ? ' · 这里有未发布的改动' : ''}</span>
+        <button type="button" class="btn btn-sm btn-primary" disabled={busy || !dirty} onClick={() => void publish()}>发布</button>
+        <button type="button" class="btn btn-sm" disabled={busy || !published.on} onClick={() => void restoreDefault()}>恢复默认</button>
         <button type="button" class="btn btn-sm btn-primary" onClick={() => setExportOpen(true)}>
           查看/复制改动{diffLines.length ? ` (${diffLines.filter((l) => l.startsWith('【')).length})` : ''}
         </button>

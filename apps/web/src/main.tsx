@@ -34,8 +34,8 @@ if (/^\/manage\/?$/.test(location.pathname)) {
 } else if (/^\/(endgame|vcf)\/?$/.test(location.pathname)) {
   // 残局：VCF 挑战、练习、试下与 PK 预览
   void import('./pages/EndgamePage.tsx').then(({ EndgamePage }) => render(<EndgamePage />, root));
-} else if (/^\/debug\/room\/?$/.test(location.pathname) && (import.meta.env.DEV || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
-  // 本地可视化房间布局调试页
+} else if (/^\/debug\/room\/?$/.test(location.pathname)) {
+  // 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查）
   void import('./pages/RoomDebug.tsx').then(({ RoomDebugPage }) => render(<RoomDebugPage />, root));
 } else if (/^\/r\/(\d{6})\/?$/.test(location.pathname)) {
   // 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx）

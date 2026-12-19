@@ -194,6 +194,14 @@ function checkNumList(v: unknown, lo: number, hi: number, label: string): number
 }
 
 /** 校验后台提交的整份配置。返回整理过的配置（数字档位去重排序、文字去首尾空格），或第一条中文错误。 */
+/** 房间布局：只检查是不是对象、别太大；里面的按钮和坐标由网页端解析兜底 */
+function checkRoomLayout(v: unknown): SiteConfig['roomLayout'] {
+  if (v === null || v === undefined) return null;
+  need(isObj(v), '房间布局格式不对');
+  need(JSON.stringify(v).length <= 64 * 1024, '房间布局太大');
+  return { layout: v.layout ?? null, opening: v.opening ?? null };
+}
+
 export function validateSiteConfig(raw: unknown): SiteCheck {
   try {
     need(isObj(raw), '配置格式不对');
@@ -400,7 +408,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -436,6 +444,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');
+  if (!same(before.roomLayout, after.roomLayout)) parts.push(after.roomLayout ? '房间布局（调试台发布）' : '房间布局恢复默认');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');
   }

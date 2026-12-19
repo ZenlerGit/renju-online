@@ -66,7 +66,6 @@ import { RoomHistory } from '../components/RoomHistory.tsx';
 import { shareGame, shareToast } from '../shareGame.ts';
 import {
   computeBarLayout,
-  createDefaultRoomLayout,
   getEffectiveOpeningLayout,
   getEffectiveRoomLayout,
   type RoomActionId,
@@ -953,8 +952,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // ---------- 布局槽位（支持 /debug/room 本地实时套用） ----------
   const barState: BarState = barMode === 'pre-watch' ? 'preWatch' : barMode === 'watch-review' ? 'watchReview' : barMode === 'seat-review' ? 'seatReview' : barMode;
-  const openingLayout = useMemo(() => getEffectiveOpeningLayout(), []);
-  const roomLayout = useMemo(() => getEffectiveRoomLayout(createDefaultRoomLayout(site.roomBar)), [site.roomBar]);
+  const openingLayout = useMemo(() => getEffectiveOpeningLayout(site), [site]);
+  const roomLayout = useMemo(() => getEffectiveRoomLayout(site), [site]);
   const slots = roomLayout[barState];
   /** 复盘（非正常对局）只显示开局名角标、不弹大图：退到第 3 手之前匹配不上自动消失，重新打到第 3 手再出现 */
   const reviewOpeningLabel = free ? matchOpeningLabel(free.moves, site.openingLabels) : null;
