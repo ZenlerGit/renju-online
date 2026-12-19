@@ -273,6 +273,10 @@ function Console({ onOut }: { onOut: () => void }) {
             {s.name}
           </button>
         ))}
+        {/* 房间布局调试台：登录后台后才能发布 */}
+        <a class="adm-nav-item" href="/debug/room" style={{ textDecoration: 'none' }}>
+          房间布局
+        </a>
         <div class="adm-nav-foot">
           <a class="adm-nav-link" href="/" target="_blank" rel="noopener">
             打开首页 ↗
