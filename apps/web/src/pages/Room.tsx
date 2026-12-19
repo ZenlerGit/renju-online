@@ -1215,7 +1215,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
               moves={stones}
               rule={game?.config.rule}
               layout={openingLayout}
-              animate={(!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1)) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)}
+              animate={
+                (!!openingLabel && (
+                  game?.moves.length === Math.max(openingLabel.pattern.length, 1)
+                  || game?.moves.length === 4
+                  || game?.moves.length === 5
+                ))
+                || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)
+              }
             />
             <Board
               stones={stones}
@@ -1373,7 +1380,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </span>
         ) : null}
       </div>
-      <div class="board-mark">赫兹出品 · 必属精品</div>
+      <div class="board-mark">{site.texts.watermark}</div>
 
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">

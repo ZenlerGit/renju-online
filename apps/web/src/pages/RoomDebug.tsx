@@ -531,7 +531,7 @@ function RoomPreviewFrame({
           ) : null}
         </div>
 
-        <div class="board-mark">赫兹出品 · 必属精品</div>
+        <div class="board-mark">{site.texts.watermark}</div>
 
         <div class="under-board">
           {underActions.length || canDnd ? (
