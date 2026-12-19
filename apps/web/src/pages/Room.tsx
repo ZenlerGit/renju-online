@@ -530,7 +530,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useLayoutEffect(() => {
     const el = ruleEl.current;
     if (el?.getAnimations().length) return;
-    if (el && ruleRect.current && ruleWhere.current && ruleWhere.current !== ruleWhereNow.current) flipFrom(el, ruleRect.current);
+    const noFlip = ruleWhere.current === 'under' || ruleWhereNow.current === 'under';
+    if (!noFlip && el && ruleRect.current && ruleWhere.current && ruleWhere.current !== ruleWhereNow.current) flipFrom(el, ruleRect.current);
     ruleWhere.current = ruleWhereNow.current;
     ruleRect.current = el?.getBoundingClientRect() ?? null;
   });
@@ -1016,7 +1017,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const shown = list.filter((x) => actionAvail(x.id));
     return shown.some((x) => x.id !== 'gap') ? shown : [];
   };
-  const ruleLeftActions = slotActions(slots.ruleLeft);
+  const ruleLeftActions = slotActions(slots.ruleLeft).filter((item) => item.id !== 'view');
   const ruleRightActions = slotActions(slots.ruleRight);
   const cardActions = slotActions(slots.card);
   const underActions = slotActions(slots.under);
@@ -1382,8 +1383,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {where !== 'top' ? (
                 <>
                   <div class="b-swipe-hint" aria-hidden="true">
-                    <span>右滑查看棋盘 / 复盘</span>
-                    <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+                    <svg class="swipe-hand-arrow" viewBox="0 0 96 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M5 13C24 9 54 11 86 10" />
+                      <path d="M74 4c4 3 8 5 13 6-4 3-9 6-12 9" />
+                    </svg>
+                    <span>右滑查看棋盘/<em class="swipe-em">摆棋</em></span>
                   </div>
                   <div class="rcard-wrap">
                     {ruleCard}
@@ -1487,10 +1491,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <button
               type="button"
               class="review-return-pill"
-              ref={(el) => void (el && (ruleEl.current = el))}
               onClick={() => setReview(false)}
             >
-              返回准备规则
+              返回准备
             </button>
             <button
               type="button"

@@ -165,10 +165,7 @@ export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]
         { id: 'share', style: 'icon', tone: 'light' },
         { id: 'settings', style: 'icon', tone: 'light' },
       ],
-      ruleLeft:
-        st === 'seat' || st === 'preWatch'
-          ? [{ id: 'view', style: 'big', tone: 'light', label: '查看棋盘' }]
-          : [],
+      ruleLeft: [],
       ruleRight:
         st === 'seat' || st === 'seatReview'
           ? [{ id: 'rules', style: 'big', tone: 'dark', label: '换规则' }]
@@ -196,13 +193,13 @@ export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]
             ]
           : st === 'seatReview'
             ? [
-                { id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' },
+                { id: 'unreview', style: 'big', tone: 'go', label: '返回准备' },
                 { id: 'bwd', style: 'big', tone: 'light', label: '后退' },
                 { id: 'fwd', style: 'big', tone: 'light', label: '前进' },
                 { id: 'gap' },
               ]
             : st === 'watchReview'
-              ? [{ id: 'gap' }, { id: 'unreview', style: 'big', tone: 'dark', label: '返回准备规则' }, { id: 'gap' }, { id: 'gap' }]
+              ? [{ id: 'gap' }, { id: 'unreview', style: 'big', tone: 'go', label: '返回准备' }, { id: 'gap' }, { id: 'gap' }]
               : [],
       bar: [],
     };

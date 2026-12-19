@@ -198,16 +198,38 @@
 .eg-level-card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 9px 10px;
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .eg-level-card:active {
   transform: scale(0.985);
+}
+
+.eg-level-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.eg-level-top .eg-level-moves {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eg-level-bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .eg-level-badge {
@@ -215,37 +237,28 @@
   font-weight: 700;
   color: var(--team-a);
   background: #e9f0fd;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
+  flex: none;
 }
 
 .eg-level-name {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
-.eg-level-desc {
-  font-size: 12px;
+.eg-level-count {
+  font-size: 11px;
   color: var(--muted);
-}
-
-.eg-prog-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--chip);
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.eg-prog-fill {
-  height: 100%;
-  background: var(--ok);
-  border-radius: 999px;
+  text-align: right;
+  white-space: nowrap;
+  flex: none;
 }
 
 .eg-pk-entry {
-  margin: 14px 16px 0;
-  padding: 14px 16px;
+  margin: 12px 16px 0;
+  padding: 12px 14px;
   border-radius: 14px;
   background: var(--card);
   border: 1px solid var(--line);
@@ -255,6 +268,17 @@
   gap: 12px;
   width: calc(100% - 32px);
   text-align: left;
+}
+
+.eg-pk-room-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
 }
 
 /* 做题页顶部状态条（倒计时圆环 + 爱心） */

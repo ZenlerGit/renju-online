@@ -4,7 +4,7 @@ export type PuzzleKind = 'black_five' | 'white_five' | 'white_forbidden';
 
 export interface EndgamePuzzle {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: number;
   title: string;
   side: Stone;
   rule: RuleId;
@@ -19,7 +19,7 @@ export interface EndgamePuzzle {
 }
 
 export interface EndgameLevelMeta {
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: number;
   name: string;
   movesLabel: string;
   desc: string;
@@ -37,7 +37,7 @@ export interface VcfKindCounts {
 }
 
 export interface VcfManifestLevel {
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: number;
   label: string;
   challenge: number;
   practice: number;
@@ -56,7 +56,7 @@ export interface VcfManifest {
 
 interface RawShardPuzzle {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: number;
   depth: number;
   ply?: number;
   side: 'black' | 'white';
@@ -75,8 +75,8 @@ export const CHALLENGE_COOLDOWN_MINUTES = 0;
 /** PK 房间可选题数：后续可从后台 SiteConfig 下发覆盖 */
 export const PK_COUNT_OPTIONS: number[] = [3, 5, 10];
 
-/** 限时挑战和 PK 最高到几级（6 级步数太多，只放练习） */
-export const CHALLENGE_MAX_LEVEL = 5;
+/** 限时挑战和 PK 默认最高到几级（1–6 级，后续可从后台 SiteConfig 下发覆盖） */
+export const CHALLENGE_MAX_LEVEL = 6;
 
 /** 限时挑战每答对几题升一级 */
 export const CHALLENGE_UPGRADE_STEP = 2;
@@ -87,13 +87,36 @@ export const PUZZLE_KIND_LABELS: Record<PuzzleKind, string> = {
   white_forbidden: '白先抓禁',
 };
 
+/** 1–6 级分类依据不变，往后每 2 手类推，25 手以上作一个合集（第 12 级） */
 export const ENDGAME_LEVELS: EndgameLevelMeta[] = [
-  { level: 1, name: '初出茅庐', movesLabel: '连五 3 手 · 抓禁 1 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 60, baseScore: 10, totalCount: 1319 },
-  { level: 2, name: '渐入佳境', movesLabel: '连五 5 手 · 抓禁 3 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 54, baseScore: 20, totalCount: 1875 },
-  { level: 3, name: '连珠成线', movesLabel: '连五 7 手 · 抓禁 5 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 48, baseScore: 30, totalCount: 1156 },
-  { level: 4, name: '一气呵成', movesLabel: '连五 9 手 · 抓禁 7 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 42, baseScore: 40, totalCount: 1878 },
-  { level: 5, name: '长驱直入', movesLabel: '连五 11 手 · 抓禁 9 手', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 36, baseScore: 50, totalCount: 2199 },
-  { level: 6, name: '抓禁高手', movesLabel: '更长，只放练习', desc: '黑先VCF / 白先VCF / 白先抓禁', seconds: 30, baseScore: 60, totalCount: 1309 },
+  { level: 1, name: '初出茅庐', movesLabel: '连五3手，抓禁1手', desc: '', seconds: 60, baseScore: 10, totalCount: 1319 },
+  { level: 2, name: '渐入佳境', movesLabel: '连五5手，抓禁3手', desc: '', seconds: 54, baseScore: 20, totalCount: 1875 },
+  { level: 3, name: '连珠成线', movesLabel: '连五7手，抓禁5手', desc: '', seconds: 48, baseScore: 30, totalCount: 1156 },
+  { level: 4, name: '一气呵成', movesLabel: '连五9手，抓禁7手', desc: '', seconds: 42, baseScore: 40, totalCount: 1878 },
+  { level: 5, name: '长驱直入', movesLabel: '连五11手，抓禁9手', desc: '', seconds: 36, baseScore: 50, totalCount: 2199 },
+  { level: 6, name: '势如破竹', movesLabel: '连五13手，抓禁11手', desc: '', seconds: 30, baseScore: 60, totalCount: 1309 },
+  { level: 7, name: '游刃有余', movesLabel: '连五15手，抓禁13手', desc: '', seconds: 30, baseScore: 70, totalCount: 0 },
+  { level: 8, name: '运筹帷幄', movesLabel: '连五17手，抓禁15手', desc: '', seconds: 30, baseScore: 80, totalCount: 0 },
+  { level: 9, name: '步步为营', movesLabel: '连五19手，抓禁17手', desc: '', seconds: 30, baseScore: 90, totalCount: 0 },
+  { level: 10, name: '炉火纯青', movesLabel: '连五21手，抓禁19手', desc: '', seconds: 30, baseScore: 100, totalCount: 0 },
+  { level: 11, name: '登峰造极', movesLabel: '连五23手，抓禁21手', desc: '', seconds: 30, baseScore: 110, totalCount: 0 },
+  { level: 12, name: '出神入化', movesLabel: '25手以上合集', desc: '', seconds: 30, baseScore: 120, totalCount: 0 },
+];
+
+/** 常驻模拟 PK 房：保证有人进来随时能开玩 */
+export interface PersistentPkRoom {
+  code: string;
+  hostName: string;
+  title: string;
+  count: number;
+  seconds: number;
+  seated: number;
+  maxSeats: number;
+}
+
+export const PERSISTENT_PK_ROOMS: PersistentPkRoom[] = [
+  { code: '830412', hostName: '小林', title: '快节奏 5 题竞速', count: 5, seconds: 45, seated: 1, maxSeats: 4 },
+  { code: '519208', hostName: '阿泽', title: '经典 3 题热身局', count: 3, seconds: 60, seated: 2, maxSeats: 4 },
 ];
 
 /** 解析 "J10I11H9..." 这样的交替黑白坐标串（默认第一颗为黑） */
@@ -187,7 +210,7 @@ export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']
 }
 
 export function preloadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']): void {
-  if (level >= 1 && level <= 6) void loadVcfShard(pool, level);
+  if (level >= 1 && level <= ENDGAME_LEVELS.length) void loadVcfShard(pool, level);
 }
 
 /** 按题目 ID 查找（求助链接 ?puzzle=<id>）：先查样本与已缓存分片，再逐片检索练习/挑战池 */

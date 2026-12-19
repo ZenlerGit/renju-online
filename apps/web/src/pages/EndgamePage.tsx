@@ -12,11 +12,13 @@ import {
   loadVcfShard,
   MOCK_PK_PLAYERS,
   parseCoordPoint,
+  PERSISTENT_PK_ROOMS,
   PK_COUNT_OPTIONS,
   preloadVcfShard,
   SAMPLE_PUZZLES,
   type EndgameLevelMeta,
   type EndgamePuzzle,
+  type PersistentPkRoom,
   type VcfManifest,
 } from '../endgame/puzzles.ts';
 
@@ -228,10 +230,28 @@ export function EndgamePage() {
     setScreen('pk_room');
   };
 
+  const joinPersistentPkRoom = (r: PersistentPkRoom) => {
+    setPkRole('guest');
+    setPkSeated(true);
+    setPkWatchIdx(0);
+    setPkActiveCode(r.code);
+    setPkCount(r.count);
+    setPkSec(r.seconds);
+    setPkSeats(r.maxSeats);
+    setPkReady(false);
+    setPkLobbyTip('');
+    setScreen('pk_room');
+  };
+
   const joinPkRoom = () => {
     const code = pkRoomCode.trim();
     if (!/^\d{6}$/.test(code)) {
       setPkLobbyTip('请输入 6 位数字房间号');
+      return;
+    }
+    const hit = PERSISTENT_PK_ROOMS.find((r) => r.code === code);
+    if (hit) {
+      joinPersistentPkRoom(hit);
       return;
     }
     setPkRole('guest');
@@ -720,9 +740,10 @@ export function EndgamePage() {
     practice: { title: `练习 · ${curPuzzle.title}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: {
-      title: 'PK 房间 · #830412',
+      title: `PK 房间 · #${pkActiveCode || '830412'}`,
       back: () => {
-        setActiveRoom({ kind: 'pk', roomId: '830412', title: '残局PK', href: '/endgame?tab=pk', updatedAt: Date.now() });
+        const code = pkActiveCode || '830412';
+        setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: '/endgame?tab=pk', updatedAt: Date.now() });
         setScreen('pk_lobby');
       },
     },
@@ -800,6 +821,14 @@ export function EndgamePage() {
             </button>
           </section>
 
+          <button class="eg-pk-entry" type="button" onClick={() => setScreen('pk_lobby')}>
+            <div>
+              <div class="bold" style={{ fontSize: '15px' }}>VCF 多人PK</div>
+              <div class="tiny muted" style={{ marginTop: '2px' }}>同题竞速，2-8人房间 · {PERSISTENT_PK_ROOMS.length} 房等待中</div>
+            </div>
+            <span class="chip" style={{ minHeight: '30px', fontSize: '12px', display: 'inline-flex', alignItems: 'center' }}>进入</span>
+          </button>
+
           <div class="eg-sec-head">
             <span class="eg-sec-title">分级练习</span>
             <span class="tiny muted">已收录 {manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length} 道题</span>
@@ -808,32 +837,20 @@ export function EndgamePage() {
           <div class="eg-level-grid">
             {ENDGAME_LEVELS.map((l) => {
               const total = manifest?.levels[String(l.level)]?.practice ?? l.totalCount;
-              const done = 0;
-              const pct = total > 0 ? Math.round((done / total) * 100) : 0;
               return (
                 <button class="eg-level-card" type="button" key={l.level} onClick={() => openPracticeSelect(l.level)}>
-                  <div class="row" style={{ justifyContent: 'space-between' }}>
-                    <span class="eg-level-badge">{l.level} 级</span>
-                    <span class="tiny muted">{l.movesLabel}</span>
+                  <div class="eg-level-top">
+                    <span class="eg-level-badge">{l.level}级</span>
+                    <span class="eg-level-moves">{l.movesLabel}</span>
                   </div>
-                  <div class="eg-level-name">{l.name}</div>
-                  <div class="eg-level-desc">{l.desc}</div>
-                  <div class="eg-prog-track">
-                    <div class="eg-prog-fill" style={{ width: `${pct}%` }} />
+                  <div class="eg-level-bottom">
+                    <span class="eg-level-name">{l.name}</span>
+                    <span class="eg-level-count num">{total} 题</span>
                   </div>
-                  <div class="tiny muted num">{total} 题</div>
                 </button>
               );
             })}
           </div>
-
-          <button class="eg-pk-entry" type="button" onClick={() => setScreen('pk_lobby')}>
-            <div>
-              <div class="bold" style={{ fontSize: '15px' }}>VCF 多人PK</div>
-              <div class="tiny muted" style={{ marginTop: '2px' }}>同题竞速，2-8人房间</div>
-            </div>
-            <span class="chip" style={{ minHeight: '30px', fontSize: '12px', display: 'inline-flex', alignItems: 'center' }}>进入</span>
-          </button>
         </>
       )}
 
@@ -1044,11 +1061,20 @@ export function EndgamePage() {
             <div class="tiny" style={{ color: '#b42318' }}>{pkLobbyTip}</div>
           )}
           <div class="bold small" style={{ marginTop: '6px' }}>等待中的房间</div>
-          <div class="card" style={{ padding: '16px', textAlign: 'center' }}>
-            <div class="small muted">当前暂无等待中的房间</div>
-            <div class="tiny muted" style={{ marginTop: '4px' }}>
-              点击「开个房间」创建并分享房间号给好友
-            </div>
+          <div class="stack" style={{ gap: '8px' }}>
+            {PERSISTENT_PK_ROOMS.map((r) => (
+              <div class="eg-pk-room-item" key={r.code}>
+                <div class="grow">
+                  <div class="bold small">{r.title} <span class="tiny muted num">#{r.code}</span></div>
+                  <div class="tiny muted" style={{ marginTop: '2px' }}>
+                    房主 {r.hostName} · {r.count} 题 · 每题 {r.seconds} 秒 · {r.seated}/{r.maxSeats} 人
+                  </div>
+                </div>
+                <button class="btn btn-sm btn-primary" type="button" onClick={() => joinPersistentPkRoom(r)}>
+                  加入
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}
