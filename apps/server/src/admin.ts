@@ -233,11 +233,11 @@ export class Admin {
       const range = currentSite().balancedWinrate;
       const pool = this.readBalanced(rule);
       let accepted = 0;
-      for (let attempt = 0; attempt < count * 6 && accepted < count; attempt++) {
-        const seed = randomBalancedSeed(rule);
+      for (let attempt = 0; attempt < count * 8 && accepted < count; attempt++) {
+        const seed = await generateBalanced5Moves(rule, engine);
         if (!seed) continue;
         try {
-          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
+          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 300, nbest: 1 });
           const best = analysis.candidates[0];
           if (analysis.engine !== 'rapfi' || !best) continue;
           const blackWinrate = seed.length % 2 === 0 ? best.winrate : 1 - best.winrate;
@@ -462,32 +462,62 @@ export class Admin {
   }
 }
 
-/** 生成 3–5 手、中心 7×7 内且按规则合法的随机候选。 */
-function randomBalancedSeed(rule: RuleId): { x: number; y: number }[] | null {
-  const count = 3 + Math.floor(Math.random() * 3);
+/** 由 AI（Rapfi）下出前 5 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
+async function generateBalanced5Moves(
+  rule: RuleId,
+  engine: ReturnType<typeof sharedEngine>,
+): Promise<{ x: number; y: number }[] | null> {
+  const TARGET_MOVES = 5;
   const points: { x: number; y: number }[] = [];
-  const game = createGame({
+  let state = createGame({
     teamSizes: [1, 1], rule, opening: 'none', firstTeam: 0,
     clock: { gameSeconds: 600, moveSeconds: 60, incrementSeconds: 0 },
     chatMode: 'single', undoLimit: 0, autoStart: false,
   }, [['seed-black'], ['seed-white']], 0);
-  let state = game;
-  for (let i = 0; i < count; i++) {
-    let p: { x: number; y: number } | undefined;
-    for (let tries = 0; tries < 40; tries++) {
-      const candidate = { x: 4 + Math.floor(Math.random() * 7), y: 4 + Math.floor(Math.random() * 7) };
-      if (!points.some((q) => q.x === candidate.x && q.y === candidate.y)) { p = candidate; break; }
-    }
-    if (!p) return null;
+
+  // 第 1 手全盘随机，给开局库增加多样性
+  const first = { x: Math.floor(Math.random() * 15), y: Math.floor(Math.random() * 15) };
+  try {
+    const turn0 = currentTurn(state);
+    if (!turn0) return null;
+    state = applyAction(state, { type: 'move', by: turn0.userId, ...first, at: 0 }, false);
+    if (state.result) return null;
+    points.push(first);
+  } catch {
+    return null;
+  }
+
+  // 第 2～5 手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
+  for (let i = 1; i < TARGET_MOVES; i++) {
     const turn = currentTurn(state);
     if (!turn) return null;
+    let pick: { x: number; y: number } | undefined;
     try {
-      state = applyAction(state, { type: 'move', by: turn.userId, ...p, at: 0 }, false);
+      const res = await engine.analyze(positionFromMoves(rule, points), { timeMs: 120, nbest: 5 });
+      const cands = res.candidates.filter((c) => !points.some((q) => q.x === c.x && q.y === c.y));
+      if (cands.length > 0) {
+        // 偏向选接近 50% 或前 3 个高质候选点
+        const pool = [...cands].sort((a, b) => Math.abs(a.winrate - 0.5) - Math.abs(b.winrate - 0.5)).slice(0, Math.min(3, cands.length));
+        const chosen = pool[Math.floor(Math.random() * pool.length)]!;
+        pick = { x: chosen.x, y: chosen.y };
+      }
+    } catch {
+      // ignore and fall back to unrestricted random point
+    }
+    if (!pick) {
+      for (let tries = 0; tries < 60; tries++) {
+        const candidate = { x: Math.floor(Math.random() * 15), y: Math.floor(Math.random() * 15) };
+        if (!points.some((q) => q.x === candidate.x && q.y === candidate.y)) { pick = candidate; break; }
+      }
+    }
+    if (!pick) return null;
+    try {
+      state = applyAction(state, { type: 'move', by: turn.userId, ...pick, at: 0 }, false);
     } catch {
       return null;
     }
     if (state.result) return null;
-    points.push(p);
+    points.push(pick);
   }
   return points;
 }

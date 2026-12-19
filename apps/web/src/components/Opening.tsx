@@ -94,6 +94,13 @@ export function useOpeningInput(
   const targetLabel = step.kind === 'place' ? `${staged.length}/${step.count}` : step.kind === 'offer' ? `${staged.length}/${step.counts.join('或')}` : step.kind === 'swap2' && swap2 ? `${staged.length}/${swap2 === 'white' ? 1 : 2}` : step.kind === 'pick' ? `${staged.length}/1` : '';
   const cornerRisk = step.kind === 'swap2' || step.kind === 'offer' || (step.kind === 'place' && step.area[0] === undefined);
 
+  const btnsPos = layout?.openingBtns ?? DEFAULT_OPENING_LAYOUT.openingBtns!;
+  const btnsStyle = {
+    left: `${btnsPos.x}%`,
+    top: `${btnsPos.y}%`,
+    transform: `translate(-50%, -50%) scale(${btnsPos.scale})`,
+  };
+
   // 当前决定方原本执白；若点击「交换」则改执黑，点击「不交换」则保持执白
   const swapStyle = {
     left: `${swapPos.x}%`,
@@ -112,7 +119,7 @@ export function useOpeningInput(
         </button>
       </div>
     ) : (
-      <div class={`opening-float${collapsed ? ' min' : ''}`} role="region" aria-label="开局操作">
+      <div class={`opening-float${collapsed ? ' min' : ''}`} style={btnsStyle} role="region" aria-label="开局操作">
         {collapsed ? (
           <button type="button" class="of-pill of-toggle" onClick={() => setCollapsed(false)}>
             开局操作{targetLabel ? ` ${targetLabel}` : ''} · 展开

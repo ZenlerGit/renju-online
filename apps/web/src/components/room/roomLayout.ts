@@ -38,9 +38,11 @@ export interface OpeningLayoutConfig {
   countdown: OpeningBoxPos;
   /** 交换 / 不交换悬浮按钮：相对于棋盘舞台（默认底部居中偏下） */
   swap?: OpeningBoxPos;
+  /** 清空 / 确定悬浮按钮：相对于棋盘舞台（默认底部居中偏下） */
+  openingBtns?: OpeningBoxPos;
   /** 添加 AI 机器人按钮：相对于队伍框 */
   aiBtn?: OpeningBoxPos;
-  /** 角标自定义样式与文案模板（支持 {opening} {variant} {point} {coord}） */
+  /** 角标自定义样式与文案模板（留空用精简默认：{opening} / {opening} · {coord} / {point}） */
   badgeFormat?: string;
   badgeFont?: number;
   badgePadX?: number;
@@ -56,9 +58,11 @@ export const DEFAULT_OPENING_LAYOUT: OpeningLayoutConfig = {
   countdown: { x: 50, y: 50, scale: 1 },
   // 交换 / 不交换按钮：居中偏下，比角落更顺手
   swap: { x: 50, y: 84, scale: 1.08 },
+  // 清空 / 确定按钮：居中聚拢、加大一点，可拖拽调节
+  openingBtns: { x: 50, y: 88, scale: 1 },
   // 添加 AI 机器人按钮：队伍框右上内侧，不再被顶栏挡住
   aiBtn: { x: 96, y: 10, scale: 1 },
-  badgeFormat: '{opening} · {variant} · {point}',
+  badgeFormat: '',
   badgeFont: 10.5,
   badgePadX: 7,
   badgePadY: 2,
