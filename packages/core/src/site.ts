@@ -321,7 +321,7 @@ export interface MinigameConfig {
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
-  openingLabelsVersion: 3,
+  openingLabelsVersion: 4,
   balancedWinrate: { min: 0.46, max: 0.54 },
   rules: RULE_CHOICES.map((c) => ({
     key: c.key,
@@ -395,7 +395,8 @@ function upgradeOpeningLabels(list: OpeningLabel[], version: number): OpeningLab
   });
   if (version < 2) for (const y of YAODAO_OPENING_LABELS) if (!out.some((x) => x.id === y.id)) out.push(structuredClone(y));
   // 版本 3：标准开局黑 1 不在天元也识别（后台“标准开局”的总开关，可以再关掉）
-  return version < 3 ? out.map((x) => (x.kind === 'standard' ? { ...x, anywhere: true } : x)) : out;
+  // 版本 4：标准开局默认显示开局知识库（后台每个开局可关）
+  return out.map((x) => (x.kind !== 'standard' ? x : { ...x, ...(version < 3 ? { anywhere: true } : {}), ...(version < 4 ? { book: true } : {}) }));
 }
 
 /** 补齐旧版本存下的配置里缺少的字段（按层合并，数组整体替换）。 */
@@ -404,7 +405,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
   const out: SiteConfig = {
     openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
-    openingLabelsVersion: 3,
+    openingLabelsVersion: 4,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rules: Array.isArray(r.rules) && r.rules.length
       ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]

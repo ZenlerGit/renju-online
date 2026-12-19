@@ -1221,6 +1221,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
             ) : null}
             <OpeningBadge
               label={openingLabel}
+              moves={stones}
+              rule={game?.config.rule}
               layout={openingLayout}
               animate={(!!openingLabel && game?.moves.length === Math.max(openingLabel.pattern.length, 1)) || (!!game?.config.balancedOpening && game.moves.length === game.openingMoves)}
             />
@@ -1262,7 +1264,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </span>
             ) : null}
             {review ? (
-              <OpeningBadge label={reviewOpeningLabel} layout={openingLayout} />
+              <OpeningBadge label={reviewOpeningLabel} moves={free.moves} rule={freeRule} layout={openingLayout} />
             ) : null}
             <Board
               winLine={endedHere && game ? winLineOf(game) : undefined}

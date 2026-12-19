@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   createReview,
-  matchOpeningLabel,
   movesToString,
   sharedResultReason,
   sharedResultShort,
@@ -13,7 +12,6 @@ import {
   type SharedTeam,
 } from '@renju/core';
 import { StudyBoard } from './Study.tsx';
-import { OpeningBadge } from './OpeningBadge.tsx';
 import { WeChatMenuArt } from './Guide.tsx';
 import { shareGame, shareToast, takeShareGuide } from '../shareGame.ts';
 import { useSite } from '../site.ts';
@@ -165,7 +163,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               canPlay={f.sharedStudy}
               autoAt={game.moves.map((m) => !!m.auto)}
               onLine={(l, at) => (line.current = { line: l, at })}
-              badge={<OpeningBadge label={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : matchOpeningLabel(game.moves, site.openingLabels)} />}
+              openingLabel={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : undefined}
             />
             <div class="row" style={{ gap: '6px' }}>
               <button class="btn btn-sm grow" onClick={share}>

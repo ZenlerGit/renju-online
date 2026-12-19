@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { OpeningLabel } from '@renju/core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { countPoints, countsText, lookupOpeningBook, openingCounts, pointText, VERDICT_TEXT, type BookHit, type OpeningBook, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
+import { loadOpeningBook } from '../openingBook.ts';
 import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
 /** 开局名下面那行小字：标准开局写“直指 · D4”，别的写“自定义开局” */
@@ -9,23 +10,88 @@ function subtitle(label: OpeningLabel): string {
   return label.kind === 'standard' ? '标准开局' : '自定义开局';
 }
 
+/** 前几手在开局知识库里的位置：只有有禁手、标准开局、后台开着「显示知识库」时才查（第一次查时下载知识库） */
+function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: number; stone: Stone }[] | undefined, rule: RuleId | undefined): BookHit | null {
+  const on = !!label && label.kind === 'standard' && !!label.book && rule === 'renju' && !!moves && moves.length >= 3;
+  const [book, setBook] = useState<OpeningBook | null>(null);
+  useEffect(() => {
+    if (on && !book) void loadOpeningBook().then(setBook);
+  }, [on]);
+  const key = moves ? moves.slice(0, 5).map((m) => `${m.x},${m.y}`).join(';') : '';
+  return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
+}
+
+/** 角标上的字：第 3 手开局名，第 4 手加变例名，第 5 手加第几打和结论 */
+function badgeText(label: OpeningLabel, hit: BookHit | null): string {
+  if (!hit?.variant) return label.name;
+  if (!hit.point) return `${label.name} · ${hit.variant.name}`;
+  return `${label.name} · ${hit.variant.name} · ${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}${hit.point.uncertain ? '存疑' : ''}`;
+}
+
+/** 介绍下面的知识块：开局的胜负统计；下到第 4 手是哪个变例和它的打点；第 5 手是第几打 */
+function BookInfo({ hit, moveCount }: { hit: BookHit; moveCount: number }) {
+  const { opening, variant, point } = hit;
+  const oc = openingCounts(opening);
+  return (
+    <div class="opening-book">
+      <span class="tiny muted">漱星阁开局指南 · 有禁手</span>
+      <p class="opening-book-line">白 4 共 {opening.variants.length} 种变例、{oc.total} 个打点：{countsText(oc)}</p>
+      {variant ? (
+        <>
+          <p class="opening-book-line">
+            <b>白 4 变例：{variant.name}</b>（原书第 {variant.page} 页）
+          </p>
+          <p class="opening-book-line">共 {variant.points.length} 打：{countsText(countPoints(variant.points))}</p>
+          <div class="opening-book-dots" aria-label="打点总览">
+            {variant.points.map((p) => (
+              <span key={`${p.rank}${p.prime}`} class={`ob-dot ob-${p.verdict}${p === point ? ' on' : ''}`} title={`${pointText(p)}${p.prime ? '（补充打点）' : ''}`}>
+                {p.rank}
+                {p.prime ? '′' : ''}
+                {p.uncertain ? <i>?</i> : null}
+              </span>
+            ))}
+          </div>
+          <p class="tiny muted">绿色黑胜、灰色平衡、红色黑败，带 ? 的原书存疑，空心是未定。</p>
+          {moveCount >= 5 ? <p class="opening-book-line"><b>第 5 手：{point ? pointText(point) : '不在书里的打点'}</b></p> : null}
+        </>
+      ) : moveCount >= 4 ? (
+        <p class="opening-book-line">白 4 不在书里。</p>
+      ) : (
+        <ul class="opening-book-vars">
+          {opening.variants.map((v) => (
+            <li key={v.name}>
+              <b>{v.name}</b> · {v.points.length} 打 · {countsText(countPoints(v.points))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * 开局名：正常对局开出某个开局时，在棋盘下半部分中间弹出大图，停一会儿，再一边缩小一边飞到左下角角标
  * （和水印同一行）。复盘等非正常对局不传 animate，只显示角标。位置/大小都可在 /debug/room 调。点角标看介绍。
  */
 export function OpeningBadge({
   label,
+  moves,
+  rule,
   animate = false,
   layout,
   debugMode,
   debugShowSplash = false,
 }: {
   label: OpeningLabel | null;
+  /** 当前棋盘上的棋（按手序）：有禁手时按它查开局知识库 */
+  moves?: readonly { x: number; y: number; stone: Stone }[];
+  rule?: RuleId;
   animate?: boolean;
   layout?: OpeningLayoutConfig;
   debugMode?: boolean;
   debugShowSplash?: boolean;
 }) {
+  const hit = useBookHit(label, moves, rule);
   const [splash, setSplash] = useState(false);
   const [details, setDetails] = useState(false);
   const badge = useRef<HTMLButtonElement>(null);
@@ -85,14 +151,15 @@ export function OpeningBadge({
         class={`opening-badge${splash && !debugMode ? ' waiting' : ''}`}
         style={badgeStyle}
         onClick={() => setDetails(true)}
-        aria-label={`${label.name}开局，查看介绍`}
+        aria-label={`${badgeText(label, hit)}，查看开局介绍`}
       >
-        {label.name} <span aria-hidden="true">ⓘ</span>
+        {badgeText(label, hit)} <span aria-hidden="true">ⓘ</span>
       </button>
       {splash ? (
         <div ref={card} class="opening-splash" style={splashStyle} aria-hidden="true">
           <span class="opening-splash-name">{label.name}</span>
           <span class="opening-splash-sub">{subtitle(label)}</span>
+          {hit ? <span class="opening-splash-sub">{countsText(openingCounts(hit.opening))}</span> : null}
         </div>
       ) : null}
       {details ? (
@@ -102,6 +169,7 @@ export function OpeningBadge({
             <span class="tiny muted">{subtitle(label)}</span>
             <h2>{label.name}</h2>
             <p>{label.intro || '暂无开局介绍。'}</p>
+            {hit && moves ? <BookInfo hit={hit} moveCount={moves.length} /> : null}
           </section>
         </div>
       ) : null}

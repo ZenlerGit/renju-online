@@ -45,8 +45,10 @@ import {
   positionFromMoves,
   type BotLevel,
   autoOpeningAction,
+  bookOpeningAction,
   sanitizeOpeningAction,
   type OpeningAction,
+  type OpeningState,
   type Point,
   Board,
   getRule,
@@ -88,6 +90,7 @@ interface FreeBoard {
 import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
 import { sharedEngine } from './engine.ts';
+import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
@@ -175,6 +178,12 @@ const PROP_VERB: Record<PropKind, string> = {
   dog: '朝 {to} 扔了只小汪 🐶',
   peng: '朝 {to} 扔了只凶企鹅 🐧',
 };
+
+/** 机器人的开局操作：有禁手先按书走（中等及以上严格按书，入门、简单在平衡点里随便挑、偶尔犯错），书里查不到再自动摆 */
+function botOpeningAction(s: OpeningState, rule: RuleId, level: BotLevel): OpeningAction {
+  const book = openingBook();
+  return (book && bookOpeningAction(s, rule, { book, strict: level >= 3 })) || autoOpeningAction(s)!;
+}
 
 export class Room {
   readonly id: string;
@@ -1040,11 +1049,11 @@ export class Room {
     // 计时紧时少想一点：最多用剩余时间的四分之一
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
     const pos = positionFromMoves(g.config.rule, g.moves);
-    // 开局阶段：机器人按规则自动摆子、不交换、打点、选点（不调用引擎）
+    // 开局阶段：有禁手按漱星阁开局知识库交换、打点、选点，书里没有的按规则自动摆（不调用引擎）
     // 先让出事件循环：刚才那一手（真人或上一个机器人）的广播先发出去，再开始算。
     // 简易 AI 是同步计算的，不让开的话要等机器人算完，大家才看到上一手。
     const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { opening: OpeningAction } =>
-      g.opening && turn.opening ? { opening: autoOpeningAction(g.opening)! } : this.engine.botMove(pos, level, maxTimeMs),
+      g.opening && turn.opening ? { opening: botOpeningAction(g.opening, g.config.rule, level) } : this.engine.botMove(pos, level, maxTimeMs),
     );
     think
       .then(async (res) => {

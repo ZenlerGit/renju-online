@@ -227,7 +227,8 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(pattern.every((p, k) => p[2] === (k % 2 === 0 ? 'black' : 'white')), `${at}要黑白交替，从黑棋开始`);
       need(new Set(pattern.map((p) => `${p[0]},${p[1]}`)).size === pattern.length, `${at}有两颗子摆在了同一个点`);
       need(item.anywhere === undefined || typeof item.anywhere === 'boolean', `${at}位置设置不对`);
-      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(item.anywhere ? { anywhere: true } : {}) };
+      need(item.book === undefined || typeof item.book === 'boolean', `${at}知识库开关不对`);
+      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(item.anywhere ? { anywhere: true } : {}), ...(item.book && item.kind === 'standard' ? { book: true } : {}) };
     });
     const bw = raw.balancedWinrate ?? DEFAULT_SITE_CONFIG.balancedWinrate;
     need(isObj(bw) && typeof bw.min === 'number' && Number.isFinite(bw.min) && bw.min >= 0 && bw.min < 1 && typeof bw.max === 'number' && Number.isFinite(bw.max) && bw.max > 0 && bw.max <= 1 && bw.min < bw.max, '平衡开局胜率范围不正确');

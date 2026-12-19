@@ -4,6 +4,7 @@ import {
   Board as BoardModel,
   createReview,
   getRule,
+  matchOpeningLabel,
   movesFromString,
   movesToString,
   reviewBack,
@@ -20,12 +21,14 @@ import {
   toCoord,
   type AnalysisPoint,
   type AnalyzeJobView,
+  type OpeningLabel,
   type Point,
   type ReviewState,
   type RuleId,
   type Stone,
 } from '@renju/core';
 import { Board } from './Board.tsx';
+import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
 
@@ -58,8 +61,8 @@ interface Props {
   numbers?: boolean;
   /** 显示“自动播放”（沿实战一手手往前走） */
   autoplay?: boolean;
-  /** 叠在棋盘左下角的开局名 */
-  badge?: ComponentChildren;
+  /** 叠在棋盘左下角的开局名角标（按当前局面识别，点开看介绍和开局知识库）；平衡开局等书里没有的传固定的一条 */
+  openingLabel?: OpeningLabel | null;
   /** 棋盘上方一行的左边（规则）；右边留给“回实战”，出现时棋盘不移位 */
   lead?: ComponentChildren;
   /** 当前这条线（从第 1 手到这条线的最后一手）和停在第几手；同步网址、“去复盘”用 */
@@ -78,7 +81,7 @@ type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 
  * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
  * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, badge, lead, onLine, canPlay = true, analysis = true }: Props) {
+export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -93,6 +96,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   const branchAt = onMain ? depth : reviewDepth(tree, reviewBranchPoint(tree));
   const leaves = reviewLeaves(tree);
   const marks = useMemo(() => (rule === 'renju' ? forbiddenOf(moves) : []), [moves, rule]);
+  const placed = useMemo(() => stonesOf(moves), [moves]);
   const line = useMemo(() => reviewMoves(reviewEnd(tree)), [tree]);
   useEffect(() => onLine?.(line, depth), [line, depth]);
   /** 拖动条：跳到这条线的第 n 手 */
@@ -202,8 +206,8 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
         ) : null}
       </div>
       <div style={{ position: 'relative' }}>
-      {badge}
-      <Board stones={stonesOf(moves)} showNumbers={showNumbers} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} />
+      <Board stones={placed} showNumbers={showNumbers} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
         if (!canPlay) return;
         const next = reviewPlay(tree, p);
         if (!next) return;
