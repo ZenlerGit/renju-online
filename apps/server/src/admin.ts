@@ -527,12 +527,12 @@ async function generateBalanced5Moves(
     let pick: { x: number; y: number } | undefined;
     try {
       const res = await engine.analyze(positionFromMoves(rule, points), { timeMs: 80, nbest: 5 });
-      const cands = res.candidates.filter((c) => !points.some((q) => q.x === c.x && q.y === c.y));
+      const cands = res.candidates.filter((c) => !points.some((q) => q.x === c.move.x && q.y === c.move.y));
       if (cands.length > 0) {
         // 偏向选接近 50% 或前 3 个高质候选点
         const pool = [...cands].sort((a, b) => Math.abs(a.winrate - 0.5) - Math.abs(b.winrate - 0.5)).slice(0, Math.min(3, cands.length));
         const chosen = pool[Math.floor(Math.random() * pool.length)]!;
-        pick = { x: chosen.x, y: chosen.y };
+        pick = { x: chosen.move.x, y: chosen.move.y };
       }
     } catch {
       // ignore and fall back to unrestricted random point
