@@ -328,9 +328,14 @@ export class Room {
     if (!m || m.conn !== conn) return;
     m.conn = null;
     m.offlineSince = Date.now();
-    // 不在对局中：马上取消准备，免得人不在也开了局
-    if (!this.game || teamOfUser(this.game, userId) === null) this.ready.delete(userId);
-    else this.schedule(); // 对局中：安排到点托管
+    // 不在对局中：没准备就立刻退回观战席，免得占着座位；已准备则先取消准备，等 sweep 到点再回观战席
+    if (!this.game || teamOfUser(this.game, userId) === null) {
+      const wasReady = this.ready.delete(userId);
+      if (!wasReady && this.seatOf(userId)) {
+        this.freeSeatOf(userId);
+        this.system(`${m.nickname} 掉线了，已回到观战席`);
+      }
+    } else this.schedule(); // 对局中：安排到点托管
     this.touch();
   }
 

@@ -66,6 +66,20 @@ describe('掉线处理', () => {
     rooms.stop();
   });
 
+  it('未准备掉线：立刻回到观战席', () => {
+    const rooms = new RoomManager(new Store(':memory:'));
+    const room = rooms.create('host-aaaa', { teamSizes: [1, 1] })!;
+    room.join('host-aaaa', '房主', conn());
+    const b = conn();
+    room.join('user-bbbb', '乙', b);
+    room.sit('user-bbbb', 1, 0);
+    expect(seatOf(room, 'user-bbbb')).not.toBeNull();
+    room.disconnect('user-bbbb', b);
+    expect(seatOf(room, 'user-bbbb')).toBeNull();
+    expect(room.view().spectators.some((m) => m.userId === 'user-bbbb')).toBe(true);
+    rooms.stop();
+  });
+
   it('减少人数：先去空座位，再请最后坐下的人回观战席', () => {
     const rooms = new RoomManager(new Store(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [3, 1] })!;
