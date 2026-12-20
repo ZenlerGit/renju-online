@@ -1943,7 +1943,21 @@ interface VcfPoolResponse {
 
 type BucketEdit = Record<string, { level: number; challengePct: number }>;
 
-const LEVEL_OPTIONS: [number, string][] = [[0, '不用'], [1, '1 级'], [2, '2 级'], [3, '3 级'], [4, '4 级'], [5, '5 级'], [6, '6 级（只练习）']];
+const LEVEL_OPTIONS: [number, string][] = [
+  [0, '不用'],
+  [1, '1 级'],
+  [2, '2 级'],
+  [3, '3 级'],
+  [4, '4 级'],
+  [5, '5 级'],
+  [6, '6 级'],
+  [7, '7 级'],
+  [8, '8 级'],
+  [9, '9 级'],
+  [10, '10 级'],
+  [11, '11 级'],
+  [12, '12 级（25手以上）'],
+];
 
 /** 拆成小块发，单次请求不超过服务器的大小限制 */
 const UPLOAD_CHUNK = 300;
@@ -2163,7 +2177,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-row-between">
           <div>
             <h2 class="adm-h2">题库总览</h2>
-            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 只用 1–5 级）{dirty ? ' · 有改动还没保存' : ''}</p>
+            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–6 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
           <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             <button class="adm-btn" disabled={busy !== null} onClick={() => void submit(true)}>
@@ -2180,12 +2194,12 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
               <tr><th>等级</th><th>难度</th><th>练习</th><th>挑战</th></tr>
             </thead>
             <tbody>
-              {[1, 2, 3, 4, 5, 6].map((l) => (
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((l) => (
                 <tr key={l}>
                   <td>{l} 级</td>
                   <td>{stats.levelLabels[String(l)]}</td>
-                  <td>{preview[l]!.practice}</td>
-                  <td>{l > 5 ? '—' : preview[l]!.challenge}</td>
+                  <td>{preview[l]?.practice ?? 0}</td>
+                  <td>{l > 6 ? '—' : (preview[l]?.challenge ?? 0)}</td>
                 </tr>
               ))}
             </tbody>
@@ -2207,7 +2221,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       {sources.map((src) => (
         <section class="adm-card adm-pad" key={src}>
           <h2 class="adm-h2">{src}</h2>
-          <p class="adm-hint">每组题选放进哪一级、多少比例进挑战，其余进练习；「不用」就不出现在玩家端。6 级只进练习。</p>
+          <p class="adm-hint">每组题选放进哪一级、多少比例进挑战，其余进练习；「不用」就不出现在玩家端。挑战默认只取 1–6 级。</p>
           <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
             <table class="adm-table">
               <thead>
@@ -2216,7 +2230,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
               <tbody>
                 {stats.buckets.filter((b) => b.source === src).map((b) => {
                   const e = edit[b.key] ?? b;
-                  const c = e.level < 1 || e.level > 5 ? 0 : Math.round((b.count * e.challengePct) / 100);
+                  const c = e.level < 1 || e.level > 6 ? 0 : Math.round((b.count * e.challengePct) / 100);
                   return (
                     <tr key={b.key} class={e.level < 1 ? 'off' : ''}>
                       <td>{VCF_KIND_LABEL[b.kind]}</td>

@@ -227,7 +227,7 @@ export async function findPuzzleById(id: string): Promise<EndgamePuzzle | null> 
 
   // 未命中则按顺序拉取分片检索（优先练习池，再挑战池）
   for (const pool of ['practice', 'challenge'] as const) {
-    for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
+    for (let lvl = 1; lvl <= ENDGAME_LEVELS.length; lvl++) {
       const key = `${pool}-${lvl}`;
       if (shardCache.has(key)) continue;
       const list = await loadVcfShard(pool, lvl);

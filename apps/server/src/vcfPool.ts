@@ -29,7 +29,7 @@ export interface VcfPuzzle {
 }
 
 export interface BucketSetting {
-  /** 0 = 不用，1–6 级；6 级只进练习 */
+  /** 0 = 不用，1–12 级；12 级为 25 手以上合集 */
   level: number;
   /** 进挑战的百分比，0–100 */
   challengePct: number;
@@ -38,13 +38,15 @@ export interface BucketSetting {
 interface PoolConfig {
   seed: string;
   buckets: Record<string, BucketSetting>;
+  /** 挑战和 PK 使用的最高等级，默认 6，后台可配 1–12 */
+  challengeMaxLevel?: number;
 }
 
 export const BASE_SOURCE = '五子棋冒险';
 const META_KEY = 'vcf_pool';
-const MAX_LEVEL = 6;
-/** 挑战和 PK 只用 1–5 级 */
-const CHALLENGE_MAX_LEVEL = 5;
+export const MAX_LEVEL = 12;
+/** 挑战和 PK 默认只用 1–6 级 */
+const DEFAULT_CHALLENGE_MAX_LEVEL = 6;
 const DEFAULT_CHALLENGE_PCT = 75;
 
 export const VCF_LEVEL_LABELS: Record<number, string> = {
@@ -53,7 +55,13 @@ export const VCF_LEVEL_LABELS: Record<number, string> = {
   3: '连五 7 手 · 抓禁 5 手',
   4: '连五 9 手 · 抓禁 7 手',
   5: '连五 11 手 · 抓禁 9 手',
-  6: '更长（只放练习）',
+  6: '连五 13 手 · 抓禁 11 手',
+  7: '连五 15 手 · 抓禁 13 手',
+  8: '连五 17 手 · 抓禁 15 手',
+  9: '连五 19 手 · 抓禁 17 手',
+  10: '连五 21 手 · 抓禁 19 手',
+  11: '连五 23 手 · 抓禁 21 手',
+  12: '25手以上合集',
 };
 
 const HINTS: Record<VcfKind, string> = {
@@ -62,7 +70,7 @@ const HINTS: Record<VcfKind, string> = {
   white_forbidden: '白先，连续冲四逼黑落禁手',
 };
 
-/** 默认等级：连五 3/5/7/9/11 手 → 1–5 级；抓禁比同手数连五高一级，1/3/5/7/9 手 → 1–5 级；更长 → 6 级 */
+/** 默认等级：连五 3–23 手 → 1–11 级；抓禁 1–21 手 → 1–11 级；25 手以上 → 12 级 */
 export function defaultLevel(kind: VcfKind, ply: number): number {
   const lvl = kind === 'white_forbidden' ? (ply + 1) / 2 : (ply - 1) / 2;
   if (!Number.isInteger(lvl) || lvl < 1) return 0;
@@ -224,11 +232,17 @@ export class VcfPool {
     this.rebuild();
   }
 
+  private get challengeMaxLevel(): number {
+    const v = Number(this.config.challengeMaxLevel);
+    if (!Number.isInteger(v) || v < 1) return DEFAULT_CHALLENGE_MAX_LEVEL;
+    return Math.min(MAX_LEVEL, v);
+  }
+
   private setting(key: string, p: VcfPuzzle): BucketSetting {
     const s = this.config.buckets[key];
     if (s) return s;
     const level = defaultLevel(p.kind, p.ply);
-    return { level, challengePct: p.source === BASE_SOURCE && level <= CHALLENGE_MAX_LEVEL ? DEFAULT_CHALLENGE_PCT : 0 };
+    return { level, challengePct: p.source === BASE_SOURCE && level <= this.challengeMaxLevel ? DEFAULT_CHALLENGE_PCT : 0 };
   }
 
   private groups(): Map<string, VcfPuzzle[]> {
@@ -244,6 +258,7 @@ export class VcfPool {
 
   /** 按设置重新分池、生成分片 */
   private rebuild(): void {
+    const maxCh = this.challengeMaxLevel;
     const pools = { challenge: new Map<number, VcfPuzzle[]>(), practice: new Map<number, VcfPuzzle[]>() };
     for (let l = 1; l <= MAX_LEVEL; l++) {
       pools.challenge.set(l, []);
@@ -254,7 +269,7 @@ export class VcfPool {
       const s = this.setting(key, list[0]!);
       if (s.level < 1) continue;
       const sorted = list.slice().sort((a, b) => (rank(this.config.seed, a.id) < rank(this.config.seed, b.id) ? -1 : 1));
-      const nc = s.level > CHALLENGE_MAX_LEVEL ? 0 : Math.round((sorted.length * s.challengePct) / 100);
+      const nc = s.level > maxCh ? 0 : Math.round((sorted.length * s.challengePct) / 100);
       pools.challenge.get(s.level)!.push(...sorted.slice(0, nc));
       pools.practice.get(s.level)!.push(...sorted.slice(nc));
       for (const p of list) levelOf.set(p.id, s.level);
@@ -299,7 +314,7 @@ export class VcfPool {
     }
     files.set(
       'manifest.json',
-      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, levels }),
+      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, levels }),
     );
     this.files = files;
   }
@@ -310,10 +325,11 @@ export class VcfPool {
   }
 
   stats() {
+    const maxCh = this.challengeMaxLevel;
     const buckets = [...this.groups()].map(([key, list]) => {
       const p = list[0]!;
       const s = this.setting(key, p);
-      const nc = s.level < 1 || s.level > CHALLENGE_MAX_LEVEL ? 0 : Math.round((list.length * s.challengePct) / 100);
+      const nc = s.level < 1 || s.level > maxCh ? 0 : Math.round((list.length * s.challengePct) / 100);
       return {
         key,
         source: p.source,
@@ -333,24 +349,33 @@ export class VcfPool {
     return {
       buckets,
       levelLabels: VCF_LEVEL_LABELS,
+      challengeMaxLevel: maxCh,
       manifest: JSON.parse(this.files.get('manifest.json')!) as unknown,
       baseDropped: this.baseDropped,
     };
   }
 
-  /** 后台改等级 / 挑战占比；reshuffle 换一批随机分法 */
-  apply(input: Record<string, { level?: unknown; challengePct?: unknown }>, reshuffle: boolean) {
+  /** 后台改等级 / 挑战占比 / 挑战最高等级；reshuffle 换一批随机分法 */
+  apply(input: Record<string, { level?: unknown; challengePct?: unknown }>, reshuffle: boolean, challengeMaxLevel?: unknown) {
     const groups = this.groups();
     const next: Record<string, BucketSetting> = { ...this.config.buckets };
     for (const [key, v] of Object.entries(input)) {
       if (!groups.has(key)) throw new Error(`没有这组题：${key}`);
       const level = Number(v.level);
       const pct = Number(v.challengePct);
-      if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) throw new Error('等级要是 0 到 6 的整数');
+      if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) throw new Error(`等级要是 0 到 ${MAX_LEVEL} 的整数`);
       if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new Error('挑战占比要是 0 到 100 的整数');
       next[key] = { level, challengePct: pct };
     }
-    this.config = { seed: reshuffle ? randomSeed() : this.config.seed, buckets: next };
+    let nextMaxCh = this.challengeMaxLevel;
+    if (challengeMaxLevel !== undefined) {
+      const parsed = Number(challengeMaxLevel);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LEVEL) {
+        throw new Error(`挑战最高等级要是 1 到 ${MAX_LEVEL} 的整数`);
+      }
+      nextMaxCh = parsed;
+    }
+    this.config = { seed: reshuffle ? randomSeed() : this.config.seed, buckets: next, challengeMaxLevel: nextMaxCh };
     this.store.setMeta(META_KEY, JSON.stringify(this.config));
     this.rebuild();
   }
