@@ -67,7 +67,10 @@ sed 's/rapfi-single-simd128\.wasm/rapfi.wasm/g' build/rapfi-single-simd128.js > 
 emcmake cmake -S . -B build-multi -DCMAKE_BUILD_TYPE=Release -DNO_COMMAND_MODULES=ON -DNO_MULTI_THREADING=OFF -DUSE_WASM_SIMD=ON >/dev/null
 cmake --build build-multi -j"$(nproc)"
 cp build-multi/rapfi-multi-simd128.wasm "$OUT/rapfi-multi.wasm"
-sed 's/rapfi-multi-simd128\.wasm/rapfi-multi.wasm/g' build-multi/rapfi-multi-simd128.js > "$OUT/rapfi-multi.js"
+# 新版 Emscripten 开子线程时用胶水脚本自己所在的地址（在我们的 Worker 里会变成 Worker 自己的地址），
+# 改成优先用传进来的 mainScriptUrlOrBlob，子线程才能加载到 rapfi-multi.js
+sed 's/rapfi-multi-simd128\.wasm/rapfi-multi.wasm/g; s/var pthreadMainJs=_scriptName;/var pthreadMainJs=Module["mainScriptUrlOrBlob"]||_scriptName;/' build-multi/rapfi-multi-simd128.js > "$OUT/rapfi-multi.js"
+grep -q 'mainScriptUrlOrBlob' "$OUT/rapfi-multi.js" || { echo 'rapfi-multi.js 里没找到 pthreadMainJs，Emscripten 版本变了，要重新看子线程怎么加载'; exit 1; }
 if [ -f build-multi/rapfi-multi-simd128.worker.js ]; then
   sed 's/rapfi-multi-simd128\.wasm/rapfi-multi.wasm/g; s/rapfi-multi-simd128\.js/rapfi-multi.js/g' build-multi/rapfi-multi-simd128.worker.js > "$OUT/rapfi-multi.worker.js"
 fi

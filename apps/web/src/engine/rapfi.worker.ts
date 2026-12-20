@@ -116,7 +116,11 @@ scope.onmessage = (e) => {
         },
       ],
       onReceiveStdout: onLine,
-      onReceiveStderr: (s) => { errLines.push(s); },
+      onReceiveStderr: (s) => {
+        errLines.push(s);
+        // 子线程出错时 Emscripten 先把真正的原因写到这里，再抛一个看不出内容的 ErrorEvent
+        if (/worker sent an error/i.test(s)) scope.postMessage({ type: 'error', message: `引擎子线程出错：${s}` });
+      },
       onExit: () => {
         engine = null;
       },
@@ -125,7 +129,6 @@ scope.onmessage = (e) => {
         engine = m;
         for (const c of [
           `INFO rule ${msg.ruleCode}`,
-          ...(msg.threads && msg.threads > 1 ? [`INFO threads ${msg.threads}`] : []),
           'START 15',
           `INFO max_memory ${msg.memoryMb * 1024 * 1024}`,
           'INFO timeout_match 100000000',

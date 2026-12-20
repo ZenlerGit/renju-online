@@ -50,7 +50,7 @@ export const RULE_WEIGHTS: Partial<Record<RuleId, string[]>> = {
 export const FILE_BYTES: Record<string, number> = {
   'rapfi.js': 75_271,
   'rapfi.wasm': 1_161_789,
-  'rapfi-multi.js': 94_765,
+  'rapfi-multi.js': 94_796,
   'rapfi-multi.wasm': 1_134_584,
   'model210901.bin': 23_204,
   'mix9svqrenju_bs15_black.bin.lz4': 9_984_172,
