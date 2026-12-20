@@ -187,7 +187,7 @@ export class Store {
         g.endedAt,
       );
     const players = [...g.roster[0], ...g.roster[1]].filter((id): id is string => !!id && !id.startsWith('bot:'));
-    const mode = g.config.ruleKey ?? g.config.rule;
+    const mode = g.config.rule;
     if (!prev) {
       this.addUserEvent({
         event: 'game_start',
@@ -200,8 +200,8 @@ export class Store {
           humanCount: players.length,
           teamSizes: g.config.teamSizes,
           opening: g.config.opening,
-          mainTimeSec: g.config.mainTimeSec,
-          moveTimeSec: g.config.moveTimeSec,
+          mainTimeSec: g.config.clock.gameSeconds,
+          moveTimeSec: g.config.clock.moveSeconds,
         }),
         ip: null,
         ua: null,
@@ -218,7 +218,7 @@ export class Store {
         mode,
         detail: JSON.stringify({
           gameNumber: g.number,
-          winner: g.result.winner,
+          winner: g.result.kind === 'win' ? g.result.winner : null,
           reason: g.result.reason,
           moves: g.actions.length,
           durationSec,

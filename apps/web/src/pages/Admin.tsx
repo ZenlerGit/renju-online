@@ -766,7 +766,7 @@ function UserEventsList() {
           ['endgame_practice', '残局练习'],
           ['endgame_pk', '残局 PK'],
         ].map(([k, label]) => (
-          <button key={k} class={`adm-chip${filter === k ? ' on' : ''}`} onClick={() => setFilter(k)}>
+          <button key={k} class={`adm-chip${filter === k ? ' on' : ''}`} onClick={() => setFilter(k!)}>
             {label}
           </button>
         ))}

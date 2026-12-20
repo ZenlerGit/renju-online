@@ -149,14 +149,14 @@ const server = createServer(async (req, res) => {
         userId: body.userId,
         nickname: null,
         roomId: room.id,
-        mode: room.snapshot().config.ruleKey,
+        mode: room.config.rule,
         detail: JSON.stringify({
           client: body.client === 'minigame' ? 'minigame' : 'web',
-          teamSizes: room.snapshot().config.teamSizes,
-          rule: room.snapshot().config.rule,
-          opening: room.snapshot().config.opening,
-          mainTimeSec: room.snapshot().config.mainTimeSec,
-          moveTimeSec: room.snapshot().config.moveTimeSec,
+          teamSizes: room.config.teamSizes,
+          rule: room.config.rule,
+          opening: room.config.opening,
+          mainTimeSec: room.config.clock.gameSeconds,
+          moveTimeSec: room.config.clock.moveSeconds,
         }),
         ip: clientIp(req),
         ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
@@ -453,14 +453,13 @@ wss.on('connection', (ws: WebSocket) => {
       if (err) return fail(err);
       room = r;
       room.markActive();
-      const snap = room.snapshot();
       store.addUserEvent({
         event: 'room_join',
         userId,
         nickname,
         roomId: room.id,
-        mode: snap.config.ruleKey,
-        detail: JSON.stringify({ status: snap.status, teamSizes: snap.config.teamSizes }),
+        mode: room.config.rule,
+        detail: JSON.stringify({ status: room.status, teamSizes: room.config.teamSizes }),
         ip: null,
         ua: null,
         at: Date.now(),
