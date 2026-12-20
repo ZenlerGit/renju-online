@@ -43,6 +43,8 @@ import {
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { invalidateSite } from '../site.ts';
+import { engineUsable } from '../engine/analyze.ts';
+import { findBalanced } from '../engine/balanced.ts';
 import '../admin.css';
 
 /**
@@ -1057,26 +1059,26 @@ function ToolIcon({ t }: { t: Tool }) {
 // ---------- 默认设置 ----------
 
 function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
-  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
+  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number } } | null>(null);
   const [generating, setGenerating] = useState<'' | 'freestyle' | 'renju'>('');
   const [poolMessage, setPoolMessage] = useState('');
   const [book, setBook] = useState<OpeningBook | null>(null);
   const [expandedId, setExpandedId] = useState<string>('');
-  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
+  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number } }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
   useEffect(() => { refreshPools(); void loadOpeningBook().then(setBook); }, []);
+  const engineOk = engineUsable('renju');
   const generate = async (rule: 'freestyle' | 'renju') => {
     if (generating) return;
-    setGenerating(rule); setPoolMessage('正在用 Rapfi 生成并评分 5 手开局（最多 25 秒）…');
-    const r = await call<{ accepted: number; attempts?: number; timedOut?: boolean; count: number; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 5 });
-    setGenerating('');
-    if (r.ok) {
-      const tip = r.data.timedOut ? '（已达单次超时上限，可再点一次继续生成）' : '';
-      const extra = r.data.attempts ? `（尝试 ${r.data.attempts} 次）` : '';
-      const err = r.data.error ? ` · ${r.data.error}` : '';
-      setPoolMessage(`本次收录 ${r.data.accepted} 条${extra}，库中共 ${r.data.count} 条${tip}${err}`);
-    } else {
-      setPoolMessage(r.data.error ?? '生成失败');
+    setGenerating(rule);
+    setPoolMessage('正在用你这台设备上的 Rapfi 试下并评分 5 手开局…');
+    try {
+      const found = await findBalanced(rule, 5, c.balancedWinrate, (tries, n) => setPoolMessage(`正在用你这台设备上的 Rapfi 试下并评分 5 手开局：第 ${tries} 次，已找到 ${n} 条…`));
+      const r = await call<{ accepted: number; count: number; error?: string }>('POST', '/api/manage/balanced/add', { rule, items: found });
+      setPoolMessage(r.ok ? `本次收录 ${r.data.accepted} 条，库中共 ${r.data.count} 条` : r.data.error ?? '保存失败');
+    } catch {
+      setPoolMessage('AI 引擎没有下载下来，检查网络后再点一次');
     }
+    setGenerating('');
     refreshPools();
   };
   const clearPool = async (rule: 'freestyle' | 'renju', mode: 'lt5' | 'all') => {
@@ -1187,7 +1189,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
       </section>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">平衡开局库</h2>
-        <p class="adm-hint">使用服务器 Rapfi 由 AI 试下前 5 手（全盘 15×15 不限落子范围）并按胜率范围筛选平衡局面。每次生成 5 条（单次最长 25 秒，避免网关超时），可多次点击叠加。建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再手动点击生成。</p>
+        <p class="adm-hint">在你这台设备的浏览器里用 Rapfi 试下前 5 手（全盘 15×15 不限落子范围）并按胜率范围筛选平衡局面，不占服务器。每次找 5 条，可多次点击叠加；生成时别关页面。建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再手动点击生成。</p>
         <div class="adm-form">
           <Field label="黑方估算胜率下限" hint="0–100%，例如 46"><input class="adm-input" type="number" min="0" max="100" step="1" value={Math.round(c.balancedWinrate.min * 100)} onInput={(e) => set((site) => (site.balancedWinrate.min = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
           <Field label="黑方估算胜率上限" hint="需高于下限"><input class="adm-input" type="number" min="1" max="100" step="1" value={Math.round(c.balancedWinrate.max * 100)} onInput={(e) => set((site) => (site.balancedWinrate.max = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
@@ -1196,11 +1198,11 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
           <span class="small">
             无禁手库：{poolInfo?.counts.freestyle ?? '…'} 条{poolInfo?.legacyCounts?.freestyle ? `（旧<5手 ${poolInfo.legacyCounts.freestyle}）` : ''}
             　·　有禁手库：{poolInfo?.counts.renju ?? '…'} 条{poolInfo?.legacyCounts?.renju ? `（旧<5手 ${poolInfo.legacyCounts.renju}）` : ''}
-            　·　Rapfi：{poolInfo ? (poolInfo.engineReady ? '可用' : '不可用') : '检查中'}
+            　·　Rapfi：{engineOk ? '这台设备能用' : '这台设备不支持（要 WebAssembly SIMD）'}
           </span>
           <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('freestyle')}>{generating === 'freestyle' ? '生成中…' : '生成无禁平衡'}</button>
-            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('renju')}>{generating === 'renju' ? '生成中…' : '生成有禁平衡'}</button>
+            <button class="adm-btn adm-btn-sm" disabled={!!generating || !engineOk} onClick={() => void generate('freestyle')}>{generating === 'freestyle' ? '生成中…' : '生成无禁平衡'}</button>
+            <button class="adm-btn adm-btn-sm" disabled={!!generating || !engineOk} onClick={() => void generate('renju')}>{generating === 'renju' ? '生成中…' : '生成有禁平衡'}</button>
             {poolInfo?.legacyCounts?.freestyle ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('freestyle', 'lt5')}>清理无禁旧&lt;5手</button> : null}
             {poolInfo?.legacyCounts?.renju ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('renju', 'lt5')}>清理有禁旧&lt;5手</button> : null}
             <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts.freestyle} onClick={() => void clearPool('freestyle', 'all')}>清空无禁库</button>

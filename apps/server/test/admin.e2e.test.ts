@@ -289,3 +289,25 @@ describe('快捷短语语音', () => {
     expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });
+
+describe('平衡开局库', () => {
+  it('管理员浏览器算好的开局交上来存进库；不合法、超出胜率范围、重复的不收', async () => {
+    const stones = [{ x: 7, y: 7 }, { x: 8, y: 8 }, { x: 6, y: 8 }, { x: 8, y: 6 }, { x: 9, y: 9 }];
+    const add = (items: unknown, cookie?: string) => api(BASE, 'POST', '/api/manage/balanced/add', { body: { rule: 'freestyle', items }, cookie });
+    expect((await add([{ stones, blackWinrate: 0.5 }])).status).toBe(401);
+    const cookie = await login();
+    const before = (await api(BASE, 'GET', '/api/manage/balanced', { cookie })).body.counts.freestyle as number;
+    const r = await add(
+      [
+        { stones, blackWinrate: 0.5 },
+        { stones, blackWinrate: 0.5 },
+        { stones: [...stones.slice(0, 4), { x: 7, y: 7 }], blackWinrate: 0.5 },
+        { stones: stones.slice(0, 4), blackWinrate: 0.5 },
+        { stones: [{ x: 1, y: 1 }, ...stones.slice(1)], blackWinrate: 0.99 },
+      ],
+      cookie,
+    );
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ accepted: 1, count: before + 1 });
+  });
+});

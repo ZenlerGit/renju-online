@@ -1,5 +1,5 @@
 import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
-import { boardLines, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Analysis } from '@renju/engine/browser';
+import { boardLines, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
 import { ENGINE_SCRIPT, ENGINE_WASM, engineFiles, fetchEngineFile, FILE_BYTES, RULE_WEIGHTS, simdSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './rapfi.worker.ts';
 
@@ -104,40 +104,62 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
 
 let queue: Promise<unknown> = Promise.resolve();
 
-export function analyzeHere(rule: RuleId, moves: readonly Point[], budget: AnalyzeBudget, onProgress: (p: AnalyzeProgress) => void): Promise<LocalAnalysis> {
-  const run = queue.then(() => analyzeNow(rule, moves, budget, onProgress));
+/** 一次只算一个：后来的排在前一个后面 */
+function serial<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job);
   queue = run.catch(() => undefined);
   return run;
 }
 
-async function analyzeNow(rule: RuleId, moves: readonly Point[], budget: AnalyzeBudget, onProgress: (p: AnalyzeProgress) => void): Promise<LocalAnalysis> {
-  const pos = positionFromMoves(rule, moves);
-  const toPoints = (a: Analysis): AnalysisPoint[] => a.candidates.map((c) => ({ x: c.move.x, y: c.move.y, winrate: c.winrate, mate: c.mate, pv: c.pv.slice(0, 12) }));
-  const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, NBEST)), strong: false });
-  if (!getRule(rule).strongEngine || !engineFiles(rule) || !simdSupported()) return simple();
-  const win = vcfWin(pos);
-  if (win) return { points: toPoints(win), strong: true };
+/** 这个规则这台手机能不能用 Rapfi */
+export function engineUsable(rule: RuleId): boolean {
+  return getRule(rule).strongEngine && !!engineFiles(rule) && simdSupported();
+}
 
-  const eng = engineFor(rule, onProgress);
-  await eng.ready;
-  const id = nextId++;
-  const startedAt = Date.now();
-  onProgress({ kind: 'think', depth: 0, startedAt });
-  const candidates = await new Promise<Analysis['candidates']>((ok, fail) => {
-    eng.worker.onmessage = (e: MessageEvent<FromWorker>) => {
-      const m = e.data;
-      if (m.type === 'progress' && m.id === id) onProgress({ kind: 'think', depth: m.depth, startedAt });
-      else if (m.type === 'done' && m.id === id) ok(m.candidates);
-      else if (m.type === 'error') fail(new Error(m.message));
-    };
-    eng.worker.onerror = () => {
-      if (live === eng) live = null;
-      fail(new Error('引擎出错了'));
-    };
-    const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: NBEST, nodes: budget.nodes, maxMs: budget.maxSeconds * 1000 };
-    eng.worker.postMessage(msg);
+/**
+ * 让 Rapfi 算一个局面，返回前 nbest 个候选点（已用我们的规则查过合法、补上一步成五）。
+ * 调用前先用 engineUsable 判断能不能用。
+ */
+export function engineCandidates(
+  rule: RuleId,
+  moves: readonly Point[],
+  opts: AnalyzeBudget & { nbest: number },
+  onProgress: (p: AnalyzeProgress) => void = () => undefined,
+): Promise<Candidate[]> {
+  return serial(async () => {
+    const pos = positionFromMoves(rule, moves);
+    const eng = engineFor(rule, onProgress);
+    await eng.ready;
+    const id = nextId++;
+    const startedAt = Date.now();
+    onProgress({ kind: 'think', depth: 0, startedAt });
+    const candidates = await new Promise<Candidate[]>((ok, fail) => {
+      eng.worker.onmessage = (e: MessageEvent<FromWorker>) => {
+        const m = e.data;
+        if (m.type === 'progress' && m.id === id) onProgress({ kind: 'think', depth: m.depth, startedAt });
+        else if (m.type === 'done' && m.id === id) ok(m.candidates);
+        else if (m.type === 'error') fail(new Error(m.message));
+      };
+      eng.worker.onerror = () => {
+        if (live === eng) live = null;
+        fail(new Error('引擎出错了'));
+      };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000 };
+      eng.worker.postMessage(msg);
+    });
+    return candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
   });
-  const good = candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
-  if (good.length === 0) return simple();
-  return { points: toPoints({ candidates: good, engine: 'rapfi', timeMs: Date.now() - startedAt }), strong: true };
+}
+
+const toPoints = (cs: readonly Candidate[]): AnalysisPoint[] => cs.map((c) => ({ x: c.move.x, y: c.move.y, winrate: c.winrate, mate: c.mate, pv: c.pv.slice(0, 12) }));
+
+/** 复盘的「AI 分析」 */
+export async function analyzeHere(rule: RuleId, moves: readonly Point[], budget: AnalyzeBudget, onProgress: (p: AnalyzeProgress) => void): Promise<LocalAnalysis> {
+  const pos = positionFromMoves(rule, moves);
+  const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, NBEST).candidates), strong: false });
+  if (!engineUsable(rule)) return simple();
+  const win = vcfWin(pos);
+  if (win) return { points: toPoints(win.candidates), strong: true };
+  const good = await engineCandidates(rule, moves, { ...budget, nbest: NBEST }, onProgress);
+  return good.length > 0 ? { points: toPoints(good), strong: true } : simple();
 }

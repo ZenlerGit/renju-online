@@ -3,10 +3,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
-import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
+import { applyAction, createGame, currentTurn, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
-import { sharedEngine } from './engine.ts';
 import type { VcfPool } from './vcfPool.ts';
 
 /**
@@ -219,7 +218,6 @@ export class Admin {
           renju: renju.filter((x) => x.stones.length < 5).length,
         },
         range: currentSite().balancedWinrate,
-        engineReady: sharedEngine().strongAvailable,
       });
       return true;
     }
@@ -237,55 +235,32 @@ export class Admin {
       json(res, 200, { removed, count: next.length });
       return true;
     }
-    if (m === 'POST' && p === '/api/manage/balanced/generate') {
-      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown };
+    // 平衡开局：管理员浏览器里用 Rapfi 试下、估好胜率，交上来存进库
+    if (m === 'POST' && p === '/api/manage/balanced/add') {
+      const body = (await readBody(16384)) as { rule?: unknown; items?: unknown };
       if (body.rule !== 'freestyle' && body.rule !== 'renju') {
         json(res, 400, { error: '请选择无禁手或有禁手规则' });
         return true;
       }
       const rule = body.rule;
-      const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 5;
-      const engine = sharedEngine();
-      if (!engine.strongAvailable) {
-        json(res, 503, { error: 'Rapfi 引擎当前不可用，无法生成平衡开局库' });
+      if (!Array.isArray(body.items) || body.items.length > 50) {
+        json(res, 400, { error: '开局格式不对' });
         return true;
       }
       const range = currentSite().balancedWinrate;
       const pool = this.readBalanced(rule);
       let accepted = 0;
-      let attempts = 0;
-      let lastError = '';
-      const deadline = Date.now() + 25_000;
-      const maxAttempts = Math.max(count * 4, 12);
-      while (attempts < maxAttempts && accepted < count && Date.now() < deadline) {
-        attempts++;
-        const seed = await generateBalanced5Moves(rule, engine);
-        if (!seed) continue;
-        try {
-          const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
-          const best = analysis.candidates[0];
-          if (analysis.engine !== 'rapfi' || !best) continue;
-          const blackWinrate = seed.length % 2 === 0 ? best.winrate : 1 - best.winrate;
-          if (blackWinrate < range.min || blackWinrate > range.max) continue;
-          const key = seed.map((p) => `${p.x},${p.y}`).join(';');
-          if (pool.some((item) => item.stones.map((p) => `${p.x},${p.y}`).join(';') === key)) continue;
-          const id = randomUUID();
-          pool.push({ id, name: `平衡开局 ${pool.length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
-          accepted++;
-        } catch (err) {
-          lastError = err instanceof Error ? err.message : String(err);
-        }
+      for (const item of body.items as { stones?: unknown; blackWinrate?: unknown }[]) {
+        const stones = legalSeed(rule, item?.stones);
+        const w = item?.blackWinrate;
+        if (!stones || typeof w !== 'number' || !(w >= range.min && w <= range.max)) continue;
+        const key = stones.map((q) => `${q.x},${q.y}`).join(';');
+        if (pool.some((x) => x.stones.map((q) => `${q.x},${q.y}`).join(';') === key)) continue;
+        pool.push({ id: randomUUID(), name: `平衡开局 ${pool.length + 1}`, stones: stones.map((q, i) => ({ ...q, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate: w, engine: 'rapfi', createdAt: Date.now() });
+        accepted++;
       }
       this.store.setMeta(`balanced:${rule}`, JSON.stringify(pool));
-      json(res, 200, {
-        accepted,
-        attempts,
-        timedOut: Date.now() >= deadline && accepted < count,
-        count: pool.length,
-        range,
-        engineReady: engine.strongAvailable,
-        ...(accepted === 0 && lastError ? { error: lastError } : {}),
-      });
+      json(res, 200, { accepted, count: pool.length });
       return true;
     }
     // 快捷语语音：传上来存成文件，返回文件名；配到哪句话上要在“快捷短语”里保存才生效
@@ -518,62 +493,28 @@ export class Admin {
   }
 }
 
-/** 由 AI（Rapfi）下出前 5 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
-async function generateBalanced5Moves(
-  rule: RuleId,
-  engine: ReturnType<typeof sharedEngine>,
-): Promise<{ x: number; y: number }[] | null> {
-  const TARGET_MOVES = 5;
-  const points: { x: number; y: number }[] = [];
+/** 交上来的 5 手开局：坐标在棋盘内、按规则能下、还没分出胜负；不对返回 null */
+function legalSeed(rule: RuleId, raw: unknown): { x: number; y: number }[] | null {
+  if (!Array.isArray(raw) || raw.length !== 5) return null;
   let state = createGame({
     teamSizes: [1, 1], rule, opening: 'none', firstTeam: 0,
     clock: { gameSeconds: 600, moveSeconds: 60, incrementSeconds: 0 },
     chatMode: 'single', undoLimit: 0, autoStart: false,
   }, [['seed-black'], ['seed-white']], 0);
-
-  // 第 1 手全盘随机，给开局库增加多样性
-  const first = { x: Math.floor(Math.random() * 15), y: Math.floor(Math.random() * 15) };
-  try {
-    const turn0 = currentTurn(state);
-    if (!turn0) return null;
-    state = applyAction(state, { type: 'move', by: turn0.userId, ...first, at: 0 }, false);
-    if (state.result) return null;
-    points.push(first);
-  } catch {
-    return null;
-  }
-
-  // 第 2～5 手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
-  for (let i = 1; i < TARGET_MOVES; i++) {
+  const points: { x: number; y: number }[] = [];
+  for (const q of raw as { x?: unknown; y?: unknown }[]) {
+    const x = q?.x;
+    const y = q?.y;
+    if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
     const turn = currentTurn(state);
     if (!turn) return null;
-    let pick: { x: number; y: number } | undefined;
     try {
-      const res = await engine.analyze(positionFromMoves(rule, points), { timeMs: 80, nbest: 5 });
-      const cands = res.candidates.filter((c) => !points.some((q) => q.x === c.move.x && q.y === c.move.y));
-      if (cands.length > 0) {
-        // 偏向选接近 50% 或前 3 个高质候选点
-        const pool = [...cands].sort((a, b) => Math.abs(a.winrate - 0.5) - Math.abs(b.winrate - 0.5)).slice(0, Math.min(3, cands.length));
-        const chosen = pool[Math.floor(Math.random() * pool.length)]!;
-        pick = { x: chosen.move.x, y: chosen.move.y };
-      }
-    } catch {
-      // ignore and fall back to unrestricted random point
-    }
-    if (!pick) {
-      for (let tries = 0; tries < 60; tries++) {
-        const candidate = { x: Math.floor(Math.random() * 15), y: Math.floor(Math.random() * 15) };
-        if (!points.some((q) => q.x === candidate.x && q.y === candidate.y)) { pick = candidate; break; }
-      }
-    }
-    if (!pick) return null;
-    try {
-      state = applyAction(state, { type: 'move', by: turn.userId, ...pick, at: 0 }, false);
+      state = applyAction(state, { type: 'move', by: turn.userId, x: x as number, y: y as number, at: 0 }, false);
     } catch {
       return null;
     }
     if (state.result) return null;
-    points.push(pick);
+    points.push({ x: x as number, y: y as number });
   }
   return points;
 }
