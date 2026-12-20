@@ -311,6 +311,8 @@ wss.on('connection', (ws: WebSocket) => {
   let userId: string | null = null;
   let nickname = '棋手';
   let avatar = '';
+  /** 这台设备能不能跑 Rapfi 网页版（hello 里报的） */
+  let rapfi = false;
   let room: Room | null = null;
   const msgLimiter = new RateLimiter(30, 5_000);
   let alive = true;
@@ -354,6 +356,7 @@ wss.on('connection', (ws: WebSocket) => {
       userId = msg.userId;
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
       avatar = sanitizeAvatar(msg.avatar);
+      rapfi = msg.rapfi === true;
       return conn.send({ t: 'welcome', userId });
     }
     if (!userId) return fail('bad-request');
@@ -362,7 +365,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (room) return fail('bad-request');
       const r = isRoomId(msg.roomId) ? rooms.get(msg.roomId) : null;
       if (!r) return fail('no-room');
-      const err = r.join(userId, nickname, conn, avatar);
+      const err = r.join(userId, nickname, conn, avatar, rapfi);
       if (err) return fail(err);
       room = r;
       room.markActive();
@@ -430,6 +433,11 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'removeBot':
         err = msg.team === 0 || msg.team === 1 ? room.removeBot(userId, msg.team, Number(msg.seat)) : 'bad-request';
+        break;
+      case 'botResult':
+        if (typeof msg.id !== 'string') return fail('bad-request');
+        err = room.botResult(userId, msg.id, Number(msg.x), Number(msg.y), typeof msg.winrate === 'number' ? msg.winrate : undefined, typeof msg.speed === 'number' ? msg.speed : undefined);
+        if (!err) return;
         break;
       case 'aiControl':
         err = ['pause', 'resume', 'stop', 'back', 'forward', 'play'].includes(String(msg.op))

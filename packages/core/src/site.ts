@@ -3,7 +3,7 @@
  * 服务端存在数据库里，GET /api/site 公开读取；前端拿不到时用 DEFAULT_SITE_CONFIG。
  * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
  */
-import { BOT_LEVELS, type BotLevel } from './bot.ts';
+import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -114,6 +114,8 @@ export interface SiteConfig {
     /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒（老手机到时就用当前最好的结果） */
     analysisNodes: number;
     analysisMaxSeconds: number;
+    /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最少想几秒、最多想几秒 */
+    strength: Record<StrongBotLevel, { nodes: number; minSeconds: number; maxSeconds: number }>;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -367,7 +369,15 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     roomIdleMinutes: 60,
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
   },
-  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true, analysisNodes: 2_000_000, analysisMaxSeconds: 60 },
+  bots: {
+    levels: [...BOT_LEVELS],
+    defaultLevel: 2,
+    analysis: true,
+    analysisNodes: 2_000_000,
+    analysisMaxSeconds: 60,
+    // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
+    strength: { 4: { nodes: 75_000, minSeconds: 0.6, maxSeconds: 10 }, 5: { nodes: 1_700_000, minSeconds: 0.6, maxSeconds: 30 } },
+  },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
     rules: RULE_CHOICES.map((c) => c.key),
@@ -416,7 +426,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
-    bots: { ...d.bots, ...r.bots },
+    bots: { ...d.bots, ...r.bots, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
     minigame: {
       ...d.minigame,

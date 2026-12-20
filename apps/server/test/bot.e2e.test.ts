@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { answerBotJob } from './botHelper.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 
 /**
@@ -77,6 +78,7 @@ class Client {
       const msg = JSON.parse(String(data)) as ServerMessage;
       if (msg.t === 'room') c.room = msg.room;
       else if (msg.t === 'error') c.errors.push(msg.code);
+      else if (msg.t === 'botJob') answerBotJob(c.ws, msg.job);
     });
     await new Promise<void>((ok, fail) => {
       c.ws.once('open', () => ok());

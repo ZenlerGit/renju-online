@@ -1432,6 +1432,15 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
           </Field>
+          {([4, 5] as const).map((lv) => (
+            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最短 / 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最短时间防止出手太快，最长时间防止老手机卡住（到点用当前最好的一步）' : undefined}>
+              <span class="row" style={{ gap: '6px' }}>
+                <input class="adm-input adm-input-xs" type="number" min={0.1} max={10000} step={0.5} aria-label={`${BOT_LEVEL_NAMES[lv]}计算量`} value={c.bots.strength[lv].nodes / 10_000} onInput={(e) => set((x) => (x.bots.strength[lv].nodes = Math.min(100_000_000, Math.max(1_000, Math.round((Number((e.target as HTMLInputElement).value) || 0.1) * 10_000)))))} />
+                <input class="adm-input adm-input-xs" type="number" min={0} max={60} step={0.1} aria-label={`${BOT_LEVEL_NAMES[lv]}最短思考秒数`} value={c.bots.strength[lv].minSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].minSeconds = Math.min(60, Math.max(0, Number((e.target as HTMLInputElement).value) || 0))))} />
+                <input class="adm-input adm-input-xs" type="number" min={1} max={300} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}最长思考秒数`} value={c.bots.strength[lv].maxSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].maxSeconds = Math.min(300, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
+              </span>
+            </Field>
+          ))}
           <Field label="复盘分析计算量（万步）" hint="在玩家自己的手机上算。200 万步：电脑约 20 秒，手机约 20–60 秒；步数一样，快慢手机算出的结果一样">
             <input class="adm-input" type="number" min={1} max={10000} step={10} value={Math.round(c.bots.analysisNodes / 10_000)} onInput={(e) => set((x) => (x.bots.analysisNodes = Math.min(10000, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1))) * 10_000))} />
           </Field>

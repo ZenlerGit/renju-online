@@ -334,7 +334,19 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
     need(isInt(analysisNodes, 10_000, 100_000_000), '复盘分析的计算量要在 1 万到 1 亿步之间');
     need(isInt(analysisMaxSeconds, 5, 600), '复盘分析最长时间要在 5 到 600 秒之间');
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, analysisNodes, analysisMaxSeconds };
+    const strength = {} as SiteConfig['bots']['strength'];
+    for (const lv of [4, 5] as const) {
+      const raw = (isObj(b.strength) && isObj(b.strength[lv]) ? b.strength[lv] : {}) as Record<string, unknown>;
+      const d = DEFAULT_SITE_CONFIG.bots.strength[lv];
+      const nodes = raw.nodes ?? d.nodes;
+      const minSeconds = raw.minSeconds ?? d.minSeconds;
+      const maxSeconds = raw.maxSeconds ?? d.maxSeconds;
+      need(isInt(nodes, 1_000, 100_000_000), '机器人计算量要在 1000 到 1 亿步之间');
+      need(typeof minSeconds === 'number' && minSeconds >= 0 && minSeconds <= 60, '机器人最短思考时间要在 0 到 60 秒之间');
+      need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
+      strength[lv] = { nodes, minSeconds, maxSeconds };
+    }
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, analysisNodes, analysisMaxSeconds, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

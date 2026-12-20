@@ -11,11 +11,11 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 export type ClientMessage =
-  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
-  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string }
+  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师） */
+  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean }
   | { t: 'join'; roomId: string }
   | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
@@ -66,6 +66,8 @@ export type ClientMessage =
   | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play'; x?: number; y?: number }
   /** 点“我还在”：房间闲置解散预告时续期 */
   | { t: 'alive' }
+  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步 */
+  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number }
   | { t: 'ping' };
 
 export type ErrorCode =
@@ -140,7 +142,22 @@ export type ServerMessage =
   | { t: 'chat'; messages: ChatMessage[]; reset: boolean }
   /** 有人扔了互动道具：所有人都播一遍动画 */
   | { t: 'prop'; from: string; to: string; kind: PropKind }
-  | { t: 'emote'; from: string; kind: EmoteKind };
+  | { t: 'emote'; from: string; kind: EmoteKind }
+  /** 请这台设备替机器人（或托管）算一步，算好回 botResult */
+  | { t: 'botJob'; job: BotJob };
+
+/**
+ * 机器人的一步交给房间里玩家的设备算：服务器只派活和检查交回来的点合不合法。
+ * nodes：困难、大师给 Rapfi 的计算量（节点数）；maxMs：最多算多久，到了就用当前最好的。
+ */
+export interface BotJob {
+  id: string;
+  rule: RuleId;
+  moves: Point[];
+  level: BotLevel;
+  nodes: number;
+  maxMs: number;
+}
 
 export interface MemberView {
   userId: string;

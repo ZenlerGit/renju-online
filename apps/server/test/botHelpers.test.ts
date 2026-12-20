@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BotJob, ServerMessage } from '@renju/core';
+import { Store } from '../src/db.ts';
+import { RoomManager } from '../src/rooms.ts';
+
+/** 机器人的一步派给房间里玩家的设备算：挑谁、交坏点、超时换人 */
+
+function conn() {
+  const jobs: BotJob[] = [];
+  return { jobs, send: (m: ServerMessage) => void (m.t === 'botJob' && jobs.push(m.job)), close: () => {} };
+}
+const fake = () => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+
+/** 房主（黑）对机器人（白），另有一个观众；房主先下天元 */
+async function setup(level: 1 | 4 = 1) {
+  const rooms = new RoomManager(new Store(':memory:'));
+  const room = rooms.create('host-aaaa', { teamSizes: [1, 1], firstTeam: 0 })!;
+  const host = conn();
+  const watcher = conn();
+  room.join('host-aaaa', '房主', host);
+  room.join('watch-bbbb', '观众', watcher, '', true);
+  room.sit('host-aaaa', 0, 0);
+  room.addBot('host-aaaa', 1, 0, level);
+  room.setReady('host-aaaa', true);
+  room.broadcast();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(room.status).toBe('playing');
+  expect(room.move('host-aaaa', 7, 7)).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(100);
+  return { rooms, room, host, watcher };
+}
+
+describe('机器人的棋由玩家设备算', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('有观众时派给观众，不派给对手；交回合法的点就落子', async () => {
+    fake();
+    const { rooms, room, host, watcher } = await setup();
+    expect(watcher.jobs).toHaveLength(1);
+    expect(host.jobs).toHaveLength(0);
+    const job = watcher.jobs[0]!;
+    expect(job).toMatchObject({ rule: 'freestyle', level: 1, moves: [{ x: 7, y: 7 }] });
+    room.botResult('watch-bbbb', job.id, 8, 8);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(room.view().game!.moves.map((m) => [m.x, m.y])).toEqual([[7, 7], [8, 8]]);
+    rooms.stop();
+  });
+
+  it('交了已有棋子的点不算，改派给别人；没派给他的人交的也不收', async () => {
+    fake();
+    const { rooms, room, host, watcher } = await setup();
+    const job = watcher.jobs[0]!;
+    room.botResult('host-aaaa', job.id, 6, 6);
+    room.botResult('watch-bbbb', job.id, 7, 7);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(room.view().game!.moves).toHaveLength(1);
+    // 观众交坏了：只剩对手能算，派给对手
+    expect(host.jobs).toHaveLength(1);
+    room.botResult('host-aaaa', host.jobs[0]!.id, 6, 6);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(room.view().game!.moves.map((m) => [m.x, m.y])).toEqual([[7, 7], [6, 6]]);
+    rooms.stop();
+  });
+
+  it('超时没交回就换人；困难按后台的计算量派活', async () => {
+    fake();
+    const { rooms, room, host, watcher } = await setup(4);
+    const job = watcher.jobs[0]!;
+    expect(job.level).toBe(4);
+    expect(job.nodes).toBe(75_000);
+    await vi.advanceTimersByTimeAsync(job.maxMs + 16_000);
+    expect(host.jobs).toHaveLength(1);
+    room.botResult('host-aaaa', host.jobs[0]!.id, 8, 7, 0.55, 90_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(room.view().game!.moves).toHaveLength(2);
+    rooms.stop();
+  });
+
+  it('派给的人掉线了：马上换人', async () => {
+    fake();
+    const { rooms, room, host, watcher } = await setup();
+    room.disconnect('watch-bbbb', watcher);
+    expect(host.jobs).toHaveLength(1);
+    rooms.stop();
+  });
+});

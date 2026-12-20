@@ -1,4 +1,6 @@
-import { PROTOCOL_VERSION, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
+import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
+import { computeBotMove } from './engine/bot.ts';
+import { engineUsable } from './engine/analyze.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -51,7 +53,7 @@ export class RoomClient {
     this.ws = ws;
     ws.onopen = () => {
       const { userId, nickname, avatar } = this.identity();
-      this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname, ...(avatar ? { avatar } : {}) });
+      this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname, ...(avatar ? { avatar } : {}), rapfi: engineUsable('renju') });
       this.raw({ t: 'join', roomId: this.roomId });
     };
     ws.onmessage = (e) => {
@@ -84,6 +86,9 @@ export class RoomClient {
         case 'notice':
           this.ev.onError(msg.text, 'notice');
           break;
+        case 'botJob':
+          this.botJob(msg.job);
+          break;
         case 'kicked':
         case 'replaced':
         case 'closed':
@@ -97,6 +102,16 @@ export class RoomClient {
       const delay = Math.min(10_000, 500 * 2 ** this.retry++);
       this.timer = window.setTimeout(() => this.connect(), delay);
     };
+  }
+
+  /** 服务器请这台设备替机器人算一步：算好交回（同一步只算一次） */
+  private lastJob = '';
+  private botJob(job: BotJob): void {
+    if (job.id === this.lastJob) return;
+    this.lastJob = job.id;
+    void computeBotMove(job)
+      .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}) }))
+      .catch(() => undefined);
   }
 
   private fatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void {
