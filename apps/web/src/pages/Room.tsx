@@ -1383,11 +1383,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {where !== 'top' ? (
                 <>
                   <div class="b-swipe-hint" aria-hidden="true">
-                    <svg class="swipe-hand-arrow" viewBox="0 0 96 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M5 13C24 9 54 11 86 10" />
-                      <path d="M74 4c4 3 8 5 13 6-4 3-9 6-12 9" />
+                    <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
+                      <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
+                      <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />
+                      <path d="M77 3.5l3-2.2M82 6.5l3.5-.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
                     </svg>
-                    <span>右滑查看棋盘/<em class="swipe-em">摆棋</em></span>
+                    <span class="swipe-txt">
+                      <span class="swipe-go">右滑</span>
+                      <span class="swipe-mid">查看棋盘/</span>
+                      <em class="swipe-em">摆棋</em>
+                    </span>
                   </div>
                   <div class="rcard-wrap">
                     {ruleCard}

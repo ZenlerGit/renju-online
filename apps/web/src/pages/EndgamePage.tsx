@@ -293,7 +293,7 @@ export function EndgamePage() {
   const [activePuzzle, setActivePuzzle] = useState<EndgamePuzzle>(SAMPLE_PUZZLES[0]!);
   const PAGE_SIZE = 60;
 
-  const activePracticeList = practicePool.length > 0 ? practicePool : SAMPLE_PUZZLES;
+  const activePracticeList = practicePool;
   const activeChallengeList = challengeQueue.length > 0 ? challengeQueue : SAMPLE_PUZZLES;
   const curPuzzle = activePuzzle;
   const timerRef = useRef<number | null>(null);
@@ -382,6 +382,10 @@ export function EndgamePage() {
   };
 
   const togglePracticeAnswer = () => {
+    if (curPuzzle.level >= 12) {
+      showBoardTip('25手+ 暂不开放看答案');
+      return;
+    }
     if (showAnswer) {
       setShowAnswer(false);
       return;
@@ -557,11 +561,12 @@ export function EndgamePage() {
     setPoolLoading(true);
     const shard = await loadVcfShard('practice', lvl);
     if (reqId !== practiceReqRef.current) return;
-    setPracticePool(shard.length > 0 ? shard : SAMPLE_PUZZLES);
+    setPracticePool(shard);
     setPoolLoading(false);
   };
 
   const openPracticePuzzle = (idx: number) => {
+    if (activePracticeList.length === 0) return;
     const safeIdx = idx % activePracticeList.length;
     setPuzzleIdx(safeIdx);
     loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', practiceSec);
@@ -975,6 +980,10 @@ export function EndgamePage() {
           </div>
           {poolLoading ? (
             <div class="eg-preview-note" style={{ textAlign: 'center', padding: '24px' }}>正在加载第 {selectedLevel} 级练习题库…</div>
+          ) : filteredNumbers.length === 0 ? (
+            <div class="eg-preview-note" style={{ textAlign: 'center', padding: '28px 16px' }}>
+              当前等级暂无练习题
+            </div>
           ) : (
             <>
               <div class="eg-num-grid">
@@ -1018,7 +1027,13 @@ export function EndgamePage() {
             <CountdownRing left={timeLeft} total={timeTotal} />
             <div class="grow">
               <div class="bold small">{curPuzzle.title}</div>
-              <div class="tiny muted">{curPuzzle.side === 'black' ? '黑先' : '白先'} · 练习模式（不扣心）</div>
+              <div class="tiny muted">
+                {curPuzzle.side === 'black' ? '黑先' : '白先'} ·{' '}
+                {curPuzzle.level >= 12
+                  ? '25手+'
+                  : `${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
+                {' · '}练习模式（不扣心）
+              </div>
             </div>
           </div>
           {flashRow()}
@@ -1046,8 +1061,8 @@ export function EndgamePage() {
             </div>
           )}
           <div class="eg-actions">
-            <button class="btn" type="button" onClick={togglePracticeAnswer}>
-              {showAnswer ? '隐藏答案' : '看答案'}
+            <button class="btn" type="button" disabled={curPuzzle.level >= 12} onClick={togglePracticeAnswer}>
+              {curPuzzle.level >= 12 ? '暂不开放答案' : showAnswer ? '隐藏答案' : '看答案'}
             </button>
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
             <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
