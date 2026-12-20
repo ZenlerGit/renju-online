@@ -25,7 +25,6 @@ function validMoves(moves: Point[]): boolean {
 const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, title: '', numbers: true });
 
 /** 从房间“去复盘”过来时记下的房间号（只记在这个标签页，不进网址，转发出去的链接里没有） */
-export const STUDY_ROOM_KEY = 'renju.studyRoom';
 
 /** 网址里的局面：/study?code=h8i9j10&rule=renju&at=2，停在第 at 手 */
 function fromUrl(): Loaded | null {
@@ -62,14 +61,6 @@ export function StudyPage() {
   const rule = loaded.rule;
   const [image, setImage] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [fromRoom] = useState(() => {
-    try {
-      const r = sessionStorage.getItem(STUDY_ROOM_KEY);
-      return r && /^\d{6}$/.test(r) ? r : null;
-    } catch {
-      return null;
-    }
-  });
 
   /** 局面代码弹窗点确定：成功返回空，失败返回提示 */
   const applyCode = async (text: string): Promise<string | void> => {
@@ -150,7 +141,7 @@ export function StudyPage() {
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <a class="gp-brand bold" href={fromRoom ? `/r/${fromRoom}?back=1` : '/'}>{fromRoom ? '‹ 返回房间' : '‹ 首页'}</a>
+        <a class="gp-brand bold" href="/">‹ 首页</a>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <div class="gp-topbar-actions">
           <HomeSettings />

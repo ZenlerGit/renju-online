@@ -45,6 +45,7 @@ import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
+import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { leaveTo } from '../pageFx.ts';
@@ -72,6 +73,7 @@ import {
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
 import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -189,11 +191,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 记下是不是输入房间号进的，然后把地址栏里的 ?via=id 去掉（微信里转发的是地址栏链接）
   const byId = useMemo(() => new URLSearchParams(location.search).get('via') === 'id', []);
   // 怎么进的房间（看网址）：?g=对局号 是点别人分享的某一局进来的，按观众进、直接打开那一局；
-  // ?back=1 是从复盘推演点“返回房间”回来的，保持原来身份；都没有就有空位先坐下。读完把网址收拾干净
+  // 没有就有空位先坐下。读完把网址收拾干净
   const entry = useMemo(() => {
     const q = new URLSearchParams(location.search);
     const g = q.get('g');
-    const out = { game: g && /^[\w-]{8,64}$/.test(g) ? g : null, back: q.get('back') === '1' };
+    const out = { game: g && /^[\w-]{8,64}$/.test(g) ? g : null };
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
@@ -256,6 +258,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
   const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
   const openHistory = (gameId: string | null = null) => (setHistoryGame(gameId), setHistoryOpen(true));
+  // 右上角“第 X 局分析好了”点进来：直接打开那盘
+  useEffect(() => {
+    const on = (e: Event) => openHistory((e as CustomEvent<string>).detail);
+    window.addEventListener(OPEN_GAME_EVENT, on);
+    return () => window.removeEventListener(OPEN_GAME_EVENT, on);
+  }, []);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
   const [memberAnchor, setMemberAnchor] = useState<DOMRect | null>(null);
@@ -414,7 +422,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     if (!room || !named || autoSat.current) return;
     autoSat.current = true;
-    if (entry.game || entry.back || room.status !== 'waiting' || mySeat) return;
+    if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
     const first = room.hostId === me ? 0 : room.config.firstTeam;
     for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
@@ -502,6 +510,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const trail = useRef<{ x: number; y: number }[]>([]);
   /** 房主不在座时的投票横幅：点过 × 的那次投票不再显示 */
   const [bannerOff, setBannerOff] = useState('');
+
+  // 后台预下载 AI 权重时，先下这个房间规则要用的（机器人和复盘分析在这台设备上算）
+  const roomRule = room?.config.rule;
+  useEffect(() => {
+    if (roomRule) preloadWhenIdle(roomRule);
+  }, [roomRule]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
   const ruleKey = room ? JSON.stringify([room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';

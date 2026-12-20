@@ -1,112 +1,83 @@
-# AI 引擎方案（复盘分析 + 机器人补位）
+# AI 引擎：全部在玩家浏览器里算
 
-## 一、半步五子棋用的是什么
+玩家用到的 AI 都在玩家自己的浏览器里算：复盘分析在看复盘的人手机上算，房间机器人由房间里在线玩家的设备替它算。服务器只做房间调度、玩家操作和走子校验。
 
-半步五子棋打谱（开源，MIT，仓库 `gugujiao953-ship-it/banbu-gomoku`）的 AI 全部来自现成引擎，自己只写了对接层：
+服务器上的 Rapfi 保留，只给后台「生成平衡开局」（管理员点了才算，结果存库）用，见第五节。
 
-| 用途 | 引擎 | 运行方式 |
+## 一、引擎
+
+| 用途 | 做法 | 代码 |
 |---|---|---|
-| 局面分析（推荐点、胜率、主变化、前 3 候选）、人机对弈 | **Rapfi**（作者 dhbloo，GPL-3.0，基于 tag `250615`） | 网页版：编译成 WebAssembly 在浏览器 Worker 里跑；安卓：原生进程 |
-| 安卓“旗舰”分析 | KataGo 五子棋分支（hzyhhzy，MIT）+ ONNX Runtime | 仅安卓，随包 3–22MB 网络 |
-| 必胜搜索、引擎不可用时的兜底 | 自研 VCF 搜索 + 启发式候选排序 | 浏览器 Worker |
-| 棋谱库 `.lib` | ReadLib/RenLib 的 WASM 核心 | 浏览器 Worker |
+| 困难、大师机器人，复盘分析 | **Rapfi**（作者 dhbloo，GPL-3.0，tag `250615`）编译成 WebAssembly，在 Web Worker 里跑 | `apps/web/src/engine/`，文件在 `apps/web/public/rapfi/250615/` |
+| 入门、简单、中等机器人，引擎不会的规则（反向、六子等） | 自研简易算法（TypeScript） | `packages/engine/src/local.ts`、`simple.ts` |
+| 连续冲四必胜 | 自研 VCF 搜索 | `packages/engine/src/vcf.ts`、`check.ts` 的 `vcfWin` |
+| 开局阶段机器人（交换、打点、选点） | 漱星阁开局知识库 + 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
 
-几个关键细节：
+和 Rapfi 通信用 Piskvork 文本协议（`START 15` / `YXBOARD … DONE` / `YXNBEST n`），解析在 `packages/engine/src/protocol.ts`。
 
-- 浏览器端对接方式参考 Rapfi 作者的网页计算器 gomocalc.com（`dhbloo/gomoku-calculator`），协议是五子棋 AI 通用的 **Piskvork 协议**（文本命令，`START 15` / `BOARD … DONE` / 返回 `x,y`），加 Yixin 扩展命令取多点分析。
-- 完整强度需要下载约 **40MB** 的 NNUE 权重包，半步做成“设置里手动开启后再下载”；默认只带约 1MB 的 wasm + 95KB 小网络。
-- Rapfi 的 NNUE 支持 **无禁 15 路、有禁手 15 路**，正好对应我们的两种规则；它**没有开局知识**（交换、打点阶段需要我们自己处理）。
+### 引擎文件
 
-## 二、我们怎么用：引擎放在服务端
+- `scripts/rapfi-wasm/build.sh` 从上游源码编译：Emscripten，单线程，WebAssembly SIMD。上游 250615 的神经网络评估必须有 SIMD 才能编译，所以只有 SIMD 版；浏览器要求 iOS 16.4、安卓 Chrome / WebView 91 起。不支持的设备用简易算法。
+- 大小：`rapfi.js` 88KB、`rapfi.wasm` 1.1MB（gzip 后 340KB）、经典模型 23KB；神经网络权重按规则分开：无禁 10.0MB，有禁手 19.8MB（黑白各一份），合计约 31MB。权重来自 rapfi-networks（CC0）。
+- 下载（`files.ts` 的 `preloadWhenIdle`）：进网站后等页面加载完、浏览器空闲（`requestIdleCallback`）才开始，在后台把所有文件下好，不提示；一个文件下完再下下一个，请求标低优先级，不和页面抢网速。顺序是引擎 → 无禁权重 → 有禁手权重；还没下完就进了某个规则的房间、打开这个规则的复盘或历史对局，这个规则要的文件提到最前面。存进浏览器的 Cache Storage，以后不再下；服务器给 `/rapfi/` 加了一年缓存头。真要算时还没下好就显示下载进度。换引擎版本时改目录名和 `files.ts` 的 `VERSION`。
+- 运行：一个 Worker 只管一种规则（引擎配置里只列这个规则的权重；列了没下载的文件，引擎会整个不用神经网络），换规则时重开。置换表 64MB，整个引擎约占 130MB 内存。
+- 没做多线程：要整站加 COOP/COEP 跨域隔离响应头，可能影响微信里打开和分享，iOS 微信也不确定能不能用。
 
-和半步不同，我们是多人联机、服务端说了算的架构，机器人必须由服务端驱动（没有任何人打开页面时也要能落子）。所以：
+### 实测速度
 
-```
-房间 Room ──► EngineService（排队、缓存、限流）──► Rapfi 子进程（Piskvork 协议，stdin/stdout）
-                     ▲
-复盘分析任务 ────────┘
-```
+同一台 Xeon 云服务器单核，局面是开局第 3 手：
 
-- **机器人补位**：机器人就是坐在座位上的一个特殊成员（id 形如 `bot:rapfi:3`），轮到它时 Room 向 EngineService 要一步棋，按正常 `move` 操作写入。轮流、计时、悔棋、事件溯源都不用改。
-- **复盘分析**：对局结束后在后台逐手估值，得到“胜率曲线 + 失误手标记 + 每手推荐点”，存进 `games` 表，复盘时所有人看到同一份结果；复盘位走到某个局面想细看时，再按需算一次（带缓存）。
-- 接口沿用 `packages/core/src/position.ts` 里预留的 `MoveEngine`，扩展为：
+| | 无禁 | 有禁手 |
+|---|---|---|
+| 原生 AVX2 版（原来服务器上用的） | 每秒约 41 万步，10 秒到第 20 层 | 每秒约 34 万步，10 秒到第 18 层 |
+| 浏览器 wasm 版（Node 里跑） | 每秒约 11–13 万步 | 每秒约 9–10 万步 |
+| wasm 算 200 万步 | 约 17 秒，到第 19 层 | 约 22 秒，到第 17 层 |
 
-```ts
-interface MoveEngine {
-  id: string;
-  /** 下一步（机器人用） */
-  suggest(pos: Position, opts: { timeMs: number; level: number }): Promise<{ move: Point; score?: number }>;
-  /** 分析（复盘用）：前 N 个候选点，各自的胜率和主变化 */
-  analyze(pos: Position, opts: { timeMs: number; nbest: number }): Promise<Candidate[]>;
-}
-```
+wasm 比原生慢 3–4 倍（只有 128 位 SIMD、单核）。手机没实测：近两年的中高端手机单核大约和这台服务器同一水平，老手机慢 2–4 倍。
 
-### 服务器资源
+## 二、强度按计算量定，不按时间
 
-你的香港 ECS 实测：1 核 2 线程（Xeon Platinum，支持 AVX2 / AVX-512）、内存 1.7GB，并且还跑着别的项目。所以：
+Rapfi 的 `INFO max_node` 限制节点数：同样的步数在快手机慢手机上算出的结果一样，只是快慢不同。每档还有一个最长时间，老手机到点就用当前最好的结果。数值在后台「机器人」里配。
 
-- 用 Rapfi 官方 Linux **AVX2** 版，单线程、置换表 64–128MB，**同一时间只算一个**（排队）。
-- 机器人每步限时 0.3–2 秒（按难度）；复盘分析每手约 0.5 秒，一盘 60 手约 30 秒，低优先级后台算，结果缓存，同一局面不重复算。
-- 为 Rapfi 单独建一个 systemd 服务并设 CPU/内存上限（`CPUQuota`、`MemoryMax`），保证不拖慢 card-workshop 和对局服务。
+| 用途 | 默认 | 说明 |
+|---|---|---|
+| 入门、简单、中等 | 简易算法 | 和原来一样 |
+| 困难 | 7.5 万步，最短 0.6 秒、最长 10 秒；前 3 个候选里和最佳胜率差 5% 内随机 | 按原来服务器上 0.2 秒换算 |
+| 大师 | 170 万步，最短 0.6 秒、最长 30 秒；只走最佳点 | 按原来服务器上 5 秒换算；手机上约 15–20 秒 |
+| 复盘分析 | 200 万步，最长 60 秒，前 3 个候选 | 先找连续冲四必胜，找到直接给 |
 
-### 难度分级
+有必胜就走必胜，对方要赢就走最佳防守，不随机。计时紧时机器人最多用剩余时间的四分之一。
 
-| 级别 | 做法 |
-|---|---|
-| 入门 | 自研简易 AI（只看成五、活四、冲四、活三），不调用 Rapfi，零成本 |
-| 初级 / 中级 | Rapfi 限制节点数或深度，并在前几个候选里按分数随机选 |
-| 高级 / 大师 | Rapfi 0.5–2 秒全力搜索 |
+## 三、房间机器人由谁的设备算
 
-### 机器人在房间里的规则
+- 轮到机器人（或托管）时，服务器把局面、难度、计算量发给房间里在线真人的设备（`botJob`），最多 3 台，先交回、合法的点用上（`botResult`），其余作废。
+- 挑人：机器人一方的队友最先，其次观众；有他们时不派给对手（对手能故意交坏点）。同一类里能跑 Rapfi（`hello` 里报的）、算得快的优先（速度从交回的结果里记）。
+- 超时（最长时间再加 15 秒）、算的人掉线、交了不合法的点（占用、禁手），就换下一批；所有人都派过就从头再来。服务器用 `packages/core` 的规则检查交回的点。
+- 没有真人在线时机器人不下，等有人进来再派。纯机器人房（赛博斗蛐蛐）由观众的设备算，没人看就停。
+- 回应提和：用机器人最近一步算出的胜率，对方胜率至少 40% 就同意；简易算法没有胜率，不同意。悔棋直接同意，认输看作同意。
+- 机器人永不掉线，不计入掉线换人；只有房主或队长能添加、移除。
 
-- 只有房主能添加或移除机器人，坐满+准备的条件里机器人自动“已准备”。
-- 对方请求悔棋：机器人同意；提和：引擎估值接近均势时同意，否则拒绝；队友提议认输：机器人同意。
-- 机器人永不掉线，不计入“掉线 60 秒可换人”。
-- 开局规则（交换、打点）阶段：Rapfi 不懂开局，机器人先用简单固定策略（例如按引擎估值选更有利的一方），开局规则上线时一起做。
+## 四、复盘分析
 
-## 三、以后可选：浏览器端分析
+- 点「AI 分析」先问服务器有没有别人分析过同一局面（`GET /api/games/analysis`），有就直接显示，带「重新分析」按钮；没有就本机算，算完存上去（`POST`），重新算的覆盖旧的。
+- 按局面存（新表 `analysis`，键是规则 + 黑白子位置，和走子顺序、哪盘棋无关），每个局面存前 3 个候选点 `[x, y, 胜率×1000, 必胜手数, 后续变化代码]`，约 100–200 字节。
+- 服务器只检查格式和落点合法，不验证结果对不对。
 
-复盘时“自己看”可以像半步一样在手机上跑 Rapfi WASM，不占服务器。代价是首次加载约 1MB（小网络，较弱）或 40MB（完整强度，微信里不适合默认下载）。建议放在服务端方案之后，作为“深度分析”的可选开关。
+## 五、服务器上的 Rapfi（只给后台生成平衡开局）
 
-## 四、许可（GPL-3.0）注意事项
+- 后台「生成平衡开局」调 `/api/manage/balanced/generate`，服务器用 Rapfi 试下前 5 手（每手 80 毫秒、前 5 个候选里挑接近均势的）、再算 250 毫秒估黑方胜率，落在范围里的存进库。只在管理员点的时候算。
+- 安装：`deploy/install-engine.sh` 下载官方 Linux AVX2 版装到 `/opt/rapfi`，`deploy/renju-online-engine.conf` 给服务加 `RAPFI_CMD` 和资源上限。代码在 `apps/server/src/engine.ts` 和 `packages/engine` 的 `piskvork.ts`、`rapfi.ts`、`service.ts`。房间和复盘不调它。
 
-- **服务端使用**：Rapfi 作为独立进程、通过标准输入输出通信，我们的代码不受 GPL 传染；只在服务器上运行、不向用户分发二进制，GPL（非 AGPL）不要求公开源码。仍然在仓库里写明使用了 Rapfi 及其许可。
-- **浏览器端使用**（第三节）：wasm 会下发到用户设备，等同于分发，必须随附 GPL 许可正文并给出对应源码（上游 tag）链接，半步就是这么做的。
-- 我们的仓库目前没有 LICENSE 文件，建议先定下来（例如 MIT），第三方部分单独列在 `THIRD-PARTY-NOTICES.md`。
+## 六、许可
 
-## 五、落地步骤
-
-1. ✅ `packages/engine`：EngineService + Rapfi 子进程管理（Piskvork 协议解析、超时、崩溃重启、排队、结果缓存），附自研入门 AI。已用 Windows 版 Rapfi 250615 联调（见下文“引擎包现状”）。
-2. 机器人补位：房主“添加机器人”到空座，服务端轮到机器人时自动落子；处理悔棋 / 和棋 / 认输的自动回应。
-3. 部署：服务器下载 Rapfi 官方 Linux AVX2 版（核对 SHA-256），独立 systemd 服务，加 CPU/内存上限。
-4. 复盘分析：对局结束后台逐手估值，胜率曲线与失误手展示在复盘界面（随复盘功能一起做）。
-5. （可选）浏览器端 WASM 深度分析。
-
-## 引擎包现状（packages/engine）
-
-| 文件 | 内容 |
-|---|---|
-| `piskvork.ts` | 引擎进程：一次一个请求，超时结束进程，退出后下次请求自动重启 |
-| `protocol.ts` | 局面 → `BOARD`/`YXBOARD`；解析 `INFO PV / DEPTH / EVAL / WINRATE / BESTLINE`（含 `+M5` 这类必胜分数） |
-| `rapfi.ts` | `suggest`（`BOARD` 走一步）、`analyze`（`YXNBEST n` 多点分析）；单线程、置换表 128MB |
-| `simple.ts` | 自研简易 AI（成五 / 必挡 / 活三打分，有禁手时黑不走禁手） |
-| `service.ts` | 排队（机器人优先于分析）、按局面缓存、引擎给出的点再用我们的规则检查、出错退回简易 AI、连错 3 次暂停 60 秒 |
-
-难度：1 入门（简易 AI，带随机）· 2 初级（0.2 秒，前 4 个候选里胜率差 ≤20% 随机选）· 3 中级（0.4 秒，差 ≤6%）· 4 高级（1 秒）· 5 大师（2.5 秒）。有必胜或对方要赢时不随机。
-
-实测（本机，Rapfi 250615 Windows AVX2）：首次启动加载权重约 0.5 秒；有禁手局面 0.8 秒多点分析深度 14；进程内存约 160MB（置换表 128MB 时）。
-
-发布包 `Rapfi-engine.7z`（官方 250615，SHA-256 `1a3e2402…4e05`）里自带 Linux 版 `pbrain-rapfi-linux-clang-avx2`，连同 `config.toml`、`model210901.bin` 和 4 个 `*.bin.lz4` 权重放在同一目录即可；服务器 CPU 支持 AVX2 / AVX-512。
-
-联调脚本（不参与 `npm test`）：
-
-```
-node --experimental-strip-types packages/engine/test/live.manual.ts <rapfi 可执行文件>
-```
+- 服务器上的 Rapfi 作为独立进程、通过标准输入输出通信，只在服务器上运行，不向用户分发。
+- 浏览器版 Rapfi 是 GPL-3.0。wasm 下发到用户设备等同于分发：`apps/web/public/rapfi/250615/` 里放了 GPL 正文、`NOTICE.txt`（上游 tag、我们对源码的唯一改动、编译参数）和校验值，编译脚本在仓库里。我们的网页代码通过 Worker 消息和引擎通信，不和引擎链接在一起。见根目录 `THIRD-PARTY-NOTICES.md`。
+- 权重是 CC0，没有限制。
+- 我们的仓库还没有 LICENSE 文件，建议定下来（例如 MIT）。
 
 ## 参考
 
-- 半步五子棋打谱：https://github.com/gugujiao953-ship-it/banbu-gomoku （第三方说明见其 `THIRD-PARTY-NOTICES.md`）
-- Rapfi：https://github.com/dhbloo/rapfi （现重定向到 `dotb1ue/rapfi`，最新发布 `250615`）
-- 五子棋计算器网页版：https://www.gomocalc.com ，对接代码 https://github.com/dhbloo/gomoku-calculator
+- Rapfi：https://github.com/dhbloo/rapfi （现重定向到 `dotb1ue/rapfi`）
+- 五子棋计算器网页版 gomocalc.com，对接代码 https://github.com/dhbloo/gomoku-calculator
+- 半步五子棋打谱（同样在浏览器里跑 Rapfi）：https://github.com/gugujiao953-ship-it/banbu-gomoku
 - Piskvork 协议：http://petr.lastovicka.sweb.cz/protocl2en.htm

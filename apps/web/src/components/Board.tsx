@@ -24,6 +24,10 @@ interface Props {
   allowed?: readonly Point[];
   /** 开局阶段：待确认的子（半透明）或打点（stone 为 null 时画空心圈），label 为圈里的字 */
   ghosts?: readonly (Point & { stone: Stone | null; label?: string })[];
+  /** 整盘分析的 AI 变化：半透明、蓝边、带序号的子，叠在实战上 */
+  aiLine?: readonly (Point & { stone: Stone; label: string })[];
+  /** 整盘分析：实战落点画红色虚线圈 */
+  ring?: Point | null;
   /** 局面分析的候选点：rank 0 为最佳点（醒目），text 为圈里的字（胜率） */
   hints?: readonly (Point & { rank: number; text: string })[];
   /** 复盘的变化：从第几颗子（下标）起是变化，手数用醒目的颜色标出 */
@@ -52,7 +56,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -164,6 +168,15 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           ) : null}
         </g>
       ))}
+      {aiLine?.map((g) => (
+        <g key={`ai${g.x}-${g.y}`} style={{ pointerEvents: 'none' }}>
+          <circle cx={at(g.x)} cy={at(g.y)} r={10.5} fill={g.stone === 'black' ? 'rgba(28,27,25,0.62)' : 'rgba(255,255,255,0.72)'} stroke="#2563eb" stroke-width={1.8} />
+          <text x={at(g.x)} y={at(g.y) + 3.5} font-size="10" font-weight="800" text-anchor="middle" fill={g.stone === 'black' ? '#dbe7ff' : '#1d4ed8'}>
+            {g.label}
+          </text>
+        </g>
+      ))}
+      {ring ? <circle cx={at(ring.x)} cy={at(ring.y)} r={12.5} fill="none" stroke="#e5242b" stroke-width="2" stroke-dasharray="3.5 2.5" style={{ pointerEvents: 'none' }} /> : null}
       {hints?.map((h) => (
         <g key={`h${h.x}-${h.y}`}>
           <circle

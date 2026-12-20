@@ -1,6 +1,6 @@
 import { getRule, type RuleId } from './rules/index.ts';
 /**
- * 机器人成员：坐在座位上、由服务端引擎代为落子的特殊成员。
+ * 机器人成员：坐在座位上的特殊成员，轮到它时服务器请房间里玩家的设备替它算一步。
  * id 形如 `bot:3:k9x2`（3 = 难度），难度写在 id 里，服务重启后从对局记录恢复也知道它多强。
  */
 
@@ -14,6 +14,8 @@ export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简�
  * 趣味规则只能选 1–3。
  */
 export const LOCAL_BOT_LEVELS: readonly BotLevel[] = [1, 2, 3];
+/** 用 Rapfi 的难度 */
+export type StrongBotLevel = 4 | 5;
 
 /** 这套规则下能选的难度 */
 export function botLevelsForRule(rule: RuleId): BotLevel[] {

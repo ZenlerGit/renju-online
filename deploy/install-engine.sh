@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 安装 AI 引擎 Rapfi（在服务器上以 root 运行；可重复运行）。
+# 安装 AI 引擎 Rapfi（在服务器上以 root 运行；可重复运行）。只给后台生成平衡开局用，复盘分析和机器人在玩家浏览器里算。
 # - 下载官方发布包，核对 SHA-256，只解出 Linux AVX2 版本和权重
 # - 安装到 /opt/rapfi，给 renju-online 服务加上 RAPFI_CMD 与资源上限，然后重启服务
 # Rapfi：https://github.com/dhbloo/rapfi ，GPL-3.0。只在服务器上作为独立进程运行，不向用户分发。

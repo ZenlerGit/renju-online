@@ -1158,3 +1158,47 @@ html, body { overflow-x: clip; }
 .ob-lose { background: #c0473a; }
 .ob-unknown { background: none; color: inherit; box-shadow: inset 0 0 0 1px #0004; }
 .ob-dot.on { outline: 2px solid #e2a93b; outline-offset: 1px; }
+
+/* 历史对局弹层：打开一盘时一屏放下，棋盘按剩下的高度缩小（--rest 是棋盘以外各行的总高） */
+.hd { gap: 8px; width: min(480px, 94vw); text-align: left; max-height: 94dvh; overflow-y: auto; }
+.hd.hd-game { overflow: hidden; padding: 14px 12px; --rest: 318px; }
+.hd.hd-review { --rest: 384px; }
+.hd-game .study { gap: 6px !important; }
+.hd-game .study-board { width: min(100%, calc(94dvh - var(--rest))); margin: 0 auto; }
+.hd-game .study-nav .btn { min-height: 40px; }
+.hd-game .study-nav .btn.big { min-height: 44px; flex-basis: 64px; }
+.hd-game .board-mark { line-height: 14px; }
+.study-board { position: relative; }
+.study-nav.review > .btn:not(.big) { font-size: 13px; padding: 0 8px; white-space: nowrap; }
+.hd-players { display: flex; flex-direction: column; gap: 2px; }
+.hd-players .gp-versus { flex-wrap: nowrap; min-width: 0; }
+.hd-players .gp-team { font-size: 15px; }
+.hd-meta { white-space: nowrap; flex: none; }
+.hd-sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-again { margin-left: 8px; border: 0; background: none; padding: 0; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.hd-tag { margin-left: 6px; font-size: 11px; font-weight: 600; color: #1d4ed8; background: #e7efff; border-radius: 6px; padding: 1px 6px; }
+
+/* 整盘分析：胜率曲线 */
+.wc-wrap { position: relative; }
+.wc-wrap.gray { opacity: .4; }
+.wc { display: block; width: 100%; height: 46px; touch-action: none; cursor: pointer; }
+.wc-bg { fill: color-mix(in srgb, var(--ink, #1c1b19) 5%, transparent); }
+.wc-mid { stroke: color-mix(in srgb, var(--ink, #1c1b19) 35%, transparent); stroke-width: .8; stroke-dasharray: 3 3; }
+.wc-area { fill: color-mix(in srgb, var(--ink, #1c1b19) 12%, transparent); }
+.wc-line { fill: none; stroke: var(--ink, #1c1b19); stroke-width: 1.6; }
+.wc-cursor { stroke: #e5242b; stroke-width: 1.4; }
+.wc-label { position: absolute; left: 6px; font-size: 10px; line-height: 12px; color: var(--muted); pointer-events: none; }
+.wc-label.top { top: 2px; }
+.wc-label.bottom { bottom: 2px; }
+
+/* 整盘分析：关键手说明框（固定高度，翻手数时不跳动） */
+.kb { height: 66px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--line, #e2dccf); background: var(--card, #fff); overflow: hidden; }
+.kb .btn-sm { min-height: 30px; padding: 0 10px; flex: none; }
+.kb .small { line-height: 17px; }
+.kb-bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink, #1c1b19) 10%, transparent); overflow: hidden; }
+.kb-bar > span { display: block; height: 100%; background: var(--ok, #1f9d55); transition: width .3s; }
+
+/* 整盘分析在后台算：右上角小标 */
+.ab { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 10px; z-index: 400; display: flex; align-items: center; gap: 2px; border-radius: 999px; background: #1c1b19; color: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .22); font-size: 13px; }
+.ab-main { border: 0; background: none; color: inherit; font: inherit; padding: 7px 12px; cursor: pointer; }
+.ab-x { border: 0; background: none; color: #bbb; font: inherit; padding: 7px 10px 7px 2px; cursor: pointer; }

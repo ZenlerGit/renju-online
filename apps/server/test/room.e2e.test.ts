@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { answerBotJob } from './botHelper.ts';
 import { PROTOCOL_VERSION, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 
 /**
@@ -96,6 +97,7 @@ class Player {
       else if (msg.t === 'prop') this.props.push({ from: msg.from, to: msg.to, kind: msg.kind });
       else if (msg.t === 'emote') this.emotes.push({ from: msg.from, kind: msg.kind });
       else if (msg.t === 'kicked' || msg.t === 'replaced') this.fatal = msg.t;
+      else if (msg.t === 'botJob') answerBotJob(this.ws, msg.job);
       for (const w of this.waiters.splice(0)) w();
     });
     await new Promise<void>((ok, fail) => {

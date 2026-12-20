@@ -2,7 +2,7 @@ import { BOARD_SIZE, getRule, positionToBoard, type Point, type Position } from 
 import { localAnalyze, localMove } from './local.ts';
 import { RapfiEngine, type RapfiOptions } from './rapfi.ts';
 import { SimpleEngine } from './simple.ts';
-import { Vcf } from './vcf.ts';
+import { legalMove, markWin } from './check.ts';
 import { EngineError, type Analysis, type BotLevel, type Candidate, type Engine, type SuggestResult } from './types.ts';
 
 /**
@@ -11,8 +11,6 @@ import { EngineError, type Analysis, type BotLevel, type Candidate, type Engine,
  * - 分析结果按局面缓存，同一局面不重复算。
  * - Rapfi 不可用（没装、崩溃、超时）时自动退回自研简易 AI，机器人永远能走出一步。
  * - 引擎给出的点都用我们自己的规则再检查一遍（占用、禁手）。
- * - 复盘里的“局面分析”（一次算约 10 秒）用另一个 Rapfi 进程，单独排队、一次只算一个，
- *   不耽误机器人走棋；空闲 2 分钟后关掉进程（休眠），下次有人点再启动。
  */
 
 export interface EngineServiceOptions {
@@ -22,10 +20,6 @@ export interface EngineServiceOptions {
   cacheSize?: number;
   /** 排队中的分析任务上限，超过直接拒绝，默认 200 */
   maxQueuedAnalyses?: number;
-  /** 局面分析排队上限，默认 8 */
-  maxQueuedDeep?: number;
-  /** 局面分析进程空闲多久后关闭（毫秒），默认 2 分钟 */
-  deepIdleMs?: number;
   random?: () => number;
   log?: (msg: string) => void;
 }
@@ -42,16 +36,6 @@ export const BOT_LEVEL_SETTINGS: Record<BotLevel, { name: string; time: number; 
   4: { name: '困难', time: 200, nbest: 3, tolerance: 0.05 },
   5: { name: '大师', time: 5000, nbest: 1, tolerance: 0 },
 };
-
-/** 局面分析的进度回调 */
-export interface DeepHooks {
-  /** 入队时调用：前面还有几个 */
-  queued?: (ahead: number) => void;
-  /** 轮到它、开始计算时调用；timeMs 是这次实际算多久 */
-  started?: (timeMs: number) => void;
-}
-
-type DeepJob = { pos: Position; timeMs: number; nbest: number; hooks: DeepHooks; resolve: (a: Analysis) => void; reject: (e: unknown) => void };
 
 type Job<T> = { priority: number; run: () => Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 
@@ -76,22 +60,10 @@ export class EngineService {
   /** 连续失败次数；失败多了暂停使用 Rapfi 一段时间 */
   private failures = 0;
   private pausedUntil = 0;
-  /** 局面分析：单独的引擎进程（按需启动）和队列 */
-  private readonly deepFactory: (() => Engine) | null;
-  private deep: Engine | null = null;
-  private deepQueue: DeepJob[] = [];
-  private deepBusy = false;
-  private deepIdle: ReturnType<typeof setTimeout> | null = null;
-  private readonly maxQueuedDeep: number;
-  private readonly deepIdleMs: number;
 
   constructor(opts: EngineServiceOptions = {}) {
     const r = opts.rapfi;
     this.strong = !r ? null : 'suggest' in r ? r : new RapfiEngine(r);
-    // 传进来的是现成引擎（测试）时，局面分析也用它；传的是启动参数时另起一个进程
-    this.deepFactory = !r ? null : 'suggest' in r ? () => r : () => new RapfiEngine(r);
-    this.maxQueuedDeep = opts.maxQueuedDeep ?? 8;
-    this.deepIdleMs = opts.deepIdleMs ?? 120_000;
     this.random = opts.random ?? Math.random;
     this.simple = new SimpleEngine({ random: this.random });
     this.cacheSize = opts.cacheSize ?? 2000;
@@ -129,7 +101,7 @@ export class EngineService {
         const choice = best.mate !== undefined || pool.length === 0 ? best : pool[Math.floor(this.random() * pool.length)]!;
         return { move: choice.move, engine: a.engine, winrate: choice.winrate };
       });
-      if (this.legal(pos, res.move)) {
+      if (legalMove(pos, res.move)) {
         this.ok();
         return res;
       }
@@ -155,7 +127,7 @@ export class EngineService {
       if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
         const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest }));
-        a.candidates = a.candidates.filter((c) => this.legal(pos, c.move)).map((c) => this.markWin(pos, c));
+        a.candidates = a.candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
         if (a.candidates.length > 0) {
           this.ok();
           result = a;
@@ -172,81 +144,7 @@ export class EngineService {
     return result;
   }
 
-  /** 局面分析排队中 + 计算中的个数 */
-  get deepPending(): number {
-    return this.deepQueue.length + (this.deepBusy ? 1 : 0);
-  }
-
-  /**
-   * 局面分析（复盘里点一次算一次）：先找连续冲四必胜，找到直接返回这一个点；
-   * 找不到再算满 timeMs（默认 10 秒），给出前 nbest 个候选点。
-   * 全服一次只算一个，其余排队；同一局面算过直接用缓存。Rapfi 不可用时退回简易 AI（engine 为 simple）。
-   */
-  async deepAnalyze(pos: Position, opts: { timeMs?: number; nbest?: number } = {}, hooks: DeepHooks = {}): Promise<Analysis> {
-    const nbest = opts.nbest ?? 3;
-    const timeMs = opts.timeMs ?? 10_000;
-    const key = `${positionKey(pos)}|deep${nbest}`;
-    const hit = this.cache.get(key);
-    if (hit) return hit;
-    const win = getRule(pos.rule).strongEngine ? vcfWin(pos) : null;
-    if (win) return win;
-    if (!this.deepFactory || !this.strongAvailable || !getRule(pos.rule).strongEngine) return localAnalyze(pos, nbest);
-    if (this.deepQueue.length >= this.maxQueuedDeep) throw new EngineError('unavailable', '现在分析的人太多，稍后再试');
-    let result: Analysis | null = null;
-    try {
-      const a = await new Promise<Analysis>((resolve, reject) => {
-        hooks.queued?.(this.deepPending);
-        this.deepQueue.push({ pos, timeMs, nbest, hooks, resolve, reject });
-        void this.deepDrain();
-      });
-      a.candidates = a.candidates.filter((c) => this.legal(pos, c.move)).map((c) => this.markWin(pos, c));
-      if (a.candidates.length > 0) result = a;
-    } catch (e) {
-      this.log(`局面分析出错：${e instanceof Error ? e.message : String(e)}`);
-    }
-    if (!result) return localAnalyze(pos, nbest);
-    this.cache.set(key, result);
-    if (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
-    return result;
-  }
-
-  private async deepDrain(): Promise<void> {
-    if (this.deepBusy) return;
-    this.deepBusy = true;
-    if (this.deepIdle) clearTimeout(this.deepIdle);
-    this.deepIdle = null;
-    while (this.deepQueue.length > 0) {
-      const job = this.deepQueue.shift()!;
-      try {
-        this.deep ??= this.deepFactory!();
-        job.hooks.started?.(job.timeMs);
-        job.resolve(await this.deep.analyze(job.pos, { timeMs: job.timeMs, nbest: job.nbest }));
-      } catch (e) {
-        // 进程出了问题就扔掉，下次重新启动
-        if (this.deep !== this.strong) this.deep?.close();
-        this.deep = null;
-        job.reject(e);
-      }
-    }
-    this.deepBusy = false;
-    this.deepIdle = setTimeout(() => this.sleepDeep(), this.deepIdleMs);
-    this.deepIdle.unref?.();
-  }
-
-  /** 空闲了：关掉局面分析进程，释放内存 */
-  private sleepDeep(): void {
-    this.deepIdle = null;
-    if (this.deepBusy) return;
-    if (this.deep && this.deep !== this.strong) this.deep.close();
-    this.deep = null;
-  }
-
   close(): void {
-    if (this.deepIdle) clearTimeout(this.deepIdle);
-    for (const j of this.deepQueue) j.reject(new EngineError('unavailable', '引擎服务已关闭'));
-    this.deepQueue = [];
-    if (this.deep && this.deep !== this.strong) this.deep.close();
-    this.deep = null;
     this.strong?.close();
     for (const j of this.queue) j.reject(new EngineError('unavailable', '引擎服务已关闭'));
     this.queue = [];
@@ -256,20 +154,6 @@ export class EngineService {
     const move = localMove(pos, level, this.random);
     if (!move) throw new EngineError('no-move', '没有可走的点');
     return { move, engine: this.simple.id };
-  }
-
-  private legal(pos: Position, p: Point): boolean {
-    const board = positionToBoard(pos);
-    return board.isEmpty(p.x, p.y) && !getRule(pos.rule).forbidden(board, p.x, p.y, pos.toMove);
-  }
-
-  /** 引擎发现一步成五时不搜索、不给估值，这里用我们自己的规则补上 */
-  private markWin(pos: Position, c: Candidate): Candidate {
-    if (c.mate !== undefined) return c;
-    const board = positionToBoard(pos);
-    board.place(c.move.x, c.move.y, pos.toMove);
-    if (!getRule(pos.rule).isWin(board, c.move.x, c.move.y, pos.toMove)) return c;
-    return { ...c, mate: 1, winrate: 1, eval: 29999 };
   }
 
   private ok(): void {
@@ -310,36 +194,4 @@ export class EngineService {
     }
     this.busy = false;
   }
-}
-
-/**
- * 轮到的一方有连续冲四必胜就给出这一个点和整条冲四线，没有返回 null。
- * 在主线程上算，所以只按手数从少到多快速找一遍（约 0.3 秒封顶），更长的必胜留给引擎的 10 秒。
- */
-function vcfWin(pos: Position): Analysis | null {
-  const started = Date.now();
-  const me = pos.toMove;
-  const v = new Vcf(pos.rule, pos.stones);
-  let first: Point | null = null;
-  let depth = 0;
-  while (!first && depth < 20 && Date.now() - started < 300) first = v.solve(me, ++depth, 5_000);
-  if (!first) return null;
-  const pv: Point[] = [];
-  let mate = 0;
-  let move: Point | null = first;
-  while (move && depth > 0) {
-    pv.push(move);
-    mate++;
-    const five = v.winsAt(move.x, move.y, me);
-    const { block, attackerWon } = v.reply(move, me);
-    if (attackerWon || !block) {
-      if (!five) mate++; // 活四、四四或对方挡不了：还要再下一手成五
-      break;
-    }
-    v.board.place(move.x, move.y, me);
-    v.board.place(block.x, block.y, me === 'black' ? 'white' : 'black');
-    pv.push(block);
-    move = v.solve(me, --depth, 5_000);
-  }
-  return { candidates: [{ move: first, winrate: 1, eval: 30000 - mate, mate, pv, depth: mate }], engine: 'vcf', timeMs: Date.now() - started };
 }

@@ -11,11 +11,11 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 15;
 
 export type ClientMessage =
-  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字） */
-  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string }
+  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师） */
+  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean }
   | { t: 'join'; roomId: string }
   | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
@@ -66,6 +66,8 @@ export type ClientMessage =
   | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber'; x?: number; y?: number }
   /** 点“我还在”：房间闲置解散预告时续期 */
   | { t: 'alive' }
+  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步 */
+  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number }
   | { t: 'ping' };
 
 export type ErrorCode =
@@ -141,7 +143,22 @@ export type ServerMessage =
   | { t: 'chat'; messages: ChatMessage[]; reset: boolean }
   /** 有人扔了互动道具：所有人都播一遍动画 */
   | { t: 'prop'; from: string; to: string; kind: PropKind }
-  | { t: 'emote'; from: string; kind: EmoteKind };
+  | { t: 'emote'; from: string; kind: EmoteKind }
+  /** 请这台设备替机器人（或托管）算一步，算好回 botResult */
+  | { t: 'botJob'; job: BotJob };
+
+/**
+ * 机器人的一步交给房间里玩家的设备算：服务器只派活和检查交回来的点合不合法。
+ * nodes：困难、大师给 Rapfi 的计算量（节点数）；maxMs：最多算多久，到了就用当前最好的。
+ */
+export interface BotJob {
+  id: string;
+  rule: RuleId;
+  moves: Point[];
+  level: BotLevel;
+  nodes: number;
+  maxMs: number;
+}
 
 export interface MemberView {
   userId: string;
@@ -220,6 +237,8 @@ export interface GameSummary {
   startedAt: number;
   endedAt: number | null;
   openingName?: string;
+  /** 有人做过整盘分析 */
+  analyzed?: true;
 }
 
 export type RequestKind = 'undo' | 'draw' | 'resign';
@@ -351,31 +370,3 @@ export function isRoomId(s: unknown): s is string {
   return typeof s === 'string' && /^\d{6}$/.test(s);
 }
 
-/**
- * 个人局面分析（不进房间）：POST /api/games/analyze 提交，GET /api/games/analyze/:id 查进度。
- * （挂在 /api/games 下：线上 nginx 只把 /api/rooms、site、games、manage 转给五子棋。）
- * 小游戏的“AI 分析次数”就是用在这里；全服排队，一次算一个，人多时每个人少算几秒。
- */
-export interface AnalyzeRequest {
-  rule: RuleId;
-  /** 从第一手开始，黑白交替 */
-  moves: Point[];
-}
-
-export interface AnalyzeJobView {
-  id: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
-  /** 排队时前面还有几个 */
-  ahead: number;
-  /** 开始计算的时刻（服务端时间） */
-  startedAt: number | null;
-  /** 这次实际算几秒（排队的人多时会少于 10 秒） */
-  seconds: number;
-  points: AnalysisPoint[];
-  /** 是否来自强力引擎（false 时是简易 AI，只给排序，不估胜率） */
-  strong: boolean;
-  /** 失败原因 */
-  error?: string;
-  /** 服务端现在的时间，客户端用来算倒计时 */
-  now: number;
-}

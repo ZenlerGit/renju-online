@@ -38,11 +38,11 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  type BotJob,
   botLevelOf,
   botNickname,
   isBotId,
   makeBotId,
-  positionFromMoves,
   type BotLevel,
   autoOpeningAction,
   bookOpeningAction,
@@ -87,9 +87,7 @@ interface FreeBoard {
   rev: number;
   by: string | null;
 }
-import type { EngineService } from '@renju/engine';
 import type { RoomRow, Store } from './db.ts';
-import { sharedEngine } from './engine.ts';
 import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
 
@@ -106,6 +104,8 @@ interface Member {
   conn: Conn | null;
   joinedAt: number;
   offlineSince: number | null;
+  /** 这台设备能跑 Rapfi 网页版（能替机器人算困难、大师） */
+  rapfi: boolean;
 }
 
 interface GameMeta {
@@ -168,6 +168,10 @@ function secondsText(s: number): string {
 }
 /** 机器人回应悔棋、和棋前的停顿 */
 const BOT_ANSWER_DELAY_MS = 800;
+/** 机器人的一步同时派给几台设备算（先交回的用） */
+const BOT_HELPERS = 3;
+/** 派出去的活多给这么久：第一次用要下载、启动引擎 */
+const BOT_JOB_GRACE_MS = 15_000;
 
 type Result = ErrorCode | undefined;
 
@@ -225,9 +229,22 @@ export class Room {
   /** 闲置解散预告：到这个时间还没人操作就解散；null 表示没在预告 */
   closeAt: number | null = null;
   private readonly store: Store;
-  private readonly engine: EngineService;
   /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
   private botThinking: string | null = null;
+  /** 派给玩家设备的机器人的一步：sentTo 正在算的人，tried 这一手已经派过的人 */
+  private botJob: {
+    job: BotJob;
+    key: string;
+    bot: string;
+    sentTo: Set<string>;
+    tried: Set<string>;
+    timer: NodeJS.Timeout | null;
+    done: (r: { move: Point; winrate?: number }) => void;
+  } | null = null;
+  /** 各设备算机器人棋的速度（每秒步数），挑人时快的优先 */
+  private helperSpeed = new Map<string, number>();
+  /** 每个机器人（或托管的人）最近一步的胜率，回应提和用 */
+  private botWinrate = new Map<string, number>();
   /** 纯 AI 对局（赛博斗蛐蛐）是否已暂停 */
   private aiPaused = false;
   /** 是否已开启赛博斗蛐蛐模式（移除机器人再加满不再弹窗，禁止真人上座） */
@@ -241,9 +258,8 @@ export class Room {
   /** 服务器重启后恢复对局的时刻：还没回来的人从这时算掉线 */
   private restoredAt = 0;
 
-  constructor(row: RoomRow, store: Store, latest: GameRecord | null, engine: EngineService = sharedEngine()) {
+  constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
     this.store = store;
-    this.engine = engine;
     this.id = row.id;
     this.hostId = row.hostId;
     this.config = normalizeConfig(row.config);
@@ -293,9 +309,10 @@ export class Room {
 
   // ---------- 进出 ----------
 
-  join(userId: string, nickname: string, conn: Conn, avatar = ''): Result {
+  join(userId: string, nickname: string, conn: Conn, avatar = '', rapfi = false): Result {
     const existing = this.members.get(userId);
     if (existing) {
+      existing.rapfi = rapfi;
       if (existing.conn && existing.conn !== conn) {
         existing.conn.send({ t: 'replaced' });
         existing.conn.close();
@@ -307,7 +324,7 @@ export class Room {
     } else {
       if (this.banned.has(userId)) return 'banned';
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
-      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null });
+      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null, rapfi });
       this.system(`${nickname} 进入了房间`);
     }
     // 房主首次进房时把默认房间名固化为「房主名+的房间」，后续除非手动改名，否则不随座位/换房主变化
@@ -317,8 +334,9 @@ export class Room {
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
-    // 没人在线时机器人暂停；有人回来就接着下
+    // 没人在线时机器人暂停；有人回来就接着下（派过的活没人接时，派给新来的人）
     this.botTurn();
+    this.dispatchBotJob();
     return undefined;
   }
 
@@ -328,6 +346,7 @@ export class Room {
     if (!m || m.conn !== conn) return;
     m.conn = null;
     m.offlineSince = Date.now();
+    this.helperGone(userId);
     // 不在对局中：没准备就立刻退回观战席，免得占着座位；已准备则先取消准备，等 sweep 到点再回观战席
     if (!this.game || teamOfUser(this.game, userId) === null) {
       const wasReady = this.ready.delete(userId);
@@ -1186,10 +1205,9 @@ export class Room {
     const level = botLevelOf(turn?.userId) ?? (turn ? this.auto.get(turn.userId)?.level : undefined) ?? null;
     if (!turn || level === null) return;
     const auto = !isBotId(turn.userId);
-    // 悔棋、和棋等待回应时不能落子；没人在线时不浪费服务器算力
+    // 悔棋、和棋等待回应时不能落子；没人在线时没人能替机器人算，等有人回来
     if (this.request && this.request.kind !== 'resign') return;
-    // 全员掉线、还有人在托管（多人局）就让机器人下完
-    if (this.onlineCount === 0 && this.auto.size === 0) return;
+    if (this.onlineCount === 0) return;
     const key = `${this.meta.id}#${g.actions.length}`;
     if (this.botThinking === key) return;
     this.botThinking = key;
@@ -1197,7 +1215,6 @@ export class Room {
     const deadline = clockDeadline(g);
     // 计时紧时少想一点：最多用剩余时间的四分之一
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
-    const pos = positionFromMoves(g.config.rule, g.moves);
     // 普通无限制开局（有禁/无禁）下机器人执黑：随机轮换后台启用的 26 个标准开局与自定义开局，不总下最强开局
     let openingBookMove: Point | null = null;
     if (
@@ -1217,11 +1234,11 @@ export class Room {
         ? { move: openingBookMove }
         : g.opening && turn.opening
           ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
-          : this.engine.botMove(pos, level, maxTimeMs),
+          : this.askHelpers(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs) }),
     );
     think
       .then(async (res) => {
-        const minThink = this.isAllBotGame() ? (currentSite().bots.aiVsAiIntervalMs ?? AI_VS_AI_MIN_THINK_MS) : BOT_MIN_THINK_MS;
+        const minThink = Math.max(this.isAllBotGame() ? (currentSite().bots.aiVsAiIntervalMs ?? AI_VS_AI_MIN_THINK_MS) : BOT_MIN_THINK_MS, level >= 4 ? currentSite().bots.strength[level as 4 | 5].minSeconds * 1000 : 0);
         const wait = minThink - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (this.botThinking !== key) return;
@@ -1241,6 +1258,97 @@ export class Room {
         if (this.botThinking === key) this.botThinking = null;
         console.error(`房间 ${this.id} 机器人思考出错`, e);
       });
+  }
+
+  /** 困难、大师给 Rapfi 的计算量和最长时间；计时紧时不超过 maxTimeMs */
+  private botBudget(level: BotLevel, maxTimeMs: number | undefined): { nodes: number; maxMs: number } {
+    const st = level >= 4 ? currentSite().bots.strength[level as 4 | 5] : null;
+    const cap = st ? st.maxSeconds * 1000 : 10_000;
+    return { nodes: st?.nodes ?? 0, maxMs: Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity))) };
+  }
+
+  /** 把机器人的这一步派给房间里玩家的设备算；先交回、合法的那个用上 */
+  private askHelpers(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+    this.clearBotJob();
+    return new Promise((done) => {
+      this.botJob = { job, key, bot, sentTo: new Set(), tried: new Set(), timer: null, done };
+      this.dispatchBotJob();
+    });
+  }
+
+  private clearBotJob(): void {
+    if (this.botJob?.timer) clearTimeout(this.botJob.timer);
+    this.botJob = null;
+  }
+
+  /**
+   * 挑人派活：在线的真人（含观众），机器人一方的队友最先，其次观众，对手最后（对手可能故意交坏点）；
+   * 同一类里能跑 Rapfi、算得快的优先。超时没交回就换下一批；所有人都派过一轮就从头再来。
+   */
+  private dispatchBotJob(): void {
+    const bj = this.botJob;
+    const g = this.game;
+    if (!bj || !g || bj.sentTo.size > 0) return;
+    const team = teamOfUser(g, bj.bot);
+    const strong = bj.job.level >= 4 && getRule(bj.job.rule).strongEngine;
+    if (!this.meta || `${this.meta.id}#${g.actions.length}` !== bj.key) return this.clearBotJob();
+    const online = [...this.members.values()].filter((m) => m.conn && !isBotId(m.userId));
+    if (online.length === 0) return; // 没人在线：等有人进来（join 时再派）
+    let pool = online.filter((m) => !bj.tried.has(m.userId));
+    if (pool.length === 0) {
+      bj.tried.clear();
+      pool = online;
+    }
+    const rank = (m: Member) => {
+      const t = teamOfUser(g, m.userId);
+      return t === null ? 1 : t === team ? 0 : 2;
+    };
+    // 有队友或观众能算就不派给对手
+    if (pool.some((m) => rank(m) < 2)) pool = pool.filter((m) => rank(m) < 2);
+    pool.sort((a, b) => rank(a) - rank(b) || (strong ? Number(b.rapfi) - Number(a.rapfi) : 0) || (this.helperSpeed.get(b.userId) ?? 0) - (this.helperSpeed.get(a.userId) ?? 0));
+    for (const m of pool.slice(0, BOT_HELPERS)) {
+      bj.sentTo.add(m.userId);
+      bj.tried.add(m.userId);
+      m.conn!.send({ t: 'botJob', job: bj.job });
+    }
+    bj.timer = setTimeout(() => {
+      if (this.botJob !== bj) return;
+      bj.timer = null;
+      bj.sentTo.clear();
+      this.dispatchBotJob();
+    }, bj.job.maxMs + BOT_JOB_GRACE_MS);
+  }
+
+  /** 正在替机器人算的人掉线了：他那份不等了，别人也都掉了就换人 */
+  private helperGone(userId: string): void {
+    const bj = this.botJob;
+    if (!bj || !bj.sentTo.delete(userId) || bj.sentTo.size > 0) return;
+    if (bj.timer) clearTimeout(bj.timer);
+    bj.timer = null;
+    this.dispatchBotJob();
+  }
+
+  /** 玩家设备交回替机器人算的一步：只收派给他的、这一手的、合法的点 */
+  botResult(userId: string, id: string, x: number, y: number, winrate?: number, speed?: number): Result {
+    const bj = this.botJob;
+    const g = this.game;
+    if (!bj || bj.job.id !== id || !bj.sentTo.has(userId) || !g || !this.meta) return undefined;
+    if (typeof speed === 'number' && Number.isFinite(speed) && speed > 0) this.helperSpeed.set(userId, speed);
+    if (`${this.meta.id}#${g.actions.length}` !== bj.key) return undefined;
+    const board = new Board();
+    for (const m of g.moves) board.place(m.x, m.y, m.stone);
+    const stone = currentTurn(g)?.stone;
+    const ok = Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < board.size && y < board.size && !!stone && board.isEmpty(x, y) && !getRule(g.config.rule).forbidden(board, x, y, stone);
+    if (!ok) {
+      // 交了不合法的点：当没交，他那份不等了
+      this.helperGone(userId);
+      return undefined;
+    }
+    if (typeof winrate === 'number' && winrate >= 0 && winrate <= 1) this.botWinrate.set(bj.bot, winrate);
+    else this.botWinrate.delete(bj.bot);
+    this.clearBotJob();
+    bj.done({ move: { x, y } });
+    return undefined;
   }
 
   private lastBotOpeningId = '';
@@ -1316,14 +1424,9 @@ export class Room {
     if (!req || req.kind === 'resign') return;
     const bots = req.answerers.filter(isBotId);
     if (bots.length === 0) return;
-    const decide =
-      req.kind === 'undo'
-        ? Promise.resolve(true)
-        : this.engine
-            .analyze(positionFromMoves(this.game!.config.rule, this.game!.moves), { timeMs: 500, nbest: 1 })
-            // 提和的一方正轮到走棋，胜率是他的视角；简易 AI 估不准，不同意
-            .then((a) => a.engine !== 'simple' && (a.candidates[0]?.winrate ?? 0) >= 0.4)
-            .catch(() => false);
+    // 和棋：看机器人最近一步算出的胜率，对方不落下风（对方胜率至少 40%）就同意；简易算法没有胜率，不同意
+    const w = this.botWinrate.get(bots[0]!);
+    const decide = Promise.resolve(req.kind === 'undo' || (w !== undefined && 1 - w >= 0.4));
     const started = Date.now();
     void decide.then(async (accept) => {
       const wait = BOT_ANSWER_DELAY_MS - (Date.now() - started);

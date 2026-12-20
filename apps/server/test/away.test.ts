@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ServerMessage } from '@renju/core';
+import { positionFromMoves, type ServerMessage } from '@renju/core';
+import { localMove } from '@renju/engine';
 import { Store } from '../src/db.ts';
 import { RoomManager } from '../src/rooms.ts';
 import type { Room } from '../src/room.ts';
 
-function conn() {
+/** helper：给了房间和身份时，这个连接也替机器人（托管）算棋，和浏览器一样交回 */
+function conn(helper?: { room: Room; userId: string }) {
   const got: ServerMessage[] = [];
-  return { got, send: (m: ServerMessage) => void got.push(m), close: () => {} };
+  const send = (m: ServerMessage) => {
+    got.push(m);
+    if (m.t !== 'botJob' || !helper) return;
+    const p = localMove(positionFromMoves(m.job.rule, m.job.moves), m.job.level);
+    if (p) queueMicrotask(() => helper.room.botResult(helper.userId, m.job.id, p.x, p.y));
+  };
+  return { got, send, close: () => {} };
 }
 const fake = () => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
 const seatOf = (room: Room, id: string) => {
@@ -100,9 +108,9 @@ describe('掉线处理', () => {
     const rooms = new RoomManager(new Store(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [2, 1], clock: { gameSeconds: 1800, moveSeconds: 120, incrementSeconds: 0 } })!;
     const b = conn();
-    room.join('host-aaaa', '甲', conn());
+    room.join('host-aaaa', '甲', conn({ room, userId: 'host-aaaa' }));
     room.join('user-bbbb', '乙', b);
-    room.join('user-cccc', '丙', conn());
+    room.join('user-cccc', '丙', conn({ room, userId: 'user-cccc' }));
     await startGame(room, [['host-aaaa', 0, 0], ['user-bbbb', 0, 1], ['user-cccc', 1, 0]]);
     room.disconnect('user-bbbb', b);
     await play(room, ['host-aaaa', 'user-cccc'], 40, () => !!seatOf(room, 'user-bbbb')?.view.auto);
@@ -130,9 +138,9 @@ describe('掉线处理', () => {
     const rooms = new RoomManager(new Store(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [2, 1], clock: { gameSeconds: 1800, moveSeconds: 15, incrementSeconds: 0 } })!;
     const b = conn();
-    room.join('host-aaaa', '甲', conn());
+    room.join('host-aaaa', '甲', conn({ room, userId: 'host-aaaa' }));
     room.join('user-bbbb', '乙', b);
-    room.join('user-cccc', '丙', conn());
+    room.join('user-cccc', '丙', conn({ room, userId: 'user-cccc' }));
     await startGame(room, [['host-aaaa', 0, 0], ['user-bbbb', 0, 1], ['user-cccc', 1, 0]]);
     room.disconnect('user-bbbb', b);
     const gone = Date.now();

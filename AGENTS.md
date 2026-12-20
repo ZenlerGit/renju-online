@@ -13,7 +13,7 @@
 | [docs/开发进度.md](docs/开发进度.md) | 现在做到哪、待用户决定的事、未合并的分支（**每次开工先读**） |
 | [docs/架构.md](docs/架构.md) | 代码结构、事件溯源、服务端说了算、部署方式 |
 | [docs/需求梳理.md](docs/需求梳理.md) | 已确认的需求原文 |
-| [docs/AI引擎.md](docs/AI引擎.md) | Rapfi 引擎接入、机器人、复盘分析 |
+| [docs/AI引擎.md](docs/AI引擎.md) | 复盘分析和机器人在玩家浏览器里算（Rapfi 网页版、机器人派活、强度设置）；服务器 Rapfi 只给后台生成平衡开局 |
 | [docs/VCF题库存储与按需加载方案.md](docs/VCF题库存储与按需加载方案.md) | 残局题库从哪来、怎么分级、怎么加载 |
 | [docs/规划-本机AI与学习模块.md](docs/规划-本机AI与学习模块.md) | 所有 AI 改到玩家浏览器算（最高优先）、整盘标关键手、学习模块和网红阵法的规划 |
 
@@ -22,7 +22,7 @@
 | 目录 | 内容 |
 |---|---|
 | `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts` |
-| `packages/engine` | 服务端 AI：Rapfi 子进程 + 自研入门 AI，排队与缓存 |
+| `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
 | `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts` |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components` |
 | `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sxg/` 漱星阁开局知识库 |
