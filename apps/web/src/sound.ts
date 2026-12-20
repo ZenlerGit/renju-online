@@ -237,6 +237,41 @@ export function playResult(kind: 'win' | 'lose' | 'draw'): void {
   }
 }
 
+/** 烧心（扣命）音效：短促火焰呼呼声 + 低音坠落 */
+export function playHeartBurn(): void {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime;
+  const len = Math.floor(a.sampleRate * 0.32);
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    const p = i / len;
+    data[i] = (Math.random() * 2 - 1) * Math.sin(Math.min(1, p * 5) * Math.PI * 0.5) * (1 - p) ** 1.6;
+  }
+  const noise = a.createBufferSource();
+  noise.buffer = buf;
+  const filter = a.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900, t);
+  filter.frequency.exponentialRampToValueAtTime(320, t + 0.3);
+  filter.Q.value = 0.7;
+  const ng = a.createGain();
+  ng.gain.value = 0.38;
+  noise.connect(filter).connect(ng).connect(a.destination);
+  noise.start(t);
+  const osc = a.createOscillator();
+  const og = a.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(240, t);
+  osc.frequency.exponentialRampToValueAtTime(85, t + 0.28);
+  og.gain.setValueAtTime(0.09, t);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  osc.connect(og).connect(a.destination);
+  osc.start(t);
+  osc.stop(t + 0.32);
+}
+
 /**
  * 快捷语语音：后台给这句话传的语音文件（关了声音就不放）。
  * 防吵：同一时间只放一条，正在放时别人发的语音不放（文字照常显示）；

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { otherStone, VcfJudge, type Point } from '@renju/core';
+import { FORBIDDEN_NAMES, otherStone, VcfJudge, type Point } from '@renju/core';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
@@ -22,7 +22,7 @@ import {
   type VcfManifest,
 } from '../endgame/puzzles.ts';
 
-import { playStone, unlockAudio } from '../sound.ts';
+import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import './endgame.css';
 
@@ -121,7 +121,23 @@ export function EndgamePage() {
 
   // 挑战态（动态升级与本地记录）
   const [hearts, setHearts] = useState(3);
+  const [burnIdx, setBurnIdx] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+  const [ansQuota, setAnsQuota] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('eg_ans_quota'));
+      return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 10;
+    } catch {
+      return 10;
+    }
+  });
+  const [ansSeen, setAnsSeen] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('eg_ans_seen') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
   const [challengeCorrect, setChallengeCorrect] = useState(0);
   const [bestLevel, setBestLevel] = useState<EndgameLevelMeta['level']>(() => {
     try {
@@ -250,9 +266,9 @@ export function EndgamePage() {
     setScreen('pk_room');
   };
 
-  const joinPersistentPkRoom = (r: PersistentPkRoom) => {
+  const joinPersistentPkRoom = (r: PersistentPkRoom, watch = false) => {
     setPkRole('guest');
-    setPkSeated(true);
+    setPkSeated(!watch);
     setPkWatchIdx(0);
     setPkActiveCode(r.code);
     setPkCount(r.count);
@@ -390,7 +406,26 @@ export function EndgamePage() {
       setShowAnswer(false);
       return;
     }
+    const alreadySeen = ansSeen.has(curPuzzle.id);
+    if (!alreadySeen && ansQuota <= 0) {
+      showBoardTip('看答案次数已用完');
+      return;
+    }
+    const consumeQuota = () => {
+      if (alreadySeen) return;
+      const nextQ = Math.max(0, ansQuota - 1);
+      setAnsQuota(nextQ);
+      const nextSeen = new Set(ansSeen).add(curPuzzle.id);
+      setAnsSeen(nextSeen);
+      try {
+        localStorage.setItem('eg_ans_quota', String(nextQ));
+        localStorage.setItem('eg_ans_seen', JSON.stringify([...nextSeen]));
+      } catch {
+        /* ignore */
+      }
+    };
     if (answerSteps.length > 0) {
+      consumeQuota();
       setShowAnswer(true);
       return;
     }
@@ -410,6 +445,7 @@ export function EndgamePage() {
       showBoardTip('本题暂无答案数据');
       return;
     }
+    consumeQuota();
     setAnswerSteps(steps);
     setAnswerLine(rawLine);
     setShowAnswer(true);
@@ -478,6 +514,16 @@ export function EndgamePage() {
     return clearTimer;
   }, [screen, timeTotal, solvedCurrent, boardResult, replyBusy, puzzleIdx, pkIdx]);
 
+  // 最后 10 秒复用下棋读秒音
+  useEffect(() => {
+    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
+      return;
+    }
+    if (timeLeft > 0 && timeLeft <= 10) {
+      playCountdownTick(timeLeft <= 5);
+    }
+  }, [timeLeft, timeTotal, screen, solvedCurrent, boardResult, replyBusy]);
+
   // 时间归零时统一结算超时（避免 state updater 副作用与闭包陈旧）
   useEffect(() => {
     if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
@@ -519,21 +565,33 @@ export function EndgamePage() {
       loadBoardForPuzzle(p, 'challenge', ENDGAME_LEVELS[p.level - 1]!.seconds);
       return;
     }
+    playResult('win');
     setScreen('result');
   };
 
   const handleChallengeMistake = (reason: string, usedSecOverride?: number) => {
     const p = curPuzzle;
+    const lostIdx = Math.max(0, hearts - 1);
     const nextHearts = Math.max(0, hearts - 1);
     const usedSec = usedSecOverride ?? Math.max(0, timeTotal - timeLeft);
     setHearts(nextHearts);
+    setBurnIdx(lostIdx);
+    playHeartBurn();
+    window.setTimeout(() => setBurnIdx((cur) => (cur === lostIdx ? null : cur)), 780);
     setBoardResult('lose');
     clearTimer();
     setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec, note: reason }]);
-    setFlash({ kind: 'err', text: `${reason}，失去一颗心。` });
+    setFlash({ kind: 'err', text: `${reason}，烧掉 1 颗心。` });
     replyTimerRef.current = window.setTimeout(
-      () => (nextHearts <= 0 ? setScreen('result') : void advanceChallengeNext(runLog.length + 1, challengeCorrect)),
-      nextHearts <= 0 ? 600 : 700,
+      () => {
+        if (nextHearts <= 0) {
+          playResult('lose');
+          setScreen('result');
+        } else {
+          void advanceChallengeNext(runLog.length + 1, challengeCorrect);
+        }
+      },
+      nextHearts <= 0 ? 780 : 820,
     );
   };
 
@@ -594,9 +652,16 @@ export function EndgamePage() {
     if (solvedCurrent || boardResult === 'lose') return;
 
     const vcf = new VcfJudge(curPuzzle.rule, stones);
+    const fb = curPuzzle.side === 'black' ? vcf.rule.forbidden(vcf.board, pt.x, pt.y, 'black') : null;
+    if (fb) {
+      const fbText = FORBIDDEN_NAMES[fb] ? `${FORBIDDEN_NAMES[fb]}禁手` : '该点为禁手';
+      showBoardTip(fbText);
+      setFlash({ kind: 'warn', text: fbText });
+      return;
+    }
     if (!vcf.isFourMove(pt, curPuzzle.side)) {
       showBoardTip('请形成四');
-      setFlash({ kind: 'warn', text: '请形成四（未落子，不扣心）' });
+      setFlash({ kind: 'warn', text: '请形成四' });
       return;
     }
 
@@ -759,10 +824,10 @@ export function EndgamePage() {
   // ---------------- 顶栏标题与返回逻辑 ----------------
   const headerMap: Record<Screen, { title: string; back: () => void }> = {
     home: { title: '残局', back: () => (window.location.href = '/') },
-    challenge: { title: `限时挑战 · ${challengeLevel} 级第 ${puzzleIdx + 1} 题`, back: () => leave('home') },
+    challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
     result: { title: '挑战结算', back: () => setScreen('home') },
     select: { title: `第 ${selectedLevel} 级 · ${ENDGAME_LEVELS[selectedLevel - 1]!.name}`, back: () => setScreen('home') },
-    practice: { title: `练习 · ${curPuzzle.title}`, back: () => leave('select') },
+    practice: { title: `残局闯关 · 等级${curPuzzle.level}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: {
       title: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
@@ -847,7 +912,7 @@ export function EndgamePage() {
             <button class="eg-hero-btn" type="button" onClick={startChallenge} disabled={poolLoading}>
               {poolLoading
                 ? '题库加载中…'
-                : `开始挑战（3 条命 · ${manifest ? `${manifest.challengeCount} 题` : `${SAMPLE_PUZZLES.length} 题`}）`}
+                : `开始挑战（烧心3次就嘎 · ${manifest ? `${manifest.challengeCount}题` : `${SAMPLE_PUZZLES.length}题`}）`}
             </button>
           </section>
 
@@ -890,12 +955,24 @@ export function EndgamePage() {
           <div class="eg-hud">
             <CountdownRing left={timeLeft} total={timeTotal} />
             <div class="grow">
-              <div class="bold small">{curPuzzle.title}</div>
-              <div class="tiny muted">{curPuzzle.side === 'black' ? '黑先' : '白先'} · {curPuzzle.level} 级（+{ENDGAME_LEVELS[curPuzzle.level - 1]!.baseScore} 分）· 当前 {score} 分</div>
+              <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
+              <div class="tiny muted">
+                {curPuzzle.side === 'black' ? '黑先' : '白先'} ·{' '}
+                {curPuzzle.level >= 12
+                  ? '25手+'
+                  : `${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
+                {' · '}当前 {score} 分
+              </div>
             </div>
             <div class="eg-hearts" aria-label={`剩余 ${hearts} 条命`}>
               {[0, 1, 2].map((i) => (
-                <span key={i} style={{ color: i < hearts ? '#e11d48' : 'var(--line-strong)' }}>♥</span>
+                <span
+                  key={i}
+                  class={`eg-heart-icon${burnIdx === i ? ' burning' : ''}`}
+                  style={{ color: i < hearts ? '#e11d48' : 'var(--line-strong)' }}
+                >
+                  ♥
+                </span>
               ))}
             </div>
           </div>
@@ -909,7 +986,9 @@ export function EndgamePage() {
             </div>
           </div>
           <div class="eg-actions">
-            <button class="btn" type="button" disabled={boardResult !== null || replyBusy} onClick={() => handleChallengeMistake('跳过本题')}>跳过（扣 1 心）</button>
+            <button class="btn" type="button" disabled={boardResult !== null || replyBusy} onClick={() => handleChallengeMistake('跳过本题')}>
+              跳过（烧1<span class="eg-heart-red">♥</span>）
+            </button>
             <button class="btn btn-primary" type="button" onClick={() => leave('result')}>提前结算</button>
           </div>
         </>
@@ -917,7 +996,7 @@ export function EndgamePage() {
 
       {/* 第 3 屏：挑战结算 */}
       {screen === 'result' && (
-        <div class="pad stack" style={{ paddingTop: '14px' }}>
+        <div class="pad stack eg-result-pop" style={{ paddingTop: '14px' }}>
           <div class="card" style={{ padding: '18px', textAlign: 'center' }}>
             <div class="tiny muted">本轮得分</div>
             <div style={{ fontSize: '42px', fontWeight: 800, color: '#1b2f52', lineHeight: 1.15 }} class="num">{score}</div>
@@ -1026,13 +1105,13 @@ export function EndgamePage() {
           <div class="eg-hud">
             <CountdownRing left={timeLeft} total={timeTotal} />
             <div class="grow">
-              <div class="bold small">{curPuzzle.title}</div>
+              <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
               <div class="tiny muted">
                 {curPuzzle.side === 'black' ? '黑先' : '白先'} ·{' '}
                 {curPuzzle.level >= 12
                   ? '25手+'
                   : `${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
-                {' · '}练习模式（不扣心）
+                {' · '}练习模式（不烧<span class="eg-heart-red">♥</span>）
               </div>
             </div>
           </div>
@@ -1061,8 +1140,11 @@ export function EndgamePage() {
             </div>
           )}
           <div class="eg-actions">
-            <button class="btn" type="button" disabled={curPuzzle.level >= 12} onClick={togglePracticeAnswer}>
+            <button class="btn eg-ans-btn" type="button" disabled={curPuzzle.level >= 12} onClick={togglePracticeAnswer}>
               {curPuzzle.level >= 12 ? '暂不开放答案' : showAnswer ? '隐藏答案' : '看答案'}
+              {curPuzzle.level < 12 && !ansSeen.has(curPuzzle.id) ? (
+                <span class="eg-ans-badge">{ansQuota}</span>
+              ) : null}
             </button>
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
             <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
@@ -1110,9 +1192,14 @@ export function EndgamePage() {
                     房主 {r.hostName} · {r.count} 题 · 每题 {r.seconds} 秒 · {r.seated}/{r.maxSeats} 人
                   </div>
                 </div>
-                <button class="btn btn-sm btn-primary" type="button" onClick={() => joinPersistentPkRoom(r)}>
-                  加入
-                </button>
+                <div class="row" style={{ gap: '6px', flex: 'none' }}>
+                  <button class="btn btn-sm" type="button" onClick={() => joinPersistentPkRoom(r, true)}>
+                    观战
+                  </button>
+                  <button class="btn btn-sm btn-primary" type="button" onClick={() => joinPersistentPkRoom(r, false)}>
+                    加入
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -1286,8 +1373,15 @@ export function EndgamePage() {
             <div class="eg-hud">
               <CountdownRing left={timeLeft} total={timeTotal} />
               <div class="grow">
-                <div class="bold small">{curPuzzle.title}</div>
-                <div class="tiny muted">{watching ? `正在观看 ${watchedPlayer.name} 的进度` : '同题竞速 · 互不可见落子'}</div>
+                <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
+                <div class="tiny muted">
+                  {curPuzzle.side === 'black' ? '黑先' : '白先'} ·{' '}
+                  {curPuzzle.level >= 12
+                    ? '25手+'
+                    : `${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
+                  {' · '}
+                  {watching ? `正在观看 ${watchedPlayer.name} 的进度` : '同题竞速 · 互不可见落子'}
+                </div>
               </div>
             </div>
             {flashRow()}

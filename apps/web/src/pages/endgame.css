@@ -627,3 +627,78 @@
 .eg-answer-badge.end {
   border-color: #e5242b;
 }
+
+/* 烧心特效 */
+.eg-heart-icon {
+  display: inline-block;
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.eg-heart-icon.burning {
+  position: relative;
+  color: #f97316 !important;
+  animation: eg-heart-burn 0.72s ease-out forwards;
+}
+
+.eg-heart-icon.burning::after {
+  content: '🔥';
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  transform: translateX(-50%);
+  font-size: 15px;
+  pointer-events: none;
+  animation: eg-flame-rise 0.72s ease-out forwards;
+}
+
+@keyframes eg-heart-burn {
+  0% { transform: scale(1.35) rotate(-8deg); filter: brightness(1.4); }
+  25% { transform: scale(1.2) rotate(8deg); filter: brightness(1.25); }
+  55% { transform: scale(0.9) rotate(-6deg); opacity: 0.75; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+@keyframes eg-flame-rise {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.6); }
+  25% { opacity: 1; transform: translate(-50%, -2px) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -22px) scale(0.8); }
+}
+
+/* 结算弹窗动画 */
+.eg-result-pop {
+  animation: eg-result-in 0.42s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+
+@keyframes eg-result-in {
+  0% { opacity: 0; transform: translateY(18px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 看答案次数角标 */
+.eg-ans-btn {
+  position: relative;
+  overflow: visible;
+}
+
+.eg-ans-badge {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.eg-heart-red {
+  color: #e11d48;
+  font-style: normal;
+}
