@@ -2,7 +2,7 @@ import { render } from 'preact';
 import './styles.css';
 import { initPageFx } from './pageFx.ts';
 import { loadSite } from './site.ts';
-import { preloadEngine } from './engine/files.ts';
+import { preloadWhenIdle } from './engine/files.ts';
 
 const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
 const applyBoardSkin = (value: string | null) => {
@@ -16,8 +16,8 @@ window.addEventListener('storage', (event) => {
 if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !localStorage.getItem('renju.board-skin') && applyBoardSkin(s.defaults.view.skin));
 
 initPageFx();
-// 复盘的 AI 分析在玩家自己的手机上算：进网站几秒后在后台把引擎和权重下好，不提示
-void loadSite().then((s) => s.bots.analysis && window.setTimeout(() => void preloadEngine(), 3000));
+// AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
+preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';

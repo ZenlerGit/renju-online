@@ -31,6 +31,7 @@ import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
 import { analyzeHere, type AnalyzeProgress } from '../engine/analyze.ts';
+import { preloadWhenIdle } from '../engine/files.ts';
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
 export function forbiddenOf(moves: Point[]): Point[] {
@@ -105,6 +106,8 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   const placed = useMemo(() => stonesOf(moves), [moves]);
   const line = useMemo(() => reviewMoves(reviewEnd(tree)), [tree]);
   useEffect(() => onLine?.(line, depth), [line, depth]);
+  // 后台预下载 AI 权重时，先下这个规则要用的
+  useEffect(() => preloadWhenIdle(rule), [rule]);
   /** 拖动条：跳到这条线的第 n 手 */
   const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 

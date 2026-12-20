@@ -53,7 +53,7 @@ async function openCache(): Promise<Cache | null> {
 }
 
 /** 有缓存用缓存，没有就下载并存进缓存；onBytes 报告这个文件已下了多少字节 */
-export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void): Promise<ArrayBuffer> {
+export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto'): Promise<ArrayBuffer> {
   const url = ENGINE_DIR + name;
   const cache = await openCache();
   const hit = await cache?.match(url).catch(() => undefined);
@@ -62,7 +62,7 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
     onBytes?.(buf.byteLength);
     return buf;
   }
-  const res = await fetch(url);
+  const res = await fetch(url, { priority } as RequestInit);
   if (!res.ok) throw new Error(`下载 ${name} 失败（${res.status}）`);
   let buf: ArrayBuffer;
   if (onBytes && res.body) {
@@ -90,22 +90,47 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
   return buf;
 }
 
-let preloading: Promise<void> | null = null;
+/** 还没下的文件，按顺序一个一个下：引擎 → 无禁权重 → 有禁手权重 */
+const queue: string[] = [...new Set([...COMMON, ...(RULE_WEIGHTS.freestyle ?? []), ...(RULE_WEIGHTS.renju ?? [])])];
+let running = false;
+let started = false;
 
-/** 进网站后在后台把引擎和所有规则的权重下好（不提示）；下过的直接跳过，出错就算了，用的时候再下 */
-export function preloadEngine(): Promise<void> {
-  if (!simdSupported()) return Promise.resolve();
-  preloading ??= (async () => {
-    const names = [...new Set(Object.values(RULE_WEIGHTS).flatMap((w) => [...COMMON, ...w!]))];
-    const cache = await openCache();
-    if (!cache) return;
-    for (const name of names) {
-      try {
-        if (!(await cache.match(ENGINE_DIR + name))) await fetchEngineFile(name);
-      } catch {
-        return;
-      }
+async function drain(): Promise<void> {
+  if (running) return;
+  running = true;
+  const cache = await openCache();
+  while (cache && queue.length > 0) {
+    const name = queue.shift()!;
+    try {
+      if (!(await cache.match(ENGINE_DIR + name))) await fetchEngineFile(name, undefined, 'low');
+    } catch {
+      break; // 出错就算了，用的时候再下
     }
-  })();
-  return preloading;
+  }
+  running = false;
+}
+
+/**
+ * 页面加载完、浏览器空闲以后，在后台把引擎和所有规则的权重下好（不提示），存进 Cache Storage，下过的跳过。
+ * 一个文件下完再下下一个，请求标低优先级，不和页面本身抢网速。
+ * 传了规则（进了有禁手的房间、打开有禁手的复盘）：这个规则要的文件提到最前面先下。
+ */
+export function preloadWhenIdle(rule?: RuleId): void {
+  if (!simdSupported()) return;
+  if (rule && RULE_WEIGHTS[rule]) {
+    const need = [...COMMON, ...RULE_WEIGHTS[rule]!].filter((n) => queue.includes(n));
+    for (const n of need.reverse()) {
+      queue.splice(queue.indexOf(n), 1);
+      queue.unshift(n);
+    }
+  }
+  if (started) return;
+  started = true;
+  const start = () => {
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(() => void drain(), { timeout: 5000 });
+    else window.setTimeout(() => void drain(), 1000);
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
 }

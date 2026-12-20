@@ -72,6 +72,7 @@ import {
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
 import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -502,6 +503,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const trail = useRef<{ x: number; y: number }[]>([]);
   /** 房主不在座时的投票横幅：点过 × 的那次投票不再显示 */
   const [bannerOff, setBannerOff] = useState('');
+
+  // 后台预下载 AI 权重时，先下这个房间规则要用的（机器人和复盘分析在这台设备上算）
+  const roomRule = room?.config.rule;
+  useEffect(() => {
+    if (roomRule) preloadWhenIdle(roomRule);
+  }, [roomRule]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
   const ruleKey = room ? JSON.stringify([room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
