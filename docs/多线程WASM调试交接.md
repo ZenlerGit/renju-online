@@ -60,7 +60,14 @@
    - 排查：在 `rapfi.worker.ts` 增加空结果诊断，确认报 `引擎未返回结果（stdout/stderr 为空）`。
    - 改法：将 `rapfi.worker.ts` 改为在 `onLine` 收到最终落点行 `x,y`（`parseMoveLine(line) !== null`）时调用 `finishAnalyze()`，兼容同步（单线程）与异步（多线程）两种模式；同时处理 `ERROR` 行。
 
-## 当前卡点（待接手排查）
+## 12-21 处理结果
+
+- 「Uncaught [object ErrorEvent]」是子线程加载错了文件：胶水脚本用 `new Function` 塞进 module Worker 里跑，Emscripten 开子线程时用的是 Worker 自己的地址，子线程加载失败。
+- 改法照五子棋计算器（dhbloo/gomoku-calculator 的 src/ai/engine.js）：支持多线程时直接在页面里用 `<script>` 加载 `rapfi-multi.js` 并调用 `Rapfi()`，它的 main() 在自己的子线程里，命令送进去立刻返回，不卡界面；不支持时才把单线程版放进 Worker。见 `engine/mainThread.ts`、`engine/host.ts`。
+- `INFO threads N` 引擎不认，会报 `ERROR Unknown command` 后卡住，已删；线程数由 config.toml 的 `default_thread_num` 设。
+- 旧的 `rapfi-multi.js` 留在浏览器 Cache Storage 里，换了文件也不生效：`files.ts` 加了 `ENGINE_REV`，同目录重编时加 1。
+
+## 原来的卡点（已处理，留作记录）
 
 刷新后点击「AI 分析这一步」，报错：
 ```

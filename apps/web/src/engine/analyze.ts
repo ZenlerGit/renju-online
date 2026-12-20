@@ -1,7 +1,8 @@
 import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
-import { ENGINE_DIR, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
-import type { FromWorker, ToWorker } from './rapfi.worker.ts';
+import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
+import type { FromWorker, ToWorker } from './host.ts';
+import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
  * 复盘的 AI 分析：全部在玩家自己的浏览器里算，不经过服务器。
@@ -66,7 +67,7 @@ max_search_depth = 99
 `;
 }
 
-type Live = { rule: RuleId; worker: Worker; ready: Promise<void>; mode: string };
+type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string };
 let live: Live | null = null;
 let lastMode = '未启动';
 let nextId = 1;
@@ -80,10 +81,20 @@ export function getEngineModeLabel(): string {
 function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live {
   if (live && live.rule === rule) return live;
   live?.worker.terminate();
-  const worker = new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' });
-  const l: Live = { rule, worker, ready: Promise.resolve(), mode: '检测中' };
+  // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
+  let dropped = false;
+  const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
+  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中' };
   const ready = (async () => {
     const useMulti = await hasMultiEngine();
+    // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
+    const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
+    const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
+    l.worker = worker;
+    if (dropped) {
+      worker.terminate();
+      throw new Error('引擎已换掉');
+    }
     const threads = useMulti ? recommendedThreads() : 1;
     l.mode = useMulti
       ? `多线程 · ${threads}核`
@@ -93,7 +104,8 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     lastMode = l.mode;
     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
-    const names = engineFiles(rule, useMulti)!;
+    // 多线程的胶水脚本由 <script> 直接加载，不经缓存
+    const names = engineFiles(rule, useMulti)!.filter((n) => !(useMulti && n === scriptName));
     const total = names.reduce((s, n) => s + (FILE_BYTES[n] ?? 0), 0);
     const got: Record<string, number> = {};
     const report = () => onProgress({ kind: 'download', loaded: Object.values(got).reduce((a, b) => a + b, 0), total });
@@ -110,7 +122,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     names.forEach((n, i) => {
       if (n !== scriptName && n !== wasmName) files[n] = bufs[i]!;
     });
-    const script = new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
+    const script = useMulti ? undefined : new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
     const wasm = bufs[names.indexOf(wasmName)]!;
     await new Promise<void>((ok, fail) => {
       let settled = false;
@@ -137,7 +149,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       };
       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
-      const init: ToWorker = { type: 'init', script, scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
+      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
       worker.postMessage(init, [wasm, ...Object.values(files)]);
     });
   })();
@@ -145,7 +157,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   live = l;
   ready.catch(() => {
     if (live === l) live = null;
-    worker.terminate();
+    l.worker.terminate();
   });
   return l;
 }

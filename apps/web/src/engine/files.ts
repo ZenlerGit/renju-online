@@ -2,11 +2,13 @@ import type { RuleId } from '@renju/core';
 
 /**
  * 浏览器里的 AI 引擎（Rapfi 网页版）用到的文件，放在 public/rapfi/<版本>/（见 scripts/rapfi-wasm/build.sh）。
- * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换。
+ * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
  */
 const VERSION = '250615';
 export const ENGINE_DIR = `/rapfi/${VERSION}/`;
-const CACHE_NAME = `rapfi-${VERSION}`;
+/** 同一目录里的文件重新编译过就加 1：缓存名和多线程脚本的地址跟着换，旧缓存不会再被用到 */
+export const ENGINE_REV = 2;
+const CACHE_NAME = `rapfi-${VERSION}-${ENGINE_REV}`;
 
 export const ENGINE_SCRIPT = 'rapfi.js';
 export const ENGINE_WASM = 'rapfi.wasm';
