@@ -619,6 +619,43 @@ export function EndgamePage() {
   };
 
   const challengeMaxLevel = manifest?.challengeMaxLevel ?? CHALLENGE_MAX_LEVEL;
+  const displayLevels = useMemo(() => {
+    const mapLevels = manifest?.levels;
+    const nums = mapLevels
+      ? Object.keys(mapLevels)
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 1)
+          .sort((a, b) => a - b)
+      : ENDGAME_LEVELS.map((l) => l.level);
+    return nums.map((lvl) => {
+      const base = ENDGAME_LEVELS[lvl - 1];
+      const info = mapLevels?.[String(lvl)];
+      const isCatchAll = !!info?.isCatchAll;
+      return {
+        level: lvl,
+        badge: isCatchAll ? '最高级' : `${lvl}级`,
+        name: info?.displayName?.trim() || base?.name || (isCatchAll ? '出神入化' : `第${lvl}级`),
+        movesLabel: info?.label?.trim() || base?.movesLabel || (isCatchAll ? '兜底合集' : `${lvl} 级`),
+        desc: base?.desc ?? '',
+        seconds: base?.seconds ?? 30,
+        baseScore: base?.baseScore ?? lvl * 10,
+        totalCount: info?.practice ?? base?.totalCount ?? 0,
+        isCatchAll,
+      };
+    });
+  }, [manifest]);
+  const getLevelMeta = (lvl: number) =>
+    displayLevels.find((l) => l.level === lvl) ?? {
+      level: lvl,
+      badge: `${lvl}级`,
+      name: `第${lvl}级`,
+      movesLabel: `${lvl} 级`,
+      desc: '',
+      seconds: 30,
+      baseScore: lvl * 10,
+      totalCount: 0,
+      isCatchAll: false,
+    };
   /** 下一题：每答对 CHALLENGE_UPGRADE_STEP 题升一级，最高 challengeMaxLevel 级；这一级题出完了往上一级找 */
   const advanceChallengeNext = async (answered: number, solvedCount: number) => {
     const run = runRef.current;
@@ -630,7 +667,7 @@ export function EndgamePage() {
       setPuzzleIdx(answered);
       recordChallengeProgress(p.level, score);
       if (p.level < challengeMaxLevel) preloadVcfShard('challenge', (p.level + 1) as EndgameLevelMeta['level']);
-      loadBoardForPuzzle(p, 'challenge', ENDGAME_LEVELS[Math.min(ENDGAME_LEVELS.length, p.level) - 1]!.seconds);
+      loadBoardForPuzzle(p, 'challenge', getLevelMeta(p.level).seconds);
       return;
     }
     playResult('win');
@@ -767,7 +804,7 @@ export function EndgamePage() {
           }
         }
       }
-      const meta = ENDGAME_LEVELS[curPuzzle.level - 1]!;
+      const meta = getLevelMeta(curPuzzle.level);
       if (screen === 'challenge') {
         const gain = meta.baseScore + timeLeft;
         const nextScore = score + gain;
@@ -916,7 +953,7 @@ export function EndgamePage() {
     home: { title: '残局', back: () => (window.location.href = '/') },
     challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
     result: { title: '挑战结算', back: () => setScreen('home') },
-    select: { title: `第 ${selectedLevel} 级 · ${ENDGAME_LEVELS[selectedLevel - 1]!.name}`, back: () => setScreen('home') },
+    select: { title: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`, back: () => setScreen('home') },
     practice: { title: `残局闯关 · 等级${curPuzzle.level}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: {
@@ -981,23 +1018,23 @@ export function EndgamePage() {
                 <div class="eg-stat-lbl">历史最高</div>
               </div>
               <div>
-                <div class="eg-stat-val">+{ENDGAME_LEVELS[Math.min(CHALLENGE_MAX_LEVEL, bestLevel) - 1]!.baseScore}</div>
+                <div class="eg-stat-val">+{getLevelMeta(Math.min(challengeMaxLevel, bestLevel)).baseScore}</div>
                 <div class="eg-stat-lbl">本级基础分</div>
               </div>
             </div>
-            <div class="eg-bars" aria-label={`${CHALLENGE_MAX_LEVEL} 关进度`}>
-              {ENDGAME_LEVELS.slice(0, CHALLENGE_MAX_LEVEL).map((l) => (
+            <div class="eg-bars" aria-label={`${challengeMaxLevel} 关进度`}>
+              {displayLevels.slice(0, challengeMaxLevel).map((l) => (
                 <div class="eg-bar-wrap" key={l.level}>
                   <div
                     class={`eg-bar${l.level < bestLevel ? ' done' : l.level === bestLevel ? ' cur' : ''}`}
                     style={{ height: `${10 + l.level * 4}px` }}
                   />
-                  <span class="eg-bar-lbl">{l.level}级</span>
+                  <span class="eg-bar-lbl">{l.badge}</span>
                 </div>
               ))}
             </div>
             <div class="tiny" style={{ color: 'rgba(255,255,255,0.76)', marginBottom: '10px', textAlign: 'center' }}>
-              计分规则：1–{CHALLENGE_MAX_LEVEL} 级基础分 {ENDGAME_LEVELS.slice(0, CHALLENGE_MAX_LEVEL).map((l) => l.baseScore).join('/')} + 剩余秒数，每答对 {CHALLENGE_UPGRADE_STEP} 题升 1 级
+              计分规则：1–{challengeMaxLevel} 级基础分 {displayLevels.slice(0, challengeMaxLevel).map((l) => l.baseScore).join('/')} + 剩余秒数，每答对 {CHALLENGE_UPGRADE_STEP} 题升 1 级
             </div>
             <button class="eg-hero-btn" type="button" onClick={startChallenge} disabled={poolLoading}>
               {poolLoading
@@ -1020,12 +1057,12 @@ export function EndgamePage() {
           </div>
 
           <div class="eg-level-grid">
-            {ENDGAME_LEVELS.map((l) => {
+            {displayLevels.map((l) => {
               const total = manifest?.levels[String(l.level)]?.practice ?? l.totalCount;
               return (
                 <button class="eg-level-card" type="button" key={l.level} onClick={() => openPracticeSelect(l.level)}>
                   <div class="eg-level-top">
-                    <span class="eg-level-badge">{l.level}级</span>
+                    <span class="eg-level-badge">{l.badge}</span>
                     <span class="eg-level-moves">{l.movesLabel}</span>
                   </div>
                   <div class="eg-level-bottom">
@@ -1257,35 +1294,38 @@ export function EndgamePage() {
             const rule = getAnswerRule(curPuzzle.level);
             const lvlKey = String(curPuzzle.level);
             const done = ansCorrectByLvl[lvlKey] ?? 0;
+            const remain = getLevelAnsQuota(curPuzzle.level);
             const needMore = rule.answerEarnEvery > 0 ? rule.answerEarnEvery - (done % rule.answerEarnEvery) : 0;
             return (
-              <div
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  background: 'rgba(20, 14, 8, 0.48)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  zIndex: 80,
-                  padding: '20px',
-                }}
-                onClick={() => setAnsConfirmOpen(false)}
-              >
+              <div class="eg-ans-backdrop" onClick={() => setAnsConfirmOpen(false)}>
                 <div
-                  class="card pad stack"
-                  style={{ width: '100%', maxWidth: '320px', gap: '12px', textAlign: 'center' }}
+                  class="eg-ans-dialog"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="eg-ans-title"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <strong style={{ fontSize: '16px' }}>确认消耗一次看答案吗？</strong>
+                  <div class="eg-ans-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M9 18h6" />
+                      <path d="M10 22h4" />
+                      <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z" />
+                    </svg>
+                  </div>
+                  <h3 id="eg-ans-title" class="eg-ans-title">要消耗 1 次看答案吗？</h3>
+                  <p class="eg-ans-sub">
+                    当前剩余<span class="eg-ans-sub-num">{remain}</span>次，解锁后本题可随时展开/收起
+                  </p>
                   {rule.answerEarnEvery > 0 ? (
-                    <p class="tiny muted" style={{ margin: 0 }}>
-                      再答对 {needMore} 题可获得一次看答案次数哦
-                    </p>
+                    <div class="eg-ans-earn">
+                      <span>再答对</span>
+                      <span class="eg-ans-num">{needMore}</span>
+                      <span>题，就再送 1 次哦</span>
+                    </div>
                   ) : null}
-                  <div class="row" style={{ gap: '10px', justifyContent: 'center' }}>
-                    <button class="btn" type="button" onClick={() => setAnsConfirmOpen(false)}>取消</button>
-                    <button class="btn btn-primary" type="button" onClick={confirmShowAnswer}>确认查看</button>
+                  <div class="eg-ans-actions">
+                    <button class="btn" type="button" onClick={() => setAnsConfirmOpen(false)}>再想想</button>
+                    <button class="btn btn-primary" type="button" onClick={confirmShowAnswer}>看答案</button>
                   </div>
                 </div>
               </div>

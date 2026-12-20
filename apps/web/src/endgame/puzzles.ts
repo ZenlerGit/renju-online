@@ -39,6 +39,7 @@ export interface VcfKindCounts {
 export interface VcfManifestLevel {
   level: number;
   label: string;
+  displayName?: string;
   isCatchAll?: boolean;
   answerQuota?: number;
   answerEarnEvery?: number;

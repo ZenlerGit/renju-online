@@ -38,6 +38,8 @@ export interface BucketSetting {
 export interface VcfLevelDef {
   level: number;
   label: string;
+  /** 前台显示的等级成语/名称（可在后台自定义） */
+  displayName?: string;
   /** 黑先VCF 手数数组（兜底最高级忽略） */
   blackFivePlies: number[];
   /** 白先VCF 手数数组（兜底最高级忽略） */
@@ -83,6 +85,21 @@ export const VCF_LEVEL_LABELS: Record<number, string> = {
   12: '25手以上合集',
 };
 
+export const VCF_LEVEL_DISPLAY_NAMES: Record<number, string> = {
+  1: '初出茅庐',
+  2: '渐入佳境',
+  3: '连珠成线',
+  4: '一气呵成',
+  5: '长驱直入',
+  6: '势如破竹',
+  7: '游刃有余',
+  8: '运筹帷幄',
+  9: '步步为营',
+  10: '炉火纯青',
+  11: '登峰造极',
+  12: '出神入化',
+};
+
 export function defaultAnswerQuota(level: number): number {
   if (level <= 3) return 5;
   if (level <= 6) return 3;
@@ -100,6 +117,7 @@ export function createDefaultLevelDefs(): VcfLevelDef[] {
     out.push({
       level: l,
       label: VCF_LEVEL_LABELS[l]!,
+      displayName: VCF_LEVEL_DISPLAY_NAMES[l]!,
       blackFivePlies: [2 * l + 1],
       whiteFivePlies: [2 * l + 1],
       whiteForbiddenPlies: [2 * l - 1],
@@ -110,6 +128,7 @@ export function createDefaultLevelDefs(): VcfLevelDef[] {
   out.push({
     level: 12,
     label: VCF_LEVEL_LABELS[12]!,
+    displayName: VCF_LEVEL_DISPLAY_NAMES[12]!,
     blackFivePlies: [],
     whiteFivePlies: [],
     whiteForbiddenPlies: [],
@@ -134,6 +153,8 @@ export function normalizeLevelDefs(raw: unknown): VcfLevelDef[] {
     const lvl = i + 1;
     const isLast = i === Math.min(raw.length, 99) - 1;
     const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 60) : isLast ? '兜底合集' : `${lvl} 级`;
+    const fallbackName = isLast ? '出神入化' : (VCF_LEVEL_DISPLAY_NAMES[lvl] ?? `第${lvl}级`);
+    const displayName = typeof item.displayName === 'string' && item.displayName.trim() ? item.displayName.trim().slice(0, 30) : fallbackName;
     const quotaRaw = Number(item.answerQuota);
     const earnRaw = Number(item.answerEarnEvery);
     const answerQuota = Number.isFinite(quotaRaw) ? Math.max(0, Math.min(99, Math.floor(quotaRaw))) : defaultAnswerQuota(lvl);
@@ -141,6 +162,7 @@ export function normalizeLevelDefs(raw: unknown): VcfLevelDef[] {
     parsed.push({
       level: lvl,
       label,
+      displayName,
       blackFivePlies: isLast ? [] : cleanPlyList(item.blackFivePlies),
       whiteFivePlies: isLast ? [] : cleanPlyList(item.whiteFivePlies),
       whiteForbiddenPlies: isLast ? [] : cleanPlyList(item.whiteForbiddenPlies),
@@ -398,6 +420,7 @@ export class VcfPool {
       levels[String(l)] = {
         level: l,
         label: d.label,
+        displayName: d.displayName ?? (d.isCatchAll ? '出神入化' : (VCF_LEVEL_DISPLAY_NAMES[l] ?? `第${l}级`)),
         isCatchAll: !!d.isCatchAll,
         answerQuota: d.answerQuota,
         answerEarnEvery: d.answerEarnEvery,

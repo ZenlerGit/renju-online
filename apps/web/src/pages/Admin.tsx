@@ -1949,6 +1949,7 @@ interface VcfPoolResponse {
 interface VcfLevelDef {
   level: number;
   label: string;
+  displayName?: string;
   blackFivePlies: number[];
   whiteFivePlies: number[];
   whiteForbiddenPlies: number[];
@@ -1956,6 +1957,21 @@ interface VcfLevelDef {
   answerQuota: number;
   answerEarnEvery: number;
 }
+
+const DEFAULT_VCF_DISPLAY_NAMES: Record<number, string> = {
+  1: '初出茅庐',
+  2: '渐入佳境',
+  3: '连珠成线',
+  4: '一气呵成',
+  5: '长驱直入',
+  6: '势如破竹',
+  7: '游刃有余',
+  8: '运筹帷幄',
+  9: '步步为营',
+  10: '炉火纯青',
+  11: '登峰造极',
+  12: '出神入化',
+};
 
 type BucketEdit = Record<string, { level: number; challengePct: number }>;
 
@@ -1973,6 +1989,7 @@ function buildFallbackLevelDefs(labels: Record<string, string>): VcfLevelDef[] {
     out.push({
       level: l,
       label: labels[String(l)] ?? `${l} 级`,
+      displayName: DEFAULT_VCF_DISPLAY_NAMES[l] ?? `第${l}级`,
       blackFivePlies: [2 * l + 1],
       whiteFivePlies: [2 * l + 1],
       whiteForbiddenPlies: [2 * l - 1],
@@ -1983,6 +2000,7 @@ function buildFallbackLevelDefs(labels: Record<string, string>): VcfLevelDef[] {
   out.push({
     level: 12,
     label: labels['12'] ?? '25手以上合集',
+    displayName: DEFAULT_VCF_DISPLAY_NAMES[12]!,
     blackFivePlies: [],
     whiteFivePlies: [],
     whiteForbiddenPlies: [],
@@ -2109,12 +2127,16 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const insertLevelBefore = (idx: number) => {
     if (levelDefs.length >= 99) return;
     const nextNum = idx + 1;
+    const fivePly = 2 * nextNum + 1;
+    const forbidPly = Math.max(1, 2 * nextNum - 1);
+    const isBeforeCatchAll = idx === levelDefs.length - 1;
     const fresh: VcfLevelDef = {
       level: nextNum,
-      label: `新等级 ${nextNum}`,
-      blackFivePlies: [],
-      whiteFivePlies: [],
-      whiteForbiddenPlies: [],
+      label: isBeforeCatchAll ? `连五 ${fivePly} 手 · 抓禁 ${forbidPly} 手` : `新等级 ${nextNum}`,
+      displayName: DEFAULT_VCF_DISPLAY_NAMES[nextNum] ?? `第${nextNum}级`,
+      blackFivePlies: isBeforeCatchAll ? [fivePly] : [],
+      whiteFivePlies: isBeforeCatchAll ? [fivePly] : [],
+      whiteForbiddenPlies: isBeforeCatchAll ? [forbidPly] : [],
       answerQuota: 2,
       answerEarnEvery: 3,
     };
@@ -2296,7 +2318,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   const levelOpts: [number, string][] = [
     [0, '不用'],
-    ...levelDefs.map((d): [number, string] => [d.level, d.isCatchAll ? `${d.level} 级（兜底）` : `${d.level} 级`]),
+    ...levelDefs.map((d): [number, string] => [d.level, d.isCatchAll ? '最高级（兜底）' : `${d.level} 级`]),
   ];
   const sources = [...new Set(stats.buckets.map((b) => b.source))];
   const pkInputNum = Number(pkInput.trim());
@@ -2333,26 +2355,36 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   return (
     <div class="adm-stack">
       <section class="adm-card adm-pad">
-        <div class="adm-row-between">
+        <div class="adm-row-between" style={{ gap: '10px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
             <h2 class="adm-h2">题库总览</h2>
             <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
-          <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+          <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             {(stats.uploadCount ?? 0) > 0 ? (
               <button class="adm-btn" disabled={busy !== null} onClick={() => void clearUploads({}, `全部上传题（${stats.uploadCount} 题）`)}>
                 {busy === 'clear' ? '清理中…' : `清空上传题（${stats.uploadCount}）`}
               </button>
             ) : null}
-            <label class="adm-row" style={{ gap: '6px', alignItems: 'center', fontSize: '13px' }}>
+            <label class="adm-row" style={{ gap: '6px', alignItems: 'center', fontSize: '13px', whiteSpace: 'nowrap' }}>
               <span>限时挑战开放到</span>
               <Select
                 label="限时挑战最高等级"
                 value={challengeMaxLevel}
-                options={levelDefs.map((d): [number, string] => [d.level, `${d.level} 级`])}
+                options={levelDefs.map((d): [number, string] => [d.level, d.isCatchAll ? '最高级' : `${d.level} 级`])}
                 onChange={(v) => setChallengeMaxLevel(v)}
               />
             </label>
+            <button
+              class="adm-btn"
+              type="button"
+              onClick={() => {
+                setLevelsOpen(true);
+                insertLevelBefore(Math.max(0, levelDefs.length - 1));
+              }}
+            >
+              + 新增等级
+            </button>
             <button class="adm-btn" type="button" onClick={() => setLevelsOpen((v) => !v)}>
               {levelsOpen ? '收起等级规则' : '自定义开放等级'}
             </button>
@@ -2367,16 +2399,25 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-table-wrap" style={{ marginTop: '12px' }}>
           <table class="adm-table">
             <thead>
-              <tr><th>等级</th><th>难度</th><th>练习</th><th>挑战</th><th>看答案</th><th>答对+1</th></tr>
+              <tr><th>等级</th><th>前台名称</th><th>难度</th><th>练习</th><th>挑战</th><th>看答案</th><th>答对+1</th></tr>
             </thead>
             <tbody>
               {levelDefs.map((d, idx) => (
                 <tr key={d.level}>
-                  <td>{d.level} 级{d.isCatchAll ? '（兜底）' : ''}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{d.isCatchAll ? '最高级（兜底）' : `${d.level} 级`}</td>
                   <td>
                     <input
                       class="adm-input adm-input-xs"
-                      style={{ minWidth: '150px' }}
+                      style={{ width: '108px' }}
+                      placeholder="成语/名称"
+                      value={d.displayName ?? DEFAULT_VCF_DISPLAY_NAMES[d.level] ?? ''}
+                      onInput={(ev) => patchLevelDef(idx, { displayName: (ev.target as HTMLInputElement).value })}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      class="adm-input adm-input-xs"
+                      style={{ minWidth: '175px' }}
                       value={d.label}
                       onInput={(ev) => patchLevelDef(idx, { label: (ev.target as HTMLInputElement).value })}
                     />
@@ -2420,7 +2461,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
           <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--line, #e5e0d6)' }}>
             <div class="adm-row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
               <p class="adm-hint">
-                可编辑各等级名称与手数规则（逗号分隔），在任意位置插入新等级；末尾永远保留一个兜底最高级自动收录前面未包含的题。保存后自动重新匹配所有来源分组。
+                可编辑各等级前台名称、难度说明与手数规则（逗号分隔），在任意位置插入新等级；末尾永远保留「最高级（兜底）」自动收录前面未包含的题。保存后自动重新匹配所有来源分组。
               </p>
               <div class="adm-row" style={{ gap: '6px' }}>
                 <button type="button" class="adm-btn adm-btn-sm" onClick={() => insertLevelBefore(Math.max(0, levelDefs.length - 1))}>
@@ -2434,14 +2475,23 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
               <table class="adm-table">
                 <thead>
-                  <tr><th>等级</th><th>名称</th><th>黑先VCF手数</th><th>白先VCF手数</th><th>白先抓禁手数</th><th>操作</th></tr>
+                  <tr><th>等级</th><th>前台名称</th><th>难度说明</th><th>黑先VCF手数</th><th>白先VCF手数</th><th>白先抓禁手数</th><th>操作</th></tr>
                 </thead>
                 <tbody>
                   {levelDefs.map((d, idx) => (
                     <tr key={`def-${idx}`}>
-                      <td>{d.level} 级{d.isCatchAll ? '（兜底）' : ''}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{d.isCatchAll ? '最高级（兜底）' : `${d.level} 级`}</td>
                       <td>
-                        <input class="adm-input adm-input-xs" style={{ minWidth: '120px' }} value={d.label} onInput={(ev) => patchLevelDef(idx, { label: (ev.target as HTMLInputElement).value })} />
+                        <input
+                          class="adm-input adm-input-xs"
+                          style={{ width: '108px' }}
+                          placeholder="成语/名称"
+                          value={d.displayName ?? DEFAULT_VCF_DISPLAY_NAMES[d.level] ?? ''}
+                          onInput={(ev) => patchLevelDef(idx, { displayName: (ev.target as HTMLInputElement).value })}
+                        />
+                      </td>
+                      <td>
+                        <input class="adm-input adm-input-xs" style={{ minWidth: '150px' }} value={d.label} onInput={(ev) => patchLevelDef(idx, { label: (ev.target as HTMLInputElement).value })} />
                       </td>
                       <td>
                         {d.isCatchAll ? '其余全部' : (
