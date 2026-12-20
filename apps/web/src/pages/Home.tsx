@@ -14,6 +14,7 @@ import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { selectableRules, type SiteConfig } from '@renju/core';
+import { APP_VERSION } from '../version.ts';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -367,7 +368,7 @@ export function Home() {
       ) : null}
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
-      <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark}</div>
+      <div class="watermark" style={{ padding: 0 }}>{site.texts.watermark} · {APP_VERSION}</div>
       <Presence show={!!welcome && named}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? <Guide name="home" steps={guideSteps} chapters={['建房', '加入', '设置']} finishLabel="知道了" onClose={() => (setGuideOn(false), setShowCreate(false))} /> : null}
     </div>
