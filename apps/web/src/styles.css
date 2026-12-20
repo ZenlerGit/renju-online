@@ -801,6 +801,111 @@ html, body { overflow-x: clip; }
 .ai-ctrl-btn.danger { background: #fee4e2; border-color: #fecdca; color: #b42318; }
 .ai-ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .ai-ctrl-tip { font-size: 12px; color: var(--muted); text-align: center; padding: 6px 0; }
+
+/* 赛博斗蛐蛐模式：整个房间科技感暗黑背景与高对比度配色 */
+.room-page.cyber-mode {
+  background:
+    linear-gradient(rgba(56, 232, 255, 0.10) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 232, 255, 0.10) 1px, transparent 1px),
+    radial-gradient(circle at 18% 12%, rgba(6, 182, 212, 0.34) 0%, transparent 45%),
+    radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.30) 0%, transparent 44%),
+    radial-gradient(circle at 50% 92%, rgba(14, 165, 233, 0.22) 0%, transparent 50%),
+    linear-gradient(180deg, #050914 0%, #0a1022 52%, #060e1c 100%);
+  background-size: 26px 26px, 26px 26px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  color: #1c1b19;
+}
+:root[data-skin] .room-page.cyber-mode .room-island.glass,
+.room-page.cyber-mode .room-island.glass {
+  background: rgba(8, 15, 32, 0.92) !important;
+  border: 1px solid rgba(56, 232, 255, 0.48) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 18px rgba(56, 232, 255, 0.18) !important;
+  color: #f0f9ff !important;
+}
+.room-page.cyber-mode .ri-title b,
+.room-page.cyber-mode .ri-name b,
+.room-page.cyber-mode .ri-icon { color: #f0f9ff !important; }
+.room-page.cyber-mode .ri-icon { background: rgba(56, 232, 255, 0.16) !important; }
+.room-page.cyber-mode .ri-title .num { color: #7dd3fc !important; }
+.room-page.cyber-mode .tbox.glass {
+  border-color: rgba(56, 232, 255, 0.40);
+  box-shadow: 0 0 16px rgba(6, 182, 212, 0.18);
+}
+.room-page.cyber-mode .tbox.active {
+  border-color: #38e8ff;
+  box-shadow: 0 0 0 1px rgba(56, 232, 255, 0.55), 0 0 24px rgba(56, 232, 255, 0.34);
+}
+.room-page.cyber-mode .rcard {
+  background: linear-gradient(160deg, rgba(10, 18, 38, 0.95) 0%, rgba(20, 14, 42, 0.95) 100%) !important;
+  border: 1.5px solid rgba(56, 232, 255, 0.55) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52), 0 0 22px rgba(56, 232, 255, 0.22) !important;
+  color: #eef7ff !important;
+}
+.room-page.cyber-mode .rcard .rc-lb { color: #7dd3fc !important; }
+.room-page.cyber-mode .rcard .rc-nm {
+  color: #67e8f9 !important;
+  text-shadow: 0 0 12px rgba(56, 232, 255, 0.42);
+}
+.room-page.cyber-mode .rcard .rc-kv > span,
+.room-page.cyber-mode .rcard .rc-kv div {
+  background: rgba(56, 232, 255, 0.08) !important;
+  border-color: rgba(56, 232, 255, 0.22) !important;
+  color: #f8fafc !important;
+}
+.room-page.cyber-mode .rcard .rc-kv b,
+.room-page.cyber-mode .rcard .rc-kv strong { color: #ffffff !important; }
+.room-page.cyber-mode .rcard .rc-kv small,
+.room-page.cyber-mode .rcard .rc-kv em { color: #bae6fd !important; }
+.room-page.cyber-mode .rc-status-note,
+.room-page.cyber-mode .ai-ctrl-tip,
+.room-page.cyber-mode .watermark { color: rgba(203, 235, 255, 0.90) !important; }
+.room-page.cyber-mode .feed-line { color: #cbd5e1; }
+.cyber-mode-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 12px 4px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(6, 182, 212, 0.34), rgba(168, 85, 247, 0.38), rgba(6, 182, 212, 0.34));
+  border: 1px solid rgba(56, 232, 255, 0.72);
+  box-shadow: 0 0 20px rgba(56, 232, 255, 0.32);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.cyber-mode-banner .cyber-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38e8ff;
+  box-shadow: 0 0 10px #38e8ff;
+  animation: cyber-dot-pulse 1.6s ease-in-out infinite;
+}
+.cyber-mode-banner .cyber-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 232, 255, 0.25);
+  color: #a5f3fc;
+  font-size: 10px;
+  font-family: 'DIN Alternate', 'Consolas', monospace;
+}
+@keyframes cyber-dot-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
+:root[data-skin] .room-page.cyber-mode .rc-btn.cyber-exit,
+.room-page.cyber-mode .rc-btn.cyber-exit {
+  background: #3b1222 !important;
+  border: 1.5px solid #fb7185 !important;
+  color: #ffe4e6 !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42) !important;
+}
+:root[data-skin] .room-page.cyber-mode .rc-btn.cyber-start,
+.room-page.cyber-mode .rc-btn.cyber-start {
+  background: linear-gradient(90deg, #06b6d4 0%, #7c3aed 100%) !important;
+  border: 1px solid rgba(165, 243, 252, 0.65) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.48), 0 0 14px rgba(6, 182, 212, 0.40) !important;
+}
 .rc-btn { flex: 1; height: 42px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 800; box-shadow: 0 8px 18px rgba(30, 39, 51, 0.15); padding: 0 8px; white-space: nowrap; }
 :root[data-skin="pine"] .rc-btn { background: rgba(255, 255, 255, 0.92); }
 .rc-btn.dark { background: var(--accent); border-color: transparent; color: #fff; }
@@ -899,9 +1004,12 @@ html, body { overflow-x: clip; }
 @keyframes last10 { 50% { opacity: 0.45; } }
 .b-hint { position: absolute; z-index: 5; left: 50%; bottom: 1px; transform: translateX(-50%); max-width: 92%; padding: 2px 12px; line-height: 16px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .b-hint.bad { background: #c2272d; color: #fff; font-weight: 800; }
-/* 轮到自己下：头像轻微闪烁，不放大不改变框体大小 */
-.sv-circle.active.my-turn { animation: my-turn-blink 1.15s ease-in-out infinite; z-index: 2; }
-@keyframes my-turn-blink { 0%, 100% { opacity: 1; filter: brightness(1); } 50% { opacity: 0.68; filter: brightness(1.16); } }
+/* 轮到自己下：头像明显闪烁，不放大不改变框体大小 */
+.sv-circle.active.my-turn { animation: my-turn-blink 0.95s ease-in-out infinite; z-index: 2; }
+@keyframes my-turn-blink {
+  0%, 100% { opacity: 1; filter: brightness(1); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #e0a100; }
+  50% { opacity: 0.55; filter: brightness(1.22); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #ffd43b, 0 0 12px 3px rgba(255, 212, 59, 0.72); }
+}
 @media (prefers-reduced-motion: reduce) { .sv-circle.active.my-turn, .sv-step.on.last10 { animation: none; } }
 .rc-btn.go, :root[data-skin] .rc-btn.go { background: #2f9e66; border-color: transparent; color: #fff; }
 .rc-btn.cancel, :root[data-skin] .rc-btn.cancel { background: #c2272d; border-color: transparent; color: #fff; }

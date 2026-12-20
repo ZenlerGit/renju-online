@@ -330,7 +330,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(levels.length >= 1, '至少要开放一个机器人难度');
     need(levels.includes(b.defaultLevel as never), '机器人默认难度必须是开放的难度之一');
     need(typeof b.analysis === 'boolean', '局面分析开关不对');
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis };
+    const rawInterval = b.aiVsAiIntervalMs;
+    const aiVsAiIntervalMs =
+      rawInterval === undefined
+        ? DEFAULT_SITE_CONFIG.bots.aiVsAiIntervalMs
+        : Number.isInteger(rawInterval) && (rawInterval as number) >= 300 && (rawInterval as number) <= 30000
+          ? (rawInterval as number)
+          : NaN;
+    need(Number.isFinite(aiVsAiIntervalMs), '赛博斗蛐蛐最小间隔必须是 300–30000 毫秒');
+    const bots: SiteConfig['bots'] = {
+      ...(b as object),
+      levels,
+      defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'],
+      analysis: b.analysis,
+      aiVsAiIntervalMs,
+    };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

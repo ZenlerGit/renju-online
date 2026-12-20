@@ -111,6 +111,8 @@ export interface SiteConfig {
     defaultLevel: BotLevel;
     /** 复盘里能不能让 AI 分析 */
     analysis: boolean;
+    /** 赛博斗蛐蛐（纯 AI 对局）每步最小思考间隔（毫秒） */
+    aiVsAiIntervalMs: number;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -364,7 +366,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     roomIdleMinutes: 60,
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
   },
-  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true },
+  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true, aiVsAiIntervalMs: 2200 },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
     rules: RULE_CHOICES.map((c) => c.key),

@@ -246,6 +246,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'no-room': '房间不存在',
   'not-host': '只有房主可以这样做',
   'seat-taken': '这个座位已经有人了',
+  'cyber-mode': '赛博斗蛐蛐模式下不能上座',
   'not-seated': '还有座位没坐满',
   'not-ready': '还有人没准备',
   'in-game': '对局进行中，不能这样做',
@@ -425,7 +426,7 @@ wss.on('connection', (ws: WebSocket) => {
         err = msg.team === 0 || msg.team === 1 ? room.removeBot(userId, msg.team, Number(msg.seat)) : 'bad-request';
         break;
       case 'aiControl':
-        err = ['pause', 'resume', 'stop', 'back', 'forward', 'play'].includes(String(msg.op))
+        err = ['pause', 'resume', 'stop', 'back', 'forward', 'play', 'enterCyber', 'exitCyber'].includes(String(msg.op))
           ? room.aiControl(userId, msg.op, typeof msg.x === 'number' ? msg.x : undefined, typeof msg.y === 'number' ? msg.y : undefined)
           : 'bad-request';
         break;

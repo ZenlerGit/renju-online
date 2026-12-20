@@ -1,17 +1,29 @@
 package je.qd.herzking.renju;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 极简 WebView 壳：启动直达线上站点，网站更新后 App 自动同步更新。
@@ -19,7 +31,13 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://herzking.qd.je/";
     private static final String HOST = "herzking.qd.je";
+    private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+    private static final int CAMERA_PERMISSION_REQUEST_CODE = 1002;
+
     private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private WebChromeClient.FileChooserParams pendingParams;
+    private Uri cameraPhotoUri;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -38,6 +56,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setAllowFileAccess(true);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -52,7 +71,141 @@ public class MainActivity extends Activity {
             }
         });
 
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                    filePathCallback = null;
+                }
+                filePathCallback = callback;
+                pendingParams = params;
+
+                if (needsCameraOption(params) && !hasCameraPermission()) {
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION_REQUEST_CODE);
+                    return true;
+                }
+                openFileChooser(params);
+                return true;
+            }
+        });
+
         webView.loadUrl(HOME_URL);
+    }
+
+    private boolean hasCameraPermission() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean needsCameraOption(WebChromeClient.FileChooserParams params) {
+        if (params == null) return true;
+        String[] types = params.getAcceptTypes();
+        if (types == null || types.length == 0) return true;
+        for (String t : types) {
+            if (t == null || t.isEmpty() || t.startsWith("image/") || t.equals("*/*")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void openFileChooser(WebChromeClient.FileChooserParams params) {
+        Intent contentIntent = null;
+        if (params != null) {
+            try {
+                contentIntent = params.createIntent();
+            } catch (Exception ignored) {
+            }
+        }
+        if (contentIntent == null) {
+            contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
+            contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+            contentIntent.setType("image/*");
+        }
+
+        List<Intent> extraIntents = new ArrayList<>();
+        cameraPhotoUri = null;
+        if (needsCameraOption(params) && hasCameraPermission()) {
+            Intent takePicture = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (takePicture.resolveActivity(getPackageManager()) != null) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, "renju_" + System.currentTimeMillis() + ".jpg");
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    cameraPhotoUri = uri;
+                    takePicture.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+                    extraIntents.add(takePicture);
+                }
+            }
+        }
+
+        Intent chooser = Intent.createChooser(contentIntent, "选择图片或拍照");
+        if (!extraIntents.isEmpty()) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toArray(new Intent[0]));
+        }
+
+        try {
+            startActivityForResult(chooser, FILE_CHOOSER_REQUEST_CODE);
+        } catch (ActivityNotFoundException e) {
+            cleanupCameraPhoto();
+            if (filePathCallback != null) {
+                filePathCallback.onReceiveValue(null);
+                filePathCallback = null;
+            }
+            pendingParams = null;
+        }
+    }
+
+    private void cleanupCameraPhoto() {
+        if (cameraPhotoUri != null) {
+            try {
+                getContentResolver().delete(cameraPhotoUri, null, null);
+            } catch (Exception ignored) {
+            }
+            cameraPhotoUri = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == CAMERA_PERMISSION_REQUEST_CODE && filePathCallback != null) {
+            openFileChooser(pendingParams);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE || filePathCallback == null) {
+            return;
+        }
+
+        Uri[] results = null;
+        if (resultCode == RESULT_OK) {
+            if (data != null && data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                results = new Uri[clip.getItemCount()];
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    results[i] = clip.getItemAt(i).getUri();
+                }
+                cleanupCameraPhoto();
+            } else if (data != null && data.getData() != null) {
+                results = new Uri[]{data.getData()};
+                cleanupCameraPhoto();
+            } else if (cameraPhotoUri != null) {
+                results = new Uri[]{cameraPhotoUri};
+                cameraPhotoUri = null;
+            }
+        } else {
+            cleanupCameraPhoto();
+        }
+
+        filePathCallback.onReceiveValue(results);
+        filePathCallback = null;
+        pendingParams = null;
     }
 
     @Override
@@ -62,5 +215,15 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+        cleanupCameraPhoto();
+        super.onDestroy();
     }
 }

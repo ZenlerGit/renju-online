@@ -65,6 +65,35 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
 
+/** 全局设置搜索索引：覆盖后台所有标签页与设置项关键词，点击直接跳转并滚动到对应分区 */
+const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string; keywords: string }[] = [
+  { section: 'rules', title: '规则列表与启用', heading: '规则分类', keywords: '规则 分类 顺序 启用 图解 说明 禁手 无禁手 RIF 山口 索索夫 塔拉 平衡' },
+  { section: 'rules', title: '规则分类管理', heading: '规则分类', keywords: '规则分类 趣味 专业 入门 分组 排序' },
+  { section: 'openings', title: '26 种标准开局', heading: '标准开局', keywords: '开局 标准 寒星 溪月 疏星 花月 残月 雨月 金星 松月 丘月 新月 瑞星 山月 游星 长星 峡月 恒星 水月 流星 云月 浦月 岚月 银月 明星 斜月 名月 彗星' },
+  { section: 'openings', title: '自定义开局', heading: '自定义开局', keywords: '自定义开局 妖刀 新增开局 棋形 介绍' },
+  { section: 'openings', title: '平衡开局库', heading: '平衡开局库', keywords: '平衡开局 胜率 库' },
+  { section: 'defaults', title: '房间底栏按钮顺序', heading: '房间底栏按钮顺序', keywords: '底栏 按钮 顺序 房间 操作栏' },
+  { section: 'defaults', title: '建房默认值', heading: '建房默认值', keywords: '建房 默认 规则 人数 执黑 执白 局时 步时 加秒 聊天模式 悔棋上限' },
+  { section: 'defaults', title: '玩家设置默认值', heading: '玩家设置默认值', keywords: '玩家设置 默认 落子 棋盘 皮肤 音效 坐标 编号' },
+  { section: 'defaults', title: '机器人与赛博斗蛐蛐', heading: '机器人', keywords: '机器人 AI 难度 默认难度 复盘 局面分析 赛博斗蛐蛐 最小间隔 思考间隔 毫秒' },
+  { section: 'defaults', title: '掉线与托管', heading: '掉线与托管', keywords: '掉线 托管 观战席 倒计时 离开 悔棋 和棋' },
+  { section: 'defaults', title: '网页功能开关', heading: '网页功能开关', keywords: '网页 功能开关 复盘 局面代码 截图 历史' },
+  { section: 'defaults', title: '微信小游戏', heading: '微信小游戏', keywords: '微信 小游戏 入口 规则 机器人难度' },
+  { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
+  { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
+  { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
+  { section: 'chat', title: '特效总开关', heading: '特效总开关', keywords: '特效 开关 落子 表情 道具 语音 弹幕 结算 气泡' },
+  { section: 'chat', title: '快捷短语与语音', heading: '快捷短语', keywords: '快捷短语 聊天 语音 间隔 排序' },
+  { section: 'texts', title: '首页标语与水印', heading: '首页', keywords: '首页 标语 水印 文案' },
+  { section: 'texts', title: '公告弹窗', heading: '公告', keywords: '公告 弹窗 标题 内容 版本' },
+  { section: 'vcf', title: '残局题库总览与等级', heading: '题库总览', keywords: '残局 VCF 题库 等级 新增等级 最高级 兜底 连五 抓禁 显示名' },
+  { section: 'vcf', title: '上传求解结果', heading: '上传求解结果', keywords: '上传 求解 结果 残局 练习' },
+  { section: 'vcf', title: 'PK 房间可选题数', heading: 'PK 房间可选题数', keywords: 'PK 房间 题数 挑战' },
+  { section: 'feedback', title: '意见反馈', keywords: '意见 反馈 只读 玩家建议' },
+  { section: 'tg', title: 'Telegram 部署通知', keywords: 'Telegram TG 通知 部署 机器人' },
+  { section: 'log', title: '修改记录与回退', keywords: '修改记录 历史 回退 版本' },
+];
+
 const CHAT_MODES: [ChatMode, string][] = [
   ['single', '一个公共频道'],
   ['split', '玩家观众分开'],
@@ -190,6 +219,38 @@ function Console({ onOut }: { onOut: () => void }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [logTick, setLogTick] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return SETTING_SEARCH_INDEX.filter((item) => {
+      const sec = SECTIONS.find((s) => s.id === item.section);
+      const hay = `${sec?.name ?? ''} ${item.title} ${item.keywords}`.toLowerCase();
+      return q.split(/\s+/).every((part) => hay.includes(part));
+    });
+  }, [searchQuery]);
+
+  const jumpToSetting = (item: { section: Section; heading?: string }) => {
+    setSection(item.section);
+    setEditing(null);
+    setSearchQuery('');
+    if (!item.heading) return;
+    window.setTimeout(() => {
+      const nodes = Array.from(document.querySelectorAll('.adm-body h2.adm-h2'));
+      const target = nodes.find((el) => (el.textContent ?? '').includes(item.heading!)) as HTMLElement | undefined;
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const card = target.closest('.adm-card') as HTMLElement | null;
+        const box = card ?? target;
+        const prevShadow = box.style.boxShadow;
+        box.style.boxShadow = '0 0 0 2px #0ea5e9, 0 0 16px rgba(14, 165, 233, 0.25)';
+        window.setTimeout(() => {
+          box.style.boxShadow = prevShadow;
+        }, 1600);
+      }
+    }, 80);
+  };
 
   const load = async () => {
     const r = await call<{ config: SiteConfig }>('GET', '/api/manage/site');
@@ -314,6 +375,54 @@ function Console({ onOut }: { onOut: () => void }) {
             </div>
           ) : null}
         </header>
+        <div style={{ padding: '0 24px 12px', position: 'relative' }}>
+          <input
+            type="search"
+            class="adm-input"
+            style={{ width: '100%', maxWidth: '460px' }}
+            placeholder="搜索全部设置（如：赛博斗蛐蛐、机器人、间隔、公告、残局、托管…）"
+            aria-label="搜索全部设置"
+            value={searchQuery}
+            onInput={(e) => setSearchQuery((e.currentTarget as HTMLInputElement).value)}
+          />
+          {searchQuery.trim() ? (
+            <div
+              class="adm-card"
+              style={{
+                position: 'absolute',
+                top: '44px',
+                left: '24px',
+                right: '24px',
+                maxWidth: '460px',
+                maxHeight: '280px',
+                overflowY: 'auto',
+                zIndex: 40,
+                boxShadow: '0 12px 28px rgba(0,0,0,0.16)',
+                padding: '6px',
+              }}
+            >
+              {searchResults.length === 0 ? (
+                <div class="adm-muted" style={{ padding: '10px 12px', fontSize: '13px' }}>没有找到匹配的设置</div>
+              ) : (
+                searchResults.map((item, idx) => {
+                  const secName = SECTIONS.find((s) => s.id === item.section)?.name ?? item.section;
+                  return (
+                    <button
+                      key={`${item.section}-${item.title}-${idx}`}
+                      type="button"
+                      class="adm-nav-item"
+                      style={{ width: '100%', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}
+                      onClick={() => jumpToSetting(item)}
+                    >
+                      <span>{item.title}</span>
+                      <span class="adm-muted" style={{ fontSize: '12px', flex: 'none' }}>{secName}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ) : null}
+        </div>
         {toast ? (
           <div class={`adm-toast ${toast.kind}`} role={toast.kind === 'err' ? 'alert' : 'status'}>
             {toast.text}
@@ -1429,6 +1538,28 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
+          </Field>
+          <Field
+            label="赛博斗蛐蛐每步最小间隔（毫秒）"
+            hint={`纯 AI 对局至少间隔多少毫秒落一子（当前 ${(c.bots.aiVsAiIntervalMs / 1000).toFixed(1)} 秒，范围 300–30000）`}
+          >
+            <input
+              type="number"
+              class="adm-input"
+              min={300}
+              max={30000}
+              step={100}
+              aria-label="赛博斗蛐蛐每步最小间隔（毫秒）"
+              value={c.bots.aiVsAiIntervalMs}
+              onInput={(e) => {
+                const raw = Number((e.currentTarget as HTMLInputElement).value);
+                if (Number.isFinite(raw)) {
+                  set((x) => {
+                    x.bots.aiVsAiIntervalMs = Math.max(300, Math.min(30000, Math.round(raw)));
+                  });
+                }
+              }}
+            />
           </Field>
         </div>
       </section>

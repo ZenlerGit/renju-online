@@ -230,6 +230,8 @@ export class Room {
   private botThinking: string | null = null;
   /** 纯 AI 对局（赛博斗蛐蛐）是否已暂停 */
   private aiPaused = false;
+  /** 是否已开启赛博斗蛐蛐模式（移除机器人再加满不再弹窗，禁止真人上座） */
+  private cyberMode = false;
   /** 纯 AI 对局暂停后退时保存的前进栈 */
   private aiRedo: Point[] = [];
   /** 对局中机器人托管的真人：passive 掉线后自动托管，manual 自己点的 */
@@ -479,6 +481,7 @@ export class Room {
 
   sit(userId: string, team: TeamId, seat: number): Result {
     if (this.game) return 'in-game';
+    if (this.cyberMode) return 'cyber-mode';
     if (!this.members.has(userId)) return 'bad-request';
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
@@ -1048,9 +1051,28 @@ export class Room {
     return [...this.game.roster[0], ...this.game.roster[1]].every(isBotId);
   }
 
-  /** 房主控制纯 AI 对局：暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时自己摆子 */
-  aiControl(userId: string, op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play', x?: number, y?: number): Result {
+  /** 房主控制赛博斗蛐蛐模式与纯 AI 对局：开启/退出赛博模式 / 暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时自己摆子 */
+  aiControl(userId: string, op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber', x?: number, y?: number): Result {
     if (userId !== this.hostId) return 'not-host';
+    if (op === 'enterCyber') {
+      if (!this.cyberMode) {
+        this.cyberMode = true;
+        this.system('房主开启了赛博斗蛐蛐模式');
+      }
+      return undefined;
+    }
+    if (op === 'exitCyber') {
+      if (this.game) return 'in-game';
+      for (const t of [0, 1] as const) {
+        const row = this.seats[t];
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] && isBotId(row[i]!)) row[i] = null;
+        }
+      }
+      this.cyberMode = false;
+      this.system('房主退出了赛博斗蛐蛐模式，已清空机器人座位');
+      return undefined;
+    }
     const g = this.game;
     if (!g || !this.isAllBotGame()) return 'not-in-game';
     const now = Date.now();
@@ -1194,7 +1216,7 @@ export class Room {
     );
     think
       .then(async (res) => {
-        const minThink = this.isAllBotGame() ? AI_VS_AI_MIN_THINK_MS : BOT_MIN_THINK_MS;
+        const minThink = this.isAllBotGame() ? (currentSite().bots.aiVsAiIntervalMs ?? AI_VS_AI_MIN_THINK_MS) : BOT_MIN_THINK_MS;
         const wait = minThink - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (this.botThinking !== key) return;
@@ -1634,6 +1656,7 @@ export class Room {
       startAt: this.startAt,
       aiPaused: this.isAllBotGame() && this.aiPaused,
       aiCanForward: this.isAllBotGame() && this.aiPaused && this.aiRedo.length > 0,
+      cyberMode: this.cyberMode,
       now: Date.now(),
     };
   }

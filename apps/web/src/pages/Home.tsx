@@ -327,7 +327,7 @@ export function Home() {
           <a key={r.id} href={`/r/${r.id}`} class="card row" style={{ padding: '12px 14px', gap: '12px' }}>
             <span class="stack grow" style={{ gap: '4px' }}>
               <span class="row">
-                <span class="bold" style={{ fontSize: '16px' }}>{r.hostName}的房间</span>
+                <span class="bold" style={{ fontSize: '16px' }}>{r.name || `房间 ${r.id}`}</span>
                 <span
                   class="tiny"
                   style={{
@@ -340,7 +340,6 @@ export function Home() {
                   {r.status === 'playing' ? '对局中' : '等待中'}
                 </span>
               </span>
-              <span class="bold small">{r.name || `房间 ${r.id}`}</span>
               <span class="small muted">
                 {getRule(r.rule).name}
                 {r.opening !== 'none' ? ` · ${OPENINGS.find((o) => o.id === r.opening)?.name}` : ''}

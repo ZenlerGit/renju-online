@@ -780,7 +780,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const tapSeat = (t: TeamId, i: number) => {
     const st = room.seats[t][i];
     if (!st) {
-      if (!playing) send({ t: 'sit', team: t, seat: i });
+      if (playing) return;
+      if (room.cyberMode) {
+        flash('赛博斗蛐蛐模式下不能上座');
+        return;
+      }
+      send({ t: 'sit', team: t, seat: i });
       return;
     }
     openMember(st);
@@ -885,6 +890,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roomTitle = room.config.name || `${hostName}的房间`;
   const isAllBotSeated = allSeats.length > 0 && allSeats.every((st) => !!st && st.bot !== undefined);
   const isAllBotGame = playing && !!game && [...game.roster[0], ...game.roster[1]].every((id) => id.startsWith('bot:'));
+  const cyberMode = !!room.cyberMode || isAllBotGame;
 
   const guideSteps: GuideStep[] = [
     { target: 'share', chapter: '分享', title: '把房间分享给朋友', onEnter: () => (setSheet('none'), closePanels()), body: <>点右上角<b>分享</b>，可以发<b>链接</b>，也可以发<b>海报</b>。朋友点开链接、或长按海报识别二维码，就直接进到这个房间。</> },
@@ -1028,7 +1034,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const barLayout = computeBarLayout(slots.bar, actionAvail, pageW);
 
   return (
-    <div class="page room-page" ref={pageRef}>
+    <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}`} ref={pageRef}>
       {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
       <header class="room-island glass">
         <a
@@ -1091,6 +1097,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <GearIcon />
         </button>
       </header>
+
+      {cyberMode ? (
+        <div class="cyber-mode-banner" role="status" aria-label="赛博斗蛐蛐模式">
+          <span class="cyber-dot" aria-hidden="true" />
+          <span>赛博斗蛐蛐模式</span>
+          <span class="cyber-tag">AI vs AI</span>
+        </div>
+      ) : null}
 
       <SettingsMenu
         anchor={prefsAnchor}
@@ -1440,15 +1454,27 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       </div>
                     ) : null}
                   </div>
-                  {!playing && isAllBotSeated ? (
+                  {!playing && cyberMode ? (
                     isHost ? (
                       <div class="rc-btns">
-                        <button class="rc-btn dark" type="button" onClick={() => send({ t: 'start' })}>
+                        <button
+                          class="rc-btn cyber-exit"
+                          type="button"
+                          onClick={() => send({ t: 'aiControl', op: 'exitCyber' })}
+                        >
+                          退出赛博斗蛐蛐
+                        </button>
+                        <button
+                          class="rc-btn cyber-start"
+                          type="button"
+                          disabled={!isAllBotSeated}
+                          onClick={() => send({ t: 'start' })}
+                        >
                           开始
                         </button>
                       </div>
                     ) : (
-                      <p class="rc-status-note" role="status">等待房主开启赛博斗蛐蛐…</p>
+                      <p class="rc-status-note" role="status">赛博斗蛐蛐模式 · 等待房主开始</p>
                     )
                   ) : cardActions.length ? (
                     <div class="rc-btns">
@@ -1457,7 +1483,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       ))}
                     </div>
                   ) : null}
-                  {!isAllBotSeated && tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
+                  {!cyberMode && tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
                 </>
               ) : null}
             </div>
@@ -1844,7 +1870,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     role="menuitem"
                     onClick={() => {
                       setSheet('none');
-                      if (willBeAllBotsFull) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
+                      if (willBeAllBotsFull && !room.cyberMode) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
                       else send({ t: 'addBot', team: botTeam, seat: empty, level: lv });
                     }}
                   >
@@ -1874,6 +1900,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 class="cyber-btn-go"
                 onClick={() => {
                   send({ t: 'addBot', team: pendingCyberBot.team, seat: pendingCyberBot.seat, level: pendingCyberBot.level });
+                  send({ t: 'aiControl', op: 'enterCyber' });
                   setPendingCyberBot(null);
                 }}
               >
