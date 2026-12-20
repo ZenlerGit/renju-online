@@ -20,6 +20,7 @@ import {
   reviewStart,
   toCoord,
   type AnalysisPoint,
+  type GameReport,
   type OpeningLabel,
   type Point,
   type ReviewState,
@@ -31,6 +32,7 @@ import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
 import { analyzeHere, type AnalyzeProgress } from '../engine/analyze.ts';
+import { KeyMoveBox, WinCurve } from './GameReview.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
@@ -76,8 +78,21 @@ interface Props {
   showCode?: boolean;
   /** 放在“播放”前面的自定义按钮（如历史对局里替换原 AI 分析位置的“分享这局”） */
   beforePlay?: ComponentChildren;
-  /** 放在“播放”后面的自定义按钮（如历史对局里替换原局面代码位置的“去复盘”） */
+  /** 放在“播放”后面的自定义按钮 */
   afterPlay?: ComponentChildren;
+  /** 整盘分析模式（历史对局）：拖动条换成胜率曲线，多出关键手跳转和关键手说明框 */
+  review?: ReviewMode | null;
+}
+
+export interface ReviewMode {
+  report: GameReport;
+  lines: Record<number, Point[]>;
+  /** 还在算：已算完几个局面、共几个、整体进度 0–1 */
+  running: { done: number; total: number; progress: number; failed: boolean } | null;
+  /** 第 i 手是谁下的（组队时） */
+  who: (i: number) => string | undefined;
+  /** 关键手没有 AI 变化时现算 */
+  fillLine: (i: number) => Promise<void>;
 }
 
 /** 分析结果：按节点缓存，翻回去还能看。saved：别人分析过、从服务器读的 */
@@ -88,7 +103,7 @@ type Result = { status: 'running'; progress: AnalyzeProgress | null } | { status
  * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
  * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true, showCode = true, beforePlay, afterPlay }: Props) {
+export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true, showCode = true, beforePlay, afterPlay, review }: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
@@ -112,7 +127,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 
   // ---------- AI 分析（在自己的手机上算；别人分析过的同一局面直接读服务器存的结果） ----------
-  const analysisOn = site.bots.analysis && analysis;
+  const analysisOn = site.bots.analysis && analysis && !review;
   const [results, setResults] = useState<Record<number, Result>>({});
   // 换了一局：节点编号会重复，分析结果一起清掉
   useEffect(() => {
@@ -209,21 +224,92 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       : `AI 正在分析…${progress.depth > 0 ? ` 已算到第 ${progress.depth} 层，` : ' '}${Math.floor((Date.now() - progress.startedAt) / 1000)} 秒`;
 
   const atLast = reviewForward(tree).cursor === tree.cursor;
+
+  // ---------- 整盘分析模式 ----------
+  const keys = review && !review.running ? review.report.keys : [];
+  const curKey = review && onMain ? (keys.find((k) => k.i + 1 === depth) ?? null) : null;
+  const curLine = curKey ? review!.lines[curKey.i] : undefined;
+  const [lineStep, setLineStep] = useState<number | null>(null);
+  const [filling, setFilling] = useState(false);
+  useEffect(() => setLineStep(null), [tree.cursor, !!review]);
+  const prevKey = [...keys].reverse().find((k) => k.i + 1 < depth);
+  const nextKey = keys.find((k) => k.i + 1 > depth);
+  const showLine = curKey && curLine && lineStep !== null;
+  const boardStones = showLine ? placed.slice(0, curKey.i) : placed;
+  const aiLine = showLine
+    ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: ((curKey.i + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    : undefined;
+  const ring = curKey ? moves[curKey.i] : null;
+  const canAnalyzeHere = site.bots.analysis && moves.length > 0;
+  const back = hasGame && !onMain ? (
+    <button class="btn btn-sm btn-primary study-back" onClick={backToMain}>
+      回{main}
+    </button>
+  ) : null;
+  const reviewBox = !review ? null : !onMain ? (
+    <div class="kb">
+      <div class="row" style={{ gap: '6px' }}>
+        <span class="small bold grow" style={{ color: '#d4570f' }}>推演中</span>
+        {canAnalyzeHere ? (
+          <button class="btn btn-sm" disabled={!!running || !!done} onClick={() => analyze()}>{running ? '分析中…' : done ? '已分析' : 'AI 分析'}</button>
+        ) : null}
+        {back}
+      </div>
+      <span class="tiny muted">
+        {running
+          ? runningText
+          : res?.status === 'failed'
+            ? res.message
+            : done && done.points[0]
+              ? `AI 最佳 ${toCoord(done.points[0])} · ${verdict(done.points[0])}`
+              : '点棋盘接着摆；想看这个局面怎么下，点“AI 分析”'}
+      </span>
+    </div>
+  ) : review.running ? (
+    <div class="kb">
+      <span class="small">
+        正在分析 {Math.min(review.running.done, review.running.total)} / {review.running.total} 个局面 · {Math.round(review.running.progress * 100)}%
+      </span>
+      <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(review.running.progress * 100)}>
+        <span style={{ width: `${review.running.progress * 100}%` }} />
+      </div>
+      <span class="tiny muted">{review.running.failed ? '分析中断了（AI 引擎没下载好或出错），点“继续分析”接着算' : '在你的手机上算，可以离开这盘，算完会提示'}</span>
+    </div>
+  ) : (
+    <KeyMoveBox
+      km={curKey}
+      curve={review.report.curve}
+      depth={depth}
+      move={curKey ? moves[curKey.i] : undefined}
+      who={curKey ? review.who(curKey.i) : undefined}
+      line={curLine}
+      lineStep={lineStep}
+      setLineStep={setLineStep}
+      filling={filling}
+      fillLine={() => {
+        if (!curKey) return;
+        setFilling(true);
+        void review.fillLine(curKey.i).finally(() => setFilling(false));
+      }}
+      hasKeys={keys.length > 0}
+    />
+  );
+  const jump = (k: { i: number } | undefined) => k && goTo(k.i + 1);
+
   return (
     <div class="stack study" style={{ gap: '8px' }}>
-      {/* 棋盘上方一行：左边规则，右边“回实战”（只在有原局、摆了别的子时出现）；高度固定，棋盘不移位 */}
-      <div class="study-top">
-        {lead}
-        <span class="grow" />
-        {hasGame && !onMain ? (
-          <button class="btn btn-sm btn-primary study-back" onClick={backToMain}>
-            回{main}
-          </button>
-        ) : null}
-      </div>
-      <div style={{ position: 'relative' }}>
+      {/* 棋盘上方一行：左边规则，右边“回实战”（只在有原局、摆了别的子时出现）；高度固定，棋盘不移位。
+          没有这一行时（历史对局）“回实战”放在前进后退中间 */}
+      {lead ? (
+        <div class="study-top">
+          {lead}
+          <span class="grow" />
+          {back}
+        </div>
+      ) : null}
+      <div class="study-board">
       <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} />
-      <Board stones={placed} showNumbers={showNumbers} marks={marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <Board stones={boardStones} aiLine={aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine ? undefined : marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
         if (!canPlay) return;
         const next = reviewPlay(tree, p);
         if (!next) return;
@@ -233,17 +319,36 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       </div>
       <div class="board-mark">{site.texts.watermark}</div>
       {/* 前进后退最常用：做大；下面是拖动条，拖到任意一手 */}
-      <div class="study-nav">
-        <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
+      <div class={`study-nav${review ? ' review' : ''}`}>
+        {review ? (
+          <button class="btn" disabled={!onMain || !prevKey} aria-label="上一个关键手" onClick={() => jump(prevKey)}>‹ 关键</button>
+        ) : (
+          <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
+        )}
         <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
         <span class="small num grow" style={{ textAlign: 'center' }}>
-          {depth} / {line.length}
-          {onMain && autoAt?.[depth - 1] ? <span class="auto-tag">托管</span> : null}
+          {!lead && back && !review ? (
+            back
+          ) : (
+            <>
+              {depth} / {line.length}
+              {onMain && autoAt?.[depth - 1] ? <span class="auto-tag">托管</span> : null}
+            </>
+          )}
         </span>
         <button class="btn big" disabled={depth >= line.length} aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
-        <button class="btn" disabled={depth >= line.length} aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
+        {review ? (
+          <button class="btn" disabled={!onMain || !nextKey} aria-label="下一个关键手" onClick={() => jump(nextKey)}>关键 ›</button>
+        ) : (
+          <button class="btn" disabled={depth >= line.length} aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
+        )}
       </div>
-      <input class="study-slider" type="range" min={0} max={line.length} value={depth} aria-label="拖动到第几手" disabled={line.length === 0} onInput={(e) => goTo(Number((e.target as HTMLInputElement).value))} />
+      {review ? (
+        <WinCurve curve={review.report.curve} keys={keys} depth={onMain ? depth : branchAt} gray={!onMain} onGo={(n) => (onMain ? goTo(n) : undefined)} />
+      ) : (
+        <input class="study-slider" type="range" min={0} max={line.length} value={depth} aria-label="拖动到第几手" disabled={line.length === 0} onInput={(e) => goTo(Number((e.target as HTMLInputElement).value))} />
+      )}
+      {reviewBox}
 
       {/* 功能按钮一行：图标 + 小字 */}
       <div class="study-acts">
@@ -303,7 +408,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
         </div>
       ) : null}
 
-      {canPlay ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
+      {canPlay && !review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
     </div>
   );

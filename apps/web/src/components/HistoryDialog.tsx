@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import {
   createReview,
-  movesToString,
+  gradeGame,
   sharedResultReason,
   sharedResultShort,
   sharedRuleName,
   teamLabel,
+  type GameReport,
   type GameSummary,
-  type Point,
   type SharedGame,
   type SharedTeam,
 } from '@renju/core';
-import { IconAction, ReviewIcon, ShareIcon, StudyBoard } from './Study.tsx';
+import { AiIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from './Study.tsx';
 import { WeChatMenuArt } from './Guide.tsx';
 import { shareGame, shareToast, takeShareGuide } from '../shareGame.ts';
 import { useSite } from '../site.ts';
+import { analysisOf, canAnalyzeGame, fillLine, jobProgress, loadSavedAnalysis, openingSkip, setViewingGame, startGameAnalysis, useGameAnalysis } from '../engine/gameAnalysis.ts';
 import '../gamepage.css';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -24,8 +25,8 @@ function dateText(ms: number): string {
 }
 
 /**
- * 历史对局：这个房间下过的每一局，点开看棋（前进后退、拖动、自动播放、AI 分析，
- * 在实战外落子进推演）。房间里点“历史对局”、点别人分享的对局链接、房间解散后看对局，都是这一个弹层。
+ * 历史对局：这个房间下过的每一局，点开看棋（前进后退、拖动、自动播放、整盘分析，
+ * 在实战外落子进推演）。打开一盘时整页一屏放下，不上下滑动。房间里点“历史对局”、点别人分享的对局链接、房间解散后看对局，都是这一个弹层。
  * 打开某一局时地址栏是 /r/<房间号>?g=<对局id>，关掉回到 /r/<房间号>。
  */
 export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: string; gameId?: string | null; alive: boolean; onClose: () => void }) {
@@ -36,7 +37,12 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const [game, setGame] = useState<SharedGame | null>(null);
   const [note, setNote] = useState('');
   const [guide, setGuide] = useState(false);
-  const line = useRef<{ line: Point[]; at: number }>({ line: [], at: 0 });
+  const [reviewOn, setReviewOn] = useState(false);
+  const [skip, setSkip] = useState<number | null>(null);
+  const tick = useGameAnalysis();
+  useEffect(() => {
+    if (gameId) setOpenId(gameId);
+  }, [gameId]);
 
   const flash = (text: string) => {
     setNote(text);
@@ -54,6 +60,9 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   useEffect(() => {
     history.replaceState(null, '', openId ? `/r/${roomId}?g=${openId}` : `/r/${roomId}`);
     setGame(null);
+    setReviewOn(false);
+    setSkip(null);
+    setViewingGame(openId);
     if (!openId) return;
     let alive = true;
     fetch(`/api/games/${encodeURIComponent(openId)}`)
@@ -63,13 +72,21 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
         if (!alive) return;
         setGame(data.game);
         if (takeShareGuide(data.game.id)) setGuide(true);
+        void loadSavedAnalysis(data.game);
+        void openingSkip(data.game).then((n) => alive && setSkip(n));
       })
       .catch(() => alive && (flash('这局棋打不开'), setOpenId(null)));
     return () => {
       alive = false;
     };
   }, [openId]);
-  useEffect(() => () => history.replaceState(null, '', `/r/${roomId}`), []);
+  useEffect(
+    () => () => {
+      history.replaceState(null, '', `/r/${roomId}`);
+      setViewingGame(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -87,21 +104,58 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
     if (out === 'guide') setGuide(true);
     else flash(shareToast[out]);
   };
-  /** 去复盘：带上这条线的全部棋，停在现在这一手；房间号只记在这个标签页，用来“返回房间” */
-  const study = () => {
-    if (!game) return;
-    const { line: l, at } = line.current;
-    try {
-      sessionStorage.setItem('renju.studyRoom', roomId);
-    } catch {}
-    location.href = `/study?code=${movesToString(l).replace(/[^a-o0-9]/gi, '')}&rule=${game.rule}&at=${at}`;
-  };
+
+  // ---------- 整盘分析 ----------
+  const cfg = site.bots.gameAnalysis;
+  const view = game ? analysisOf(game.id) : null;
+  const scan = view?.result?.scan ?? view?.job?.scan;
+  const report: GameReport | null = useMemo(
+    () => (game && scan && skip !== null ? gradeGame(game.moves, scan, skip, cfg) : null),
+    [game, scan, skip, cfg, tick, scan?.length],
+  );
+  const job = view?.job ?? null;
+  const failed = job?.status === 'failed';
+  const review: ReviewMode | null =
+    game && reviewOn && report && (view?.result || job)
+      ? {
+          report,
+          lines: view?.result?.lines ?? job?.lines ?? {},
+          running: job ? { done: job.scan.length, total: game.moves.length + 1, progress: jobProgress(job), failed } : null,
+          who: (i) => game.moves[i]?.who,
+          fillLine: (i) => fillLine(game, i, cfg),
+        }
+      : null;
+  const done = !!view?.result && !job;
+  const summary = done && report ? summaryOf(game!, report) : null;
+  const analyzeBtn = (() => {
+    if (!game || !site.bots.analysis) return null;
+    const usable = canAnalyzeGame(game);
+    const label = failed ? '继续分析' : reviewOn ? '退出分析' : job ? `分析中 ${Math.round(jobProgress(job) * 100)}%` : '整盘分析';
+    const click = () => {
+      if (failed) {
+        setReviewOn(true);
+        return void startGameAnalysis(game, cfg);
+      }
+      if (reviewOn) return setReviewOn(false);
+      setReviewOn(true);
+      if (!view?.result && !job) void startGameAnalysis(game, cfg);
+    };
+    return (
+      <IconAction
+        label={label}
+        title={usable ? '整盘分析：在你的手机上算出每一手的胜率，标出关键手' : '这个规则或这台手机用不了 AI 引擎'}
+        on={reviewOn}
+        disabled={(!usable && !view?.result) || skip === null}
+        onClick={click}
+        icon={<AiIcon spin={!!job && !failed} />}
+      />
+    );
+  })();
 
   return (
     <div class="overlay" onClick={onClose}>
       <div
-        class="dialog"
-        style={{ gap: '10px', width: 'min(480px, 94vw)', textAlign: 'left', maxHeight: '94dvh', overflowY: 'auto' }}
+        class={`dialog hd${openId ? ' hd-game' : ''}${reviewOn ? ' hd-review' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="历史对局"
@@ -112,6 +166,11 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
             ‹ {alive ? '返回房间' : '返回'}
           </button>
           <span class="bold grow" style={{ textAlign: 'center' }}>{game ? `第 ${game.number} 局` : '历史对局'}</span>
+          {game ? (
+            <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={share}>
+              <ShareIcon />
+            </button>
+          ) : null}
           {openId ? (
             <button class="btn btn-sm" onClick={() => setOpenId(null)}>
               全部对局
@@ -130,6 +189,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
                 <button key={g.id} class="card stack" style={{ gap: '2px', padding: '10px 12px', textAlign: 'left', color: 'var(--ink)' }} onClick={() => setOpenId(g.id)}>
                   <span class="bold small">
                     第 {g.number} 局 · {resultOf(g)} · {g.moves} 手
+                    {g.analyzed ? <span class="hd-tag">已分析</span> : null}
                   </span>
                   <span class="tiny muted">
                     {names(g, 0)} 对 {names(g, 1)}
@@ -143,16 +203,31 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
           <span class="small muted">正在加载棋谱…</span>
         ) : (
           <>
-            <div class="stack" style={{ gap: '4px' }}>
+            <div class="hd-players">
               <div class="gp-versus">
                 <TeamLine team={blackFirst(game)[0]} win={winnerStone(game) === 'black'} />
                 <span class="gp-vs muted">vs</span>
                 <TeamLine team={blackFirst(game)[1]} win={winnerStone(game) === 'white'} />
+                <span class="grow" />
+                <span class="tiny muted hd-meta">
+                  {sharedRuleName(game)} · {dateText(game.endedAt ?? game.startedAt)}
+                </span>
               </div>
-              <span class="small">
-                <b>{sharedResultShort(game)}</b>
-                <span class="muted"> · {sharedResultReason(game)} · {sharedRuleName(game)}{game.openingName ? ` · ${game.openingName}` : ''} · {dateText(game.endedAt ?? game.startedAt)}</span>
-              </span>
+              {summary ? (
+                <span class="small hd-sum">
+                  <b>{summary}</b>
+                  {reviewOn ? (
+                    <button class="hd-again" onClick={() => void startGameAnalysis(game, cfg)}>
+                      重新分析
+                    </button>
+                  ) : null}
+                </span>
+              ) : (
+                <span class="small hd-sum">
+                  <b>{sharedResultShort(game)}</b>
+                  <span class="muted"> · {sharedResultReason(game)}{game.openingName ? ` · ${game.openingName}` : ''}</span>
+                </span>
+              )}
             </div>
             <StudyBoard
               initial={initial}
@@ -164,10 +239,9 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               showCode={false}
               canPlay={f.sharedStudy}
               autoAt={game.moves.map((m) => !!m.auto)}
-              onLine={(l, at) => (line.current = { line: l, at })}
               openingLabel={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : undefined}
-              beforePlay={<IconAction label="分享这局" title="分享这局" onClick={share} icon={<ShareIcon />} />}
-              afterPlay={f.study && f.historyStudy ? <IconAction label="去复盘" title="去复盘" onClick={study} icon={<ReviewIcon />} /> : null}
+              beforePlay={analyzeBtn}
+              review={review}
             />
           </>
         )}
@@ -194,6 +268,25 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
       ) : null}
     </div>
   );
+}
+
+/** 分析后的一行总结：只数关键手；组队时加上失误最多的人 */
+function summaryOf(g: SharedGame, r: GameReport): string {
+  const bad = [0, 0];
+  let good = 0;
+  const byName: Record<string, number> = {};
+  for (const k of r.keys) {
+    if (k.kind === 'good') good++;
+    else if (k.kind !== 'dubious') {
+      bad[k.side]!++;
+      const who = g.moves[k.i]?.who;
+      if (who) byName[who] = (byName[who] ?? 0) + 1;
+    }
+  }
+  const parts = [`黑失误 ${bad[0]}`, `白失误 ${bad[1]}`, `好手 ${good}`];
+  const top = Object.entries(byName).sort((a, b) => b[1] - a[1])[0];
+  if (top) parts.push(`失误最多 ${top[0]}`);
+  return `${sharedResultShort(g)} · ${parts.join(' · ')}`;
 }
 
 function blackFirst(g: SharedGame): [SharedTeam, SharedTeam] {
