@@ -143,7 +143,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
     return (
       <IconAction
         label={label}
-        title={usable ? '整盘分析：在你的手机上算出每一手的胜率，标出关键手' : '这个规则或这台手机用不了 AI 引擎'}
+        title={usable || view?.result ? '整盘分析：算出每一手的胜率，标出关键手' : '这个规则或这台手机用不了整盘分析'}
         on={reviewOn}
         disabled={(!usable && !view?.result) || skip === null}
         onClick={click}

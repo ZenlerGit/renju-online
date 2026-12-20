@@ -21,7 +21,7 @@ export function AnalysisBadge() {
   return (
     <div class="ab" role="status" aria-live="polite">
       <button class="ab-main" onClick={open}>
-        {done ? `第 ${job.number} 局分析好了` : `分析中 ${Math.round(jobProgress(job) * 100)}%`}
+        {done ? `第 ${job.number} 局分析好了，点这里查看` : `分析中 ${Math.round(jobProgress(job) * 100)}%`}
       </button>
       {done ? (
         <button class="ab-x" aria-label="关掉提示" onClick={dismissNotice}>

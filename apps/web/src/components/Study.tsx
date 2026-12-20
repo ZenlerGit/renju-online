@@ -234,6 +234,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   useEffect(() => setLineStep(null), [tree.cursor, !!review]);
   const prevKey = [...keys].reverse().find((k) => k.i + 1 < depth);
   const nextKey = keys.find((k) => k.i + 1 > depth);
+  /** 在看 AI 变化：棋盘停在这一手之前，◀ ▶ 一步一步走变化，不能落子 */
   const showLine = curKey && curLine && lineStep !== null;
   const boardStones = showLine ? placed.slice(0, curKey.i) : placed;
   const aiLine = showLine
@@ -268,12 +269,12 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   ) : review.running ? (
     <div class="kb">
       <span class="small">
-        正在分析 {Math.min(review.running.done, review.running.total)} / {review.running.total} 个局面 · {Math.round(review.running.progress * 100)}%
+        已分析 {Math.min(review.running.done, review.running.total - 1)} / {review.running.total - 1} 手 · {Math.round(review.running.progress * 100)}%
       </span>
       <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(review.running.progress * 100)}>
         <span style={{ width: `${review.running.progress * 100}%` }} />
       </div>
-      <span class="tiny muted">{review.running.failed ? '分析中断了（AI 引擎没下载好或出错），点“继续分析”接着算' : '在你的手机上算，可以离开这盘，算完会提示'}</span>
+      <span class="tiny muted">{review.running.failed ? '分析中断了，点“继续分析”接着算' : '正在分析，请不要关闭游戏。你可以先去做别的，分析好了会提醒你。'}</span>
     </div>
   ) : (
     <KeyMoveBox
@@ -310,7 +311,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       <div class="study-board">
       <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} />
       <Board stones={boardStones} aiLine={aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine ? undefined : marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
-        if (!canPlay) return;
+        if (!canPlay || showLine) return;
         const next = reviewPlay(tree, p);
         if (!next) return;
         // 没有原局：后面的棋直接改写（不留分支）
@@ -321,13 +322,21 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       {/* 前进后退最常用：做大；下面是拖动条，拖到任意一手 */}
       <div class={`study-nav${review ? ' review' : ''}`}>
         {review ? (
-          <button class="btn" disabled={!onMain || !prevKey} aria-label="上一个关键手" onClick={() => jump(prevKey)}>‹ 关键</button>
+          <button class="btn" disabled={!onMain || !prevKey || !!showLine} aria-label="上一个关键手" onClick={() => jump(prevKey)}>‹ 关键</button>
         ) : (
           <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
         )}
-        <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
+        {showLine ? (
+          <button class="btn big" disabled={lineStep === 0} aria-label="变化后退一手" onClick={() => setLineStep(lineStep - 1)}>◀</button>
+        ) : (
+          <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
+        )}
         <span class="small num grow" style={{ textAlign: 'center' }}>
-          {!lead && back && !review ? (
+          {showLine ? (
+            <span class="bold" style={{ color: '#1d4ed8' }}>
+              AI 变化 {lineStep} / {curLine.length}
+            </span>
+          ) : !lead && back && !review ? (
             back
           ) : (
             <>
@@ -336,15 +345,19 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
             </>
           )}
         </span>
-        <button class="btn big" disabled={depth >= line.length} aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
+        {showLine ? (
+          <button class="btn big" disabled={lineStep >= curLine.length} aria-label="变化前进一手" onClick={() => setLineStep(lineStep + 1)}>▶</button>
+        ) : (
+          <button class="btn big" disabled={depth >= line.length} aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
+        )}
         {review ? (
-          <button class="btn" disabled={!onMain || !nextKey} aria-label="下一个关键手" onClick={() => jump(nextKey)}>关键 ›</button>
+          <button class="btn" disabled={!onMain || !nextKey || !!showLine} aria-label="下一个关键手" onClick={() => jump(nextKey)}>关键 ›</button>
         ) : (
           <button class="btn" disabled={depth >= line.length} aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
         )}
       </div>
       {review ? (
-        <WinCurve curve={review.report.curve} keys={keys} depth={onMain ? depth : branchAt} gray={!onMain} onGo={(n) => (onMain ? goTo(n) : undefined)} />
+        <WinCurve curve={review.report.curve} keys={keys} depth={onMain ? depth : branchAt} gray={!onMain || !!showLine} onGo={(n) => (onMain && !showLine ? goTo(n) : undefined)} />
       ) : (
         <input class="study-slider" type="range" min={0} max={line.length} value={depth} aria-label="拖动到第几手" disabled={line.length === 0} onInput={(e) => goTo(Number((e.target as HTMLInputElement).value))} />
       )}
@@ -356,7 +369,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
         {analysisOn ? (
           <IconAction
             label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
-            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（在你的手机上算）'}
+            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面'}
             on={!!done}
             disabled={!!running || !!done || moves.length === 0}
             onClick={() => analyze()}

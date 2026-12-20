@@ -112,15 +112,13 @@ export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, set
     return (
       <div class="kb">
         <div class="row" style={{ gap: '6px' }}>
-          <span class="small bold grow" style={{ color: '#1d4ed8' }}>AI 变化 {lineStep} / {line.length}</span>
-          <button class="btn btn-sm" disabled={lineStep <= 1} aria-label="变化后退一手" onClick={() => setLineStep(lineStep - 1)}>◀</button>
-          <button class="btn btn-sm" disabled={lineStep >= line.length} aria-label="变化前进一手" onClick={() => setLineStep(lineStep + 1)}>▶</button>
-          <button class="btn btn-sm" disabled={lineStep >= line.length} onClick={() => setLineStep(line.length)}>全部</button>
+          <span class="small bold grow" style={{ color: '#1d4ed8' }}>
+            AI 变化 {lineStep} / {line.length}
+            {lineStep >= line.length ? ' · 到底了' : ''}
+          </span>
+          <button class="btn btn-sm" onClick={() => setLineStep(null)}>收起变化</button>
         </div>
-        <div class="row" style={{ gap: '6px' }}>
-          <span class="tiny muted grow">从第 {k.i + 1} 手起，AI 认为双方最好的下法；红虚线圈是实战落点</span>
-          <button class="btn btn-sm" onClick={() => setLineStep(null)}>收起 AI 变化</button>
-        </div>
+        <span class="tiny muted">从第 {k.i + 1} 手起 AI 认为双方最好的下法，用 ◀ ▶ 一步一步看；红虚线圈是实战落点</span>
       </div>
     );
   }
@@ -137,7 +135,7 @@ export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, set
           <span class="muted">实战 {toCoord(move)} · AI 选 {toCoord(ai)}</span>
         </span>
         {line && line.length ? (
-          <button class="btn btn-sm btn-primary" onClick={() => setLineStep(line.length)}>AI 变化</button>
+          <button class="btn btn-sm btn-primary" onClick={() => setLineStep(0)}>AI 变化</button>
         ) : (
           <button class="btn btn-sm" disabled={filling} onClick={fillLine}>{filling ? '计算中…' : 'AI 变化'}</button>
         )}
