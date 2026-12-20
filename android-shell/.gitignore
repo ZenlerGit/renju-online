@@ -1,0 +1,7 @@
+# 本机私有 SDK 路径与构建产物不提交到仓库
+local.properties
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
