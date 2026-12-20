@@ -16,15 +16,32 @@ export interface RoomClientEvents {
   onFatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void;
 }
 
+/** 多久没连上就关掉重连 */
+export const CONNECT_TIMEOUT_MS = 8_000;
+/** 连上后多久没收到房间信息就关掉重连 */
+export const JOIN_TIMEOUT_MS = 5_000;
+/** 心跳间隔 */
+export const PING_EVERY_MS = 20_000;
+/** 发出心跳后多久没收到任何消息就判定断开 */
+export const PONG_TIMEOUT_MS = 10_000;
+
 /**
  * 房间连接：自动重连（手机切后台、断网后回来会自动恢复），
  * 每次连上都重新 hello + join，服务端按身份恢复座位。
+ * 连接卡住（连不上、连上了收不到房间信息、心跳没回应）都关掉重连；
+ * 切回页面或网络恢复时，连接不健康就立刻重连，健康就马上发一次心跳确认。
  */
 export class RoomClient {
   private ws: WebSocket | null = null;
+  /** 当前连接已经收到过房间信息 */
+  private joined = false;
   private retry = 0;
   private stopped = false;
+  /** 重连等待 */
   private timer: number | undefined;
+  /** 超时判定：到点还没被清掉就断开重连 */
+  private watchdog: number | undefined;
+  private pinger: number | undefined;
   private readonly roomId: string;
   private readonly identity: () => { userId: string; nickname: string; avatar?: string };
   private readonly ev: RoomClientEvents;
@@ -39,22 +56,24 @@ export class RoomClient {
   }
 
   private onVisible = () => {
-    if (document.visibilityState === 'visible' && !this.stopped && (!this.ws || this.ws.readyState > 1)) {
-      this.retry = 0;
-      this.connect();
-    }
+    if (document.visibilityState !== 'visible' || this.stopped) return;
+    if (this.ws?.readyState === WebSocket.OPEN && this.joined) return this.ping();
+    this.retry = 0;
+    this.connect();
   };
 
   private connect(): void {
-    window.clearTimeout(this.timer);
+    this.drop();
     this.ev.onState(this.retry === 0 ? 'connecting' : 'reconnecting');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
     this.ws = ws;
+    this.arm(CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
       const { userId, nickname, avatar } = this.identity();
       this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname, ...(avatar ? { avatar } : {}), rapfi: engineUsable('renju') });
       this.raw({ t: 'join', roomId: this.roomId });
+      this.arm(JOIN_TIMEOUT_MS);
     };
     ws.onmessage = (e) => {
       let msg: ServerMessage;
@@ -63,8 +82,14 @@ export class RoomClient {
       } catch {
         return;
       }
+      if (this.joined) window.clearTimeout(this.watchdog);
       switch (msg.t) {
         case 'room':
+          if (!this.joined) {
+            this.joined = true;
+            window.clearTimeout(this.watchdog);
+            this.pinger = window.setInterval(() => this.ping(), PING_EVERY_MS);
+          }
           this.retry = 0;
           this.ev.onState('open');
           this.ev.onRoom(msg.room);
@@ -96,11 +121,7 @@ export class RoomClient {
       }
     };
     ws.onclose = () => {
-      if (this.ws !== ws || this.stopped) return;
-      this.ws = null;
-      this.ev.onState('reconnecting');
-      const delay = Math.min(10_000, 500 * 2 ** this.retry++);
-      this.timer = window.setTimeout(() => this.connect(), delay);
+      if (this.ws === ws) this.reconnect();
     };
   }
 
@@ -112,6 +133,39 @@ export class RoomClient {
     void computeBotMove(job)
       .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}) }))
       .catch(() => undefined);
+  }
+
+  /** 到点前没被清掉就断开重连 */
+  private arm(ms: number): void {
+    window.clearTimeout(this.watchdog);
+    this.watchdog = window.setTimeout(() => this.reconnect(), ms);
+  }
+
+  private ping(): void {
+    this.raw({ t: 'ping' });
+    this.arm(PONG_TIMEOUT_MS);
+  }
+
+  /** 丢掉当前连接（不再处理它的任何事件），清掉所有计时 */
+  private drop(): void {
+    window.clearTimeout(this.timer);
+    window.clearTimeout(this.watchdog);
+    window.clearInterval(this.pinger);
+    const ws = this.ws;
+    this.ws = null;
+    this.joined = false;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    ws.close();
+  }
+
+  /** 断开当前连接，按退避时间重连 */
+  private reconnect(): void {
+    if (this.stopped) return;
+    this.drop();
+    this.ev.onState('reconnecting');
+    const delay = Math.min(10_000, 500 * 2 ** this.retry++);
+    this.timer = window.setTimeout(() => this.connect(), delay);
   }
 
   private fatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void {
@@ -129,11 +183,9 @@ export class RoomClient {
 
   stop(): void {
     this.stopped = true;
-    window.clearTimeout(this.timer);
     document.removeEventListener('visibilitychange', this.onVisible);
     window.removeEventListener('online', this.onVisible);
+    this.drop();
     this.ev.onState('closed');
-    this.ws?.close();
-    this.ws = null;
   }
 }
