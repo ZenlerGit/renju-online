@@ -1,0 +1,16 @@
+这个目录是浏览器里用的五子棋 AI 引擎 Rapfi，在玩家自己的手机或电脑上运行。
+
+Rapfi
+  作者：dhbloo 等（见上游 AUTHORS）
+  上游源码：https://github.com/dhbloo/rapfi （tag 250615，对应源码就是这个 tag）
+  许可：GNU General Public License v3.0，正文见 LICENSE-GPL-3.0.txt
+  编译方式：scripts/rapfi-wasm/build.sh（Emscripten，单线程，WebAssembly SIMD，
+    -DNO_COMMAND_MODULES=ON -DNO_MULTI_THREADING=ON -DUSE_WASM_SIMD=ON）。
+    对源码的改动只有一处：单线程编译时给 ThreadPool::waitForIdle 加 MULTI_THREADING 宏保护
+    （上游后来的提交 9f2d3f74 也是这样改的）；构建参数上去掉了 closure 压缩和权重打包。
+
+权重（model210901.bin、mix9svq*.bin.lz4）
+  来源：https://github.com/dhbloo/rapfi-networks （提交 918b757，即 Rapfi 250615 引用的版本）
+  许可：CC0 1.0，正文见 LICENSE-networks-CC0.txt
+
+文件校验值见 SHA256SUMS。
