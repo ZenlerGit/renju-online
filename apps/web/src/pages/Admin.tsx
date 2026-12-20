@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { loadOpeningBook } from '../openingBook.ts';
+import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { OpeningBook } from '@renju/core';
 import {
   BOT_LEVELS,
@@ -349,6 +350,9 @@ function Console({ onOut }: { onOut: () => void }) {
           <button class="adm-nav-link" onClick={() => void logout()}>
             退出登录
           </button>
+          <span class="adm-hint" style={{ padding: '8px 12px' }}>
+            {APP_VERSION} · {APP_COMMIT}
+          </span>
         </div>
       </nav>
       <main class="adm-main">

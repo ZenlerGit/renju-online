@@ -44,7 +44,7 @@ npm run build        # 打包前端到 apps/web/dist
 
 ## 上线
 
-- 推到 `main` 就是上线。服务器上 `renju-update.timer` 每分钟拉一次 `main`，有新提交就跑 `npm ci` → `npm test` → `npm run build` → 重启；任一步失败自动退回原版本（`deploy/update.sh`），成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。
+- 推到 `main` 就是上线。服务器上 `renju-update.timer` 每分钟拉一次 `main`，有新提交就在旁边的目录跑 `npm ci` → `npm test` → `npm run build`，线上不动；构建好了等到没有进行中的对局（有真人在线的对局，房间里准备中不算）再换上、重启，所以推上去不一定马上生效。测试或构建失败就丢掉、线上照旧，这个提交不再重试（`deploy/update.sh`）。成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。
 - 注意：服务器只跑测试不跑类型检查，所以类型报错也会上线，推送前自己跑 `npm run typecheck`。
 - 本机一键上线用 `ship.ps1`（含服务器地址，已在 .gitignore，不提交），模板在 `deploy/ship-template.ps1`。
 - 服务器上的安装和配置写进 `deploy/` 的脚本，不在服务器上手改。
@@ -70,7 +70,7 @@ npm run build        # 打包前端到 apps/web/dist
 
 ## 收尾规矩（每做完一件事都要做）
 
-1. **每次改动必须把 `apps/web/src/version.ts` 的 `APP_VERSION` 递增一个小版本**（三位格式 `v1.x.y`，日常改动最后一位 +1；首页底部会展示它，方便用户刷新确认是否已更新到最新版）。
+1. **版本号不用手动改。** 网页版本号 `v1.0.N`（首页底部显示）的最后一位是服务器的部署次数，`deploy/update.sh` 每成功部署一次自动加 1，几次提交攒成一次部署只加 1；后台菜单底部显示版本号和提交号。前两位只在大改版时由用户决定，改 `apps/web/src/version.ts`。
 2. 跑 `npm test` 和 `npm run typecheck`，都通过才算做完。
 3. 提交代码。
 4. 更新 [docs/开发进度.md](docs/开发进度.md)：已完成里加一行（内容 + 上一步的提交号），改掉待用户决定的事和未合并分支的状态。只在聊天里说过的决定也要写进去，不然下一个 AI 不知道。
