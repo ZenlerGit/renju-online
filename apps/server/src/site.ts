@@ -334,6 +334,16 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
     need(isInt(analysisNodes, 10_000, 100_000_000), '复盘分析的计算量要在 1 万到 1 亿步之间');
     need(isInt(analysisMaxSeconds, 5, 600), '复盘分析最长时间要在 5 到 600 秒之间');
+    const ga = { ...DEFAULT_SITE_CONFIG.bots.gameAnalysis, ...(isObj(b.gameAnalysis) ? b.gameAnalysis : {}) } as Record<string, unknown>;
+    need(isInt(ga.scanNodes, 1_000, 10_000_000) && isInt(ga.deepNodes, 1_000, 100_000_000), '整盘分析的计算量要在 1000 步到 1 亿步之间');
+    need(isInt(ga.scanMaxSeconds, 1, 120) && isInt(ga.deepMaxSeconds, 1, 600), '整盘分析的最长时间不对');
+    const rate = (v: unknown) => typeof v === 'number' && v > 0 && v < 1;
+    need(rate(ga.mistake) && rate(ga.dubious) && rate(ga.goodGap) && (ga.dubious as number) <= (ga.mistake as number), '整盘分析的门槛要在 0 到 100% 之间，疑问手不能高于失误');
+    need(isInt(ga.keyMoves, 1, 10), '整盘分析最多挑 1 到 10 手关键手');
+    const gameAnalysis = {
+      scanNodes: ga.scanNodes, scanMaxSeconds: ga.scanMaxSeconds, deepNodes: ga.deepNodes, deepMaxSeconds: ga.deepMaxSeconds,
+      mistake: ga.mistake, dubious: ga.dubious, goodGap: ga.goodGap, keyMoves: ga.keyMoves,
+    } as SiteConfig['bots']['gameAnalysis'];
     const strength = {} as SiteConfig['bots']['strength'];
     for (const lv of [4, 5] as const) {
       const raw = (isObj(b.strength) && isObj(b.strength[lv]) ? b.strength[lv] : {}) as Record<string, unknown>;
@@ -346,7 +356,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
       strength[lv] = { nodes, minSeconds, maxSeconds };
     }
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, analysisNodes, analysisMaxSeconds, strength };
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, analysisNodes, analysisMaxSeconds, gameAnalysis, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

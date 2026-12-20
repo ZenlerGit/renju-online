@@ -56,6 +56,17 @@ export interface SiteRule {
 
 export type HostColor = 'random' | 'black' | 'white';
 
+export interface GameAnalysisConfig {
+  scanNodes: number;
+  scanMaxSeconds: number;
+  deepNodes: number;
+  deepMaxSeconds: number;
+  mistake: number;
+  dubious: number;
+  goodGap: number;
+  keyMoves: number;
+}
+
 export interface SiteConfig {
   /** 标准及自定义前三手开局名称和介绍 */
   openingLabels: OpeningLabel[];
@@ -114,6 +125,11 @@ export interface SiteConfig {
     /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒（老手机到时就用当前最好的结果） */
     analysisNodes: number;
     analysisMaxSeconds: number;
+    /**
+     * 历史对局的整盘分析（在看棋的人手机上算）：每个局面快扫多少步、最长几秒；关键手深算多少步、最长几秒；
+     * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
+     */
+    gameAnalysis: GameAnalysisConfig;
     /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最少想几秒、最多想几秒 */
     strength: Record<StrongBotLevel, { nodes: number; minSeconds: number; maxSeconds: number }>;
   };
@@ -375,6 +391,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     analysis: true,
     analysisNodes: 2_000_000,
     analysisMaxSeconds: 60,
+    // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
+    gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
     strength: { 4: { nodes: 75_000, minSeconds: 0.6, maxSeconds: 10 }, 5: { nodes: 1_700_000, minSeconds: 0.6, maxSeconds: 30 } },
   },
@@ -426,7 +444,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
-    bots: { ...d.bots, ...r.bots, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
+    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
     minigame: {
       ...d.minigame,

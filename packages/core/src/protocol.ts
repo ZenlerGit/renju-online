@@ -236,6 +236,8 @@ export interface GameSummary {
   startedAt: number;
   endedAt: number | null;
   openingName?: string;
+  /** 有人做过整盘分析 */
+  analyzed?: true;
 }
 
 export type RequestKind = 'undo' | 'draw' | 'resign';

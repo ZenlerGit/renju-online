@@ -18,8 +18,8 @@ export interface SharedGame {
   /** 两队：昵称和执子颜色（颜色由开局决定） */
   teams: [SharedTeam, SharedTeam];
   /** 每一手（含开局阶段），按顺序 */
-  /** auto：这一手是机器人托管时下的 */
-  moves: { x: number; y: number; stone: Stone; auto?: true }[];
+  /** auto：这一手是机器人托管时下的；who：下这手的人的昵称（只在一队不止一人时有，整盘分析记失误用） */
+  moves: { x: number; y: number; stone: Stone; auto?: true; who?: string }[];
   result: GameResult | null;
   startedAt: number;
   endedAt: number | null;

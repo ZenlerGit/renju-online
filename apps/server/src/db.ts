@@ -81,6 +81,11 @@ export class Store {
         points TEXT NOT NULL,
         at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS game_analysis (
+        game_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -98,6 +103,25 @@ export class Store {
     this.db
       .prepare('INSERT INTO analysis (key, points, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET points = excluded.points, at = excluded.at')
       .run(key, points, Date.now());
+  }
+
+  /** 历史对局的整盘分析（紧凑格式，见 packages/core 的 gameAnalysis.ts），只存有人分析过的盘 */
+  getGameAnalysis(gameId: string): string | null {
+    const r = this.db.prepare('SELECT data FROM game_analysis WHERE game_id = ?').get(gameId) as { data: string } | undefined;
+    return r ? r.data : null;
+  }
+
+  putGameAnalysis(gameId: string, data: string): void {
+    this.db
+      .prepare('INSERT INTO game_analysis (game_id, data, at) VALUES (?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET data = excluded.data, at = excluded.at')
+      .run(gameId, data, Date.now());
+  }
+
+  /** 这些对局里哪些分析过 */
+  analyzedGames(ids: readonly string[]): Set<string> {
+    if (ids.length === 0) return new Set();
+    const rows = this.db.prepare(`SELECT game_id FROM game_analysis WHERE game_id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { game_id: string }[];
+    return new Set(rows.map((r) => r.game_id));
   }
 
   roomExists(id: string): boolean {

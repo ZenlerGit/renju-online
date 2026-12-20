@@ -1445,6 +1445,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘分析最长时间（秒）" hint="老手机算不完时，到这个时间就用当前最好的结果">
             <input class="adm-input" type="number" min={5} max={600} value={c.bots.analysisMaxSeconds} onInput={(e) => set((x) => (x.bots.analysisMaxSeconds = Math.min(600, Math.max(5, Math.round(Number((e.target as HTMLInputElement).value) || 5)))))} />
           </Field>
+          <GameAnalysisFields c={c} set={set} />
         </div>
       </section>
       <section class="adm-card adm-pad">
@@ -2763,5 +2764,38 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         </div>
       </section>
     </div>
+  );
+}
+
+/** 历史对局整盘分析：计算量和分级门槛 */
+function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const g = c.bots.gameAnalysis;
+  const num = (e: Event, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number((e.target as HTMLInputElement).value) || lo)));
+  const pct = (key: 'mistake' | 'dubious' | 'goodGap', label: string, hint: string) => (
+    <Field label={label} hint={hint}>
+      <input class="adm-input" type="number" min={1} max={99} value={Math.round(g[key] * 100)} onInput={(e) => set((x) => (x.bots.gameAnalysis[key] = num(e, 1, 99) / 100))} />
+    </Field>
+  );
+  return (
+    <>
+      <Field label="整盘分析：每手快扫（万步）" hint="历史对局里点“整盘分析”，每个局面先快扫一遍。10 万步：电脑约 1 秒，手机约 1–3 秒">
+        <input class="adm-input" type="number" min={1} max={1000} value={Math.round(g.scanNodes / 10_000)} onInput={(e) => set((x) => (x.bots.gameAnalysis.scanNodes = num(e, 1, 1000) * 10_000))} />
+      </Field>
+      <Field label="整盘分析：每手最长（秒）" hint="老手机快扫一个局面最多算这么久">
+        <input class="adm-input" type="number" min={1} max={120} value={g.scanMaxSeconds} onInput={(e) => set((x) => (x.bots.gameAnalysis.scanMaxSeconds = num(e, 1, 120)))} />
+      </Field>
+      <Field label="整盘分析：关键手深算（万步）" hint="挑出的关键手再算一遍，给出“AI 变化”">
+        <input class="adm-input" type="number" min={1} max={10000} value={Math.round(g.deepNodes / 10_000)} onInput={(e) => set((x) => (x.bots.gameAnalysis.deepNodes = num(e, 1, 10000) * 10_000))} />
+      </Field>
+      <Field label="整盘分析：深算最长（秒）">
+        <input class="adm-input" type="number" min={1} max={600} value={g.deepMaxSeconds} onInput={(e) => set((x) => (x.bots.gameAnalysis.deepMaxSeconds = num(e, 1, 600)))} />
+      </Field>
+      {pct('mistake', '失误门槛（%）', '这一手让胜率掉了这么多以上算失误')}
+      {pct('dubious', '疑问手门槛（%）', '掉了这么多以上算疑问手（不能高于失误门槛）')}
+      {pct('goodGap', '好手门槛（%）', '走了 AI 的最佳点，并且比第二好的点高出这么多，算好手')}
+      <Field label="最多标几手关键手" hint="按影响大小只挑这么多手标出来">
+        <input class="adm-input" type="number" min={1} max={10} value={g.keyMoves} onInput={(e) => set((x) => (x.bots.gameAnalysis.keyMoves = num(e, 1, 10)))} />
+      </Field>
+    </>
   );
 }

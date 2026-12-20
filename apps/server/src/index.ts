@@ -11,6 +11,8 @@ import {
   type GameSummary,
   replay,
   matchOpeningLabel,
+  packAnalysis,
+  unpackAnalysis,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeAvatar,
@@ -27,7 +29,7 @@ import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
-import { handleGameShare } from './gameShare.ts';
+import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
 
@@ -160,7 +162,9 @@ const server = createServer(async (req, res) => {
     // 本房间历史对局列表（复盘用）
     const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
     if (req.method === 'GET' && gamesPath) {
-      const games: GameSummary[] = store.listGames(gamesPath[1]!, 50).map((g) => {
+      const list = store.listGames(gamesPath[1]!, 50);
+      const analyzed = store.analyzedGames(list.map((g) => g.id));
+      const games: GameSummary[] = list.map((g) => {
         let game: ReturnType<typeof replay> | null = null;
         try { game = replay(g.config, g.roster, g.actions, g.startedAt); } catch { /* 坏记录也不阻塞其余历史对局 */ }
         return {
@@ -173,6 +177,7 @@ const server = createServer(async (req, res) => {
           startedAt: g.startedAt,
           endedAt: g.endedAt,
           openingName: g.config.balancedOpening?.name ?? (game ? matchOpeningLabel(game.moves, currentSite().openingLabels)?.name : undefined),
+          ...(analyzed.has(g.id) ? { analyzed: true as const } : {}),
         };
       });
       return json(res, 200, { games });
@@ -191,6 +196,23 @@ const server = createServer(async (req, res) => {
       const points = p && packPoints(p.rule, p.moves, body.points);
       if (!p || !points) return json(res, 400, { error: 'bad-request' });
       store.putAnalysis(analysisKey(p.rule, p.moves), JSON.stringify(points));
+      return json(res, 200, { ok: true });
+    }
+    // 历史对局的整盘分析：看棋的人浏览器里算好存上来，别人打开同一盘直接读；重新分析覆盖
+    const gameAnalysisPath = /^\/api\/games\/([\w-]{8,64})\/analysis$/.exec(url.pathname);
+    if (gameAnalysisPath && (req.method === 'GET' || req.method === 'POST')) {
+      const rec = store.getGame(gameAnalysisPath[1]!);
+      const shared = rec ? toSharedGame(rec, false) : null;
+      if (!rec || !shared) return json(res, 404, { error: 'not-found' });
+      if (req.method === 'GET') {
+        const hit = store.getGameAnalysis(rec.id);
+        return hit ? json(res, 200, { analysis: JSON.parse(hit) as unknown }) : json(res, 404, { error: 'not-found' });
+      }
+      if (!analysisLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req, 32 * 1024)) as { analysis?: unknown };
+      const a = unpackAnalysis(shared.rule, shared.moves, body.analysis);
+      if (!a) return json(res, 400, { error: 'bad-request' });
+      store.putGameAnalysis(rec.id, JSON.stringify(packAnalysis(a)));
       return json(res, 200, { ok: true });
     }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
