@@ -236,7 +236,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               numbers={true}
               autoplay
               analysis={false}
-              showCode={false}
+              showCode={f.historyStudy}
               canPlay={f.sharedStudy}
               autoAt={game.moves.map((m) => !!m.auto)}
               openingLabel={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : undefined}

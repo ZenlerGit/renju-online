@@ -321,7 +321,7 @@ export const WEB_FEATURES = {
   study: '首页“复盘推演”入口',
   studyCode: '复盘推演：粘贴局面代码导入',
   studyImage: '复盘推演：图片识谱导入',
-  historyStudy: '房间历史对局：可以“去复盘”跳到复盘推演',
+  historyStudy: '房间历史对局：显示“局面代码”按钮',
   sharedStudy: '历史对局：点棋盘推演（关掉就只能前进后退）',
   copyCode: '复盘：复制局面代码',
 } as const;

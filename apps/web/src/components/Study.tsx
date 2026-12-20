@@ -74,7 +74,7 @@ interface Props {
   canPlay?: boolean;
   /** false：不显示 AI 分析（复盘推演页、历史对局不要） */
   analysis?: boolean;
-  /** false：不显示局面代码按钮（历史对局不要） */
+  /** false：不显示局面代码按钮 */
   showCode?: boolean;
   /** 放在“播放”前面的自定义按钮（如历史对局里替换原 AI 分析位置的“分享这局”） */
   beforePlay?: ComponentChildren;

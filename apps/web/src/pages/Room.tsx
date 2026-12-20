@@ -191,11 +191,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 记下是不是输入房间号进的，然后把地址栏里的 ?via=id 去掉（微信里转发的是地址栏链接）
   const byId = useMemo(() => new URLSearchParams(location.search).get('via') === 'id', []);
   // 怎么进的房间（看网址）：?g=对局号 是点别人分享的某一局进来的，按观众进、直接打开那一局；
-  // ?back=1 是从复盘推演点“返回房间”回来的，保持原来身份；都没有就有空位先坐下。读完把网址收拾干净
+  // 没有就有空位先坐下。读完把网址收拾干净
   const entry = useMemo(() => {
     const q = new URLSearchParams(location.search);
     const g = q.get('g');
-    const out = { game: g && /^[\w-]{8,64}$/.test(g) ? g : null, back: q.get('back') === '1' };
+    const out = { game: g && /^[\w-]{8,64}$/.test(g) ? g : null };
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
@@ -422,7 +422,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     if (!room || !named || autoSat.current) return;
     autoSat.current = true;
-    if (entry.game || entry.back || room.status !== 'waiting' || mySeat) return;
+    if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
     const first = room.hostId === me ? 0 : room.config.firstTeam;
     for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
