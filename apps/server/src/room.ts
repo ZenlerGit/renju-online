@@ -709,13 +709,13 @@ export class Room {
     return this.begin();
   }
 
-  /** 能自动开局：没在对局、座位坐满、至少一个真人，座位上的真人都在线且已准备 */
+  /** 能自动开局：没在对局、座位坐满，座位上的真人都在线且已准备（全是机器人也会自动开局） */
   private canAutoBegin(): boolean {
     if (this.game || this.vote) return false;
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
-    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
+    return humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
   }
 
   private clearCountdown(): void {
