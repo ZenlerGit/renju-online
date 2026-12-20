@@ -330,7 +330,11 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(levels.length >= 1, '至少要开放一个机器人难度');
     need(levels.includes(b.defaultLevel as never), '机器人默认难度必须是开放的难度之一');
     need(typeof b.analysis === 'boolean', '局面分析开关不对');
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis };
+    const analysisNodes = b.analysisNodes ?? DEFAULT_SITE_CONFIG.bots.analysisNodes;
+    const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
+    need(isInt(analysisNodes, 10_000, 100_000_000), '复盘分析的计算量要在 1 万到 1 亿步之间');
+    need(isInt(analysisMaxSeconds, 5, 600), '复盘分析最长时间要在 5 到 600 秒之间');
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, analysisNodes, analysisMaxSeconds };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

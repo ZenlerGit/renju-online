@@ -28,7 +28,7 @@ import { closeEngine, sharedEngine } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare } from './gameShare.ts';
-import { AnalyzeJobs } from './analyze.ts';
+import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -54,8 +54,7 @@ sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
 const FEEDBACK_MAX = 500;
-const analyzeLimiter = new RateLimiter(60, 60 * 60_000); // 个人局面分析：每个网络每小时最多 60 次
-const analyzeJobs = new AnalyzeJobs(sharedEngine);
+const analysisLimiter = new RateLimiter(120, 60 * 60_000); // 存复盘分析结果：每个网络每小时最多 120 次
 const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
@@ -69,6 +68,7 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
 };
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -119,7 +119,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
   try {
     const body = await readFile(file);
-    const isAsset = file.includes(`${join('dist', 'assets')}`);
+    // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），内容不会变
+    const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`);
     res.writeHead(200, {
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -176,17 +177,23 @@ const server = createServer(async (req, res) => {
       });
       return json(res, 200, { games });
     }
+    // 复盘局面分析的结果：玩家浏览器里算好存上来，别人看同一局面直接读
+    if (url.pathname === '/api/games/analysis' && req.method === 'GET') {
+      const p = parsePosition(url.searchParams.get('rule'), url.searchParams.get('moves') ?? '');
+      if (!p) return json(res, 400, { error: 'bad-request' });
+      const hit = store.getAnalysis(analysisKey(p.rule, p.moves));
+      return hit ? json(res, 200, { points: unpackPoints(JSON.parse(hit) as StoredPoint[]) }) : json(res, 404, { error: 'not-found' });
+    }
+    if (url.pathname === '/api/games/analysis' && req.method === 'POST') {
+      if (!analysisLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req, 8192)) as { rule?: unknown; moves?: unknown; points?: unknown };
+      const p = parsePosition(body.rule, body.moves);
+      const points = p && packPoints(p.rule, p.moves, body.points);
+      if (!p || !points) return json(res, 400, { error: 'bad-request' });
+      store.putAnalysis(analysisKey(p.rule, p.moves), JSON.stringify(points));
+      return json(res, 200, { ok: true });
+    }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
-    if (req.method === 'POST' && url.pathname === '/api/games/analyze') {
-      if (!analyzeLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '分析次数太多，过一会儿再试' });
-      const r = analyzeJobs.submit(await readBody(req));
-      return r.ok ? json(res, 200, r.job) : json(res, r.error === 'busy' ? 503 : 400, { error: r.error, message: r.message });
-    }
-    const analyzePath = /^\/api\/games\/analyze\/([\w-]{1,64})$/.exec(url.pathname);
-    if (req.method === 'GET' && analyzePath) {
-      const job = analyzeJobs.get(analyzePath[1]!);
-      return job ? json(res, 200, job) : json(res, 404, { error: 'not-found', message: '分析结果已过期' });
-    }
     // 上传头像：放在 /api/rooms/ 下，线上 nginx 只把几个固定前缀转给本服务
     if (req.method === 'POST' && url.pathname === '/api/rooms/avatar') {
       if (!avatarLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '上传太频繁，过一会儿再试' });

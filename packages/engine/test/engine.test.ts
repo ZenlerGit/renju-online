@@ -148,27 +148,6 @@ describe('引擎服务', () => {
     expect(s.strongAvailable).toBe(false);
     s.close();
   });
-  it('局面分析：排队、一次一个、进度回调、缓存', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok'), deepIdleMs: 10 });
-    const events: string[] = [];
-    const p1 = s.deepAnalyze(pos([P(7, 7)]), { timeMs: 50 }, { queued: (n) => events.push('q1:' + n), started: () => events.push('s1') });
-    const p2 = s.deepAnalyze(pos([P(7, 7), P(8, 8)]), { timeMs: 50 }, { queued: (n) => events.push('q2:' + n), started: () => events.push('s2') });
-    const [a1, a2] = await Promise.all([p1, p2]);
-    // 第二个入队时第一个正在算：前面有 1 个；按顺序开始
-    expect(events).toContain('q1:0');
-    expect(events).toContain('q2:1');
-    expect(events.indexOf('s1')).toBeLessThan(events.indexOf('s2'));
-    expect(a1.engine).toBe('rapfi');
-    expect(a2.candidates.length).toBeGreaterThan(0);
-    expect(await s.deepAnalyze(pos([P(7, 7)]), { timeMs: 50 })).toBe(a1);
-    expect(s.deepPending).toBe(0);
-    s.close();
-  });
-  it('局面分析：没有 Rapfi 时用简易 AI', async () => {
-    const s = new EngineService();
-    expect((await s.deepAnalyze(pos([P(7, 7)]))).engine).toBe('simple');
-    s.close();
-  });
   it('机器人走棋插队到分析前面', async () => {
     const s = new EngineService({ rapfi: new RapfiEngineWith('ok') });
     const order: string[] = [];

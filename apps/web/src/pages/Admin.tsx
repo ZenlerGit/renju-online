@@ -1430,6 +1430,12 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
           </Field>
+          <Field label="复盘分析计算量（万步）" hint="在玩家自己的手机上算。200 万步：电脑约 20 秒，手机约 20–60 秒；步数一样，快慢手机算出的结果一样">
+            <input class="adm-input" type="number" min={1} max={10000} step={10} value={Math.round(c.bots.analysisNodes / 10_000)} onInput={(e) => set((x) => (x.bots.analysisNodes = Math.min(10000, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1))) * 10_000))} />
+          </Field>
+          <Field label="复盘分析最长时间（秒）" hint="老手机算不完时，到这个时间就用当前最好的结果">
+            <input class="adm-input" type="number" min={5} max={600} value={c.bots.analysisMaxSeconds} onInput={(e) => set((x) => (x.bots.analysisMaxSeconds = Math.min(600, Math.max(5, Math.round(Number((e.target as HTMLInputElement).value) || 5)))))} />
+          </Field>
         </div>
       </section>
       <section class="adm-card adm-pad">

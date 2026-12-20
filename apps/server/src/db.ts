@@ -76,11 +76,28 @@ export class Store {
         text TEXT NOT NULL,
         at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS analysis (
+        key TEXT PRIMARY KEY,
+        points TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
     `);
+  }
+
+  /** 复盘局面分析的结果（见 analysis.ts） */
+  getAnalysis(key: string): string | null {
+    const r = this.db.prepare('SELECT points FROM analysis WHERE key = ?').get(key) as { points: string } | undefined;
+    return r ? r.points : null;
+  }
+
+  putAnalysis(key: string, points: string): void {
+    this.db
+      .prepare('INSERT INTO analysis (key, points, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET points = excluded.points, at = excluded.at')
+      .run(key, points, Date.now());
   }
 
   roomExists(id: string): boolean {

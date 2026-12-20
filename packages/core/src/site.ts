@@ -111,6 +111,9 @@ export interface SiteConfig {
     defaultLevel: BotLevel;
     /** 复盘里能不能让 AI 分析 */
     analysis: boolean;
+    /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒（老手机到时就用当前最好的结果） */
+    analysisNodes: number;
+    analysisMaxSeconds: number;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -364,7 +367,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     roomIdleMinutes: 60,
     posterThemes: ['棋盘木色', '墨夜金', '极简黑白', '松石绿'],
   },
-  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true },
+  bots: { levels: [...BOT_LEVELS], defaultLevel: 2, analysis: true, analysisNodes: 2_000_000, analysisMaxSeconds: 60 },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
     rules: RULE_CHOICES.map((c) => c.key),

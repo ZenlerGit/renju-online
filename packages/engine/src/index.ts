@@ -6,3 +6,4 @@ export * from './simple.ts';
 export * from './service.ts';
 export * from './local.ts';
 export * from './vcf.ts';
+export * from './check.ts';

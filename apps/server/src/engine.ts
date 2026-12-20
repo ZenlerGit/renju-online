@@ -15,8 +15,6 @@ export function sharedEngine(): EngineService {
   const hashMb = Number(process.env.RAPFI_HASH_MB ?? 64);
   shared = new EngineService({
     rapfi: cmd ? { ...launch(cmd), maxMemoryBytes: Math.max(8, hashMb) * 1024 * 1024, threads: 1 } : undefined,
-    // 局面分析排队上限：小游戏每个人都能分析，排得长一些（人多时每人少算几秒）
-    maxQueuedDeep: 30,
     log: (m) => console.warn(`[engine] ${m}`),
   });
   console.log(cmd ? `AI 引擎：Rapfi（${cmd}，置换表 ${hashMb}MB）` : 'AI 引擎：未配置 RAPFI_CMD，机器人使用简易 AI');

@@ -20,7 +20,6 @@ import {
   reviewStart,
   toCoord,
   type AnalysisPoint,
-  type AnalyzeJobView,
   type OpeningLabel,
   type Point,
   type ReviewState,
@@ -31,6 +30,7 @@ import { Board } from './Board.tsx';
 import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
+import { analyzeHere, type AnalyzeProgress } from '../engine/analyze.ts';
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
 export function forbiddenOf(moves: Point[]): Point[] {
@@ -79,8 +79,8 @@ interface Props {
   afterPlay?: ComponentChildren;
 }
 
-/** 分析结果：按节点缓存，翻回去还能看 */
-type Result = { status: 'running' | 'queued'; job: AnalyzeJobView } | { status: 'done'; job: AnalyzeJobView } | { status: 'failed'; message: string };
+/** 分析结果：按节点缓存，翻回去还能看。saved：别人分析过、从服务器读的 */
+type Result = { status: 'running'; progress: AnalyzeProgress | null } | { status: 'done'; points: AnalysisPoint[]; strong: boolean; saved: boolean } | { status: 'failed'; message: string };
 
 /**
  * 棋盘 + 前进后退 + 拖动条 + AI 分析。
@@ -108,7 +108,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   /** 拖动条：跳到这条线的第 n 手 */
   const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 
-  // ---------- AI 分析（个人分析接口：排队、轮询） ----------
+  // ---------- AI 分析（在自己的手机上算；别人分析过的同一局面直接读服务器存的结果） ----------
   const analysisOn = site.bots.analysis && analysis;
   const [results, setResults] = useState<Record<number, Result>>({});
   // 换了一局：节点编号会重复，分析结果一起清掉
@@ -157,46 +157,53 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   };
   const node = tree.cursor;
   const res = results[node];
-  const polling = useRef<number | null>(null);
-  useEffect(() => () => void (polling.current && window.clearTimeout(polling.current)), []);
-  const analyze = async () => {
+  const analyze = async (again = false) => {
     const at = node;
     const put = (r: Result) => setResults((m) => ({ ...m, [at]: r }));
+    const code = movesToString(moves);
+    put({ status: 'running', progress: null });
+    if (!again) {
+      try {
+        const r = await fetch(`/api/games/analysis?rule=${rule}&moves=${code}`);
+        if (r.ok) return put({ status: 'done', points: ((await r.json()) as { points: AnalysisPoint[] }).points, strong: true, saved: true });
+      } catch {
+        /* 读不到就自己算 */
+      }
+    }
     try {
-      const r = await fetch('/api/games/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rule, moves }) });
-      const data = await r.json();
-      if (!r.ok) return put({ status: 'failed', message: data.message ?? '分析失败，可以再点一次' });
-      let job = data as AnalyzeJobView;
-      put({ status: job.status === 'done' ? 'done' : 'queued', job });
-      while (job.status === 'queued' || job.status === 'running') {
-        await new Promise((ok) => (polling.current = window.setTimeout(ok, 1000)));
-        const g = await fetch(`/api/games/analyze/${job.id}`);
-        if (!g.ok) return put({ status: 'failed', message: '分析结果已过期，可以再点一次' });
-        job = (await g.json()) as AnalyzeJobView;
-        put(job.status === 'done' ? { status: 'done', job } : job.status === 'failed' ? { status: 'failed', message: job.error ?? '分析失败，可以再点一次' } : { status: job.status, job });
+      const a = await analyzeHere(rule, moves, { nodes: site.bots.analysisNodes, maxSeconds: site.bots.analysisMaxSeconds }, (progress) => put({ status: 'running', progress }));
+      put({ status: 'done', ...a, saved: false });
+      if (a.strong) {
+        void fetch('/api/games/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rule, moves: code, points: a.points }) }).catch(() => undefined);
       }
     } catch {
-      put({ status: 'failed', message: '网络不太好，可以再点一次' });
+      put({ status: 'failed', message: 'AI 引擎没有下载下来，检查网络后再点一次' });
     }
   };
   const side = depth % 2 === 0 ? '黑' : '白';
   const pct = (w: number) => `${Math.round(w * 100)}%`;
   const verdict = (p: AnalysisPoint) => (p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`);
-  const done = res?.status === 'done' ? res.job : undefined;
+  const done = res?.status === 'done' ? res : undefined;
   const [pvOn, setPvOn] = useState(false);
   const hints = done ? done.points.map((p, i) => ({ x: p.x, y: p.y, rank: i, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') })) : undefined;
   const ghosts =
     done && pvOn && done.points[0]
       ? done.points[0].pv.slice(1, 9).map((p, i) => ({ x: p.x, y: p.y, stone: ((depth + 1 + i) % 2 === 0 ? 'black' : 'white') as Stone, label: String(i + 2) }))
       : undefined;
-  const running = res && (res.status === 'queued' || res.status === 'running') ? res.job : null;
+  const running = res?.status === 'running' ? res : null;
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
     const t = window.setInterval(() => setTick((x) => x + 1), 500);
     return () => window.clearInterval(t);
   }, [!!running]);
-  const secsLeft = running?.status === 'running' && running.startedAt ? Math.max(0, Math.ceil(running.seconds - (running.now - running.startedAt) / 1000)) : 0;
+  const progress = running?.progress;
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  const runningText = !progress
+    ? 'AI 正在准备…'
+    : progress.kind === 'download'
+      ? `第一次用要下载 AI 引擎：${mb(progress.loaded)} / ${mb(progress.total)} MB`
+      : `AI 正在分析…${progress.depth > 0 ? ` 已算到第 ${progress.depth} 层，` : ' '}${Math.floor((Date.now() - progress.startedAt) / 1000)} 秒`;
 
   const atLast = reviewForward(tree).cursor === tree.cursor;
   return (
@@ -241,10 +248,10 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
         {analysisOn ? (
           <IconAction
             label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
-            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（约 10 秒）'}
+            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面（在你的手机上算）'}
             on={!!done}
             disabled={!!running || !!done || moves.length === 0}
-            onClick={analyze}
+            onClick={() => analyze()}
             icon={<AiIcon spin={!!running} />}
           />
         ) : null}
@@ -268,8 +275,7 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       </div>
       {analysisOn && res ? (
         <div class="stack" style={{ gap: '6px' }}>
-          {running?.status === 'queued' ? <span class="small muted" aria-live="polite">排队中{running.ahead > 0 ? `，前面还有 ${running.ahead} 个` : '…'}</span> : null}
-          {running?.status === 'running' ? <span class="small muted" aria-live="polite">AI 正在分析…{secsLeft > 0 ? ` 约 ${secsLeft} 秒` : ' 马上好'}</span> : null}
+          {running ? <span class="small muted" aria-live="polite">{runningText}</span> : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
           {done ? (
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
@@ -284,7 +290,10 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
                 {done.points[0] && done.points[0].pv.length > 1 ? (
                   <button class={`chip btn-sm${pvOn ? ' on' : ''}`} style={{ minHeight: '30px' }} aria-pressed={pvOn} onClick={() => setPvOn(!pvOn)}>后续变化</button>
                 ) : null}
-                <span class="tiny muted grow">{done.strong ? `轮到${side}走 · 胜率是${side}方的` : 'AI 引擎暂时不可用，这是简易估算，仅供参考'}</span>
+                <span class="tiny muted grow">{done.strong ? `轮到${side}走 · 胜率是${side}方的${done.saved ? ' · 别人分析过的结果' : ''}` : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}</span>
+                {done.saved ? (
+                  <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>重新分析</button>
+                ) : null}
               </div>
             </div>
           ) : null}
