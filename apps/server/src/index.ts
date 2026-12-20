@@ -424,6 +424,11 @@ wss.on('connection', (ws: WebSocket) => {
       case 'removeBot':
         err = msg.team === 0 || msg.team === 1 ? room.removeBot(userId, msg.team, Number(msg.seat)) : 'bad-request';
         break;
+      case 'aiControl':
+        err = ['pause', 'resume', 'stop', 'back', 'forward', 'play'].includes(String(msg.op))
+          ? room.aiControl(userId, msg.op, typeof msg.x === 'number' ? msg.x : undefined, typeof msg.y === 'number' ? msg.y : undefined)
+          : 'bad-request';
+        break;
       case 'kick':
         err = room.kick(userId, String(msg.userId));
         break;

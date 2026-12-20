@@ -250,6 +250,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
   const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
+  const [pendingCyberBot, setPendingCyberBot] = useState<{ team: TeamId; seat: number; level: BotLevel } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(!!entry.game);
   /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
   const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
@@ -881,6 +882,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (i >= 0) send({ t: 'sit', team: t, seat: i });
   };
   const roomTitle = room.config.name || `${hostName}的房间`;
+  const isAllBotSeated = allSeats.length > 0 && allSeats.every((st) => !!st && st.bot !== undefined);
+  const isAllBotGame = playing && !!game && [...game.roster[0], ...game.roster[1]].every((id) => id.startsWith('bot:'));
 
   const guideSteps: GuideStep[] = [
     { target: 'share', chapter: '分享', title: '把房间分享给朋友', onEnter: () => (setSheet('none'), closePanels()), body: <>点右上角<b>分享</b>，可以发<b>链接</b>，也可以发<b>海报</b>。朋友点开链接、或长按海报识别二维码，就直接进到这个房间。</> },
@@ -1269,7 +1272,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {game ? (
               <span class="board-state live">
                 <i />
-                {opening ? `开局 · ${opening.hint}` : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
+                {opening
+                  ? `开局 · ${opening.hint}`
+                  : isAllBotGame && room.aiPaused
+                    ? `赛博斗蛐蛐 · 已暂停（第 ${game.moves.length} 手）`
+                    : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
               </span>
             ) : null}
             {playing && opening ? opening.panel : null}
@@ -1298,20 +1305,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
               onPick={
                 opening
                   ? opening.onPick
-                  : myTurn
+                  : isAllBotGame && room.aiPaused && isHost
                     ? (p) => {
                         if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
-                        // 强制着法以外的点不能下
-                        if (forced && !forced.points.some((f) => f.x === p.x && f.y === p.y)) return;
-                        // 点一下出圈，再点同一个点落子，点别处圈挪过去；开了「单机落子」点一下直接落子。禁手点总要点两下
-                        const same = preview && preview.x === p.x && preview.y === p.y;
-                        const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
-                        if ((same || (oneTap && !forbidden)) && !(request && request.kind !== 'resign')) {
-                          send({ t: 'move', x: p.x, y: p.y });
-                          setPreview(null);
-                        } else setPreview(p);
+                        send({ t: 'aiControl', op: 'play', x: p.x, y: p.y });
                       }
-                    : undefined
+                    : myTurn
+                      ? (p) => {
+                          if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
+                          // 强制着法以外的点不能下
+                          if (forced && !forced.points.some((f) => f.x === p.x && f.y === p.y)) return;
+                          // 点一下出圈，再点同一个点落子，点别处圈挪过去；开了「单机落子」点一下直接落子。禁手点总要点两下
+                          const same = preview && preview.x === p.x && preview.y === p.y;
+                          const forbidden = blackForbidden.some((f) => f.x === p.x && f.y === p.y);
+                          if ((same || (oneTap && !forbidden)) && !(request && request.kind !== 'resign')) {
+                            send({ t: 'move', x: p.x, y: p.y });
+                            setPreview(null);
+                          } else setPreview(p);
+                        }
+                      : undefined
               }
             />
           </div>
@@ -1427,14 +1439,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       </div>
                     ) : null}
                   </div>
-                  {cardActions.length ? (
+                  {!playing && isAllBotSeated ? (
+                    isHost ? (
+                      <div class="rc-btns">
+                        <button class="rc-btn dark" type="button" onClick={() => send({ t: 'start' })}>
+                          开始
+                        </button>
+                      </div>
+                    ) : (
+                      <p class="rc-status-note" role="status">等待房主开启赛博斗蛐蛐…</p>
+                    )
+                  ) : cardActions.length ? (
                     <div class="rc-btns">
                       {cardActions.map((item, i) => (
                         <RoomActionButton key={`${item.id}${i}`} item={item} slot="card" rt={resolveRuntime(item.id)} />
                       ))}
                     </div>
                   ) : null}
-                  {tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
+                  {!isAllBotSeated && tip ? <p class="rc-status-note" role="status">{tip}</p> : null}
                 </>
               ) : null}
             </div>
@@ -1498,7 +1520,46 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">
-        {!playing && review ? (
+        {playing && isAllBotGame ? (
+          isHost ? (
+            <div class="ai-ctrl-row" role="group" aria-label="赛博斗蛐蛐控制">
+              <button
+                type="button"
+                class="ai-ctrl-btn"
+                disabled={!room.aiPaused || !game?.moves.length}
+                onClick={() => send({ t: 'aiControl', op: 'back' })}
+              >
+                后退
+              </button>
+              <button
+                type="button"
+                class="ai-ctrl-btn primary"
+                onClick={() => send({ t: 'aiControl', op: room.aiPaused ? 'resume' : 'pause' })}
+              >
+                {room.aiPaused ? '继续' : '暂停'}
+              </button>
+              <button
+                type="button"
+                class="ai-ctrl-btn"
+                disabled={!room.aiPaused || !room.aiCanForward}
+                onClick={() => send({ t: 'aiControl', op: 'forward' })}
+              >
+                前进
+              </button>
+              <button
+                type="button"
+                class="ai-ctrl-btn danger"
+                onClick={() => send({ t: 'aiControl', op: 'stop' })}
+              >
+                停止
+              </button>
+            </div>
+          ) : (
+            <div class="ai-ctrl-tip">
+              {room.aiPaused ? '赛博斗蛐蛐已暂停 · 仅房主可操作' : '赛博斗蛐蛐进行中 · 仅房主可操作'}
+            </div>
+          )
+        ) : !playing && review ? (
           <div class="review-nav-row">
             <button
               type="button"
@@ -1764,6 +1825,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <Presence show={sheet === 'addBot' && canManage(botTeam)}>{() => {
         const row = room.seats[botTeam];
         const empty = row.findIndex((x) => !x);
+        const willBeAllBotsFull = empty >= 0 && ([0, 1] as const).every((t) =>
+          room.seats[t].every((s, idx) => (t === botTeam && idx === empty) || (!!s && s.bot !== undefined)),
+        );
         // 在点的「AI」按钮下面弹出难度菜单，点一下就加；删机器人用头像上的 ×
         return (
           <div class="overlay pop-catch" onClick={() => setSheet('none')}>
@@ -1771,7 +1835,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <span class="pop-title">{empty >= 0 ? `加机器人到 ${empty + 1} 号位` : `${teamName(botTeam)}坐满了`}</span>
               {empty >= 0 ? (
                 BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv) && botLevelsForRule(room.config.rule).includes(lv)).map((lv) => (
-                  <button key={lv} class="pop-item" role="menuitem" onClick={() => (send({ t: 'addBot', team: botTeam, seat: empty, level: lv }), setSheet('none'))}>
+                  <button
+                    key={lv}
+                    class="pop-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setSheet('none');
+                      if (willBeAllBotsFull) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
+                      else send({ t: 'addBot', team: botTeam, seat: empty, level: lv });
+                    }}
+                  >
                     AI · {BOT_LEVEL_NAMES[lv]}
                   </button>
                 ))
@@ -1782,6 +1855,31 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </div>
         );
       }}</Presence>
+
+      {pendingCyberBot ? (
+        <div class="cyber-backdrop" onClick={() => setPendingCyberBot(null)}>
+          <div class="cyber-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cyber-title" onClick={(e) => e.stopPropagation()}>
+            <span class="cyber-badge">AI vs AI</span>
+            <h3 id="cyber-title" class="cyber-title">开启赛博斗蛐蛐？</h3>
+            <p class="cyber-sub">两边已全部是电脑，开局后可随时暂停、前进/后退摆棋或停止本局</p>
+            <div class="cyber-actions">
+              <button type="button" class="cyber-btn-no" onClick={() => setPendingCyberBot(null)}>
+                算了
+              </button>
+              <button
+                type="button"
+                class="cyber-btn-go"
+                onClick={() => {
+                  send({ t: 'addBot', team: pendingCyberBot.team, seat: pendingCyberBot.seat, level: pendingCyberBot.level });
+                  setPendingCyberBot(null);
+                }}
+              >
+                斗！
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <Presence show={!!(sheet === 'member' && memberTarget)}>{() => memberTarget && (
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>

@@ -226,6 +226,10 @@ export class Room {
   private readonly engine: EngineService;
   /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
   private botThinking: string | null = null;
+  /** 纯 AI 对局（赛博斗蛐蛐）是否已暂停 */
+  private aiPaused = false;
+  /** 纯 AI 对局暂停后退时保存的前进栈 */
+  private aiRedo: Point[] = [];
   /** 对局中机器人托管的真人：passive 掉线后自动托管，manual 自己点的 */
   private auto = new Map<string, { level: BotLevel; kind: 'passive' | 'manual' }>();
   /** 什么时候坐上座位的（缩减人数时先请最后坐下的人回观战席） */
@@ -301,6 +305,11 @@ export class Room {
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
       this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null });
       this.system(`${nickname} 进入了房间`);
+    }
+    // 房主首次进房时把默认房间名固化为「房主名+的房间」，后续除非手动改名，否则不随座位/换房主变化
+    if (userId === this.hostId && !this.config.name && nickname) {
+      this.config = { ...this.config, name: `${nickname}的房间` };
+      this.store.updateRoom(this.id, { hostId: this.hostId, config: this.config, gamesPlayed: this.gamesPlayed });
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
@@ -709,13 +718,13 @@ export class Room {
     return this.begin();
   }
 
-  /** 能自动开局：没在对局、座位坐满，座位上的真人都在线且已准备（全是机器人也会自动开局） */
+  /** 能自动开局：没在对局、座位坐满、至少一个真人，座位上的真人都在线且已准备（全是机器人需房主手动点「开始」） */
   private canAutoBegin(): boolean {
     if (this.game || this.vote) return false;
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
-    return humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
+    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
   }
 
   private clearCountdown(): void {
@@ -755,6 +764,8 @@ export class Room {
     const firstTeam = picked ? (Math.random() < 0.5 ? 0 : 1) : this.config.firstTeam;
     const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}) };
     this.auto.clear();
+    this.aiPaused = false;
+    this.aiRedo = [];
     this.game = createGame(config, roster, now);
     if (picked) {
       try {
@@ -1029,10 +1040,89 @@ export class Room {
 
   // ---------- 机器人 ----------
 
+  /** 是否为纯 AI 对局（赛博斗蛐蛐） */
+  private isAllBotGame(): boolean {
+    if (!this.game) return false;
+    return [...this.game.roster[0], ...this.game.roster[1]].every(isBotId);
+  }
+
+  /** 房主控制纯 AI 对局：暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时自己摆子 */
+  aiControl(userId: string, op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play', x?: number, y?: number): Result {
+    if (userId !== this.hostId) return 'not-host';
+    const g = this.game;
+    if (!g || !this.isAllBotGame()) return 'not-in-game';
+    const now = Date.now();
+    if (op === 'pause') {
+      if (!this.aiPaused) {
+        this.aiPaused = true;
+        this.botThinking = null;
+        this.aiRedo = [];
+        this.system('房主暂停了赛博斗蛐蛐，可前进/后退或点击棋盘摆棋');
+      }
+      return undefined;
+    }
+    if (op === 'resume') {
+      if (this.aiPaused) {
+        this.aiPaused = false;
+        this.aiRedo = [];
+        this.game = applyAction(g, { type: 'resume', at: now });
+        this.saveGame();
+        this.schedule();
+        this.system('房主继续了赛博斗蛐蛐');
+        this.botTurn();
+      }
+      return undefined;
+    }
+    if (op === 'stop') {
+      this.aiPaused = false;
+      this.aiRedo = [];
+      this.botThinking = null;
+      this.game = { ...g, result: { kind: 'draw', reason: 'agreed' } };
+      this.system('房主停止了赛博斗蛐蛐');
+      this.endGame();
+      return undefined;
+    }
+    if (!this.aiPaused) return 'bad-request';
+    if (op === 'back') {
+      if (g.moves.length === 0) return 'undo-empty';
+      const last = g.moves[g.moves.length - 1]!;
+      this.aiRedo.push({ x: last.x, y: last.y });
+      const err = this.act({ type: 'undo', count: 1, at: now });
+      if (err) {
+        this.aiRedo.pop();
+        return err;
+      }
+      this.saveGame();
+      return undefined;
+    }
+    if (op === 'forward') {
+      const next = this.aiRedo.pop();
+      if (!next) return 'bad-request';
+      const turn = currentTurn(g);
+      if (!turn) return 'game-over';
+      const err = this.act({ type: 'move', x: next.x, y: next.y, userId: turn.userId, at: now });
+      if (err) return err;
+      this.saveGame();
+      return undefined;
+    }
+    if (op === 'play') {
+      if (typeof x !== 'number' || typeof y !== 'number') return 'bad-request';
+      const turn = currentTurn(g);
+      if (!turn) return 'game-over';
+      const err = this.act({ type: 'move', x, y, userId: turn.userId, at: now });
+      if (err) return err;
+      this.aiRedo = [];
+      this.saveGame();
+      return undefined;
+    }
+    return 'bad-request';
+  }
+
   /** 轮到机器人时向引擎要一步棋。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
   private botTurn(): void {
     const g = this.game;
     if (!g || g.result || !this.meta) return;
+    if (this.isAllBotGame() && this.aiPaused) return;
     const turn = currentTurn(g);
     const level = botLevelOf(turn?.userId) ?? (turn ? this.auto.get(turn.userId)?.level : undefined) ?? null;
     if (!turn || level === null) return;
@@ -1075,6 +1165,10 @@ export class Room {
         const wait = BOT_MIN_THINK_MS - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (this.botThinking !== key) return;
+        if (this.isAllBotGame() && this.aiPaused) {
+          this.botThinking = null;
+          return;
+        }
         this.botThinking = null;
         const cur = this.game;
         if (!cur || !this.meta || `${this.meta.id}#${cur.actions.length}` !== key) return this.botTurn();
@@ -1505,6 +1599,8 @@ export class Room {
       muted: [...this.muted],
       gamesPlayed: this.gamesPlayed,
       startAt: this.startAt,
+      aiPaused: this.isAllBotGame() && this.aiPaused,
+      aiCanForward: this.isAllBotGame() && this.aiPaused && this.aiRedo.length > 0,
       now: Date.now(),
     };
   }

@@ -62,6 +62,8 @@ export type ClientMessage =
   | { t: 'mute'; userId: string; muted: boolean }
   | { t: 'transferHost'; userId: string }
   | { t: 'leave' }
+  /** 房主：纯 AI 对局（赛博斗蛐蛐）控制：暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时摆子 */
+  | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play'; x?: number; y?: number }
   /** 点“我还在”：房间闲置解散预告时续期 */
   | { t: 'alive' }
   | { t: 'ping' };
@@ -272,6 +274,10 @@ export interface RoomView {
   gamesPlayed: number;
   /** 全员准备后自动开局的时刻（服务端时间）；没有倒计时为 null */
   startAt: number | null;
+  /** 纯 AI 对局（赛博斗蛐蛐）是否已暂停 */
+  aiPaused?: boolean;
+  /** 纯 AI 对局暂停时，是否存在可前进的步 */
+  aiCanForward?: boolean;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }
