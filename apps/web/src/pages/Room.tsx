@@ -251,6 +251,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
   const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
   const [pendingCyberBot, setPendingCyberBot] = useState<{ team: TeamId; seat: number; level: BotLevel } | null>(null);
+  const [confirmStopAi, setConfirmStopAi] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(!!entry.game);
   /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
   const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
@@ -1529,7 +1530,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 disabled={!room.aiPaused || !game?.moves.length}
                 onClick={() => send({ t: 'aiControl', op: 'back' })}
               >
-                后退
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9.5 1.5L2.5 6l7 4.5z" /></svg>
+                <span>后退</span>
               </button>
               <button
                 type="button"
@@ -1540,18 +1542,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </button>
               <button
                 type="button"
+                class="ai-ctrl-btn danger"
+                onClick={() => setConfirmStopAi(true)}
+              >
+                停止
+              </button>
+              <button
+                type="button"
                 class="ai-ctrl-btn"
                 disabled={!room.aiPaused || !room.aiCanForward}
                 onClick={() => send({ t: 'aiControl', op: 'forward' })}
               >
-                前进
-              </button>
-              <button
-                type="button"
-                class="ai-ctrl-btn danger"
-                onClick={() => send({ t: 'aiControl', op: 'stop' })}
-              >
-                停止
+                <span>前进</span>
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5L9.5 6l-7 4.5z" /></svg>
               </button>
             </div>
           ) : (
@@ -1875,6 +1878,30 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 }}
               >
                 斗！
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmStopAi ? (
+        <div class="cyber-backdrop" onClick={() => setConfirmStopAi(false)}>
+          <div class="cyber-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cyber-stop-title" onClick={(e) => e.stopPropagation()}>
+            <h3 id="cyber-stop-title" class="cyber-title">确定结束对局吗？</h3>
+            <p class="cyber-sub">结束后将保留机器人座位，可随时重新点「开始」</p>
+            <div class="cyber-actions">
+              <button type="button" class="cyber-btn-no" onClick={() => setConfirmStopAi(false)}>
+                继续看
+              </button>
+              <button
+                type="button"
+                class="cyber-btn-go"
+                onClick={() => {
+                  send({ t: 'aiControl', op: 'stop' });
+                  setConfirmStopAi(false);
+                }}
+              >
+                结束对局
               </button>
             </div>
           </div>

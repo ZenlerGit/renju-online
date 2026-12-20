@@ -1057,6 +1057,10 @@ export class Room {
         this.aiPaused = true;
         this.botThinking = null;
         this.aiRedo = [];
+        if (this.timer) {
+          clearTimeout(this.timer);
+          this.timer = null;
+        }
         this.system('房主暂停了赛博斗蛐蛐，可前进/后退或点击棋盘摆棋');
       }
       return undefined;
@@ -1065,7 +1069,7 @@ export class Room {
       if (this.aiPaused) {
         this.aiPaused = false;
         this.aiRedo = [];
-        this.game = applyAction(g, { type: 'resume', at: now });
+        this.game = applyAction(g, { type: 'resume', at: now }, false);
         this.saveGame();
         this.schedule();
         this.system('房主继续了赛博斗蛐蛐');
@@ -1077,6 +1081,10 @@ export class Room {
       this.aiPaused = false;
       this.aiRedo = [];
       this.botThinking = null;
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
       this.game = { ...g, result: { kind: 'draw', reason: 'agreed' } };
       this.system('房主停止了赛博斗蛐蛐');
       this.endGame();
@@ -1087,11 +1095,26 @@ export class Room {
       if (g.moves.length === 0) return 'undo-empty';
       const last = g.moves[g.moves.length - 1]!;
       this.aiRedo.push({ x: last.x, y: last.y });
-      const err = this.act({ type: 'undo', count: 1, at: now });
-      if (err) {
-        this.aiRedo.pop();
-        return err;
+      const board = g.board.clone();
+      board.remove(last.x, last.y);
+      const pointers: [number, number] = [g.pointers[0], g.pointers[1]];
+      pointers[last.team] = Math.max(0, pointers[last.team] - 1);
+      const actions = g.actions.slice();
+      for (let i = actions.length - 1; i >= 0; i--) {
+        if (actions[i]!.type === 'move') {
+          actions.splice(i, 1);
+          break;
+        }
       }
+      this.game = {
+        ...g,
+        board,
+        moves: g.moves.slice(0, -1),
+        pointers,
+        actions,
+        clock: { remaining: g.clock.remaining, turnStart: now },
+        result: null,
+      };
       this.saveGame();
       return undefined;
     }
@@ -1100,20 +1123,27 @@ export class Room {
       if (!next) return 'bad-request';
       const turn = currentTurn(g);
       if (!turn) return 'game-over';
-      const err = this.act({ type: 'move', x: next.x, y: next.y, userId: turn.userId, at: now });
-      if (err) return err;
-      this.saveGame();
-      return undefined;
+      try {
+        this.game = applyAction(g, { type: 'move', x: next.x, y: next.y, by: turn.userId, at: now }, false);
+        this.saveGame();
+        return undefined;
+      } catch (e) {
+        this.aiRedo.push(next);
+        return (e as { code?: Result })?.code ?? 'bad-request';
+      }
     }
     if (op === 'play') {
       if (typeof x !== 'number' || typeof y !== 'number') return 'bad-request';
       const turn = currentTurn(g);
       if (!turn) return 'game-over';
-      const err = this.act({ type: 'move', x, y, userId: turn.userId, at: now });
-      if (err) return err;
-      this.aiRedo = [];
-      this.saveGame();
-      return undefined;
+      try {
+        this.game = applyAction(g, { type: 'move', x, y, by: turn.userId, at: now }, false);
+        this.aiRedo = [];
+        this.saveGame();
+        return undefined;
+      } catch (e) {
+        return (e as { code?: Result })?.code ?? 'bad-request';
+      }
     }
     return 'bad-request';
   }

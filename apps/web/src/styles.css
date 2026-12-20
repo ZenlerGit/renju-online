@@ -794,8 +794,9 @@ html, body { overflow-x: clip; }
 @keyframes cyber-pop { 0% { opacity: 0; transform: translateY(14px) scale(0.88); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
 
 /* 纯 AI 对局底部控制栏 */
-.ai-ctrl-row { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 6px 0 2px; flex-wrap: wrap; }
-.ai-ctrl-btn { min-width: 64px; height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
+.ai-ctrl-row { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 6px 0 2px; flex-wrap: nowrap; }
+.ai-ctrl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 68px; height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); white-space: nowrap; }
+.ai-ctrl-btn svg { width: 12px; height: 12px; fill: currentColor; flex: none; }
 .ai-ctrl-btn.primary { background: linear-gradient(90deg, #06b6d4 0%, #7c3aed 100%); border-color: transparent; color: #fff; }
 .ai-ctrl-btn.danger { background: #fee4e2; border-color: #fecdca; color: #b42318; }
 .ai-ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
