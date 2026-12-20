@@ -24,6 +24,7 @@ import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
+import { closeEngine, sharedEngine } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare } from './gameShare.ts';
@@ -49,6 +50,7 @@ const vcfPool = new VcfPool(
   process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
 );
 const admin = new Admin(store, vcfPool, VOICE_DIR);
+sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
 const FEEDBACK_MAX = 500;
@@ -515,6 +517,7 @@ server.listen(PORT, HOST, () => {
 
 const shutdown = () => {
   rooms.stop();
+  closeEngine();
   wss.close();
   // 不手动关闭数据库：退出时由进程释放（在 Windows 上手动关闭 node:sqlite 曾导致退出时崩溃）
   server.close(() => process.exit(0));

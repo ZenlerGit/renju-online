@@ -1,4 +1,4 @@
-import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine';
+import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/browser';
 
 /**
  * 后台线程里跑的 Rapfi（单线程 WebAssembly）。一个线程只管一种规则：换规则时主线程关掉它另起一个。
