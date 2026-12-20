@@ -3,10 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AI 引擎：Rapfi 对接（Piskvork 协议）、自研入门 AI、VCF；./browser 是浏览器能用的部分",
+  "description": "AI：Rapfi 网页版对接（Piskvork 协议解析）、自研简易算法、VCF 搜索；在玩家浏览器里用",
   "exports": {
-    ".": "./src/index.ts",
-    "./browser": "./src/browser.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@renju/core": "*"

@@ -1,5 +1,5 @@
 import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
-import { boardLines, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
+import { boardLines, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine';
 import { ENGINE_SCRIPT, ENGINE_WASM, engineFiles, fetchEngineFile, FILE_BYTES, RULE_WEIGHTS, simdSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './rapfi.worker.ts';
 

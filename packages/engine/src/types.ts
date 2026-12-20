@@ -24,25 +24,3 @@ export interface Analysis {
 
 /** 机器人难度：1 入门（自研）… 5 大师 */
 export type BotLevel = 1 | 2 | 3 | 4 | 5;
-
-export interface SuggestResult {
-  move: Point;
-  engine: string;
-  winrate?: number;
-}
-
-/** 一个能下棋、能分析的引擎。 */
-export interface Engine {
-  readonly id: string;
-  suggest(pos: Position, opts: { timeMs: number; maxNodes?: number }): Promise<SuggestResult>;
-  analyze(pos: Position, opts: { timeMs: number; nbest: number }): Promise<Analysis>;
-  close(): void;
-}
-
-export class EngineError extends Error {
-  readonly code: 'unavailable' | 'timeout' | 'crashed' | 'protocol' | 'no-move';
-  constructor(code: EngineError['code'], message: string) {
-    super(message);
-    this.code = code;
-  }
-}

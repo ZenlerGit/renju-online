@@ -1,5 +1,4 @@
 import { Board, DIRECTIONS, getRule, otherStone, positionToBoard, type Point, type Position, type Stone } from '@renju/core';
-import type { Analysis, Candidate, Engine, SuggestResult } from './types.ts';
 
 /**
  * 自研简易 AI：逐点看四个方向的连子形状（成五、活四、冲四、活三……）打分，
@@ -105,55 +104,4 @@ export function rankMoves(pos: Position): ScoredPoint[] {
     list.push({ ...p, score: attack + defend + center });
   }
   return list.sort((a, b) => b.score - a.score);
-}
-
-export interface SimpleOptions {
-  /** 0 = 总是选最高分；越大越随意（在接近最高分的点里随机） */
-  randomness?: number;
-  random?: () => number;
-}
-
-export class SimpleEngine implements Engine {
-  readonly id = 'simple';
-  private readonly randomness: number;
-  private readonly random: () => number;
-
-  constructor(opts: SimpleOptions = {}) {
-    this.randomness = opts.randomness ?? 0;
-    this.random = opts.random ?? Math.random;
-  }
-
-  pick(pos: Position, randomness = this.randomness): Point | null {
-    const ranked = rankMoves(pos);
-    const best = ranked[0];
-    if (!best) return null;
-    // 能赢、或必须挡的点不随机
-    if (randomness <= 0 || best.score >= SCORE.four) return { x: best.x, y: best.y };
-    const floor = best.score * (1 - Math.min(0.9, randomness));
-    const pool = ranked.filter((m) => m.score >= floor).slice(0, 6);
-    const m = pool[Math.floor(this.random() * pool.length)] ?? best;
-    return { x: m.x, y: m.y };
-  }
-
-  async suggest(pos: Position): Promise<SuggestResult> {
-    const move = this.pick(pos);
-    if (!move) throw new Error('没有可走的点');
-    return { move, engine: this.id };
-  }
-
-  async analyze(pos: Position, opts: { nbest: number }): Promise<Analysis> {
-    const started = Date.now();
-    const ranked = rankMoves(pos).slice(0, Math.max(1, opts.nbest));
-    const candidates: Candidate[] = ranked.map((m) => ({
-      move: { x: m.x, y: m.y },
-      // 简易 AI 不估胜率，界面上只显示排序
-      winrate: 0.5,
-      eval: Math.min(m.score, 1e9),
-      pv: [{ x: m.x, y: m.y }],
-      depth: 0,
-    }));
-    return { candidates, engine: this.id, timeMs: Date.now() - started };
-  }
-
-  close(): void {}
 }

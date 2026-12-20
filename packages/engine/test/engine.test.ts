@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
 import { positionFromMoves, type Point, type Position } from '@renju/core';
-import { boardLines, EngineService, parseCandidates, parseEval, RapfiEngine, rankMoves, SimpleEngine } from '../src/index.ts';
-
-const FAKE = fileURLToPath(new URL('./fake-engine.mjs', import.meta.url));
-
-// RapfiEngine 用 command 启动；用一个包装把 node + 脚本 + 模式拼起来
-class RapfiEngineWith extends RapfiEngine {
-  constructor(mode: string) {
-    super({ command: process.execPath, cwd: '.' });
-    // @ts-expect-error 测试里替换启动参数
-    this.proc.opts.args = [FAKE, mode];
-  }
-}
+import { boardLines, localMove, parseCandidates, parseEval, rankMoves } from '../src/index.ts';
 
 const P = (x: number, y: number): Point => ({ x, y });
 const pos = (moves: Point[], rule: 'freestyle' | 'renju' = 'freestyle'): Position => positionFromMoves(rule, moves);
@@ -36,41 +24,8 @@ describe('协议解析', () => {
   });
 });
 
-describe('Rapfi 进程（用假引擎）', () => {
-  it('走棋与多点分析', async () => {
-    const e = new RapfiEngineWith('ok');
-    const r = await e.suggest(pos([P(7, 7)]), { timeMs: 100 });
-    expect(r.move).not.toEqual(P(7, 7));
-    expect(r.winrate).toBeCloseTo(0.7);
-    const a = await e.analyze(pos([P(7, 7)]), { timeMs: 100, nbest: 3 });
-    expect(a.candidates).toHaveLength(3);
-    expect(a.candidates.map((c) => c.depth)).toEqual([9, 9, 9]);
-    e.close();
-  });
-  it('崩溃后下次请求自动重启', async () => {
-    const e = new RapfiEngineWith('crash');
-    await expect(e.suggest(pos([]), { timeMs: 100 })).rejects.toMatchObject({ code: 'crashed' });
-    // @ts-expect-error 换成正常模式再试
-    e.proc.opts.args[1] = 'ok';
-    await expect(e.suggest(pos([]), { timeMs: 100 })).resolves.toMatchObject({ move: P(7, 7) });
-    e.close();
-  });
-  it('不回应就超时', async () => {
-    const e = new RapfiEngineWith('hang');
-    // @ts-expect-error 缩短首启宽限，测试快一点
-    e.budget = () => 300;
-    await expect(e.suggest(pos([]), { timeMs: 10 })).rejects.toMatchObject({ code: 'timeout' });
-    e.close();
-  });
-  it('程序不存在', async () => {
-    const e = new RapfiEngine({ command: 'definitely-not-a-real-engine-xyz' });
-    await expect(e.suggest(pos([]), { timeMs: 10 })).rejects.toBeTruthy();
-    e.close();
-  });
-});
-
-describe('简易 AI', () => {
-  const ai = new SimpleEngine();
+describe('简易 AI（中等）', () => {
+  const ai = { suggest: async (p: Position) => ({ move: localMove(p, 3)! }) };
   it('能成五就成五', async () => {
     // 黑 7,7 8,7 9,7 10,7；白在别处；轮到黑
     const p = pos([P(7, 7), P(0, 0), P(8, 7), P(0, 2), P(9, 7), P(0, 4), P(10, 7), P(14, 14)]);
@@ -95,67 +50,5 @@ describe('简易 AI', () => {
   });
   it('空棋盘下天元', async () => {
     expect((await ai.suggest(pos([]))).move).toEqual(P(7, 7));
-  });
-});
-
-describe('引擎服务', () => {
-  it('没有 Rapfi 时用简易 AI', async () => {
-    const s = new EngineService();
-    expect((await s.botMove(pos([]), 5)).engine).toBe('simple');
-    expect((await s.analyze(pos([P(7, 7)]))).engine).toBe('simple');
-  });
-  it('入门级不调用 Rapfi', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok') });
-    expect((await s.botMove(pos([P(7, 7)]), 1)).engine).toBe('simple');
-    s.close();
-  });
-  it('困难用 Rapfi；分析结果缓存', async () => {
-    let calls = 0;
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok'), log: () => calls++ });
-    expect((await s.botMove(pos([P(7, 7)]), 4)).engine).toBe('rapfi');
-    const a1 = await s.analyze(pos([P(7, 7), P(8, 8)]));
-    const a2 = await s.analyze(pos([P(7, 7), P(8, 8)]));
-    expect(a1.engine).toBe('rapfi');
-    expect(a2).toBe(a1);
-    expect(calls).toBe(0);
-    s.close();
-  });
-  it('入门、简单、中等只用简易算法；困难只在胜率差不多的点里随机', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok'), random: () => 0.99 });
-    for (const lv of [1, 2, 3] as const) expect((await s.botMove(pos([P(7, 7)]), lv)).engine).toBe('simple');
-    // 假引擎的三个候选胜率 0.7 / 0.6 / 0.5，差得多，困难也只走最好的
-    const m = await s.botMove(pos([P(7, 7)]), 4);
-    expect(m.engine).toBe('rapfi');
-    expect(m.winrate).toBeCloseTo(0.7);
-    s.close();
-  });
-  it('趣味规则不用强引擎，困难、大师也退回简易算法', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok') });
-    expect((await s.botMove(positionFromMoves('six', [P(7, 7)]), 5)).engine).toBe('simple');
-    expect((await s.analyze(positionFromMoves('reverse', [P(7, 7)]))).engine).toBe('simple');
-    s.close();
-  });
-  it('Rapfi 给出不合法的点就换简易 AI', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('illegal'), log: () => undefined });
-    const m = await s.botMove(pos([P(7, 7)]), 5);
-    expect(m.engine).toBe('simple');
-    expect(m.move).not.toEqual(P(7, 7));
-    s.close();
-  });
-  it('Rapfi 崩溃时机器人照样走棋，连续出错后暂停使用', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('crash'), log: () => undefined });
-    for (let i = 0; i < 3; i++) expect((await s.botMove(pos([P(7, 7)]), 4)).engine).toBe('simple');
-    expect(s.strongAvailable).toBe(false);
-    s.close();
-  });
-  it('机器人走棋插队到分析前面', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('ok') });
-    const order: string[] = [];
-    const a = s.analyze(pos([P(7, 7)])).then(() => order.push('a1'));
-    const b = s.analyze(pos([P(7, 7), P(8, 8)])).then(() => order.push('a2'));
-    const c = s.botMove(pos([P(7, 7), P(8, 8), P(9, 9)]), 4).then(() => order.push('bot'));
-    await Promise.all([a, b, c]);
-    expect(order).toEqual(['a1', 'bot', 'a2']);
-    s.close();
   });
 });

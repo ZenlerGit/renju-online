@@ -1,5 +1,5 @@
 import { positionFromMoves, type BotJob, type Point } from '@renju/core';
-import { localMove } from '@renju/engine/browser';
+import { localMove } from '@renju/engine';
 import { engineCandidates, engineUsable } from './analyze.ts';
 
 /**
