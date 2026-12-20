@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { rmSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
@@ -610,10 +611,29 @@ server.listen(PORT, HOST, () => {
   console.log(`五子棋多人混战服务已启动：http://${HOST}:${PORT}`);
 });
 
+// ---------- 本机控制接口：数据目录里的 unix socket，外网访问不到 ----------
+// GET /active-games 返回有真人在线的进行中对局数，服务器更新脚本等它为 0 再重启。
+
+const CONTROL_SOCKET = process.env.CONTROL_SOCKET ?? join(dirname(DB_FILE), 'control.sock');
+const control = createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/active-games') {
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    return void res.end(String(rooms.activeGames()));
+  }
+  res.writeHead(404);
+  res.end();
+});
+control.on('error', (e) => console.error('本机控制接口没有打开：', e.message));
+if (process.platform !== 'win32') {
+  rmSync(CONTROL_SOCKET, { force: true });
+  control.listen(CONTROL_SOCKET);
+}
+
 const shutdown = () => {
   rooms.stop();
   closeEngine();
   wss.close();
+  control.close();
   // 不手动关闭数据库：退出时由进程释放（在 Windows 上手动关闭 node:sqlite 曾导致退出时崩溃）
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { request } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -21,7 +22,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'renju-test-'));
   server = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/index.ts'], {
     cwd: resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_FILE: join(dir, 'test.db') },
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_FILE: join(dir, 'test.db'), CONTROL_SOCKET: join(dir, 'control.sock') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -169,6 +170,43 @@ async function move(p: Player, x: number, y: number): Promise<void> {
   p.send({ t: 'move', x, y });
   await p.until((r) => (r.game?.moves.length ?? 0) > n || r.status !== 'playing', `落子 ${x},${y}`);
 }
+
+/** 本机控制接口：进行中的对局数 */
+function activeGames(): Promise<string> {
+  return new Promise((ok, fail) => {
+    const req = request({ socketPath: join(dir, 'control.sock'), path: '/active-games' }, (res) => {
+      let body = '';
+      res.on('data', (b: Buffer) => (body += b.toString()));
+      res.on('end', () => ok(body));
+    });
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+async function untilActiveGames(n: number): Promise<void> {
+  const deadline = Date.now() + 3000;
+  while ((await activeGames()) !== String(n)) {
+    if (Date.now() > deadline) throw new Error(`进行中的对局数不是 ${n}，是 ${await activeGames()}`);
+    await sleep(50);
+  }
+}
+
+describe('本机控制接口', () => {
+  it.skipIf(process.platform === 'win32')('返回有真人在线的进行中对局数：开局加一，棋手都断线后不算', async () => {
+    const before = Number(await activeGames());
+    expect(Number.isInteger(before)).toBe(true);
+    const id = await createRoom('ctl-a');
+    const a = await Player.join(id, 'ctl-a', '甲');
+    const b = await Player.join(id, 'ctl-b', '乙');
+    await untilActiveGames(before);
+    await startGame([a, b], [[0, 0], [1, 0]], a);
+    await untilActiveGames(before + 1);
+    a.close();
+    b.close();
+    await untilActiveGames(before);
+  });
+});
 
 describe('房间流程（端到端）', () => {
   it('入座、准备、开局、轮次校验、五连获胜、再来一局交换先手', async () => {

@@ -92,6 +92,13 @@ export class RoomManager {
       .slice(0, limit);
   }
 
+  /** 有真人在线（棋手或观众）的进行中对局数：服务器更新等它为 0 再重启 */
+  activeGames(): number {
+    let n = 0;
+    for (const room of this.rooms.values()) if (room.status === 'playing' && room.onlineCount > 0) n++;
+    return n;
+  }
+
   private sweep(): void {
     const now = Date.now();
     const idle = idleMs();
