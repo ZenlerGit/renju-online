@@ -1,0 +1,76 @@
+# AGENTS.md：给接手这个仓库的 AI 看
+
+先读完这份，再读 [docs/开发进度.md](docs/开发进度.md)，就知道项目现在做到哪、在等什么、该怎么干活。
+
+## 项目一句话
+
+「五子棋多人混战」：在微信里点链接就能玩的网页五子棋，支持多人组队、连珠禁手和开局规则、机器人补位、观战聊天、复盘推演、残局（VCF）挑战。线上 https://herzking.qd.je 。
+
+## 先读哪些文件
+
+| 文件 | 内容 |
+|---|---|
+| [docs/开发进度.md](docs/开发进度.md) | 现在做到哪、待用户决定的事、未合并的分支（**每次开工先读**） |
+| [docs/架构.md](docs/架构.md) | 代码结构、事件溯源、服务端说了算、部署方式 |
+| [docs/需求梳理.md](docs/需求梳理.md) | 已确认的需求原文 |
+| [docs/AI引擎.md](docs/AI引擎.md) | Rapfi 引擎接入、机器人、复盘分析 |
+| [docs/VCF题库存储与按需加载方案.md](docs/VCF题库存储与按需加载方案.md) | 残局题库从哪来、怎么分级、怎么加载 |
+| [docs/规划-本机AI与学习模块.md](docs/规划-本机AI与学习模块.md) | 所有 AI 改到玩家浏览器算（最高优先）、整盘标关键手、学习模块和网红阵法的规划 |
+
+## 目录地图
+
+| 目录 | 内容 |
+|---|---|
+| `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts` |
+| `packages/engine` | 服务端 AI：Rapfi 子进程 + 自研入门 AI，排队与缓存 |
+| `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts` |
+| `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components` |
+| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sxg/` 漱星阁开局知识库 |
+| `scripts` | 一次性工具：题库求解、开局库生成、压测 |
+| `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
+| `android-shell` | 安卓套壳 App（直接打开线上网址） |
+| `docs` | 文档 |
+
+## 常用命令（Node ≥ 24）
+
+```bash
+npm install
+npm run dev:server   # 服务端，端口 8787
+npm run dev:web      # 前端，端口 5173（代理 /api 和 /ws 到 8787）
+npm test             # vitest，规则、对局和服务端端到端测试
+npm run typecheck    # 四个包的类型检查
+npm run build        # 打包前端到 apps/web/dist
+```
+
+## 上线
+
+- 推到 `main` 就是上线。服务器上 `renju-update.timer` 每分钟拉一次 `main`，有新提交就跑 `npm ci` → `npm test` → `npm run build` → 重启；任一步失败自动退回原版本（`deploy/update.sh`），成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。
+- 注意：服务器只跑测试不跑类型检查，所以类型报错也会上线，推送前自己跑 `npm run typecheck`。
+- 本机一键上线用 `ship.ps1`（含服务器地址，已在 .gitignore，不提交），模板在 `deploy/ship-template.ps1`。
+- 服务器上的安装和配置写进 `deploy/` 的脚本，不在服务器上手改。
+
+## 写代码的规矩
+
+1. 逻辑越简单越好。能删就不加，不加多余的提醒、确认和叠加逻辑。
+2. 注释只写代码现在做什么。不记改动历史，不写「以前是……」「不要这么做」。
+3. 改需求时把旧逻辑整块删掉：不留开关、不做兼容、不保留「万一要改回去」的旧代码。删掉的代码 git 里都有，要找回时从提交记录里找。
+4. 后台里给玩家和管理员用的配置项是功能，要保留。第 3 条说的开关，指开发途中为了回退留下的旧代码，两者不要混。
+5. 需要定义顺序的东西（列表、按钮、选项）做成后台可配，用和规则列表、快捷语同一个拖动排序组件 `apps/web/src/components/DragSort.tsx`。
+6. 服务端说了算：客户端只发意图，规则判定放 `packages/core`，服务端校验。
+7. 删除的东西如果会影响已经存进数据库或后台站点配置的数据（玩家记录、后台保存的设置、上传的题），先问用户，不直接删。
+8. 找回以前删掉的功能时，自己把代码改到能接上现在的代码，再跑测试确认没坏；和现在的某个功能冲突（比如两个都想管同一个按钮）时，先问用户留哪个。
+
+## 提交和协作
+
+1. 一件改动一个提交。提交说明用中文写清楚加了什么、删了什么（比如「删掉房间投票的旧弹窗」），以后好从 git 里搜到。
+2. 只 `git add` 自己改的具体文件，不用 `git add -A` / `git add .`。
+3. 推送前 `git pull --rebase`。
+4. 共用热点文件：`apps/server/src/room.ts`、`apps/server/src/index.ts`、`packages/core/src/protocol.ts`、`packages/core/src/game.ts`、`apps/web/src/pages/Room.tsx`。改 `protocol.ts` 的版本号前先拉最新代码。
+5. 用户自己也会用别的 AI 改代码直接推 `main`，所以开工前先拉最新代码，别假设本地是最新的。
+
+## 收尾规矩（每做完一件事都要做）
+
+1. 跑 `npm test` 和 `npm run typecheck`，都通过才算做完。
+2. 提交代码。
+3. 更新 [docs/开发进度.md](docs/开发进度.md)：已完成里加一行（内容 + 上一步的提交号），改掉待用户决定的事和未合并分支的状态。只在聊天里说过的决定也要写进去，不然下一个 AI 不知道。
+4. 提交进度文件，推送。
