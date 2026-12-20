@@ -81,6 +81,10 @@ export function ActiveRoomFloat() {
 
   // 已经在目标房间页时不显示
   if (room.kind === 'room' && location.pathname === `/r/${room.roomId}`) return null;
+  if (room.kind === 'pk' && location.pathname === '/endgame') {
+    const q = new URLSearchParams(location.search);
+    if (q.get('pk') === room.roomId || q.get('tab') === 'pk') return null;
+  }
 
   const doLeave = () => {
     setConfirmExit(false);

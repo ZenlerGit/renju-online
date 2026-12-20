@@ -391,8 +391,8 @@ export class VcfPool {
     });
   }
 
-  /** 把选中的组加进题库（默认只进练习）；levels：组 → 等级 */
-  async add(items: unknown[], fileName: string, levels: Record<string, unknown>) {
+  /** 把选中的组加进题库（默认只进练习）；levels：组 → 等级；flush 为 false 时先攒在内存，最后一块再落盘重建 */
+  async add(items: unknown[], fileName: string, levels: Record<string, unknown>, flush = true) {
     let added = 0;
     let skipped = 0;
     const fresh: VcfPuzzle[] = [];
@@ -422,6 +422,8 @@ export class VcfPool {
     }
     if (fresh.length) {
       this.uploads.push(...fresh);
+    }
+    if (flush && (fresh.length || this.uploads.length)) {
       await mkdir(join(this.uploadsFile, '..'), { recursive: true });
       const tmp = `${this.uploadsFile}.tmp`;
       await writeFile(tmp, JSON.stringify(this.uploads));

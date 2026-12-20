@@ -419,14 +419,19 @@ export class Admin {
     }
     // 上传求解结果：浏览器把文件拆成小块发，先 check 预览，再 add 选中的组
     if (m === 'POST' && (p === '/api/manage/vcf/upload/check' || p === '/api/manage/vcf/upload/add')) {
-      const body = (await readBody(590 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown };
-      const items = Array.isArray(body?.items) ? body.items.slice(0, 2000) : [];
-      const fileName = typeof body?.fileName === 'string' && body.fileName.trim() ? body.fileName.trim().slice(0, 60) : '上传';
-      if (p.endsWith('/check')) {
-        json(res, 200, { results: this.vcf.check(items, fileName) });
-      } else {
-        const levels = body?.levels && typeof body.levels === 'object' ? (body.levels as Record<string, unknown>) : {};
-        json(res, 200, await this.vcf.add(items, fileName, levels));
+      try {
+        const body = (await readBody(2 * 1024 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown; flush?: unknown };
+        const items = Array.isArray(body?.items) ? body.items.slice(0, 2000) : [];
+        const fileName = typeof body?.fileName === 'string' && body.fileName.trim() ? body.fileName.trim().slice(0, 60) : '上传';
+        if (p.endsWith('/check')) {
+          json(res, 200, { results: this.vcf.check(items, fileName) });
+        } else {
+          const levels = body?.levels && typeof body.levels === 'object' ? (body.levels as Record<string, unknown>) : {};
+          const flush = body?.flush !== false;
+          json(res, 200, await this.vcf.add(items, fileName, levels, flush));
+        }
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '上传处理失败' });
       }
       return true;
     }

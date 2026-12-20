@@ -23,7 +23,7 @@ import {
 } from '../endgame/puzzles.ts';
 
 import { playStone, unlockAudio } from '../sound.ts';
-import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
+import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import './endgame.css';
 
 type Screen =
@@ -81,7 +81,13 @@ function BackIcon() {
 
 /** 残局页（10 屏交互预览）：VCF 限时挑战 / 分级练习 / 试下 / 好友 PK */
 export function EndgamePage() {
-  const [screen, setScreen] = useState<Screen>('home');
+  const [screen, setScreen] = useState<Screen>(() => {
+    const q = new URLSearchParams(window.location.search);
+    const pk = q.get('pk');
+    if (pk && /^\d{6}$/.test(pk)) return 'pk_room';
+    if (q.get('tab') === 'pk') return 'pk_lobby';
+    return 'home';
+  });
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
   const [filter, setFilter] = useState<PracticeFilter>('all');
@@ -167,10 +173,24 @@ export function EndgamePage() {
   const [pkCountdown, setPkCountdown] = useState<number | null>(null);
   const [pkWatchIdx, setPkWatchIdx] = useState(0);
   const [pkRoomCode, setPkRoomCode] = useState('');
-  const [pkActiveCode, setPkActiveCode] = useState('');
+  const [pkActiveCode, setPkActiveCode] = useState(() => {
+    const pk = new URLSearchParams(window.location.search).get('pk');
+    return pk && /^\d{6}$/.test(pk) ? pk : '';
+  });
   const [pkLobbyTip, setPkLobbyTip] = useState('');
   const [pkIdx, setPkIdx] = useState(0);
   const [pkResults, setPkResults] = useState<boolean[]>([]);
+
+  // 清理旧版本遗留的假 PK 房悬浮窗；进入 PK 房/做题时也不重复挂悬浮窗
+  useEffect(() => {
+    const active = getActiveRoom();
+    if (!active || active.kind !== 'pk') return;
+    const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === active.roomId);
+    const isLegacyHref = active.href === '/endgame?tab=pk';
+    if (isMock || isLegacyHref || screen === 'pk_room' || screen === 'pk_play') {
+      clearActiveRoom(active.roomId);
+    }
+  }, [screen]);
 
   const launchPkMatch = async () => {
     setPkCountdown(null);
@@ -740,10 +760,15 @@ export function EndgamePage() {
     practice: { title: `练习 · ${curPuzzle.title}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: {
-      title: `PK 房间 · #${pkActiveCode || '830412'}`,
+      title: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
       back: () => {
-        const code = pkActiveCode || '830412';
-        setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: '/endgame?tab=pk', updatedAt: Date.now() });
+        const code = pkActiveCode;
+        const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === code);
+        if (code && !isMock) {
+          setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: `/endgame?pk=${code}`, updatedAt: Date.now() });
+        } else {
+          clearActiveRoom(code || undefined);
+        }
         setScreen('pk_lobby');
       },
     },

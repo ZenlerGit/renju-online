@@ -1960,7 +1960,7 @@ const LEVEL_OPTIONS: [number, string][] = [
 ];
 
 /** 拆成小块发，单次请求不超过服务器的大小限制 */
-const UPLOAD_CHUNK = 300;
+const UPLOAD_CHUNK = 150;
 
 interface UploadCheck {
   id: string;
@@ -1997,6 +1997,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const [progress, setProgress] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [uploadErr, setUploadErr] = useState('');
   const [showDropped, setShowDropped] = useState(false);
 
   const take = (data: VcfPoolResponse) => {
@@ -2072,14 +2073,21 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const pickFile = async (f: File | undefined) => {
     if (!f || busy) return;
     setUpload(null);
+    setUploadErr('');
     let items: Record<string, unknown>[];
     try {
       const data = JSON.parse(await f.text()) as unknown;
       const list = Array.isArray(data) ? data : (data as { problems?: unknown }).problems;
-      if (!Array.isArray(list) || list.length === 0) return onError('文件里没找到题目（要有 problems 列表）');
+      if (!Array.isArray(list) || list.length === 0) {
+        const msg = '文件里没找到题目（要有 problems 列表）';
+        setUploadErr(msg);
+        return onError(msg);
+      }
       items = list.map(compactEntry);
     } catch {
-      return onError('文件不是有效的 JSON');
+      const msg = '文件不是有效的 JSON';
+      setUploadErr(msg);
+      return onError(msg);
     }
     const fileName = f.name.replace(/\.json$/i, '');
     setBusy('check');
@@ -2092,9 +2100,11 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         return onOut();
       }
       if (!r.ok) {
+        const msg = r.data.error ?? `校验失败（HTTP ${r.status}）`;
         setBusy(null);
         setProgress('');
-        return onError(r.data.error ?? '校验失败');
+        setUploadErr(msg);
+        return onError(msg);
       }
       results.push(...r.data.results);
     }
@@ -2114,34 +2124,59 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   const addUpload = async () => {
     if (!upload || busy) return;
+    setUploadErr('');
     const levels: Record<string, number> = {};
     for (const [k, v] of Object.entries(upload.pick)) if (v.on && v.level > 0) levels[k] = v.level;
-    const send = upload.items.filter((_, i) => {
+    const send: { item: Record<string, unknown>; bucket: string }[] = [];
+    for (let i = 0; i < upload.items.length; i++) {
       const x = upload.results[i]!;
-      return x.status === 'ok' && !!x.bucket && levels[x.bucket] !== undefined;
-    });
-    if (send.length === 0) return onError('没有选中要加入的题');
+      if (x.status === 'ok' && x.bucket && levels[x.bucket] !== undefined) {
+        send.push({ item: upload.items[i]!, bucket: x.bucket });
+      }
+    }
+    if (send.length === 0) {
+      const msg = '没有选中要加入的题';
+      setUploadErr(msg);
+      return onError(msg);
+    }
     setBusy('add');
     let added = 0;
+    let skipped = 0;
     for (let i = 0; i < send.length; i += UPLOAD_CHUNK) {
+      const chunk = send.slice(i, i + UPLOAD_CHUNK);
+      const chunkLevels: Record<string, number> = {};
+      for (const row of chunk) chunkLevels[row.bucket] = levels[row.bucket]!;
+      const flush = i + UPLOAD_CHUNK >= send.length;
       setProgress(`加入中 ${i} / ${send.length}`);
-      const r = await call<{ added: number; skipped: number }>('POST', '/api/manage/vcf/upload/add', { fileName: upload.fileName, items: send.slice(i, i + UPLOAD_CHUNK), levels });
+      const r = await call<{ added: number; skipped: number }>('POST', '/api/manage/vcf/upload/add', {
+        fileName: upload.fileName,
+        items: chunk.map((row) => row.item),
+        levels: chunkLevels,
+        flush,
+      });
       if (r.status === 401) {
         setBusy(null);
         return onOut();
       }
       if (!r.ok) {
+        const msg = r.data.error ?? `加入失败（HTTP ${r.status}，已加入 ${added} 题）`;
         setBusy(null);
         setProgress('');
-        return onError(r.data.error ?? '加入失败');
+        setUploadErr(msg);
+        return onError(msg);
       }
       added += r.data.added;
+      skipped += r.data.skipped;
     }
     setBusy(null);
     setProgress('');
     setUpload(null);
     await load();
-    onOk(`已加入 ${added} 道题到练习，可在上面的分组里再调等级和挑战占比`);
+    const tip = skipped > 0
+      ? `已加入 ${added} 道题到练习（跳过 ${skipped} 道重复或等级不符的题），可在上面的分组里再调等级和挑战占比`
+      : `已加入 ${added} 道题到练习，可在上面的分组里再调等级和挑战占比`;
+    if (added === 0 && skipped > 0) setUploadErr(tip);
+    onOk(tip);
   };
 
   if (errMsg && !stats) {
@@ -2312,13 +2347,17 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
                 </ul>
               </details>
             ) : null}
-            <div class="adm-row" style={{ gap: '8px', marginTop: '10px' }}>
+            <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
               <button class="adm-btn adm-btn-primary" disabled={busy !== null || upGroups.every((g) => !upload.pick[g.key]!.on)} onClick={() => void addUpload()}>
-                {busy === 'add' ? '加入中…' : '加入练习'}
+                {busy === 'add' ? (progress || '加入中…') : '加入练习'}
               </button>
-              <button class="adm-btn" disabled={busy !== null} onClick={() => setUpload(null)}>取消</button>
+              <button class="adm-btn" disabled={busy !== null} onClick={() => { setUpload(null); setUploadErr(''); }}>取消</button>
+              {busy === 'add' && progress ? <span class="adm-hint">{progress}</span> : null}
             </div>
+            {uploadErr ? <p class="adm-err" style={{ marginTop: '8px' }}>{uploadErr}</p> : null}
           </div>
+        ) : uploadErr ? (
+          <p class="adm-err" style={{ marginTop: '8px' }}>{uploadErr}</p>
         ) : null}
       </section>
 
