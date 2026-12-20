@@ -15,10 +15,14 @@ function fakeStore(): Store {
 }
 
 describe('残局题库', () => {
-  it('默认等级：抓禁比同手数连五高一级，更长的进 6 级', () => {
-    expect([3, 5, 7, 9, 11, 13].map((p) => defaultLevel('black_five', p))).toEqual([1, 2, 3, 4, 5, 6]);
-    expect([1, 3, 5, 7, 9, 11].map((p) => defaultLevel('white_forbidden', p))).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(defaultLevel('white_five', 1)).toBe(0);
+  it('默认等级：抓禁比同手数连五高一级，1–11 级按手数，其余进最高的 12 级', () => {
+    const odd = (from: number) => Array.from({ length: 11 }, (_, i) => from + 2 * i);
+    const levels = Array.from({ length: 11 }, (_, i) => i + 1);
+    expect(odd(3).map((p) => defaultLevel('black_five', p))).toEqual(levels);
+    expect(odd(3).map((p) => defaultLevel('white_five', p))).toEqual(levels);
+    expect(odd(1).map((p) => defaultLevel('white_forbidden', p))).toEqual(levels);
+    expect(defaultLevel('black_five', 25)).toBe(12);
+    expect(defaultLevel('white_five', 1)).toBe(12);
   });
 
   it('旋转、镜像后算同一局面', () => {
@@ -29,17 +33,17 @@ describe('残局题库', () => {
     expect(positionKey('black', b, w)).not.toBe(positionKey('white', b, w));
   });
 
-  it('基础题库默认 75% 进挑战，6 级只进练习；上传的题去重后进练习，重启后还在', async () => {
+  it('基础题库 1–6 级默认 75% 进挑战，7 级以上只进练习；上传的题去重后进练习，重启后还在', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'renju-vcf-'));
     dirs.push(dir);
     const store = fakeStore();
     const pool = new VcfPool(store, dir, BASE);
     const m = pool.stats().manifest as { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
-    expect(m.levels['6']!.challenge).toBe(0);
-    expect(m.levels['6']!.practice).toBeGreaterThan(0);
-    const c15 = [1, 2, 3, 4, 5].reduce((n, l) => n + m.levels[String(l)]!.challenge, 0);
-    const p15 = [1, 2, 3, 4, 5].reduce((n, l) => n + m.levels[String(l)]!.practice, 0);
-    expect(Math.abs(c15 / (c15 + p15) - 0.75)).toBeLessThan(0.01);
+    expect(Object.keys(m.levels)).toHaveLength(12);
+    for (const l of [7, 8, 9, 10, 11, 12]) expect(m.levels[String(l)]!.challenge).toBe(0);
+    const c16 = [1, 2, 3, 4, 5, 6].reduce((n, l) => n + m.levels[String(l)]!.challenge, 0);
+    const p16 = [1, 2, 3, 4, 5, 6].reduce((n, l) => n + m.levels[String(l)]!.practice, 0);
+    expect(Math.abs(c16 / (c16 + p16) - 0.75)).toBeLessThan(0.01);
     const shard = JSON.parse(pool.file('practice-1.json')!) as { line: string[] }[];
     expect(shard[0]!.line.length).toBeGreaterThan(0);
 
