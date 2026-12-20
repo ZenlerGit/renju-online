@@ -253,6 +253,12 @@ export function sanitizeOpeningLayout(raw: unknown): OpeningLayoutConfig {
   const sp = obj.splash && typeof obj.splash === 'object' ? (obj.splash as Record<string, unknown>) : {};
   const bd = obj.badge && typeof obj.badge === 'object' ? (obj.badge as Record<string, unknown>) : {};
   const cd = obj.countdown && typeof obj.countdown === 'object' ? (obj.countdown as Record<string, unknown>) : {};
+  const sw = obj.swap && typeof obj.swap === 'object' ? (obj.swap as Record<string, unknown>) : {};
+  const ob = obj.openingBtns && typeof obj.openingBtns === 'object' ? (obj.openingBtns as Record<string, unknown>) : {};
+  const ab = obj.aiBtn && typeof obj.aiBtn === 'object' ? (obj.aiBtn as Record<string, unknown>) : {};
+  const dSwap = DEFAULT_OPENING_LAYOUT.swap!;
+  const dOb = DEFAULT_OPENING_LAYOUT.openingBtns!;
+  const dAb = DEFAULT_OPENING_LAYOUT.aiBtn!;
   return {
     splash: {
       x: clamp(sp.x, 0, 100, DEFAULT_OPENING_LAYOUT.splash.x),
@@ -269,6 +275,25 @@ export function sanitizeOpeningLayout(raw: unknown): OpeningLayoutConfig {
       y: clamp(cd.y, -60, 160, DEFAULT_OPENING_LAYOUT.countdown.y),
       scale: clamp(cd.scale, 0.3, 2.5, DEFAULT_OPENING_LAYOUT.countdown.scale),
     },
+    swap: {
+      x: clamp(sw.x, 0, 100, dSwap.x),
+      y: clamp(sw.y, 0, 115, dSwap.y),
+      scale: clamp(sw.scale, 0.5, 2.2, dSwap.scale),
+    },
+    openingBtns: {
+      x: clamp(ob.x, 0, 100, dOb.x),
+      y: clamp(ob.y, 0, 115, dOb.y),
+      scale: clamp(ob.scale, 0.5, 2.2, dOb.scale),
+    },
+    aiBtn: {
+      x: clamp(ab.x, -20, 120, dAb.x),
+      y: clamp(ab.y, -40, 140, dAb.y),
+      scale: clamp(ab.scale, 0.5, 2.2, dAb.scale),
+    },
+    badgeFormat: typeof obj.badgeFormat === 'string' ? obj.badgeFormat.slice(0, 60) : DEFAULT_OPENING_LAYOUT.badgeFormat,
+    badgeFont: clamp(obj.badgeFont, 8, 24, DEFAULT_OPENING_LAYOUT.badgeFont ?? 10.5),
+    badgePadX: clamp(obj.badgePadX, 0, 28, DEFAULT_OPENING_LAYOUT.badgePadX ?? 7),
+    badgePadY: clamp(obj.badgePadY, 0, 20, DEFAULT_OPENING_LAYOUT.badgePadY ?? 2),
   };
 }
 

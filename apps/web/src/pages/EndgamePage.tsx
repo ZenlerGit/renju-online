@@ -90,6 +90,34 @@ export function EndgamePage() {
   });
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
+  useEffect(() => {
+    const ev =
+      screen === 'challenge'
+        ? 'endgame_challenge'
+        : screen === 'practice'
+          ? 'endgame_practice'
+          : screen === 'pk_room' || screen === 'pk_lobby'
+            ? 'endgame_pk'
+            : null;
+    if (!ev) return;
+    try {
+      const userId = localStorage.getItem('renju.userId');
+      const nickname = localStorage.getItem('renju.nickname');
+      void fetch('/api/rooms/event', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          event: ev,
+          userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined,
+          nickname: nickname ?? undefined,
+          mode: ev === 'endgame_practice' ? `L${selectedLevel}` : screen,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }, [screen]);
   const [filter, setFilter] = useState<PracticeFilter>('all');
   const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
   const [solvedIds, setSolvedIds] = useState<Set<string>>(() => {

@@ -76,6 +76,20 @@ export class Store {
         text TEXT NOT NULL,
         at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event TEXT NOT NULL,
+        user_id TEXT,
+        nickname TEXT,
+        room_id TEXT,
+        mode TEXT,
+        detail TEXT,
+        ip TEXT,
+        ua TEXT,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS user_events_at ON user_events(at DESC);
+      CREATE INDEX IF NOT EXISTS user_events_user ON user_events(user_id, at DESC);
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -112,6 +126,7 @@ export class Store {
   }
 
   saveGame(g: GameRecord): void {
+    const prev = this.db.prepare('SELECT result FROM games WHERE id = ?').get(g.id) as { result: string | null } | undefined;
     this.db
       .prepare(
         `INSERT INTO games (id, room_id, number, config, roster, nicknames, actions, result, started_at, ended_at)
@@ -130,6 +145,49 @@ export class Store {
         g.startedAt,
         g.endedAt,
       );
+    const players = [...g.roster[0], ...g.roster[1]].filter((id): id is string => !!id && !id.startsWith('bot:'));
+    const mode = g.config.ruleKey ?? g.config.rule;
+    if (!prev) {
+      this.addUserEvent({
+        event: 'game_start',
+        userId: players[0] ?? null,
+        nickname: players[0] ? (g.nicknames[players[0]] ?? null) : null,
+        roomId: g.roomId,
+        mode,
+        detail: JSON.stringify({
+          gameNumber: g.number,
+          humanCount: players.length,
+          teamSizes: g.config.teamSizes,
+          opening: g.config.opening,
+          mainTimeSec: g.config.mainTimeSec,
+          moveTimeSec: g.config.moveTimeSec,
+        }),
+        ip: null,
+        ua: null,
+        at: g.startedAt,
+      });
+    }
+    if (g.result && (!prev || prev.result == null)) {
+      const durationSec = g.endedAt ? Math.max(0, Math.round((g.endedAt - g.startedAt) / 1000)) : null;
+      this.addUserEvent({
+        event: 'game_end',
+        userId: players[0] ?? null,
+        nickname: players[0] ? (g.nicknames[players[0]] ?? null) : null,
+        roomId: g.roomId,
+        mode,
+        detail: JSON.stringify({
+          gameNumber: g.number,
+          winner: g.result.winner,
+          reason: g.result.reason,
+          moves: g.actions.length,
+          durationSec,
+          humanCount: players.length,
+        }),
+        ip: null,
+        ua: null,
+        at: g.endedAt ?? Date.now(),
+      });
+    }
   }
 
   private toRecord(r: Record<string, unknown>): GameRecord {
@@ -236,6 +294,121 @@ export class Store {
   listFeedback(limit = 200): { id: number; at: number; userId: string | null; nickname: string; text: string }[] {
     const rows = this.db.prepare('SELECT id, at, user_id, nickname, text FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
     return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text) }));
+  }
+
+  /** 用户行为日志（进站、建房、进房、开局等），只追加，后台只读 */
+  addUserEvent(row: {
+    event: string;
+    userId: string | null;
+    nickname: string | null;
+    roomId: string | null;
+    mode: string | null;
+    detail: string | null;
+    ip: string | null;
+    ua: string | null;
+    at: number;
+  }): void {
+    this.db
+      .prepare('INSERT INTO user_events (event, user_id, nickname, room_id, mode, detail, ip, ua, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.event, row.userId, row.nickname, row.roomId, row.mode, row.detail, row.ip, row.ua, row.at);
+  }
+
+  listUserEvents(opts: { limit?: number; event?: string; from?: number; to?: number } = {}): {
+    id: number;
+    event: string;
+    userId: string | null;
+    nickname: string | null;
+    roomId: string | null;
+    mode: string | null;
+    detail: string | null;
+    ip: string | null;
+    ua: string | null;
+    at: number;
+  }[] {
+    const limit = opts.limit ?? 200;
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (opts.event) {
+      where.push('event = ?');
+      args.push(opts.event);
+    }
+    if (opts.from != null) {
+      where.push('at >= ?');
+      args.push(opts.from);
+    }
+    if (opts.to != null) {
+      where.push('at <= ?');
+      args.push(opts.to);
+    }
+    const sql = `SELECT * FROM user_events${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...args, limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: Number(r.id),
+      event: String(r.event),
+      userId: r.user_id == null ? null : String(r.user_id),
+      nickname: r.nickname == null ? null : String(r.nickname),
+      roomId: r.room_id == null ? null : String(r.room_id),
+      mode: r.mode == null ? null : String(r.mode),
+      detail: r.detail == null ? null : String(r.detail),
+      ip: r.ip == null ? null : String(r.ip),
+      ua: r.ua == null ? null : String(r.ua),
+      at: Number(r.at),
+    }));
+  }
+
+  userEventStats(opts: { from?: number; to?: number } = {}): {
+    visits: number;
+    users: number;
+    roomsCreated: number;
+    gamesStarted: number;
+    gamesEnded: number;
+    endgamePlays: number;
+    byMode: { mode: string; count: number }[];
+    byDay: { day: string; visits: number; rooms: number; games: number }[];
+  } {
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (opts.from != null) {
+      where.push('at >= ?');
+      args.push(opts.from);
+    }
+    if (opts.to != null) {
+      where.push('at <= ?');
+      args.push(opts.to);
+    }
+    const clause = (extra?: string) => {
+      const parts = extra ? [...where, extra] : where;
+      return parts.length ? ' WHERE ' + parts.join(' AND ') : '';
+    };
+    const num = (extra?: string) => Number((this.db.prepare(`SELECT COUNT(*) AS n FROM user_events${clause(extra)}`).get(...args) as { n: number } | undefined)?.n ?? 0);
+    const distinctUsers = Number(
+      (this.db.prepare(`SELECT COUNT(DISTINCT user_id) AS n FROM user_events${clause('user_id IS NOT NULL')}`).get(...args) as { n: number } | undefined)?.n ?? 0,
+    );
+    const byModeRows = this.db
+      .prepare(`SELECT COALESCE(mode, 'unknown') AS mode, COUNT(*) AS n FROM user_events${clause("event IN ('room_create', 'game_start')")} GROUP BY mode ORDER BY n DESC LIMIT 20`)
+      .all(...args) as { mode: string; n: number }[];
+    const dayRows = this.db
+      .prepare(
+        `SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch', 'localtime') AS day,
+                SUM(CASE WHEN event = 'visit' THEN 1 ELSE 0 END) AS visits,
+                SUM(CASE WHEN event = 'room_create' THEN 1 ELSE 0 END) AS rooms,
+                SUM(CASE WHEN event = 'game_start' THEN 1 ELSE 0 END) AS games
+         FROM user_events${clause()}
+         GROUP BY day
+         ORDER BY day DESC
+         LIMIT 31`,
+      )
+      .all(...args) as { day: string; visits: number; rooms: number; games: number }[];
+    return {
+      visits: num("event = 'visit'"),
+      users: distinctUsers,
+      roomsCreated: num("event = 'room_create'"),
+      gamesStarted: num("event = 'game_start'"),
+      gamesEnded: num("event = 'game_end'"),
+      endgamePlays: num("event LIKE 'endgame_%'"),
+      byMode: byModeRows.map((r) => ({ mode: String(r.mode), count: Number(r.n) })),
+      byDay: dayRows.map((r) => ({ day: String(r.day), visits: Number(r.visits), rooms: Number(r.rooms), games: Number(r.games) })),
+    };
   }
 
   getMeta(key: string): string | null {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <!-- 复用网站 favicon.svg 的木纹棋盘 + 黑白棋子 Logo -->
+    <path
+        android:fillColor="#E6C08A"
+        android:pathData="M11,1 L29,1 A10,10 0 0,1 39,11 L39,29 A10,10 0 0,1 29,39 L11,39 A10,10 0 0,1 1,29 L1,11 A10,10 0 0,1 11,1 Z" />
+    <path
+        android:pathData="M8,14 L32,14 M8,20 L32,20 M8,26 L32,26 M14,8 L14,32 M20,8 L20,32 M26,8 L26,32"
+        android:strokeWidth="1.2"
+        android:strokeColor="#7A5428" />
+    <path
+        android:fillColor="#1C1B19"
+        android:pathData="M14,15 A5,5 0 1,0 14,25 A5,5 0 1,0 14,15 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeColor="#1C1B19"
+        android:pathData="M26,15 A5,5 0 1,0 26,25 A5,5 0 1,0 26,15 Z" />
+</vector>

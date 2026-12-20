@@ -325,6 +325,50 @@ export class Admin {
       json(res, 200, { feedback: this.store.listFeedback(200) });
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/events') {
+      const limit = Math.min(1000, Math.max(10, Number(url.searchParams.get('limit') ?? 200) || 200));
+      const event = (url.searchParams.get('event') ?? '').trim() || undefined;
+      const fromRaw = Number(url.searchParams.get('from'));
+      const toRaw = Number(url.searchParams.get('to'));
+      const from = Number.isFinite(fromRaw) && fromRaw > 0 ? fromRaw : undefined;
+      const to = Number.isFinite(toRaw) && toRaw > 0 ? toRaw : undefined;
+      json(res, 200, { events: this.store.listUserEvents({ limit, event, from, to }), stats: this.store.userEventStats({ from, to }) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/events/export') {
+      const event = (url.searchParams.get('event') ?? '').trim() || undefined;
+      const fromRaw = Number(url.searchParams.get('from'));
+      const toRaw = Number(url.searchParams.get('to'));
+      const from = Number.isFinite(fromRaw) && fromRaw > 0 ? fromRaw : undefined;
+      const to = Number.isFinite(toRaw) && toRaw > 0 ? toRaw : undefined;
+      const rows = this.store.listUserEvents({ limit: 50000, event, from, to });
+      const esc = (v: unknown) => {
+        const s = v == null ? '' : String(v);
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = ['时间,事件,昵称,用户ID,房间号,模式,详情,IP,UA'];
+      for (const r of rows) {
+        lines.push([
+          new Date(r.at).toISOString(),
+          r.event,
+          r.nickname ?? '',
+          r.userId ?? '',
+          r.roomId ?? '',
+          r.mode ?? '',
+          r.detail ?? '',
+          r.ip ?? '',
+          r.ua ?? '',
+        ].map(esc).join(','));
+      }
+      const csv = '\uFEFF' + lines.join('\r\n');
+      res.writeHead(200, {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="user-events-${new Date().toISOString().slice(0, 10)}.csv"`,
+        'cache-control': 'no-store',
+      });
+      res.end(csv);
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/tg') {
       const token = (this.store.getMeta('tg_token') ?? '').trim();
       const chatId = (this.store.getMeta('tg_chat_id') ?? '').trim();

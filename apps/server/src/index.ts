@@ -141,7 +141,68 @@ const server = createServer(async (req, res) => {
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
       const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
       if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
+      store.addUserEvent({
+        event: 'room_create',
+        userId: body.userId,
+        nickname: null,
+        roomId: room.id,
+        mode: room.snapshot().config.ruleKey,
+        detail: JSON.stringify({
+          client: body.client === 'minigame' ? 'minigame' : 'web',
+          teamSizes: room.snapshot().config.teamSizes,
+          rule: room.snapshot().config.rule,
+          opening: room.snapshot().config.opening,
+          mainTimeSec: room.snapshot().config.mainTimeSec,
+          moveTimeSec: room.snapshot().config.moveTimeSec,
+        }),
+        ip: clientIp(req),
+        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
+        at: Date.now(),
+      });
       return json(res, 200, { roomId: room.id });
+    }
+    // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
+    if (req.method === 'POST' && url.pathname === '/api/rooms/visit') {
+      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown };
+      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
+      const path = typeof body.path === 'string' ? body.path.slice(0, 120) : '/';
+      const client = body.client === 'android' || body.client === 'pwa' || body.client === 'wechat' ? body.client : 'web';
+      store.addUserEvent({
+        event: 'visit',
+        userId,
+        nickname: sanitizeNickname(body.nickname) ?? null,
+        roomId: null,
+        mode: null,
+        detail: JSON.stringify({ path, client }),
+        ip: clientIp(req),
+        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
+        at: Date.now(),
+      });
+      return json(res, 200, { ok: true });
+    }
+    // 残局等前端模式事件上报（后台「用户日志」报表统计）
+    if (req.method === 'POST' && url.pathname === '/api/rooms/event') {
+      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; detail?: unknown };
+      const allowed = new Set(['endgame_challenge', 'endgame_practice', 'endgame_pk']);
+      const ev = typeof body.event === 'string' && allowed.has(body.event) ? body.event : null;
+      if (!ev) return json(res, 400, { error: 'bad-request' });
+      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
+      const mode = typeof body.mode === 'string' ? body.mode.slice(0, 60) : null;
+      const detail = body.detail && typeof body.detail === 'object' ? JSON.stringify(body.detail).slice(0, 300) : null;
+      store.addUserEvent({
+        event: ev,
+        userId,
+        nickname: sanitizeNickname(body.nickname) ?? null,
+        roomId: null,
+        mode,
+        detail,
+        ip: clientIp(req),
+        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
+        at: Date.now(),
+      });
+      return json(res, 200, { ok: true });
     }
     // 玩家意见反馈（任何人都能提交，后台查看）
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
@@ -360,6 +421,18 @@ wss.on('connection', (ws: WebSocket) => {
       if (err) return fail(err);
       room = r;
       room.markActive();
+      const snap = room.snapshot();
+      store.addUserEvent({
+        event: 'room_join',
+        userId,
+        nickname,
+        roomId: room.id,
+        mode: snap.config.ruleKey,
+        detail: JSON.stringify({ status: snap.status, teamSizes: snap.config.teamSizes }),
+        ip: null,
+        ua: null,
+        at: Date.now(),
+      });
       return room.broadcast();
     }
     if (!room) return fail('bad-request');

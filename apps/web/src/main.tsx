@@ -52,3 +52,31 @@ if (/^\/manage\/?$/.test(location.pathname)) {
     root,
   );
 }
+
+// 进站访问日志：每个浏览器会话上报一次（不统计管理后台和调试台）
+if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {
+  try {
+    const key = 'renju.visit.logged';
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, '1');
+      const ua = navigator.userAgent;
+      const client = /MicroMessenger/i.test(ua)
+        ? 'wechat'
+        : window.matchMedia?.('(display-mode: standalone)').matches
+          ? 'pwa'
+          : /; wv\)/i.test(ua)
+            ? 'android'
+            : 'web';
+      const userId = localStorage.getItem('renju.userId');
+      const nickname = localStorage.getItem('renju.nickname');
+      void fetch('/api/rooms/visit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined, nickname: nickname ?? undefined, path: location.pathname, client }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}

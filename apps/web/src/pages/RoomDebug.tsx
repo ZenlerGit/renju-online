@@ -634,8 +634,8 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
     on: !!initialSite.roomLayout,
   }));
   const [busy, setBusy] = useState(false);
-  const [layout, setLayout] = useState<RoomLayoutConfig>(() => loadDebugRoomLayout(published.layout));
-  const [openingLayout, setOpeningLayout] = useState<OpeningLayoutConfig>(() => loadDebugOpeningLayout(published.opening));
+  const [layout, setLayout] = useState<RoomLayoutConfig>(() => cloneLayout(published.layout));
+  const [openingLayout, setOpeningLayout] = useState<OpeningLayoutConfig>(() => JSON.parse(JSON.stringify(published.opening)) as OpeningLayoutConfig);
   const [undoStack, setUndoStack] = useState<RoomLayoutConfig[]>([]);
   const [curState, setCurState] = useState<BarState>('seat');
   const [mode, setMode] = useState<'single' | 'grid'>('single');

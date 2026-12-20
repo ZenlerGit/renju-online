@@ -50,7 +50,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'feedback' | 'tg' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -60,6 +60,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
   { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
+  { id: 'events', name: '用户日志', desc: '玩家进站、建房、进房和模式统计，只读，按时间倒序' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'tg', name: 'Telegram 通知', desc: '绑定你的 Telegram 机器人，每次服务器自动部署完成或失败时推送消息' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
@@ -356,7 +357,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' && section !== 'feedback' && section !== 'vcf' && section !== 'tg' ? (
+          {section !== 'log' && section !== 'feedback' && section !== 'events' && section !== 'vcf' && section !== 'tg' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -451,6 +452,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
+          {section === 'events' ? <UserEventsList /> : null}
           {section === 'feedback' ? <FeedbackList /> : null}
           {section === 'tg' ? (
             <TelegramForm
@@ -575,6 +577,233 @@ function FeedbackList() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+interface UserEventRow {
+  id: number;
+  event: string;
+  userId: string | null;
+  nickname: string | null;
+  roomId: string | null;
+  mode: string | null;
+  detail: string | null;
+  ip: string | null;
+  ua: string | null;
+  at: number;
+}
+
+interface UserEventStats {
+  visits: number;
+  users: number;
+  roomsCreated: number;
+  gamesStarted: number;
+  gamesEnded: number;
+  endgamePlays: number;
+  byMode: { mode: string; count: number }[];
+  byDay: { day: string; visits: number; rooms: number; games: number }[];
+}
+
+const EVENT_LABELS: Record<string, string> = {
+  visit: '进入平台',
+  room_create: '创建房间',
+  room_join: '进入房间',
+  game_start: '实际开局',
+  game_end: '对局结束',
+  endgame_challenge: '残局挑战',
+  endgame_practice: '残局练习',
+  endgame_pk: '残局 PK',
+};
+
+type RangePreset = 'today' | '7d' | '30d' | 'all' | 'custom';
+
+function toDateInput(ts: number): string {
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function rangeTimestamps(preset: RangePreset, startStr: string, endStr: string): { from?: number; to?: number } {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (preset === 'today') return { from: todayStart };
+  if (preset === '7d') return { from: todayStart - 6 * 86_400_000 };
+  if (preset === '30d') return { from: todayStart - 29 * 86_400_000 };
+  if (preset === 'custom') {
+    const from = startStr ? new Date(`${startStr}T00:00:00`).getTime() : undefined;
+    const to = endStr ? new Date(`${endStr}T23:59:59.999`).getTime() : undefined;
+    return {
+      from: from && Number.isFinite(from) ? from : undefined,
+      to: to && Number.isFinite(to) ? to : undefined,
+    };
+  }
+  return {};
+}
+
+function UserEventsList() {
+  const [filter, setFilter] = useState('');
+  const [preset, setPreset] = useState<RangePreset>('7d');
+  const [startStr, setStartStr] = useState(() => toDateInput(Date.now() - 6 * 86_400_000));
+  const [endStr, setEndStr] = useState(() => toDateInput(Date.now()));
+  const [data, setData] = useState<{ events: UserEventRow[]; stats: UserEventStats } | null>(null);
+  const [err, setErr] = useState('');
+
+  const buildQuery = (ev: string, includeLimit = true) => {
+    const p = new URLSearchParams();
+    if (includeLimit) p.set('limit', '300');
+    if (ev) p.set('event', ev);
+    const { from, to } = rangeTimestamps(preset, startStr, endStr);
+    if (from != null) p.set('from', String(from));
+    if (to != null) p.set('to', String(to));
+    const s = p.toString();
+    return s ? `?${s}` : '';
+  };
+
+  const load = () => {
+    setErr('');
+    void call<{ events: UserEventRow[]; stats: UserEventStats }>('GET', `/api/manage/events${buildQuery(filter)}`).then((r) => {
+      if (r.ok && r.data) setData(r.data);
+      else setErr(r.data?.error ?? '读取失败');
+    });
+  };
+  useEffect(() => load(), [filter, preset, startStr, endStr]);
+
+  const exportCsv = () => {
+    const url = `/api/manage/events/export${buildQuery(filter, false)}`;
+    window.open(url, '_blank', 'noopener');
+  };
+
+  if (err) return <p class="adm-hint">{err}</p>;
+  if (!data) return <p class="adm-hint">正在读取…</p>;
+  const { stats, events } = data;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {([
+          ['today', '今天'],
+          ['7d', '近 7 天'],
+          ['30d', '近 30 天'],
+          ['all', '全部'],
+          ['custom', '自定义'],
+        ] as [RangePreset, string][]).map(([k, label]) => (
+          <button key={k} class={`adm-chip${preset === k ? ' on' : ''}`} onClick={() => setPreset(k)}>
+            {label}
+          </button>
+        ))}
+        {preset === 'custom' ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+            <input type="date" value={startStr} onInput={(e) => setStartStr((e.target as HTMLInputElement).value)} />
+            <span>至</span>
+            <input type="date" value={endStr} onInput={(e) => setEndStr((e.target as HTMLInputElement).value)} />
+          </span>
+        ) : null}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+          <button class="adm-btn adm-btn-sm" onClick={exportCsv}>
+            导出 CSV
+          </button>
+          <button class="adm-btn adm-btn-sm" onClick={load}>
+            刷新
+          </button>
+        </div>
+      </div>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">数据报表（永久保留，不自动清理）</h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '14px' }}>
+          <span>进站：<b>{stats.visits}</b></span>
+          <span>活跃用户：<b>{stats.users}</b></span>
+          <span>创建房间：<b>{stats.roomsCreated}</b></span>
+          <span>实际开局：<b>{stats.gamesStarted}</b></span>
+          <span>完赛局数：<b>{stats.gamesEnded}</b></span>
+          <span>残局次数：<b>{stats.endgamePlays}</b></span>
+        </div>
+        {stats.byMode.length > 0 ? (
+          <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '13px' }}>
+            <span class="adm-hint">模式分布：</span>
+            {stats.byMode.map((m) => (
+              <span key={m.mode} class="adm-chip" style={{ cursor: 'default' }}>
+                {m.mode}：{m.count}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {stats.byDay.length > 0 ? (
+          <div class="adm-table-wrap" style={{ marginTop: '12px' }}>
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>进站</th>
+                  <th>建房</th>
+                  <th>开局</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.byDay.map((d) => (
+                  <tr key={d.day}>
+                    <td class="num">{d.day}</td>
+                    <td class="num">{d.visits}</td>
+                    <td class="num">{d.rooms}</td>
+                    <td class="num">{d.games}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
+
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {[
+          ['', '全部'],
+          ['visit', '进入平台'],
+          ['room_create', '创建房间'],
+          ['room_join', '进入房间'],
+          ['game_start', '实际开局'],
+          ['game_end', '对局结束'],
+          ['endgame_challenge', '残局挑战'],
+          ['endgame_practice', '残局练习'],
+          ['endgame_pk', '残局 PK'],
+        ].map(([k, label]) => (
+          <button key={k} class={`adm-chip${filter === k ? ' on' : ''}`} onClick={() => setFilter(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {!events.length ? (
+        <p class="adm-hint">当前筛选条件下还没有记录。</p>
+      ) : (
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>事件</th>
+                <th>昵称 / 用户 ID</th>
+                <th>房间</th>
+                <th>模式</th>
+                <th>详情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((r) => (
+                <tr key={r.id}>
+                  <td class="num">{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</td>
+                  <td>{EVENT_LABELS[r.event] ?? r.event}</td>
+                  <td class="num">{r.nickname ? `${r.nickname} (${r.userId?.slice(0, 8) ?? '—'})` : (r.userId?.slice(0, 8) ?? '—')}</td>
+                  <td class="num">{r.roomId ?? '—'}</td>
+                  <td>{r.mode ?? '—'}</td>
+                  <td class="adm-hint" style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${r.detail ?? ''}${r.ip ? ` | IP: ${r.ip}` : ''}`}>
+                    {r.detail ?? '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1368,34 +1597,17 @@ function PatternEditor({ pattern, onChange }: { pattern: OpeningLabel['pattern']
   );
 }
 
-/** 房间底栏：每种状态一列，拖动排序。底栏从左往右按这个顺序放，放不下的收进「更多」 */
-function RoomBarEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
-  const states = Object.keys(BAR_STATES) as BarState[];
+/** 房间布局已升级为可视化拖拽编辑台（/debug/room），此处保留快捷入口避免与旧版 roomBar 混淆 */
+function RoomBarEditor(_props: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   return (
     <section class="adm-card adm-pad">
-      <h2 class="adm-h2">房间底栏按钮顺序</h2>
-      <p class="adm-hint" style={{ margin: '0 0 10px' }}>
-        拖动排序。底栏从左往右按这个顺序放，屏幕放不下的按钮收进「更多」，都放得下就不显示「更多」。「大」是带字的宽按钮，其余是图标。按钮在当时用不了的（比如房主关了表情、不能托管）会自动跳过。
+      <h2 class="adm-h2">房间布局</h2>
+      <p class="adm-hint" style={{ margin: '0 0 12px' }}>
+        房间按钮和元素布局已升级为可视化拖拽编辑台，打开时自动读取当前线上已发布的布局，保存后立即全站同步生效。
       </p>
-      <div class="adm-bar-orders">
-        {states.map((st) => (
-          <div key={st} class="adm-bar-order">
-            <div class="adm-bar-head">
-              <b>{BAR_STATES[st]}</b>
-              <button class="adm-btn adm-btn-sm" onClick={() => set((x) => (x.roomBar[st] = [...DEFAULT_ROOM_BAR[st]]))}>恢复默认</button>
-            </div>
-            <div class="adm-groups">
-              {c.roomBar[st].map((k, i) => (
-                <div key={k} class="adm-group-row" data-sort-row>
-                  <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.roomBar[st], a, b))} label={BAR_ITEMS[k].name} />
-                  <span>{i + 1}. {BAR_ITEMS[k].name}</span>
-                  {BAR_ITEMS[k].big ? <span class="adm-hint">大</span> : null}
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+      <a class="adm-btn adm-btn-primary" href="/debug/room" style={{ textDecoration: 'none', display: 'inline-block' }}>
+        打开房间布局拖拽编辑器 →
+      </a>
     </section>
   );
 }
