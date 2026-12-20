@@ -123,14 +123,37 @@ export function EndgamePage() {
   const [hearts, setHearts] = useState(3);
   const [burnIdx, setBurnIdx] = useState<number | null>(null);
   const [score, setScore] = useState(0);
-  const [ansQuota, setAnsQuota] = useState<number>(() => {
+  const [ansQuotaByLvl, setAnsQuotaByLvl] = useState<Record<string, number>>(() => {
     try {
-      const v = Number(localStorage.getItem('eg_ans_quota'));
-      return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 10;
+      const raw = JSON.parse(localStorage.getItem('eg_ans_quota_by_lvl') ?? '{}') as Record<string, unknown>;
+      const out: Record<string, number> = {};
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) out[k] = Math.floor(n);
+        }
+      }
+      return out;
     } catch {
-      return 10;
+      return {};
     }
   });
+  const [ansCorrectByLvl, setAnsCorrectByLvl] = useState<Record<string, number>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('eg_ans_correct_by_lvl') ?? '{}') as Record<string, unknown>;
+      const out: Record<string, number> = {};
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) out[k] = Math.floor(n);
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
+  const [ansConfirmOpen, setAnsConfirmOpen] = useState(false);
   const [ansSeen, setAnsSeen] = useState<Set<string>>(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem('eg_ans_seen') ?? '[]') as string[]);
@@ -397,38 +420,25 @@ export function EndgamePage() {
     tipTimerRef.current = window.setTimeout(() => setBoardTip(null), 1150);
   };
 
-  const togglePracticeAnswer = () => {
-    if (curPuzzle.level >= 12) {
-      showBoardTip('25手+ 暂不开放看答案');
-      return;
-    }
-    if (showAnswer) {
-      setShowAnswer(false);
-      return;
-    }
-    const alreadySeen = ansSeen.has(curPuzzle.id);
-    if (!alreadySeen && ansQuota <= 0) {
-      showBoardTip('看答案次数已用完');
-      return;
-    }
-    const consumeQuota = () => {
-      if (alreadySeen) return;
-      const nextQ = Math.max(0, ansQuota - 1);
-      setAnsQuota(nextQ);
-      const nextSeen = new Set(ansSeen).add(curPuzzle.id);
-      setAnsSeen(nextSeen);
-      try {
-        localStorage.setItem('eg_ans_quota', String(nextQ));
-        localStorage.setItem('eg_ans_seen', JSON.stringify([...nextSeen]));
-      } catch {
-        /* ignore */
-      }
+  const getAnswerRule = (lvl: number): { answerQuota: number; answerEarnEvery: number } => {
+    const m = manifest?.levels[String(lvl)];
+    const fallbackQuota = lvl <= 3 ? 5 : lvl <= 6 ? 3 : lvl <= 11 ? 2 : 0;
+    const fallbackEarn = lvl >= 12 ? 0 : 3;
+    return {
+      answerQuota: typeof m?.answerQuota === 'number' && Number.isFinite(m.answerQuota) ? Math.max(0, Math.floor(m.answerQuota)) : fallbackQuota,
+      answerEarnEvery: typeof m?.answerEarnEvery === 'number' && Number.isFinite(m.answerEarnEvery) ? Math.max(0, Math.floor(m.answerEarnEvery)) : fallbackEarn,
     };
-    if (answerSteps.length > 0) {
-      consumeQuota();
-      setShowAnswer(true);
-      return;
+  };
+
+  const getLevelAnsQuota = (lvl: number): number => {
+    const key = String(lvl);
+    if (typeof ansQuotaByLvl[key] === 'number' && Number.isFinite(ansQuotaByLvl[key])) {
+      return Math.max(0, Math.floor(ansQuotaByLvl[key]!));
     }
+    return getAnswerRule(lvl).answerQuota;
+  };
+
+  const buildCurrentAnswerSteps = (): { steps: AnswerStep[]; rawLine: string[] } | null => {
     const rawLine = curPuzzle.line ?? [];
     const steps: AnswerStep[] = [];
     for (let i = 0; i < rawLine.length; i++) {
@@ -441,14 +451,71 @@ export function EndgamePage() {
         isEnd: i === rawLine.length - 1,
       });
     }
-    if (steps.length === 0) {
+    if (steps.length === 0) return null;
+    return { steps, rawLine };
+  };
+
+  const confirmShowAnswer = () => {
+    setAnsConfirmOpen(false);
+    const built = answerSteps.length > 0 ? { steps: answerSteps, rawLine: answerLine } : buildCurrentAnswerSteps();
+    if (!built) {
       showBoardTip('本题暂无答案数据');
       return;
     }
-    consumeQuota();
-    setAnswerSteps(steps);
-    setAnswerLine(rawLine);
+    const alreadySeen = ansSeen.has(curPuzzle.id);
+    if (!alreadySeen) {
+      const lvlKey = String(curPuzzle.level);
+      const nextQ = Math.max(0, getLevelAnsQuota(curPuzzle.level) - 1);
+      const nextQuotaMap = { ...ansQuotaByLvl, [lvlKey]: nextQ };
+      setAnsQuotaByLvl(nextQuotaMap);
+      const nextSeen = new Set(ansSeen).add(curPuzzle.id);
+      setAnsSeen(nextSeen);
+      try {
+        localStorage.setItem('eg_ans_quota_by_lvl', JSON.stringify(nextQuotaMap));
+        localStorage.setItem('eg_ans_seen', JSON.stringify([...nextSeen]));
+      } catch {
+        /* ignore */
+      }
+    }
+    setAnswerSteps(built.steps);
+    setAnswerLine(built.rawLine);
     setShowAnswer(true);
+  };
+
+  const togglePracticeAnswer = () => {
+    const rule = getAnswerRule(curPuzzle.level);
+    if (rule.answerQuota === 0 && rule.answerEarnEvery === 0) {
+      showBoardTip('本等级不给你看，可以求助大佬哦');
+      return;
+    }
+    if (showAnswer) {
+      setShowAnswer(false);
+      return;
+    }
+    const alreadySeen = ansSeen.has(curPuzzle.id);
+    if (alreadySeen) {
+      const built = answerSteps.length > 0 ? { steps: answerSteps, rawLine: answerLine } : buildCurrentAnswerSteps();
+      if (!built) {
+        showBoardTip('本题暂无答案数据');
+        return;
+      }
+      setAnswerSteps(built.steps);
+      setAnswerLine(built.rawLine);
+      setShowAnswer(true);
+      return;
+    }
+    const left = getLevelAnsQuota(curPuzzle.level);
+    if (left <= 0) {
+      const done = ansCorrectByLvl[String(curPuzzle.level)] ?? 0;
+      const needMore = rule.answerEarnEvery > 0 ? rule.answerEarnEvery - (done % rule.answerEarnEvery) : 0;
+      showBoardTip(rule.answerEarnEvery > 0 ? `次数已用完，再答对 ${needMore} 题可获 1 次` : '看答案次数已用完');
+      return;
+    }
+    if (answerSteps.length === 0 && !buildCurrentAnswerSteps()) {
+      showBoardTip('本题暂无答案数据');
+      return;
+    }
+    setAnsConfirmOpen(true);
   };
 
   const advancePkQuestion = (ok: boolean, _note: string) => {
@@ -551,18 +618,19 @@ export function EndgamePage() {
     return p;
   };
 
-  /** 下一题：每答对 CHALLENGE_UPGRADE_STEP 题升一级，最高 CHALLENGE_MAX_LEVEL 级；这一级题出完了往上一级找 */
+  const challengeMaxLevel = manifest?.challengeMaxLevel ?? CHALLENGE_MAX_LEVEL;
+  /** 下一题：每答对 CHALLENGE_UPGRADE_STEP 题升一级，最高 challengeMaxLevel 级；这一级题出完了往上一级找 */
   const advanceChallengeNext = async (answered: number, solvedCount: number) => {
     const run = runRef.current;
-    for (let lvl = Math.min(CHALLENGE_MAX_LEVEL, 1 + Math.floor(solvedCount / CHALLENGE_UPGRADE_STEP)); lvl <= CHALLENGE_MAX_LEVEL; lvl++) {
+    for (let lvl = Math.min(challengeMaxLevel, 1 + Math.floor(solvedCount / CHALLENGE_UPGRADE_STEP)); lvl <= challengeMaxLevel; lvl++) {
       const p = await drawChallenge(lvl as EndgameLevelMeta['level']);
       if (run !== runRef.current) return; // 已经离开了
       if (!p) continue;
       setChallengeLevel(p.level);
       setPuzzleIdx(answered);
       recordChallengeProgress(p.level, score);
-      if (p.level < CHALLENGE_MAX_LEVEL) preloadVcfShard('challenge', (p.level + 1) as EndgameLevelMeta['level']);
-      loadBoardForPuzzle(p, 'challenge', ENDGAME_LEVELS[p.level - 1]!.seconds);
+      if (p.level < challengeMaxLevel) preloadVcfShard('challenge', (p.level + 1) as EndgameLevelMeta['level']);
+      loadBoardForPuzzle(p, 'challenge', ENDGAME_LEVELS[Math.min(ENDGAME_LEVELS.length, p.level) - 1]!.seconds);
       return;
     }
     playResult('win');
@@ -677,6 +745,28 @@ export function EndgamePage() {
       setBoardResult('win');
       clearTimer();
       markSolved(curPuzzle.id);
+      const earnRule = getAnswerRule(curPuzzle.level);
+      if (earnRule.answerEarnEvery > 0) {
+        const lvlKey = String(curPuzzle.level);
+        const nextCorrect = (ansCorrectByLvl[lvlKey] ?? 0) + 1;
+        const nextCorrectMap = { ...ansCorrectByLvl, [lvlKey]: nextCorrect };
+        setAnsCorrectByLvl(nextCorrectMap);
+        try {
+          localStorage.setItem('eg_ans_correct_by_lvl', JSON.stringify(nextCorrectMap));
+        } catch {
+          /* ignore */
+        }
+        if (nextCorrect % earnRule.answerEarnEvery === 0) {
+          const nextQ = getLevelAnsQuota(curPuzzle.level) + 1;
+          const nextQuotaMap = { ...ansQuotaByLvl, [lvlKey]: nextQ };
+          setAnsQuotaByLvl(nextQuotaMap);
+          try {
+            localStorage.setItem('eg_ans_quota_by_lvl', JSON.stringify(nextQuotaMap));
+          } catch {
+            /* ignore */
+          }
+        }
+      }
       const meta = ENDGAME_LEVELS[curPuzzle.level - 1]!;
       if (screen === 'challenge') {
         const gain = meta.baseScore + timeLeft;
@@ -1140,12 +1230,19 @@ export function EndgamePage() {
             </div>
           )}
           <div class="eg-actions">
-            <button class="btn eg-ans-btn" type="button" disabled={curPuzzle.level >= 12} onClick={togglePracticeAnswer}>
-              {curPuzzle.level >= 12 ? '暂不开放答案' : showAnswer ? '隐藏答案' : '看答案'}
-              {curPuzzle.level < 12 && !ansSeen.has(curPuzzle.id) ? (
-                <span class="eg-ans-badge">{ansQuota}</span>
-              ) : null}
-            </button>
+            {(() => {
+              const rule = getAnswerRule(curPuzzle.level);
+              const disabledLook = rule.answerQuota === 0 && rule.answerEarnEvery === 0;
+              const left = getLevelAnsQuota(curPuzzle.level);
+              return (
+                <button class="btn eg-ans-btn" type="button" onClick={togglePracticeAnswer}>
+                  {showAnswer ? '隐藏答案' : '看答案'}
+                  {!disabledLook && !ansSeen.has(curPuzzle.id) ? (
+                    <span class="eg-ans-badge">{left}</span>
+                  ) : null}
+                </button>
+              );
+            })()}
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
             <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
             <button
@@ -1156,6 +1253,44 @@ export function EndgamePage() {
               下一题
             </button>
           </div>
+          {ansConfirmOpen && (() => {
+            const rule = getAnswerRule(curPuzzle.level);
+            const lvlKey = String(curPuzzle.level);
+            const done = ansCorrectByLvl[lvlKey] ?? 0;
+            const needMore = rule.answerEarnEvery > 0 ? rule.answerEarnEvery - (done % rule.answerEarnEvery) : 0;
+            return (
+              <div
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  background: 'rgba(20, 14, 8, 0.48)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 80,
+                  padding: '20px',
+                }}
+                onClick={() => setAnsConfirmOpen(false)}
+              >
+                <div
+                  class="card pad stack"
+                  style={{ width: '100%', maxWidth: '320px', gap: '12px', textAlign: 'center' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <strong style={{ fontSize: '16px' }}>确认消耗一次看答案吗？</strong>
+                  {rule.answerEarnEvery > 0 ? (
+                    <p class="tiny muted" style={{ margin: 0 }}>
+                      再答对 {needMore} 题可获得一次看答案次数哦
+                    </p>
+                  ) : null}
+                  <div class="row" style={{ gap: '10px', justifyContent: 'center' }}>
+                    <button class="btn" type="button" onClick={() => setAnsConfirmOpen(false)}>取消</button>
+                    <button class="btn btn-primary" type="button" onClick={confirmShowAnswer}>确认查看</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
 

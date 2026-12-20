@@ -39,6 +39,9 @@ export interface VcfKindCounts {
 export interface VcfManifestLevel {
   level: number;
   label: string;
+  isCatchAll?: boolean;
+  answerQuota?: number;
+  answerEarnEvery?: number;
   challenge: number;
   practice: number;
   challengeKinds: VcfKindCounts;
@@ -48,6 +51,8 @@ export interface VcfManifestLevel {
 export interface VcfManifest {
   version: number;
   generatedAt: string;
+  challengeMaxLevel?: number;
+  maxLevel?: number;
   totalUnique: number;
   challengeCount: number;
   practiceCount: number;

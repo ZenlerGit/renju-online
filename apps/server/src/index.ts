@@ -221,7 +221,7 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
-    const vcfPath = /^\/vcf\/((?:challenge|practice)-(?:[1-9]|1[0-2])|manifest)\.json$/.exec(url.pathname);
+    const vcfPath = /^\/vcf\/((?:challenge|practice)-[1-9][0-9]?|manifest)\.json$/.exec(url.pathname);
     if (req.method === 'GET' && vcfPath) {
       const body = vcfPool.file(`${vcfPath[1]}.json`);
       if (body === null) return json(res, 404, { error: 'not-found' });

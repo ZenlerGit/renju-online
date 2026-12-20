@@ -35,11 +35,30 @@ export interface BucketSetting {
   challengePct: number;
 }
 
+export interface VcfLevelDef {
+  level: number;
+  label: string;
+  /** 黑先VCF 手数数组（兜底最高级忽略） */
+  blackFivePlies: number[];
+  /** 白先VCF 手数数组（兜底最高级忽略） */
+  whiteFivePlies: number[];
+  /** 白先抓禁 手数数组（兜底最高级忽略） */
+  whiteForbiddenPlies: number[];
+  /** 是否为末尾兜底最高级（自动收录前面未包含的题） */
+  isCatchAll?: boolean;
+  /** 该等级初始免费看答案次数 */
+  answerQuota: number;
+  /** 该等级每答对 N 题增加 1 次看答案（0 = 不增加） */
+  answerEarnEvery: number;
+}
+
 interface PoolConfig {
   seed: string;
   buckets: Record<string, BucketSetting>;
-  /** 挑战和 PK 使用的最高等级，默认 6，后台可配 1–12 */
+  /** 挑战和 PK 使用的最高等级，默认 6，后台可配 1–N */
   challengeMaxLevel?: number;
+  /** 自定义等级定义（末尾永远是一个兜底最高级） */
+  levelDefs?: VcfLevelDef[];
 }
 
 export const BASE_SOURCE = '五子棋冒险';
@@ -64,17 +83,95 @@ export const VCF_LEVEL_LABELS: Record<number, string> = {
   12: '25手以上合集',
 };
 
+export function defaultAnswerQuota(level: number): number {
+  if (level <= 3) return 5;
+  if (level <= 6) return 3;
+  if (level <= 11) return 2;
+  return 0;
+}
+
+export function defaultAnswerEarnEvery(level: number): number {
+  return level >= 12 ? 0 : 3;
+}
+
+export function createDefaultLevelDefs(): VcfLevelDef[] {
+  const out: VcfLevelDef[] = [];
+  for (let l = 1; l <= 11; l++) {
+    out.push({
+      level: l,
+      label: VCF_LEVEL_LABELS[l]!,
+      blackFivePlies: [2 * l + 1],
+      whiteFivePlies: [2 * l + 1],
+      whiteForbiddenPlies: [2 * l - 1],
+      answerQuota: defaultAnswerQuota(l),
+      answerEarnEvery: defaultAnswerEarnEvery(l),
+    });
+  }
+  out.push({
+    level: 12,
+    label: VCF_LEVEL_LABELS[12]!,
+    blackFivePlies: [],
+    whiteFivePlies: [],
+    whiteForbiddenPlies: [],
+    isCatchAll: true,
+    answerQuota: 0,
+    answerEarnEvery: 0,
+  });
+  return out;
+}
+
+function cleanPlyList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const nums = raw.map((x) => Math.round(Number(x))).filter((n) => Number.isInteger(n) && n >= 1 && n <= 99);
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+export function normalizeLevelDefs(raw: unknown): VcfLevelDef[] {
+  if (!Array.isArray(raw) || raw.length === 0) return createDefaultLevelDefs();
+  const parsed: VcfLevelDef[] = [];
+  for (let i = 0; i < Math.min(raw.length, 99); i++) {
+    const item = (raw[i] && typeof raw[i] === 'object' ? raw[i] : {}) as Record<string, unknown>;
+    const lvl = i + 1;
+    const isLast = i === Math.min(raw.length, 99) - 1;
+    const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 60) : isLast ? '兜底合集' : `${lvl} 级`;
+    const quotaRaw = Number(item.answerQuota);
+    const earnRaw = Number(item.answerEarnEvery);
+    const answerQuota = Number.isFinite(quotaRaw) ? Math.max(0, Math.min(99, Math.floor(quotaRaw))) : defaultAnswerQuota(lvl);
+    const answerEarnEvery = Number.isFinite(earnRaw) ? Math.max(0, Math.min(99, Math.floor(earnRaw))) : defaultAnswerEarnEvery(lvl);
+    parsed.push({
+      level: lvl,
+      label,
+      blackFivePlies: isLast ? [] : cleanPlyList(item.blackFivePlies),
+      whiteFivePlies: isLast ? [] : cleanPlyList(item.whiteFivePlies),
+      whiteForbiddenPlies: isLast ? [] : cleanPlyList(item.whiteForbiddenPlies),
+      isCatchAll: isLast ? true : undefined,
+      answerQuota,
+      answerEarnEvery,
+    });
+  }
+  return parsed;
+}
+
 const HINTS: Record<VcfKind, string> = {
   black_five: '黑先，连续冲四取胜',
   white_five: '白先，连续冲四取胜',
   white_forbidden: '白先，连续冲四逼黑落禁手',
 };
 
-/** 默认等级：连五 3–23 手 → 1–11 级；抓禁 1–21 手 → 1–11 级；25 手以上 → 12 级 */
-export function defaultLevel(kind: VcfKind, ply: number): number {
-  const lvl = kind === 'white_forbidden' ? (ply + 1) / 2 : (ply - 1) / 2;
-  if (!Number.isInteger(lvl) || lvl < 1) return 0;
-  return Math.min(MAX_LEVEL, lvl);
+/** 默认等级：按当前等级定义（手数数组）匹配，未命中归入末尾兜底最高级 */
+export function defaultLevel(kind: VcfKind, ply: number, defs?: VcfLevelDef[]): number {
+  const list = defs && defs.length > 0 ? defs : createDefaultLevelDefs();
+  for (const d of list) {
+    if (d.isCatchAll) return d.level;
+    const plies =
+      kind === 'black_five'
+        ? d.blackFivePlies
+        : kind === 'white_five'
+          ? d.whiteFivePlies
+          : d.whiteForbiddenPlies;
+    if (plies.includes(ply)) return d.level;
+  }
+  return list[list.length - 1]!.level;
 }
 
 export function bucketKey(p: Pick<VcfPuzzle, 'source' | 'kind' | 'ply'>): string {
@@ -232,16 +329,27 @@ export class VcfPool {
     this.rebuild();
   }
 
-  private get challengeMaxLevel(): number {
-    const v = Number(this.config.challengeMaxLevel);
-    if (!Number.isInteger(v) || v < 1) return DEFAULT_CHALLENGE_MAX_LEVEL;
-    return Math.min(MAX_LEVEL, v);
+  private get levelDefs(): VcfLevelDef[] {
+    return normalizeLevelDefs(this.config.levelDefs);
   }
 
-  private setting(key: string, p: VcfPuzzle): BucketSetting {
+  private get maxLevel(): number {
+    return this.levelDefs.length;
+  }
+
+  private get challengeMaxLevel(): number {
+    const v = Number(this.config.challengeMaxLevel);
+    if (!Number.isInteger(v) || v < 1) return Math.min(DEFAULT_CHALLENGE_MAX_LEVEL, this.maxLevel);
+    return Math.min(this.maxLevel, v);
+  }
+
+  private setting(key: string, p: VcfPuzzle, defs = this.levelDefs): BucketSetting {
     const s = this.config.buckets[key];
-    if (s) return s;
-    const level = defaultLevel(p.kind, p.ply);
+    if (s) {
+      const clamped = s.level < 0 ? 0 : Math.min(defs.length, s.level);
+      return { level: clamped, challengePct: s.challengePct };
+    }
+    const level = defaultLevel(p.kind, p.ply, defs);
     return { level, challengePct: p.source === BASE_SOURCE && level <= this.challengeMaxLevel ? DEFAULT_CHALLENGE_PCT : 0 };
   }
 
@@ -258,35 +366,41 @@ export class VcfPool {
 
   /** 按设置重新分池、生成分片 */
   private rebuild(): void {
+    const defs = this.levelDefs;
     const maxCh = this.challengeMaxLevel;
     const pools = { challenge: new Map<number, VcfPuzzle[]>(), practice: new Map<number, VcfPuzzle[]>() };
-    for (let l = 1; l <= MAX_LEVEL; l++) {
-      pools.challenge.set(l, []);
-      pools.practice.set(l, []);
+    for (const d of defs) {
+      pools.challenge.set(d.level, []);
+      pools.practice.set(d.level, []);
     }
-    const levelOf = new Map<string, number>();
     for (const [key, list] of this.groups()) {
-      const s = this.setting(key, list[0]!);
+      const s = this.setting(key, list[0]!, defs);
       if (s.level < 1) continue;
+      const targetCh = pools.challenge.get(s.level);
+      const targetPr = pools.practice.get(s.level);
+      if (!targetCh || !targetPr) continue;
       const sorted = list.slice().sort((a, b) => (rank(this.config.seed, a.id) < rank(this.config.seed, b.id) ? -1 : 1));
       const nc = s.level > maxCh ? 0 : Math.round((sorted.length * s.challengePct) / 100);
-      pools.challenge.get(s.level)!.push(...sorted.slice(0, nc));
-      pools.practice.get(s.level)!.push(...sorted.slice(nc));
-      for (const p of list) levelOf.set(p.id, s.level);
+      targetCh.push(...sorted.slice(0, nc));
+      targetPr.push(...sorted.slice(nc));
     }
     const files = new Map<string, string>();
     const levels: Record<string, unknown> = {};
     let challengeCount = 0;
     let practiceCount = 0;
     const kindCount = (list: VcfPuzzle[]) => Object.fromEntries(VCF_KINDS.map((k) => [k, list.filter((p) => p.kind === k).length]));
-    for (let l = 1; l <= MAX_LEVEL; l++) {
+    for (const d of defs) {
+      const l = d.level;
       const c = pools.challenge.get(l)!;
       const pr = pools.practice.get(l)!;
       challengeCount += c.length;
       practiceCount += pr.length;
       levels[String(l)] = {
         level: l,
-        label: VCF_LEVEL_LABELS[l],
+        label: d.label,
+        isCatchAll: !!d.isCatchAll,
+        answerQuota: d.answerQuota,
+        answerEarnEvery: d.answerEarnEvery,
         challenge: c.length,
         practice: pr.length,
         challengeKinds: kindCount(c),
@@ -314,7 +428,7 @@ export class VcfPool {
     }
     files.set(
       'manifest.json',
-      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, levels }),
+      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, maxLevel: defs.length, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, levels }),
     );
     this.files = files;
   }
@@ -325,10 +439,13 @@ export class VcfPool {
   }
 
   stats() {
+    const defs = this.levelDefs;
     const maxCh = this.challengeMaxLevel;
+    const levelLabels: Record<string, string> = {};
+    for (const d of defs) levelLabels[String(d.level)] = d.label;
     const buckets = [...this.groups()].map(([key, list]) => {
       const p = list[0]!;
-      const s = this.setting(key, p);
+      const s = this.setting(key, p, defs);
       const nc = s.level < 1 || s.level > maxCh ? 0 : Math.round((list.length * s.challengePct) / 100);
       return {
         key,
@@ -338,7 +455,7 @@ export class VcfPool {
         count: list.length,
         level: s.level,
         challengePct: s.challengePct,
-        defaultLevel: defaultLevel(p.kind, p.ply),
+        defaultLevel: defaultLevel(p.kind, p.ply, defs),
         challenge: nc,
         practice: s.level < 1 ? 0 : list.length - nc,
       };
@@ -348,7 +465,9 @@ export class VcfPool {
     );
     return {
       buckets,
-      levelLabels: VCF_LEVEL_LABELS,
+      levelDefs: defs,
+      levelLabels,
+      maxLevel: defs.length,
       challengeMaxLevel: maxCh,
       baseSource: BASE_SOURCE,
       uploadCount: this.uploads.length,
@@ -357,44 +476,68 @@ export class VcfPool {
     };
   }
 
-  /** 后台改等级 / 挑战占比 / 挑战最高等级；reshuffle 换一批随机分法 */
-  apply(input: Record<string, { level?: unknown; challengePct?: unknown }>, reshuffle: boolean, challengeMaxLevel?: unknown) {
+  /** 后台改等级 / 挑战占比 / 挑战最高等级 / 自定义开放等级；reshuffle 换一批随机分法 */
+  apply(
+    input: Record<string, { level?: unknown; challengePct?: unknown }>,
+    reshuffle: boolean,
+    challengeMaxLevel?: unknown,
+    levelDefsInput?: unknown,
+    rematchLevels?: boolean,
+  ) {
     const groups = this.groups();
+    const nextDefs = levelDefsInput !== undefined ? normalizeLevelDefs(levelDefsInput) : this.levelDefs;
+    const maxLvl = nextDefs.length;
     const next: Record<string, BucketSetting> = { ...this.config.buckets };
     for (const [key, v] of Object.entries(input)) {
       if (!groups.has(key)) throw new Error(`没有这组题：${key}`);
       const level = Number(v.level);
       const pct = Number(v.challengePct);
-      if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) throw new Error(`等级要是 0 到 ${MAX_LEVEL} 的整数`);
+      if (!Number.isInteger(level) || level < 0 || level > maxLvl) throw new Error(`等级要是 0 到 ${maxLvl} 的整数`);
       if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new Error('挑战占比要是 0 到 100 的整数');
       next[key] = { level, challengePct: pct };
     }
-    let nextMaxCh = this.challengeMaxLevel;
+    if (levelDefsInput !== undefined || rematchLevels) {
+      for (const [key, list] of groups) {
+        const p = list[0]!;
+        const prev = next[key] ?? this.setting(key, p, nextDefs);
+        // 若某组被显式设为 0（不用）且不是刚保存新等级体系触发重匹配时保留；要求保存新等级后重新匹配所有来源分组
+        const nextLevel = rematchLevels || levelDefsInput !== undefined ? defaultLevel(p.kind, p.ply, nextDefs) : prev.level;
+        next[key] = { level: nextLevel, challengePct: prev.challengePct };
+      }
+    }
+    let nextMaxCh = Math.min(this.challengeMaxLevel, maxLvl);
     if (challengeMaxLevel !== undefined) {
       const parsed = Number(challengeMaxLevel);
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LEVEL) {
-        throw new Error(`挑战最高等级要是 1 到 ${MAX_LEVEL} 的整数`);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > maxLvl) {
+        throw new Error(`挑战最高等级要是 1 到 ${maxLvl} 的整数`);
       }
       nextMaxCh = parsed;
     }
-    this.config = { seed: reshuffle ? randomSeed() : this.config.seed, buckets: next, challengeMaxLevel: nextMaxCh };
+    this.config = {
+      seed: reshuffle ? randomSeed() : this.config.seed,
+      buckets: next,
+      challengeMaxLevel: nextMaxCh,
+      levelDefs: nextDefs,
+    };
     this.store.setMeta(META_KEY, JSON.stringify(this.config));
     this.rebuild();
   }
 
   /** 上传预览：逐条校验、和题库去重，不改题库 */
   check(items: unknown[], fileName: string) {
+    const defs = this.levelDefs;
     return items.map((raw) => {
       const r = readEntry(raw, fileName);
       if (r.status === 'ok' && this.keys.has(r.key!)) return { id: r.id, status: 'dup' as const, reason: '题库里已有同一局面', key: r.key };
       if (r.status !== 'ok') return { id: r.id, status: r.status, reason: r.reason };
       const p = r.puzzle!;
-      return { id: r.id, status: 'ok' as const, key: r.key, source: p.source, kind: p.kind, ply: p.ply, bucket: bucketKey(p), defaultLevel: defaultLevel(p.kind, p.ply) };
+      return { id: r.id, status: 'ok' as const, key: r.key, source: p.source, kind: p.kind, ply: p.ply, bucket: bucketKey(p), defaultLevel: defaultLevel(p.kind, p.ply, defs) };
     });
   }
 
   /** 把选中的组加进题库（默认只进练习）；levels：组 → 等级；flush 为 false 时先攒在内存，最后一块再落盘重建 */
   async add(items: unknown[], fileName: string, levels: Record<string, unknown>, flush = true) {
+    const maxLvl = this.maxLevel;
     let added = 0;
     let skipped = 0;
     const fresh: VcfPuzzle[] = [];
@@ -407,7 +550,7 @@ export class VcfPool {
       }
       const k = bucketKey(p);
       const level = Number(levels[k]);
-      if (!Number.isInteger(level) || level < 1 || level > MAX_LEVEL) {
+      if (!Number.isInteger(level) || level < 1 || level > maxLvl) {
         skipped++;
         continue;
       }

@@ -739,12 +739,12 @@ html, body { overflow-x: clip; }
 .b-mid.swipeable.swiped-away { opacity: 0; transform: translateX(108%); pointer-events: none; }
 .b-mid.swipeable.swiped-away > * { pointer-events: none; }
 .b-mid > *, .b-top > * { pointer-events: auto; }
-.b-swipe-hint { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 2px; user-select: none; pointer-events: none; }
-.b-swipe-hint .swipe-hand-arrow { width: 92px; height: 26px; filter: drop-shadow(0 2px 3px rgba(34, 20, 8, 0.44)); animation: swipe-arrow-nudge 2.2s ease-in-out infinite; }
-.b-swipe-hint .swipe-txt { display: inline-flex; align-items: baseline; gap: 1px; font-size: 16px; font-weight: 900; letter-spacing: 0.03em; line-height: 1.15; filter: drop-shadow(0 2px 3px rgba(36, 20, 8, 0.44)); }
-.b-swipe-hint .swipe-go { color: #ff6b4a; paint-order: stroke fill; -webkit-text-stroke: 3.6px #fffdf7; animation: swipe-hop 2.2s ease-in-out infinite; }
-.b-swipe-hint .swipe-mid { color: #3f2a18; paint-order: stroke fill; -webkit-text-stroke: 3.6px #fffdf7; }
-.b-swipe-hint .swipe-em { display: inline-block; font-style: normal; font-size: 18.5px; color: #ffe047; paint-order: stroke fill; -webkit-text-stroke: 4px #3b2614; filter: drop-shadow(0 0 1px #fffdf7) drop-shadow(0 0 1px #fffdf7); margin-left: 1px; transform-origin: center bottom; animation: swipe-hop-tilt 2.2s ease-in-out infinite 0.14s; }
+.b-swipe-hint { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 4px; user-select: none; pointer-events: none; transform: translate(var(--swipe-hint-x, 0px), var(--swipe-hint-y, 0px)) scale(var(--swipe-hint-scale, 1)); transform-origin: center center; }
+.b-swipe-hint .swipe-hand-arrow { width: 184px; height: 52px; filter: drop-shadow(0 3px 5px rgba(34, 20, 8, 0.44)); animation: swipe-arrow-nudge 2.2s ease-in-out infinite; }
+.b-swipe-hint .swipe-txt { display: inline-flex; align-items: baseline; gap: 2px; font-size: 32px; font-weight: 900; letter-spacing: 0.03em; line-height: 1.15; filter: drop-shadow(0 3px 5px rgba(36, 20, 8, 0.44)); }
+.b-swipe-hint .swipe-go { color: #ff6b4a; paint-order: stroke fill; -webkit-text-stroke: 7px #fffdf7; animation: swipe-hop 2.2s ease-in-out infinite; }
+.b-swipe-hint .swipe-mid { color: #3f2a18; paint-order: stroke fill; -webkit-text-stroke: 7px #fffdf7; }
+.b-swipe-hint .swipe-em { display: inline-block; font-style: normal; font-size: 37px; color: #ffe047; paint-order: stroke fill; -webkit-text-stroke: 8px #3b2614; filter: drop-shadow(0 0 1.5px #fffdf7) drop-shadow(0 0 1.5px #fffdf7); margin-left: 2px; transform-origin: center bottom; animation: swipe-hop-tilt 2.2s ease-in-out infinite 0.14s; }
 @keyframes swipe-arrow-nudge { 0%, 52%, 100% { transform: translateX(0); } 68% { transform: translateX(6px); } 80% { transform: translateX(2px); } 90% { transform: translateX(5px); } }
 @keyframes swipe-hop { 0%, 56%, 100% { transform: translateY(0); } 68% { transform: translateY(-2.5px); } 80% { transform: translateY(0); } 88% { transform: translateY(-1.2px); } }
 @keyframes swipe-hop-tilt { 0%, 56%, 100% { transform: rotate(-3deg) translateY(0) scale(1); } 68% { transform: rotate(-5deg) translateY(-3px) scale(1.06); } 80% { transform: rotate(-2deg) translateY(0) scale(1); } 90% { transform: rotate(-4deg) translateY(-1.4px) scale(1.03); } }

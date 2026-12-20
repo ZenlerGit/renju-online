@@ -1382,7 +1382,23 @@ export function RoomPage({ roomId }: { roomId: string }) {
               ) : null}
               {where !== 'top' ? (
                 <>
-                  <div class="b-swipe-hint" aria-hidden="true">
+                  <div
+                    class="b-swipe-hint"
+                    aria-hidden="true"
+                    style={(() => {
+                      try {
+                        const raw = JSON.parse(localStorage.getItem('renju_swipe_hint_style') ?? 'null') as { x?: number; y?: number; scale?: number } | null;
+                        if (!raw) return undefined;
+                        return {
+                          ['--swipe-hint-x' as string]: `${Number.isFinite(raw.x) ? raw.x : 0}px`,
+                          ['--swipe-hint-y' as string]: `${Number.isFinite(raw.y) ? raw.y : 0}px`,
+                          ['--swipe-hint-scale' as string]: String(Number.isFinite(raw.scale) ? raw.scale : 1),
+                        };
+                      } catch {
+                        return undefined;
+                      }
+                    })()}
+                  >
                     <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
                       <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
                       <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />

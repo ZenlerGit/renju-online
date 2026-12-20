@@ -408,9 +408,15 @@ export class Admin {
     }
     if (m === 'POST' && p === '/api/manage/vcf/apply') {
       try {
-        const body = (await readBody(64 * 1024)) as { buckets?: unknown; reshuffle?: unknown; challengeMaxLevel?: unknown };
+        const body = (await readBody(128 * 1024)) as {
+          buckets?: unknown;
+          reshuffle?: unknown;
+          challengeMaxLevel?: unknown;
+          levelDefs?: unknown;
+          rematchLevels?: unknown;
+        };
         const buckets = body?.buckets && typeof body.buckets === 'object' ? (body.buckets as Record<string, { level?: unknown; challengePct?: unknown }>) : {};
-        this.vcf.apply(buckets, body?.reshuffle === true, body?.challengeMaxLevel);
+        this.vcf.apply(buckets, body?.reshuffle === true, body?.challengeMaxLevel, body?.levelDefs, body?.rematchLevels === true);
         json(res, 200, { ...this.vcf.stats(), pkCountOptions: this.readVcfPkCounts() });
       } catch (e) {
         json(res, 400, { error: e instanceof Error ? e.message : '保存失败' });

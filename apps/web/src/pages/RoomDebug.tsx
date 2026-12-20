@@ -1144,11 +1144,12 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
 
       {exportOpen ? (
         <div class="overlay" onClick={() => setExportOpen(false)}>
-          <div class="dialog" style={{ width: 'min(540px, 94vw)', textAlign: 'left', gap: '10px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="布局修改摘要与配置">
+          <div class="dialog" style={{ width: 'min(640px, 95vw)', maxHeight: '90vh', overflowY: 'auto', textAlign: 'left', gap: '12px' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="布局修改摘要与双向代码调节">
             <div class="row" style={{ justifyContent: 'space-between' }}>
-              <b>布局修改摘要与配置</b>
+              <b>布局修改摘要与双向代码调节</b>
               <button type="button" class="btn btn-sm" onClick={() => setExportOpen(false)}>关闭</button>
             </div>
+            <SwipeHintTwoWayEditor onToast={showToast} />
             <span class="tiny muted">下面会自动列出和出厂默认不一样的地方；你满意后把这段发给我，我就直接落盘到正式代码。</span>
             <pre class="dbg-pre">{exportText}</pre>
             <div class="row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
@@ -1168,6 +1169,175 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
       ) : null}
 
       {toast ? <div class="toast" role="status">{toast}</div> : null}
+    </div>
+  );
+}
+
+interface SwipeHintCfg {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+const DEFAULT_SWIPE_HINT: SwipeHintCfg = { x: 0, y: 0, scale: 1 };
+
+function loadSwipeHintCfg(): SwipeHintCfg {
+  try {
+    const raw = JSON.parse(localStorage.getItem('renju_swipe_hint_style') ?? 'null') as Partial<SwipeHintCfg> | null;
+    if (!raw || typeof raw !== 'object') return DEFAULT_SWIPE_HINT;
+    return {
+      x: Number.isFinite(raw.x) ? Math.max(-160, Math.min(160, Math.round(raw.x!))) : 0,
+      y: Number.isFinite(raw.y) ? Math.max(-160, Math.min(160, Math.round(raw.y!))) : 0,
+      scale: Number.isFinite(raw.scale) ? Math.max(0.4, Math.min(2.0, Math.round(raw.scale! * 100) / 100)) : 1,
+    };
+  } catch {
+    return DEFAULT_SWIPE_HINT;
+  }
+}
+
+function formatSwipeHintCss(c: SwipeHintCfg): string {
+  return `.b-swipe-hint {\n  --swipe-hint-x: ${c.x}px;\n  --swipe-hint-y: ${c.y}px;\n  --swipe-hint-scale: ${c.scale};\n}`;
+}
+
+function parseSwipeHintCss(text: string, fallback: SwipeHintCfg): SwipeHintCfg {
+  const mx = /--swipe-hint-x\s*:\s*(-?\d+(?:\.\d+)?)\s*px/i.exec(text);
+  const my = /--swipe-hint-y\s*:\s*(-?\d+(?:\.\d+)?)\s*px/i.exec(text);
+  const ms = /--swipe-hint-scale\s*:\s*(\d+(?:\.\d+)?)/i.exec(text);
+  return {
+    x: mx ? Math.max(-160, Math.min(160, Math.round(Number(mx[1])))) : fallback.x,
+    y: my ? Math.max(-160, Math.min(160, Math.round(Number(my[1])))) : fallback.y,
+    scale: ms ? Math.max(0.4, Math.min(2.0, Math.round(Number(ms[1]) * 100) / 100)) : fallback.scale,
+  };
+}
+
+/** 双向绑定交互布局调节器：拖拽/滑块实时生成 CSS 代码，改代码反向同步画布并写入 localStorage */
+function SwipeHintTwoWayEditor({ onToast }: { onToast: (msg: string) => void }) {
+  const [cfg, setCfg] = useState<SwipeHintCfg>(loadSwipeHintCfg);
+  const [code, setCode] = useState<string>(() => formatSwipeHintCss(loadSwipeHintCfg()));
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  const applyCfg = (next: SwipeHintCfg, syncCode = true) => {
+    setCfg(next);
+    if (syncCode) setCode(formatSwipeHintCss(next));
+    try {
+      localStorage.setItem('renju_swipe_hint_style', JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return (
+    <div style={{ border: '1px solid var(--line)', borderRadius: '10px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <div class="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <b style={{ fontSize: '13px' }}>右滑提示 · 拖拽 &amp; 代码双向调节</b>
+        <div class="row" style={{ gap: '6px' }}>
+          <button
+            type="button"
+            class="btn btn-sm"
+            onClick={() => {
+              applyCfg(DEFAULT_SWIPE_HINT);
+              onToast('已恢复默认位置与大小');
+            }}
+          >
+            恢复默认
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            onClick={() => {
+              void navigator.clipboard?.writeText(code);
+              onToast('已复制 CSS 代码');
+            }}
+          >
+            复制 CSS
+          </button>
+        </div>
+      </div>
+
+      {/* 可拖拽预览画布 */}
+      <div
+        style={{
+          position: 'relative',
+          height: '170px',
+          borderRadius: '8px',
+          background: 'repeating-linear-gradient(45deg, rgba(160,120,70,0.08) 0 10px, rgba(160,120,70,0.03) 10px 20px)',
+          border: '1px dashed var(--line)',
+          display: 'grid',
+          placeItems: 'center',
+          overflow: 'hidden',
+          touchAction: 'none',
+          cursor: 'grab',
+        }}
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          dragRef.current = { startX: e.clientX, startY: e.clientY, origX: cfg.x, origY: cfg.y };
+        }}
+        onPointerMove={(e) => {
+          const d = dragRef.current;
+          if (!d) return;
+          applyCfg({
+            ...cfg,
+            x: Math.max(-160, Math.min(160, Math.round(d.origX + (e.clientX - d.startX)))),
+            y: Math.max(-160, Math.min(160, Math.round(d.origY + (e.clientY - d.startY)))),
+          });
+        }}
+        onPointerUp={() => {
+          dragRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+      >
+        <div
+          class="b-swipe-hint"
+          style={{
+            ['--swipe-hint-x' as string]: `${cfg.x}px`,
+            ['--swipe-hint-y' as string]: `${cfg.y}px`,
+            ['--swipe-hint-scale' as string]: String(cfg.scale),
+          }}
+        >
+          <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
+            <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
+            <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />
+            <path d="M77 3.5l3-2.2M82 6.5l3.5-.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span class="swipe-txt">
+            <span class="swipe-go">右滑</span>
+            <span class="swipe-mid">查看棋盘/</span>
+            <em class="swipe-em">摆棋</em>
+          </span>
+        </div>
+        <span class="tiny muted" style={{ position: 'absolute', bottom: '4px', right: '8px', pointerEvents: 'none' }}>
+          拖动调整位置 · 实时同步代码
+        </span>
+      </div>
+
+      {/* 滑块控制 */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 48px', gap: '6px 10px', alignItems: 'center', fontSize: '12px' }}>
+        <span>X 偏移</span>
+        <input type="range" min={-160} max={160} value={cfg.x} onInput={(e) => applyCfg({ ...cfg, x: Number((e.currentTarget as HTMLInputElement).value) })} />
+        <span class="num">{cfg.x}px</span>
+        <span>Y 偏移</span>
+        <input type="range" min={-160} max={160} value={cfg.y} onInput={(e) => applyCfg({ ...cfg, y: Number((e.currentTarget as HTMLInputElement).value) })} />
+        <span class="num">{cfg.y}px</span>
+        <span>缩放</span>
+        <input type="range" min={0.4} max={2.0} step={0.05} value={cfg.scale} onInput={(e) => applyCfg({ ...cfg, scale: Math.round(Number((e.currentTarget as HTMLInputElement).value) * 100) / 100 })} />
+        <span class="num">{cfg.scale}×</span>
+      </div>
+
+      {/* 双向绑定 CSS 代码编辑框 */}
+      <textarea
+        class="dbg-pre"
+        rows={5}
+        style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
+        value={code}
+        onInput={(e) => {
+          const nextText = (e.currentTarget as HTMLTextAreaElement).value;
+          setCode(nextText);
+          const parsed = parseSwipeHintCss(nextText, cfg);
+          applyCfg(parsed, false);
+        }}
+      />
     </div>
   );
 }

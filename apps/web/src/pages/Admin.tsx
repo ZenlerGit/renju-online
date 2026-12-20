@@ -1939,28 +1939,59 @@ interface VcfPoolResponse {
   challengeMaxLevel?: number;
   baseSource?: string;
   uploadCount?: number;
+  levelDefs?: VcfLevelDef[];
+  maxLevel?: number;
   manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
   baseDropped: { id: string; reason: string }[];
   pkCountOptions: number[];
 }
 
+interface VcfLevelDef {
+  level: number;
+  label: string;
+  blackFivePlies: number[];
+  whiteFivePlies: number[];
+  whiteForbiddenPlies: number[];
+  isCatchAll?: boolean;
+  answerQuota: number;
+  answerEarnEvery: number;
+}
+
 type BucketEdit = Record<string, { level: number; challengePct: number }>;
 
-const LEVEL_OPTIONS: [number, string][] = [
-  [0, '不用'],
-  [1, '1 级'],
-  [2, '2 级'],
-  [3, '3 级'],
-  [4, '4 级'],
-  [5, '5 级'],
-  [6, '6 级'],
-  [7, '7 级'],
-  [8, '8 级'],
-  [9, '9 级'],
-  [10, '10 级'],
-  [11, '11 级'],
-  [12, '12 级（25手以上）'],
-];
+function parsePlyText(text: string): number[] {
+  const nums = text
+    .split(/[\s,，、]+/)
+    .map((s) => Math.round(Number(s.trim())))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 99);
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+function buildFallbackLevelDefs(labels: Record<string, string>): VcfLevelDef[] {
+  const out: VcfLevelDef[] = [];
+  for (let l = 1; l <= 11; l++) {
+    out.push({
+      level: l,
+      label: labels[String(l)] ?? `${l} 级`,
+      blackFivePlies: [2 * l + 1],
+      whiteFivePlies: [2 * l + 1],
+      whiteForbiddenPlies: [2 * l - 1],
+      answerQuota: l <= 3 ? 5 : l <= 6 ? 3 : 2,
+      answerEarnEvery: 3,
+    });
+  }
+  out.push({
+    level: 12,
+    label: labels['12'] ?? '25手以上合集',
+    blackFivePlies: [],
+    whiteFivePlies: [],
+    whiteForbiddenPlies: [],
+    isCatchAll: true,
+    answerQuota: 0,
+    answerEarnEvery: 0,
+  });
+  return out;
+}
 
 /** 拆成小块发，单次请求不超过服务器的大小限制 */
 const UPLOAD_CHUNK = 150;
@@ -1994,9 +2025,14 @@ function compactEntry(raw: unknown): Record<string, unknown> {
 function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
   const [stats, setStats] = useState<VcfPoolResponse | null>(null);
   const [edit, setEdit] = useState<BucketEdit>({});
+  const [levelDefs, setLevelDefs] = useState<VcfLevelDef[]>([]);
+  const [challengeMaxLevel, setChallengeMaxLevel] = useState<number>(6);
+  const [levelsOpen, setLevelsOpen] = useState(false);
+  const [openSources, setOpenSources] = useState<Set<string>>(() => new Set());
+  const [openKinds, setOpenKinds] = useState<Set<string>>(() => new Set());
   const [pkCounts, setPkCounts] = useState<number[]>([3, 5, 10]);
   const [pkInput, setPkInput] = useState('');
-  const [busy, setBusy] = useState<'save' | 'shuffle' | 'pk' | 'check' | 'add' | 'clear' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'shuffle' | 'levels' | 'pk' | 'check' | 'add' | 'clear' | null>(null);
   const [progress, setProgress] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [upload, setUpload] = useState<UploadState | null>(null);
@@ -2006,6 +2042,9 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const take = (data: VcfPoolResponse) => {
     setStats(data);
     setEdit(Object.fromEntries(data.buckets.map((b) => [b.key, { level: b.level, challengePct: b.challengePct }])));
+    const defs = Array.isArray(data.levelDefs) && data.levelDefs.length > 0 ? data.levelDefs : buildFallbackLevelDefs(data.levelLabels);
+    setLevelDefs(defs.map((d) => ({ ...d, blackFivePlies: [...d.blackFivePlies], whiteFivePlies: [...d.whiteFivePlies], whiteForbiddenPlies: [...d.whiteForbiddenPlies] })));
+    setChallengeMaxLevel(Math.max(1, Math.min(defs.length, data.challengeMaxLevel ?? 6)));
     if (Array.isArray(data.pkCountOptions) && data.pkCountOptions.length > 0) setPkCounts(data.pkCountOptions);
   };
 
@@ -2028,8 +2067,8 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   /** 按当前编辑算每级练习 / 挑战题数（和服务端同一算法） */
   const preview = useMemo(() => {
     const out: Record<number, { practice: number; challenge: number }> = {};
-    for (let l = 1; l <= 12; l++) out[l] = { practice: 0, challenge: 0 };
-    const maxCh = stats?.challengeMaxLevel ?? 6;
+    for (const d of levelDefs) out[d.level] = { practice: 0, challenge: 0 };
+    const maxCh = challengeMaxLevel;
     for (const b of stats?.buckets ?? []) {
       const e = edit[b.key] ?? b;
       if (e.level < 1) continue;
@@ -2040,22 +2079,70 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       slot.practice += b.count - c;
     }
     return out;
-  }, [stats, edit]);
+  }, [stats, edit, levelDefs, challengeMaxLevel]);
 
-  const dirty = !!stats && stats.buckets.some((b) => edit[b.key]?.level !== b.level || edit[b.key]?.challengePct !== b.challengePct);
+  const savedDefs = stats?.levelDefs ?? (stats ? buildFallbackLevelDefs(stats.levelLabels) : []);
+  const levelsDirty = !!stats && JSON.stringify(levelDefs) !== JSON.stringify(savedDefs);
+  const bucketsDirty = !!stats && stats.buckets.some((b) => edit[b.key]?.level !== b.level || edit[b.key]?.challengePct !== b.challengePct);
+  const maxChDirty = !!stats && challengeMaxLevel !== (stats.challengeMaxLevel ?? 6);
+  const dirty = bucketsDirty || levelsDirty || maxChDirty;
 
   const setBucket = (key: string, patch: Partial<{ level: number; challengePct: number }>) =>
     setEdit((prev) => ({ ...prev, [key]: { ...prev[key]!, ...patch } }));
 
-  const submit = async (reshuffle: boolean) => {
+  const patchLevelDef = (idx: number, patch: Partial<VcfLevelDef>) =>
+    setLevelDefs((prev) => prev.map((d, i) => (i === idx ? { ...d, ...patch } : d)));
+
+  const renumberDefs = (list: VcfLevelDef[]): VcfLevelDef[] =>
+    list.map((d, i) => {
+      const isLast = i === list.length - 1;
+      return {
+        ...d,
+        level: i + 1,
+        isCatchAll: isLast ? true : undefined,
+        blackFivePlies: isLast ? [] : d.blackFivePlies,
+        whiteFivePlies: isLast ? [] : d.whiteFivePlies,
+        whiteForbiddenPlies: isLast ? [] : d.whiteForbiddenPlies,
+      };
+    });
+
+  const insertLevelBefore = (idx: number) => {
+    if (levelDefs.length >= 99) return;
+    const nextNum = idx + 1;
+    const fresh: VcfLevelDef = {
+      level: nextNum,
+      label: `新等级 ${nextNum}`,
+      blackFivePlies: [],
+      whiteFivePlies: [],
+      whiteForbiddenPlies: [],
+      answerQuota: 2,
+      answerEarnEvery: 3,
+    };
+    const next = [...levelDefs.slice(0, idx), fresh, ...levelDefs.slice(idx)];
+    setLevelDefs(renumberDefs(next));
+  };
+
+  const removeLevelAt = (idx: number) => {
+    if (levelDefs.length <= 2 || idx === levelDefs.length - 1) return;
+    const next = levelDefs.filter((_, i) => i !== idx);
+    setLevelDefs(renumberDefs(next));
+  };
+
+  const submit = async (reshuffle: boolean, rematchLevels = false) => {
     if (busy || !stats) return;
-    setBusy(reshuffle ? 'shuffle' : 'save');
-    const r = await call<VcfPoolResponse>('POST', '/api/manage/vcf/apply', { buckets: edit, reshuffle });
+    setBusy(reshuffle ? 'shuffle' : rematchLevels ? 'levels' : 'save');
+    const r = await call<VcfPoolResponse>('POST', '/api/manage/vcf/apply', {
+      buckets: edit,
+      reshuffle,
+      challengeMaxLevel: Math.max(1, Math.min(levelDefs.length, challengeMaxLevel)),
+      ...(levelsDirty || rematchLevels ? { levelDefs, rematchLevels: rematchLevels || levelsDirty } : {}),
+    });
     setBusy(null);
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '保存失败');
     take(r.data);
-    onOk(`${reshuffle ? '已重新随机分配' : '已保存'}：练习 ${r.data.manifest.practiceCount} 题，挑战 ${r.data.manifest.challengeCount} 题，玩家刷新后生效`);
+    const tip = rematchLevels || levelsDirty ? '已保存等级并重新匹配所有分组' : reshuffle ? '已重新随机分配' : '已保存';
+    onOk(`${tip}：练习 ${r.data.manifest.practiceCount} 题，挑战 ${r.data.manifest.challengeCount} 题，玩家刷新后生效`);
   };
 
   const clearUploads = async (target: { source?: string; bucketKey?: string }, label: string) => {
@@ -2207,7 +2294,10 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   }
   if (!stats) return <p class="adm-muted">加载题库统计中…</p>;
 
-  const levelOpts = LEVEL_OPTIONS;
+  const levelOpts: [number, string][] = [
+    [0, '不用'],
+    ...levelDefs.map((d): [number, string] => [d.level, d.isCatchAll ? `${d.level} 级（兜底）` : `${d.level} 级`]),
+  ];
   const sources = [...new Set(stats.buckets.map((b) => b.source))];
   const pkInputNum = Number(pkInput.trim());
   const pkCanAdd = pkInput.trim() !== '' && Number.isInteger(pkInputNum) && pkInputNum >= 1 && pkInputNum <= 50 && !pkCounts.includes(pkInputNum) && pkCounts.length < 8;
@@ -2224,13 +2314,29 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       })
     : [];
 
+  const toggleSource = (src: string) =>
+    setOpenSources((prev) => {
+      const next = new Set(prev);
+      if (next.has(src)) next.delete(src);
+      else next.add(src);
+      return next;
+    });
+
+  const toggleKind = (key: string) =>
+    setOpenKinds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   return (
     <div class="adm-stack">
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <div>
             <h2 class="adm-h2">题库总览</h2>
-            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–6 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
+            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
           <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             {(stats.uploadCount ?? 0) > 0 ? (
@@ -2238,6 +2344,18 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
                 {busy === 'clear' ? '清理中…' : `清空上传题（${stats.uploadCount}）`}
               </button>
             ) : null}
+            <label class="adm-row" style={{ gap: '6px', alignItems: 'center', fontSize: '13px' }}>
+              <span>限时挑战开放到</span>
+              <Select
+                label="限时挑战最高等级"
+                value={challengeMaxLevel}
+                options={levelDefs.map((d): [number, string] => [d.level, `${d.level} 级`])}
+                onChange={(v) => setChallengeMaxLevel(v)}
+              />
+            </label>
+            <button class="adm-btn" type="button" onClick={() => setLevelsOpen((v) => !v)}>
+              {levelsOpen ? '收起等级规则' : '自定义开放等级'}
+            </button>
             <button class="adm-btn" disabled={busy !== null} onClick={() => void submit(true)}>
               {busy === 'shuffle' ? '重抽中…' : '随机重抽并保存'}
             </button>
@@ -2249,20 +2367,127 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-table-wrap" style={{ marginTop: '12px' }}>
           <table class="adm-table">
             <thead>
-              <tr><th>等级</th><th>难度</th><th>练习</th><th>挑战</th></tr>
+              <tr><th>等级</th><th>难度</th><th>练习</th><th>挑战</th><th>看答案</th><th>答对+1</th></tr>
             </thead>
             <tbody>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((l) => (
-                <tr key={l}>
-                  <td>{l} 级</td>
-                  <td>{stats.levelLabels[String(l)]}</td>
-                  <td>{preview[l]?.practice ?? 0}</td>
-                  <td>{l > (stats.challengeMaxLevel ?? 6) ? '—' : (preview[l]?.challenge ?? 0)}</td>
+              {levelDefs.map((d, idx) => (
+                <tr key={d.level}>
+                  <td>{d.level} 级{d.isCatchAll ? '（兜底）' : ''}</td>
+                  <td>
+                    <input
+                      class="adm-input adm-input-xs"
+                      style={{ minWidth: '150px' }}
+                      value={d.label}
+                      onInput={(ev) => patchLevelDef(idx, { label: (ev.target as HTMLInputElement).value })}
+                    />
+                  </td>
+                  <td>{preview[d.level]?.practice ?? 0}</td>
+                  <td>{d.level > (stats.challengeMaxLevel ?? 6) ? '—' : (preview[d.level]?.challenge ?? 0)}</td>
+                  <td>
+                    <input
+                      class="adm-input adm-input-xs"
+                      type="number"
+                      min={0}
+                      max={99}
+                      style={{ width: '64px' }}
+                      value={d.answerQuota}
+                      onInput={(ev) => {
+                        const n = Math.floor(Number((ev.target as HTMLInputElement).value));
+                        patchLevelDef(idx, { answerQuota: Number.isFinite(n) ? Math.max(0, Math.min(99, n)) : 0 });
+                      }}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      class="adm-input adm-input-xs"
+                      type="number"
+                      min={0}
+                      max={99}
+                      style={{ width: '64px' }}
+                      value={d.answerEarnEvery}
+                      onInput={(ev) => {
+                        const n = Math.floor(Number((ev.target as HTMLInputElement).value));
+                        patchLevelDef(idx, { answerEarnEvery: Number.isFinite(n) ? Math.max(0, Math.min(99, n)) : 0 });
+                      }}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {levelsOpen ? (
+          <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--line, #e5e0d6)' }}>
+            <div class="adm-row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <p class="adm-hint">
+                可编辑各等级名称与手数规则（逗号分隔），在任意位置插入新等级；末尾永远保留一个兜底最高级自动收录前面未包含的题。保存后自动重新匹配所有来源分组。
+              </p>
+              <div class="adm-row" style={{ gap: '6px' }}>
+                <button type="button" class="adm-btn adm-btn-sm" onClick={() => insertLevelBefore(Math.max(0, levelDefs.length - 1))}>
+                  + 兜底前插入新等级
+                </button>
+                <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" disabled={busy !== null} onClick={() => void submit(false, true)}>
+                  {busy === 'levels' ? '重匹配中…' : '保存并重匹配所有分组'}
+                </button>
+              </div>
+            </div>
+            <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
+              <table class="adm-table">
+                <thead>
+                  <tr><th>等级</th><th>名称</th><th>黑先VCF手数</th><th>白先VCF手数</th><th>白先抓禁手数</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                  {levelDefs.map((d, idx) => (
+                    <tr key={`def-${idx}`}>
+                      <td>{d.level} 级{d.isCatchAll ? '（兜底）' : ''}</td>
+                      <td>
+                        <input class="adm-input adm-input-xs" style={{ minWidth: '120px' }} value={d.label} onInput={(ev) => patchLevelDef(idx, { label: (ev.target as HTMLInputElement).value })} />
+                      </td>
+                      <td>
+                        {d.isCatchAll ? '其余全部' : (
+                          <input
+                            class="adm-input adm-input-xs"
+                            style={{ width: '96px' }}
+                            value={d.blackFivePlies.join(',')}
+                            onChange={(ev) => patchLevelDef(idx, { blackFivePlies: parsePlyText((ev.target as HTMLInputElement).value) })}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        {d.isCatchAll ? '其余全部' : (
+                          <input
+                            class="adm-input adm-input-xs"
+                            style={{ width: '96px' }}
+                            value={d.whiteFivePlies.join(',')}
+                            onChange={(ev) => patchLevelDef(idx, { whiteFivePlies: parsePlyText((ev.target as HTMLInputElement).value) })}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        {d.isCatchAll ? '其余全部' : (
+                          <input
+                            class="adm-input adm-input-xs"
+                            style={{ width: '96px' }}
+                            value={d.whiteForbiddenPlies.join(',')}
+                            onChange={(ev) => patchLevelDef(idx, { whiteForbiddenPlies: parsePlyText((ev.target as HTMLInputElement).value) })}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        <div class="adm-row" style={{ gap: '4px' }}>
+                          <button type="button" class="adm-btn adm-btn-sm" onClick={() => insertLevelBefore(idx)}>↑插入</button>
+                          {!d.isCatchAll && levelDefs.length > 2 ? (
+                            <button type="button" class="adm-btn adm-btn-sm" onClick={() => removeLevelAt(idx)}>删除</button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
         {stats.baseDropped.length > 0 ? (
           <p class="adm-hint" style={{ marginTop: '8px' }}>
             五子棋冒险结果文件里有 {stats.baseDropped.length} 道题按游戏判题走不通或重复，没有收进来。
@@ -2278,63 +2503,94 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
       {sources.map((src) => {
         const isBase = src === (stats.baseSource ?? '五子棋冒险');
+        const srcBuckets = stats.buckets.filter((b) => b.source === src);
+        const srcTotal = srcBuckets.reduce((n, b) => n + b.count, 0);
+        const srcOpen = openSources.has(src);
+        const kindsInSrc = (['black_five', 'white_five', 'white_forbidden'] as VcfKind[]).filter((k) => srcBuckets.some((b) => b.kind === k));
         return (
-        <section class="adm-card adm-pad" key={src}>
-          <div class="adm-row-between" style={{ gap: '8px' }}>
-            <h2 class="adm-h2">{src}</h2>
-            {!isBase ? (
-              <button
-                type="button"
-                class="adm-btn adm-btn-sm"
-                disabled={busy !== null}
-                onClick={() => void clearUploads({ source: src }, `来源「${src}」`)}
-              >
-                {busy === 'clear' ? '清理中…' : '删除此来源'}
-              </button>
-            ) : null}
-          </div>
-          <p class="adm-hint">每组题选放进哪一级、多少比例进挑战，其余进练习；「不用」就不出现在玩家端。挑战默认只取 1–{stats.challengeMaxLevel ?? 6} 级。</p>
-          <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
-            <table class="adm-table">
-              <thead>
-                <tr><th>题型</th><th>手数</th><th>题数</th><th>放进</th><th>挑战占比</th><th>练 / 挑</th></tr>
-              </thead>
-              <tbody>
-                {stats.buckets.filter((b) => b.source === src).map((b) => {
-                  const e = edit[b.key] ?? b;
-                  const maxCh = stats.challengeMaxLevel ?? 6;
-                  const c = e.level < 1 || e.level > maxCh ? 0 : Math.round((b.count * e.challengePct) / 100);
+          <section class="adm-card adm-pad" key={src}>
+            <div class="adm-row-between" style={{ gap: '8px', cursor: 'pointer' }} onClick={() => toggleSource(src)}>
+              <div class="adm-row" style={{ gap: '8px', alignItems: 'center' }}>
+                <span style={{ display: 'inline-block', width: '16px', fontWeight: 700 }}>{srcOpen ? '▾' : '▸'}</span>
+                <h2 class="adm-h2" style={{ margin: 0 }}>{src}</h2>
+                <span class="adm-hint">{srcTotal} 题</span>
+              </div>
+              {!isBase ? (
+                <button
+                  type="button"
+                  class="adm-btn adm-btn-sm"
+                  disabled={busy !== null}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    void clearUploads({ source: src }, `来源「${src}」`);
+                  }}
+                >
+                  {busy === 'clear' ? '清理中…' : '删除此来源'}
+                </button>
+              ) : null}
+            </div>
+            {srcOpen ? (
+              <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <p class="adm-hint">每组题选放进哪一级、多少比例进挑战，其余进练习；「不用」就不出现在玩家端。挑战默认只取 1–{stats.challengeMaxLevel ?? 6} 级。</p>
+                {kindsInSrc.map((kind) => {
+                  const kindKey = `${src}|${kind}`;
+                  const kindBuckets = srcBuckets.filter((b) => b.kind === kind);
+                  const kindTotal = kindBuckets.reduce((n, b) => n + b.count, 0);
+                  const kindOpen = openKinds.has(kindKey);
                   return (
-                    <tr key={b.key} class={e.level < 1 ? 'off' : ''}>
-                      <td>{VCF_KIND_LABEL[b.kind]}</td>
-                      <td>{b.ply} 手</td>
-                      <td>{b.count}</td>
-                      <td>
-                        <Select label="等级" value={e.level} options={levelOpts.map(([v, t]): [number, string] => [v, v === b.defaultLevel ? `${t}（默认）` : t])} onChange={(v) => setBucket(b.key, { level: v })} />
-                      </td>
-                      <td>
-                        <input
-                          class="adm-input adm-input-xs"
-                          type="number"
-                          min={0}
-                          max={100}
-                          style={{ width: '72px' }}
-                          disabled={e.level < 1 || e.level > maxCh}
-                          value={e.challengePct}
-                          onInput={(ev) => {
-                            const n = Math.round(Number((ev.target as HTMLInputElement).value));
-                            setBucket(b.key, { challengePct: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0 });
-                          }}
-                        />{' '}%
-                      </td>
-                      <td>{e.level < 1 ? '—' : `${b.count - c} / ${c}`}</td>
-                    </tr>
+                    <div key={kindKey} style={{ border: '1px solid var(--line, #e5e0d6)', borderRadius: '8px', padding: '8px 10px' }}>
+                      <div class="adm-row" style={{ gap: '8px', cursor: 'pointer', alignItems: 'center' }} onClick={() => toggleKind(kindKey)}>
+                        <span style={{ display: 'inline-block', width: '14px', fontWeight: 700 }}>{kindOpen ? '▾' : '▸'}</span>
+                        <strong>{VCF_KIND_LABEL[kind]}</strong>
+                        <span class="adm-hint">{kindTotal} 题 · {kindBuckets.length} 个手数档</span>
+                      </div>
+                      {kindOpen ? (
+                        <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
+                          <table class="adm-table">
+                            <thead>
+                              <tr><th>手数</th><th>题数</th><th>所属等级</th><th>挑战占比</th><th>练 / 挑</th></tr>
+                            </thead>
+                            <tbody>
+                              {kindBuckets.map((b) => {
+                                const e = edit[b.key] ?? b;
+                                const maxCh = stats.challengeMaxLevel ?? 6;
+                                const c = e.level < 1 || e.level > maxCh ? 0 : Math.round((b.count * e.challengePct) / 100);
+                                return (
+                                  <tr key={b.key} class={e.level < 1 ? 'off' : ''}>
+                                    <td>{b.ply} 手</td>
+                                    <td>{b.count}</td>
+                                    <td>
+                                      <Select label="等级" value={e.level} options={levelOpts.map(([v, t]): [number, string] => [v, v === b.defaultLevel ? `${t}（默认）` : t])} onChange={(v) => setBucket(b.key, { level: v })} />
+                                    </td>
+                                    <td>
+                                      <input
+                                        class="adm-input adm-input-xs"
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        style={{ width: '72px' }}
+                                        disabled={e.level < 1 || e.level > maxCh}
+                                        value={e.challengePct}
+                                        onInput={(ev) => {
+                                          const n = Math.round(Number((ev.target as HTMLInputElement).value));
+                                          setBucket(b.key, { challengePct: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0 });
+                                        }}
+                                      />{' '}%
+                                    </td>
+                                    <td>{e.level < 1 ? '—' : `${b.count - c} / ${c}`}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </div>
+            ) : null}
+          </section>
         );
       })}
 
