@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FORBIDDEN_NAMES, otherStone, VcfJudge, type Point } from '@renju/core';
+import { emptyPuzzleProgress, favoritePuzzleId, FORBIDDEN_NAMES, otherStone, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
+import { applyPuzzleSolved, applyPuzzleWrong, loadPuzzleProgress, savePuzzleProgress } from '../endgame/progress.ts';
+import { getStore, StoreFullError } from '../store/index.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
@@ -120,23 +122,64 @@ export function EndgamePage() {
   }, [screen]);
   const [filter, setFilter] = useState<PracticeFilter>('all');
   const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
-  const [solvedIds, setSolvedIds] = useState<Set<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem('eg_solved') ?? '[]') as string[]);
-    } catch {
-      return new Set();
-    }
-  });
-  const markSolved = (id: string) =>
-    setSolvedIds((prev) => {
-      const next = new Set(prev).add(id);
-      try {
-        localStorage.setItem('eg_solved', JSON.stringify([...next]));
-      } catch {
-        /* ignore storage errors */
-      }
-      return next;
+  const progressRef = useRef<PuzzleProgress>(emptyPuzzleProgress());
+  const [favPuzzleIds, setFavPuzzleIds] = useState<Set<string>>(new Set());
+  const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
+
+  const persistProgress = (updater: (cur: PuzzleProgress) => PuzzleProgress) => {
+    const next = updater(progressRef.current);
+    progressRef.current = next;
+    void savePuzzleProgress(next);
+  };
+
+  useEffect(() => {
+    void loadPuzzleProgress().then((p) => {
+      progressRef.current = p;
+      setSolvedIds(new Set(p.solved));
+      setAnsQuotaByLvl(p.answerQuota);
+      setAnsCorrectByLvl(p.answerCorrect);
+      setAnsSeen(new Set(p.answerSeen));
+      setBestLevel(Math.max(1, Math.min(CHALLENGE_MAX_LEVEL, p.bestLevel)) as EndgameLevelMeta['level']);
+      setBestScore(p.bestScore);
     });
+    void getStore().favorites.list().then((list) => {
+      setFavPuzzleIds(new Set(list.filter((x) => x.kind === 'puzzle').map((x) => x.puzzleId)));
+    });
+  }, []);
+
+  const markSolved = (id: string) => {
+    setSolvedIds((prev) => new Set(prev).add(id));
+    persistProgress((cur) => applyPuzzleSolved(cur, id));
+  };
+
+  const markWrong = (id: string) => {
+    persistProgress((cur) => applyPuzzleWrong(cur, id));
+  };
+
+  const toggleFavPuzzle = async (p: EndgamePuzzle) => {
+    const fid = favoritePuzzleId(p.id);
+    const favStore = getStore().favorites;
+    if (favPuzzleIds.has(p.id)) {
+      await favStore.remove(fid);
+      setFavPuzzleIds((prev) => {
+        const next = new Set(prev);
+        next.delete(p.id);
+        return next;
+      });
+      setFlash({ kind: 'info', text: '已取消收藏' });
+      return;
+    }
+    try {
+      const now = Date.now();
+      await favStore.put({ id: fid, kind: 'puzzle', puzzleId: p.id, level: p.level, title: p.title, savedAt: now, updatedAt: now });
+      setFavPuzzleIds((prev) => new Set(prev).add(p.id));
+      setFlash({ kind: 'ok', text: '已收藏到「我的 → 收藏」' });
+    } catch (e) {
+      if (e instanceof StoreFullError) {
+        setFlash({ kind: 'warn', text: e.message });
+      }
+    }
+  };
 
   // 棋盘与解题状态
   const [stones, setStones] = useState<BoardStone[]>([]);
@@ -151,82 +194,28 @@ export function EndgamePage() {
   const [hearts, setHearts] = useState(3);
   const [burnIdx, setBurnIdx] = useState<number | null>(null);
   const [score, setScore] = useState(0);
-  const [ansQuotaByLvl, setAnsQuotaByLvl] = useState<Record<string, number>>(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('eg_ans_quota_by_lvl') ?? '{}') as Record<string, unknown>;
-      const out: Record<string, number> = {};
-      if (raw && typeof raw === 'object') {
-        for (const [k, v] of Object.entries(raw)) {
-          const n = Number(v);
-          if (Number.isFinite(n) && n >= 0) out[k] = Math.floor(n);
-        }
-      }
-      return out;
-    } catch {
-      return {};
-    }
-  });
-  const [ansCorrectByLvl, setAnsCorrectByLvl] = useState<Record<string, number>>(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('eg_ans_correct_by_lvl') ?? '{}') as Record<string, unknown>;
-      const out: Record<string, number> = {};
-      if (raw && typeof raw === 'object') {
-        for (const [k, v] of Object.entries(raw)) {
-          const n = Number(v);
-          if (Number.isFinite(n) && n >= 0) out[k] = Math.floor(n);
-        }
-      }
-      return out;
-    } catch {
-      return {};
-    }
-  });
+  const [ansQuotaByLvl, setAnsQuotaByLvl] = useState<Record<string, number>>({});
+  const [ansCorrectByLvl, setAnsCorrectByLvl] = useState<Record<string, number>>({});
   const [ansConfirmOpen, setAnsConfirmOpen] = useState(false);
-  const [ansSeen, setAnsSeen] = useState<Set<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem('eg_ans_seen') ?? '[]') as string[]);
-    } catch {
-      return new Set();
-    }
-  });
+  const [ansSeen, setAnsSeen] = useState<Set<string>>(new Set());
   const [challengeCorrect, setChallengeCorrect] = useState(0);
-  const [bestLevel, setBestLevel] = useState<EndgameLevelMeta['level']>(() => {
-    try {
-      const v = Number(localStorage.getItem('eg_best_level'));
-      return v >= 1 && v <= CHALLENGE_MAX_LEVEL ? (v as EndgameLevelMeta['level']) : 1;
-    } catch {
-      return 1;
-    }
-  });
-  const [bestScore, setBestScore] = useState<number>(() => {
-    try {
-      const v = Number(localStorage.getItem('eg_best_score'));
-      return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [bestLevel, setBestLevel] = useState<EndgameLevelMeta['level']>(1);
+  const [bestScore, setBestScore] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState(60);
   const [timeTotal, setTimeTotal] = useState(60);
   const [runLog, setRunLog] = useState<RunItem[]>([]);
 
   const recordChallengeProgress = (lvl: EndgameLevelMeta['level'], nextScore: number) => {
-    if (lvl > bestLevel) {
-      setBestLevel(lvl);
-      try {
-        localStorage.setItem('eg_best_level', String(lvl));
-      } catch {
-        /* ignore storage errors */
-      }
-    }
-    if (nextScore > bestScore) {
-      setBestScore(nextScore);
-      try {
-        localStorage.setItem('eg_best_score', String(nextScore));
-      } catch {
-        /* ignore storage errors */
-      }
-    }
+    const nextBestLvl = lvl > bestLevel ? lvl : bestLevel;
+    const nextBestScore = nextScore > bestScore ? nextScore : bestScore;
+    if (lvl > bestLevel) setBestLevel(lvl);
+    if (nextScore > bestScore) setBestScore(nextScore);
+    persistProgress((cur) => ({
+      ...cur,
+      level: Math.max(cur.level, nextBestLvl),
+      bestLevel: Math.max(cur.bestLevel, nextBestLvl),
+      bestScore: Math.max(cur.bestScore, nextBestScore),
+    }));
   };
 
   // PK 态
@@ -498,12 +487,7 @@ export function EndgamePage() {
       setAnsQuotaByLvl(nextQuotaMap);
       const nextSeen = new Set(ansSeen).add(curPuzzle.id);
       setAnsSeen(nextSeen);
-      try {
-        localStorage.setItem('eg_ans_quota_by_lvl', JSON.stringify(nextQuotaMap));
-        localStorage.setItem('eg_ans_seen', JSON.stringify([...nextSeen]));
-      } catch {
-        /* ignore */
-      }
+      persistProgress((cur) => ({ ...cur, answerQuota: nextQuotaMap, answerSeen: [...nextSeen] }));
     }
     setAnswerSteps(built.steps);
     setAnswerLine(built.rawLine);
@@ -713,6 +697,7 @@ export function EndgamePage() {
     window.setTimeout(() => setBurnIdx((cur) => (cur === lostIdx ? null : cur)), 780);
     setBoardResult('lose');
     clearTimer();
+    markWrong(p.id);
     setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec, note: reason }]);
     setFlash({ kind: 'err', text: `${reason}，烧掉 1 颗心。` });
     replyTimerRef.current = window.setTimeout(
@@ -816,21 +801,13 @@ export function EndgamePage() {
         const nextCorrect = (ansCorrectByLvl[lvlKey] ?? 0) + 1;
         const nextCorrectMap = { ...ansCorrectByLvl, [lvlKey]: nextCorrect };
         setAnsCorrectByLvl(nextCorrectMap);
-        try {
-          localStorage.setItem('eg_ans_correct_by_lvl', JSON.stringify(nextCorrectMap));
-        } catch {
-          /* ignore */
-        }
+        let nextQuotaMap = ansQuotaByLvl;
         if (nextCorrect % earnRule.answerEarnEvery === 0) {
           const nextQ = getLevelAnsQuota(curPuzzle.level) + 1;
-          const nextQuotaMap = { ...ansQuotaByLvl, [lvlKey]: nextQ };
+          nextQuotaMap = { ...ansQuotaByLvl, [lvlKey]: nextQ };
           setAnsQuotaByLvl(nextQuotaMap);
-          try {
-            localStorage.setItem('eg_ans_quota_by_lvl', JSON.stringify(nextQuotaMap));
-          } catch {
-            /* ignore */
-          }
         }
+        persistProgress((cur) => ({ ...cur, answerCorrect: nextCorrectMap, answerQuota: nextQuotaMap }));
       }
       const meta = getLevelMeta(curPuzzle.level);
       if (screen === 'challenge') {
@@ -872,9 +849,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake(`被对方在 ${coordText(blockPt)} 成五反杀`);
           } else if (screen === 'pk_play') {
+            markWrong(curPuzzle.id);
             setFlash({ kind: 'err', text: `被反杀，自动跳过进入下一题…` });
             advancePkQuestion(false, '被反杀');
           } else {
+            markWrong(curPuzzle.id);
             setFlash({ kind: 'err', text: `对方在 ${coordText(blockPt)} 成五反杀，本题失败，点「重来」再试。` });
           }
           return;
@@ -889,9 +868,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake('已无冲四可走');
           } else if (screen === 'pk_play') {
+            markWrong(curPuzzle.id);
             setFlash({ kind: 'err', text: '已无冲四可走，自动跳过进入下一题…' });
             advancePkQuestion(false, '无冲四');
           } else {
+            markWrong(curPuzzle.id);
             setFlash({ kind: 'err', text: '被挡后已无冲四可走，点「重来」再试。' });
           }
         } else {
@@ -1269,6 +1250,15 @@ export function EndgamePage() {
                 {' · '}练习模式（不烧<span class="eg-heart-red">♥</span>）
               </div>
             </div>
+            <button
+              type="button"
+              class={`chip${favPuzzleIds.has(curPuzzle.id) ? ' on' : ''}`}
+              style={{ minHeight: '32px', padding: '0 10px', fontSize: '13px', flexShrink: 0 }}
+              onClick={() => void toggleFavPuzzle(curPuzzle)}
+              aria-label={favPuzzleIds.has(curPuzzle.id) ? '取消收藏此题' : '收藏此题'}
+            >
+              {favPuzzleIds.has(curPuzzle.id) ? '★ 已收藏' : '☆ 收藏'}
+            </button>
           </div>
           {flashRow()}
           <div class="board-wrap">

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { getAvatar, getNickname, setAvatar, setNickname } from '../identity.ts';
+import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
 import { Presence } from './Presence.tsx';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
@@ -36,7 +36,11 @@ export function ProfileButton() {
             onSave={(n, a) => {
               const clean = setNickname(n);
               if (clean) setName(clean);
-              setAvatarState(setAvatar(a));
+              const cleanAvatar = setAvatar(a);
+              setAvatarState(cleanAvatar);
+              void ensureAccount().then((key) => {
+                if (key) void syncProfile(clean ?? undefined, cleanAvatar);
+              });
               setOpen(false);
             }}
           />
@@ -46,7 +50,7 @@ export function ProfileButton() {
   );
 }
 
-function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar: string; onSave: (name: string, avatar: string) => void; onClose: () => void }) {
+export function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar: string; onSave: (name: string, avatar: string) => void; onClose: () => void }) {
   const [v, setV] = useState(name);
   const [a, setA] = useState(avatar);
   const [up, setUp] = useState<'idle' | 'busy' | string>('idle');

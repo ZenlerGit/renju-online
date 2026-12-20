@@ -104,7 +104,175 @@ export class Store {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        nickname TEXT NOT NULL,
+        avatar TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        merged_into TEXT,
+        password_hash TEXT
+      );
+      CREATE TABLE IF NOT EXISTS identities (
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used INTEGER NOT NULL,
+        PRIMARY KEY (kind, value)
+      );
+      CREATE INDEX IF NOT EXISTS identities_account ON identities(account_id);
+      CREATE TABLE IF NOT EXISTS game_players (
+        game_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        team INTEGER NOT NULL,
+        PRIMARY KEY (game_id, account_id)
+      );
+      CREATE INDEX IF NOT EXISTS game_players_account ON game_players(account_id, game_id);
     `);
+    this.backfillGamePlayers();
+  }
+
+  /** 启动时把历史 games.roster 里非机器人玩家补进 game_players（只新增，不改 games） */
+  private backfillGamePlayers(): void {
+    const count = (this.db.prepare('SELECT COUNT(*) AS c FROM game_players').get() as { c: number }).c;
+    if (count > 0) return;
+    const rows = this.db.prepare('SELECT id, roster FROM games').all() as { id: string; roster: string }[];
+    if (rows.length === 0) return;
+    const insert = this.db.prepare('INSERT OR IGNORE INTO game_players (game_id, account_id, team) VALUES (?, ?, ?)');
+    for (const r of rows) {
+      try {
+        const roster = JSON.parse(r.roster) as [string[], string[]];
+        for (const team of [0, 1] as const) {
+          for (const id of roster[team] ?? []) {
+            if (id && !id.startsWith('bot:')) insert.run(r.id, id, team);
+          }
+        }
+      } catch {
+        /* 跳过异常记录 */
+      }
+    }
+  }
+
+  hasAccount(id: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(id);
+  }
+
+  getAccount(id: string): { id: string; nickname: string; avatar: string } | null {
+    const r = this.db.prepare('SELECT id, nickname, avatar FROM accounts WHERE id = ?').get(id) as
+      | { id: string; nickname: string; avatar: string }
+      | undefined;
+    return r ? { id: String(r.id), nickname: String(r.nickname), avatar: String(r.avatar) } : null;
+  }
+
+  createAccount(row: { id: string; nickname: string; avatar: string; createdAt: number; lastSeen: number }): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO accounts (id, nickname, avatar, created_at, last_seen) VALUES (?, ?, ?, ?, ?)')
+      .run(row.id, row.nickname, row.avatar, row.createdAt, row.lastSeen);
+  }
+
+  updateAccountProfile(id: string, nickname: string, avatar: string, lastSeen: number): void {
+    this.db
+      .prepare('UPDATE accounts SET nickname = ?, avatar = ?, last_seen = ? WHERE id = ?')
+      .run(nickname, avatar, lastSeen, id);
+  }
+
+  addIdentity(row: { kind: string; value: string; accountId: string; createdAt: number; lastUsed: number }): void {
+    this.db
+      .prepare('INSERT INTO identities (kind, value, account_id, created_at, last_used) VALUES (?, ?, ?, ?, ?)')
+      .run(row.kind, row.value, row.accountId, row.createdAt, row.lastUsed);
+  }
+
+  findAccountByIdentity(kind: string, value: string): string | null {
+    const r = this.db.prepare('SELECT account_id FROM identities WHERE kind = ? AND value = ?').get(kind, value) as
+      | { account_id: string }
+      | undefined;
+    return r ? String(r.account_id) : null;
+  }
+
+  accountHasIdentityKind(accountId: string, kind: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM identities WHERE account_id = ? AND kind = ? LIMIT 1').get(accountId, kind);
+  }
+
+  touchIdentity(kind: string, value: string, lastUsed: number): void {
+    this.db.prepare('UPDATE identities SET last_used = ? WHERE kind = ? AND value = ?').run(lastUsed, kind, value);
+  }
+
+  /** 我的对局统计（只算自己在座位上、已结束的对局） */
+  getPlayerStats(accountId: string): { total: number; wins: number; losses: number; draws: number } {
+    const rows = this.db
+      .prepare(
+        `SELECT g.result, gp.team
+         FROM game_players gp
+         JOIN games g ON g.id = gp.game_id
+         WHERE gp.account_id = ? AND g.result IS NOT NULL`,
+      )
+      .all(accountId) as { result: string; team: number }[];
+    let wins = 0;
+    let losses = 0;
+    let draws = 0;
+    for (const r of rows) {
+      try {
+        const res = JSON.parse(r.result) as { kind: string; winner?: number };
+        if (res.kind === 'draw') draws++;
+        else if (res.kind === 'win') {
+          if (res.winner === r.team) wins++;
+          else losses++;
+        }
+      } catch {
+        /* 跳过异常记录 */
+      }
+    }
+    return { total: wins + losses + draws, wins, losses, draws };
+  }
+
+  /** 我的对局记录（分页，按 started_at 倒序） */
+  listPlayerGames(accountId: string, opts: { before?: number; limit?: number } = {}) {
+    const limit = opts.limit ?? 20;
+    const rows = (opts.before != null
+      ? this.db
+          .prepare(
+            `SELECT g.*, gp.team AS my_team
+             FROM game_players gp
+             JOIN games g ON g.id = gp.game_id
+             WHERE gp.account_id = ? AND g.started_at < ?
+             ORDER BY g.started_at DESC
+             LIMIT ?`,
+          )
+          .all(accountId, opts.before, limit)
+      : this.db
+          .prepare(
+            `SELECT g.*, gp.team AS my_team
+             FROM game_players gp
+             JOIN games g ON g.id = gp.game_id
+             WHERE gp.account_id = ?
+             ORDER BY g.started_at DESC
+             LIMIT ?`,
+          )
+          .all(accountId, limit)) as (Record<string, unknown> & { my_team: number })[];
+    const analyzed = this.analyzedGames(rows.map((r) => String(r.id)));
+    return rows.map((r) => {
+      const rec = this.toRecord(r);
+      const myTeam = Number(r.my_team) as 0 | 1;
+      const oppTeam = myTeam === 0 ? 1 : 0;
+      const mates = (rec.roster[myTeam] ?? []).filter((id) => id && id !== accountId).map((id) => rec.nicknames[id] ?? (id.startsWith('bot:') ? '机器人' : '棋手'));
+      const opps = (rec.roster[oppTeam] ?? []).filter(Boolean).map((id) => rec.nicknames[id] ?? (id.startsWith('bot:') ? '机器人' : '棋手'));
+      return {
+        id: rec.id,
+        roomId: rec.roomId,
+        number: rec.number,
+        rule: rec.config.rule,
+        teamSizes: rec.config.teamSizes,
+        myTeam,
+        moves: rec.actions.length,
+        result: rec.result,
+        startedAt: rec.startedAt,
+        endedAt: rec.endedAt,
+        teammates: mates,
+        opponents: opps,
+        analyzed: analyzed.has(rec.id),
+      };
+    });
   }
 
   /** 复盘局面分析的结果（见 analysis.ts） */
@@ -187,6 +355,12 @@ export class Store {
         g.endedAt,
       );
     const players = [...g.roster[0], ...g.roster[1]].filter((id): id is string => !!id && !id.startsWith('bot:'));
+    const insertGp = this.db.prepare('INSERT OR IGNORE INTO game_players (game_id, account_id, team) VALUES (?, ?, ?)');
+    for (const team of [0, 1] as const) {
+      for (const id of g.roster[team] ?? []) {
+        if (id && !id.startsWith('bot:')) insertGp.run(g.id, id, team);
+      }
+    }
     const mode = g.config.rule;
     if (!prev) {
       this.addUserEvent({

@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 import { computeBotMove } from './engine/bot.ts';
 import { engineUsable } from './engine/analyze.ts';
+import { ensureAccount, getDeviceKey } from './identity.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -36,6 +37,7 @@ export class RoomClient {
   /** 当前连接已经收到过房间信息 */
   private joined = false;
   private retry = 0;
+  private authRetried = false;
   private stopped = false;
   /** 重连等待 */
   private timer: number | undefined;
@@ -71,7 +73,16 @@ export class RoomClient {
     this.arm(CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
       const { userId, nickname, avatar } = this.identity();
-      this.raw({ t: 'hello', v: PROTOCOL_VERSION, userId, nickname, ...(avatar ? { avatar } : {}), rapfi: engineUsable('renju') });
+      const key = getDeviceKey();
+      this.raw({
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        userId,
+        nickname,
+        ...(avatar ? { avatar } : {}),
+        ...(key ? { key } : {}),
+        rapfi: engineUsable('renju'),
+      });
       this.raw({ t: 'join', roomId: this.roomId });
       this.arm(JOIN_TIMEOUT_MS);
     };
@@ -97,6 +108,11 @@ export class RoomClient {
         case 'error':
           if (msg.code === 'no-room' || msg.code === 'version') return this.fatal(msg.code);
           if (msg.code === 'banned') return this.fatal('kicked');
+          if (msg.code === 'auth' && !this.authRetried) {
+            this.authRetried = true;
+            void ensureAccount(true).then(() => this.reconnect());
+            return;
+          }
           this.ev.onError(msg.message, msg.code);
           break;
         case 'chat':

@@ -340,8 +340,10 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(Number.isFinite(aiVsAiIntervalMs), '赛博斗蛐蛐最小间隔必须是 300–30000 毫秒');
     const analysisNodes = b.analysisNodes ?? DEFAULT_SITE_CONFIG.bots.analysisNodes;
     const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
+    const analysisNbest = b.analysisNbest ?? DEFAULT_SITE_CONFIG.bots.analysisNbest;
     need(isInt(analysisNodes, 10_000, 100_000_000), '复盘分析的计算量要在 1 万到 1 亿步之间');
     need(isInt(analysisMaxSeconds, 5, 600), '复盘分析最长时间要在 5 到 600 秒之间');
+    need(isInt(analysisNbest, 1, 5), '复盘分析候选点数量要在 1 到 5 个之间');
     const ga = { ...DEFAULT_SITE_CONFIG.bots.gameAnalysis, ...(isObj(b.gameAnalysis) ? b.gameAnalysis : {}) } as Record<string, unknown>;
     need(isInt(ga.scanNodes, 1_000, 10_000_000) && isInt(ga.deepNodes, 1_000, 100_000_000), '整盘分析的计算量要在 1000 步到 1 亿步之间');
     need(isInt(ga.scanMaxSeconds, 1, 120) && isInt(ga.deepMaxSeconds, 1, 600), '整盘分析的最长时间不对');
@@ -364,7 +366,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
       strength[lv] = { nodes, minSeconds, maxSeconds };
     }
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, gameAnalysis, strength };
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, gameAnalysis, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

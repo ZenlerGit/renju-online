@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { isHomeTabPath } from '../pages/home/routes.ts';
 
 export interface ActiveRoomRef {
   kind: 'room' | 'pk';
@@ -66,14 +67,20 @@ export function clearActiveRoom(roomId?: string): void {
 export function ActiveRoomFloat() {
   const [room, setRoom] = useState<ActiveRoomRef | null>(() => getActiveRoom());
   const [confirmExit, setConfirmExit] = useState(false);
+  const [pathname, setPathname] = useState(() => location.pathname);
 
   useEffect(() => {
     const sync = () => setRoom(getActiveRoom());
+    const syncPath = () => setPathname(location.pathname);
     window.addEventListener(EVENT_NAME, sync);
     window.addEventListener('storage', sync);
+    window.addEventListener('popstate', syncPath);
+    window.addEventListener('renju:route-change', syncPath);
     return () => {
       window.removeEventListener(EVENT_NAME, sync);
       window.removeEventListener('storage', sync);
+      window.removeEventListener('popstate', syncPath);
+      window.removeEventListener('renju:route-change', syncPath);
     };
   }, []);
 
@@ -103,7 +110,7 @@ export function ActiveRoomFloat() {
 
   return (
     <>
-      <div class="active-room-float glass" role="region" aria-label="返回房间悬浮窗">
+      <div class={`active-room-float glass${isHomeTabPath(pathname) ? ' has-tabbar' : ''}`} role="region" aria-label="返回房间悬浮窗">
         <a class="arf-main" href={room.href}>
           <span class="arf-dot" aria-hidden="true" />
           <span class="arf-text">

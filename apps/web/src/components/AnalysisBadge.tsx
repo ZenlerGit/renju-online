@@ -1,10 +1,11 @@
-import { badgeState, dismissNotice, jobProgress, useGameAnalysis } from '../engine/gameAnalysis.ts';
+import { badgeState, dismissNotice, isStudyKey, jobProgress, useGameAnalysis } from '../engine/gameAnalysis.ts';
+import { movesToString } from '@renju/core';
 
 /** 房间页收到这个事件就直接打开那盘历史对局，不用整页跳转 */
 export const OPEN_GAME_EVENT = 'renju:open-game';
 
 /**
- * 右上角的小标：整盘分析在后台算的时候显示“分析中 40%”，算完显示“第 X 局分析好了”，点了回到那盘。
+ * 右上角的小标：整盘分析在后台算的时候显示“分析中 40%”，算完显示“第 X 局分析好了”或“复盘推演的棋谱分析好了”，点了回到那盘。
  * 正在看那一盘时不显示。
  */
 export function AnalysisBadge() {
@@ -12,8 +13,14 @@ export function AnalysisBadge() {
   const s = badgeState();
   if (!s) return null;
   const { job, done } = s;
+  const study = isStudyKey(job.gameId);
   const open = () => {
     dismissNotice();
+    if (study) {
+      const code = movesToString(job.moves).replace(/[^a-o0-9]/gi, '');
+      location.href = `/study?code=${encodeURIComponent(code)}&rule=${job.rule}&analyze=1`;
+      return;
+    }
     const here = new RegExp(`^/r/${job.roomId}/?$`).test(location.pathname);
     if (here) window.dispatchEvent(new CustomEvent(OPEN_GAME_EVENT, { detail: job.gameId }));
     else location.href = `/r/${job.roomId}?g=${encodeURIComponent(job.gameId)}`;
@@ -21,7 +28,7 @@ export function AnalysisBadge() {
   return (
     <div class="ab" role="status" aria-live="polite">
       <button class="ab-main" onClick={open}>
-        {done ? `第 ${job.number} 局分析好了，点这里查看` : `分析中 ${Math.round(jobProgress(job) * 100)}%`}
+        {done ? (study ? '复盘推演的棋谱分析好了，点这里查看' : `第 ${job.number} 局分析好了，点这里查看`) : `分析中 ${Math.round(jobProgress(job) * 100)}%`}
       </button>
       {done ? (
         <button class="ab-x" aria-label="关掉提示" onClick={dismissNotice}>

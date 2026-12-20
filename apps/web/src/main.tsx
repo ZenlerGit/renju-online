@@ -3,6 +3,7 @@ import './styles.css';
 import { initPageFx } from './pageFx.ts';
 import { loadSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
+import { ensureAccount } from './identity.ts';
 
 const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
 const applyBoardSkin = (value: string | null) => {
@@ -16,6 +17,8 @@ window.addEventListener('storage', (event) => {
 if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !localStorage.getItem('renju.board-skin') && applyBoardSkin(s.defaults.view.skin));
 
 initPageFx();
+// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
+if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
 preloadWhenIdle();
 import { Home } from './pages/Home.tsx';

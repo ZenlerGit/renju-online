@@ -182,7 +182,7 @@ export function useOpeningInput(
               ) : null}
               {maxPoints > 0 ? (
                 <button type="button" class="of-pill of-btn primary" disabled={!ready} onClick={confirm}>
-                  确定{step.kind === 'place' && step.needCount ? `(${count}点)` : staged.length === 1 && step.kind === 'pick' ? `(${toCoord(staged[0]!)})` : ''}
+                  确定{step.kind === 'place' && step.needCount ? `(${count}点)` : staged.length === 1 ? `(${toCoord(staged[0]!)})` : ''}
                 </button>
               ) : null}
             </div>

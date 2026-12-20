@@ -3,7 +3,9 @@ import {
   gradeGame,
   lookupOpeningBook,
   MAX_LINE,
+  movesToString,
   packAnalysis,
+  studyKey,
   unpackAnalysis,
   type GameAnalysis,
   type GameAnalysisConfig,
@@ -15,12 +17,13 @@ import {
 import type { Candidate } from '@renju/engine/browser';
 import { engineCandidates, engineUsable, whenNoUrgent } from './analyze.ts';
 import { loadOpeningBook } from '../openingBook.ts';
+import { myGames } from '../store/index.ts';
 
 /**
- * 历史对局的整盘分析：在看棋的人自己的浏览器里算，挂在整个网页上，不跟着某个页面走：
+ * 整盘分析：在看棋的人自己的浏览器里算，挂在整个网页上，不跟着某个页面走：
  * 关掉这盘、回首页、进房间都接着算；每算完一个局面就记进本机，网页被系统关掉后再打开接着算。
- * 先把每个局面快扫一遍（N 手算 N+1 个局面），再挑出关键手深算 AI 变化；算完存到服务器，别人打开直接读。
- * 房间机器人要这台手机算棋时，算完当前这个局面就停下让它先算。
+ * 先把每个局面快扫一遍（N 手算 N+1 个局面），再挑出关键手深算 AI 变化。
+ * 服务器对局算完上传服务器；复盘推演（study: 键）不上传服务器，只留在内存/「我的棋谱」里。
  */
 
 export interface AnalysisJob {
@@ -29,26 +32,23 @@ export interface AnalysisJob {
   number: number;
   rule: RuleId;
   moves: Point[];
-  /** 终局是连五（最后一个局面不用算） */
   five: boolean;
-  /** 前几手不评（开局库里的手） */
   skip: number;
   cfg: GameAnalysisConfig;
   scan: (ScanPoint | null)[];
   lines: Record<number, Point[]>;
-  /** 快扫完以后挑出来要深算的手 */
   deep: number[] | null;
   status: 'running' | 'done' | 'failed';
 }
 
+export const isStudyKey = (gameId: string): boolean => gameId.startsWith('study:');
+export const shouldUploadAnalysis = (gameId: string): boolean => !isStudyKey(gameId);
+
 const STORE_KEY = 'renju.gameAnalysisJobs';
 const jobs = new Map<string, AnalysisJob>();
-/** 算完的（自己算的或从服务器读的） */
 const results = new Map<string, GameAnalysis>();
 const listeners = new Set<() => void>();
-/** 正在看的那一盘（看着的时候右上角不显示小标） */
 let viewing: string | null = null;
-/** 算完了、但当时没在看的那盘：右上角提示“第 X 局分析好了” */
 let notice: AnalysisJob | null = null;
 const emit = () => listeners.forEach((f) => f());
 
@@ -62,7 +62,6 @@ function persist() {
   }
 }
 
-/** 整盘分析的进度 0–1：快扫和深算按计算量加权 */
 export function jobProgress(j: AnalysisJob): number {
   const total = j.moves.length + 1;
   const deepCount = j.deep?.length ?? j.cfg.keyMoves;
@@ -73,7 +72,6 @@ export function jobProgress(j: AnalysisJob): number {
 
 const valueOf = (c: Candidate) => (c.mate !== undefined ? (c.mate > 0 ? 1 : 0) : c.winrate);
 
-/** 一个局面快扫：最佳点和次优点 */
 async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
   if (k === j.moves.length && j.five) return null;
   const cs = await engineCandidates(j.rule, j.moves.slice(0, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2 });
@@ -83,7 +81,6 @@ async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
   return { x: best.move.x, y: best.move.y, w: best.winrate, ...(best.mate !== undefined ? { mate: best.mate } : {}), ...(second ? { w2: valueOf(second) } : {}) };
 }
 
-/** 从第 i 手之前的局面深算，返回双方最好的下法 */
 async function deepLine(rule: RuleId, moves: readonly Point[], i: number, cfg: GameAnalysisConfig): Promise<Point[]> {
   const cs = await engineCandidates(rule, moves.slice(0, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1 });
   return cs[0] ? cs[0].pv.slice(0, MAX_LINE) : [];
@@ -91,7 +88,6 @@ async function deepLine(rule: RuleId, moves: readonly Point[], i: number, cfg: G
 
 let running = false;
 
-/** 一个一个局面往下算，所有排队的盘都算完才停 */
 async function pump() {
   if (running) return;
   running = true;
@@ -112,7 +108,7 @@ async function pump() {
             results.set(j.gameId, a);
             j.status = 'done';
             if (viewing !== j.gameId) notice = j;
-            void upload(j.gameId, a);
+            if (shouldUploadAnalysis(j.gameId)) void upload(j.gameId, a);
           }
         }
       } catch {
@@ -127,6 +123,7 @@ async function pump() {
 }
 
 function upload(gameId: string, a: GameAnalysis) {
+  if (!shouldUploadAnalysis(gameId)) return Promise.resolve();
   return fetch(`/api/games/${encodeURIComponent(gameId)}/analysis`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -134,8 +131,7 @@ function upload(gameId: string, a: GameAnalysis) {
   }).catch(() => undefined);
 }
 
-/** 前几手不评：至少前 3 手；有禁手对局按漱星阁开局库，书里有的第 4、5 手也不评；平衡开局的 5 手不评 */
-export async function openingSkip(game: SharedGame): Promise<number> {
+export async function openingSkip(game: Pick<SharedGame, 'rule' | 'moves' | 'balancedOpening'>): Promise<number> {
   let skip = 3;
   if (game.balancedOpening) skip = 5;
   if (game.rule === 'renju') {
@@ -147,12 +143,10 @@ export async function openingSkip(game: SharedGame): Promise<number> {
   return Math.min(skip, game.moves.length);
 }
 
-/** 这盘能不能整盘分析：规则有 Rapfi、这台手机跑得动 */
-export function canAnalyzeGame(game: SharedGame): boolean {
+export function canAnalyzeGame(game: Pick<SharedGame, 'rule' | 'moves'>): boolean {
   return game.moves.length > 0 && engineUsable(game.rule);
 }
 
-/** 开始整盘分析一盘棋；上次中途失败的接着算 */
 export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfig): Promise<void> {
   const old = jobs.get(game.id);
   if (old?.status === 'running') return;
@@ -183,7 +177,26 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
   void pump();
 }
 
-/** 关键手的门槛在后台改过、新挑出来的关键手没有变化时，单独补算这一手，并把结果存回服务器 */
+/** 复盘推演：按当前主线快照开始整盘分析（使用 study: 键，不上传服务器） */
+export async function startStudyAnalysis(rule: RuleId, moves: readonly Point[], cfg: GameAnalysisConfig): Promise<string> {
+  const id = studyKey(rule, movesToString(moves));
+  const game = {
+    id,
+    roomId: '',
+    number: 0,
+    rule,
+    moves: moves.map((m) => ({ x: m.x, y: m.y })),
+    result: null,
+  } as unknown as SharedGame;
+  await startGameAnalysis(game, cfg);
+  return id;
+}
+
+export function putCachedAnalysis(gameId: string, a: GameAnalysis): void {
+  results.set(gameId, a);
+  emit();
+}
+
 export async function fillLine(game: SharedGame, i: number, cfg: GameAnalysisConfig): Promise<void> {
   const a = results.get(game.id);
   if (!a || a.lines[i]) return;
@@ -192,12 +205,25 @@ export async function fillLine(game: SharedGame, i: number, cfg: GameAnalysisCon
   const next = { ...a, lines: { ...a.lines, [i]: line } };
   results.set(game.id, next);
   emit();
-  void upload(game.id, next);
+  if (shouldUploadAnalysis(game.id)) void upload(game.id, next);
 }
 
-/** 打开一盘棋时：问服务器有没有别人分析过 */
-export async function loadSavedAnalysis(game: SharedGame): Promise<void> {
+/** 打开一盘棋时：服务器对局查服务器，study: 键查「我的棋谱」 */
+export async function loadSavedAnalysis(game: Pick<SharedGame, 'id' | 'rule' | 'moves'>): Promise<void> {
   if (results.has(game.id) || jobs.get(game.id)?.status === 'running') return;
+  if (isStudyKey(game.id)) {
+    try {
+      const saved = await myGames.get(game.id);
+      const a = saved?.analysis ? unpackAnalysis(game.rule, game.moves, saved.analysis) : null;
+      if (a) {
+        results.set(game.id, a);
+        emit();
+      }
+    } catch {
+      /* 读不到就当没分析过 */
+    }
+    return;
+  }
   try {
     const r = await fetch(`/api/games/${encodeURIComponent(game.id)}/analysis`);
     if (!r.ok) return;
@@ -212,9 +238,7 @@ export async function loadSavedAnalysis(game: SharedGame): Promise<void> {
 }
 
 export interface GameAnalysisView {
-  /** 算完的结果 */
   result: GameAnalysis | null;
-  /** 正在算（或失败了）的 */
   job: AnalysisJob | null;
 }
 
@@ -223,12 +247,10 @@ export function analysisOf(gameId: string): GameAnalysisView {
   return { result: results.get(gameId) ?? null, job: job && job.status !== 'done' ? job : null };
 }
 
-/** 正在后台算的那一盘（右上角的小标用） */
 export function runningJob(): AnalysisJob | null {
   return [...jobs.values()].find((j) => j.status === 'running') ?? null;
 }
 
-/** 组件里用：分析状态一变就重画 */
 export function useGameAnalysis(): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -239,7 +261,6 @@ export function useGameAnalysis(): number {
   return tick;
 }
 
-/** 刷新页面或网页被系统关掉后：接着算上次没算完的 */
 export function resumeGameAnalysis(): void {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -257,7 +278,6 @@ export function setViewingGame(id: string | null): void {
   emit();
 }
 
-/** 右上角小标要显示什么：后台在算的那盘（没在看它时），或刚算完的那盘 */
 export function badgeState(): { job: AnalysisJob; done: boolean } | null {
   const j = runningJob();
   if (j && j.gameId !== viewing) return { job: j, done: false };

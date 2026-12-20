@@ -33,6 +33,7 @@ import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
+import { AccountService } from './account/routes.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -53,6 +54,7 @@ const vcfPool = new VcfPool(
   process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
 );
 const admin = new Admin(store, vcfPool, VOICE_DIR);
+const account = new AccountService(store);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -138,6 +140,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
+    if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown };
@@ -381,6 +384,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'counting-down': '马上要开局了，不能再改规则',
   'no-vote': '没有进行中的投票',
   'no-change': '规则和现在一样',
+  auth: '身份验证失败，请刷新重试',
 };
 
 // 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。
@@ -438,6 +442,7 @@ wss.on('connection', (ws: WebSocket) => {
     if (msg.t === 'hello') {
       if (msg.v !== PROTOCOL_VERSION) return fail('version');
       if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
+      if (!account.verifyWsHello(msg.userId, msg.key)) return fail('auth');
       userId = msg.userId;
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
       avatar = sanitizeAvatar(msg.avatar);

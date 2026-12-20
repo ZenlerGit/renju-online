@@ -1083,6 +1083,39 @@ html, body { overflow-x: clip; }
 
 /* ---------- 全局返回房间悬浮窗 ---------- */
 .active-room-float { position: fixed; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 35; display: flex; align-items: center; gap: 4px; max-width: min(260px, calc(100vw - 24px)); padding: 4px 4px 4px 10px; border-radius: 999px; box-shadow: 0 8px 24px rgba(20, 28, 40, 0.2); }
+.active-room-float.has-tabbar { bottom: calc(74px + 56px + env(safe-area-inset-bottom)); }
+
+/* ---------- 首页底部三个 tab 与「我的」 ---------- */
+.home-page-shell { padding: 14px 16px calc(56px + 18px + env(safe-area-inset-bottom)); gap: 12px; }
+.tab-pane { animation: tab-fade-in 0.15s ease-out; }
+@keyframes tab-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.home-tabbar { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; z-index: 15; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(3, 1fr); background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
+.home-tab-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--faint); font-size: 11px; line-height: 1; text-decoration: none; }
+.home-tab-item.on { color: var(--ink); font-weight: 700; }
+.home-tab-label { font-size: 11px; }
+
+.tile-home-hero { height: 120px; padding: 18px 20px; justify-content: flex-end; clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 0 100%); }
+.tile-art-sm { width: 104px; height: 104px; right: -16px; top: 10px; background-size: 16px 16px, 16px 16px, 100% 100%; }
+.tile-art-sm i { width: 13px; height: 13px; }
+.tile-practice-study { background: linear-gradient(150deg, var(--accent), #1f3f32); }
+.tile-practice-endgame { background: linear-gradient(150deg, #6e4a27, #483018); }
+.tile-practice-icon { position: absolute; right: 20px; top: 18px; color: rgba(255, 255, 255, 0.22); pointer-events: none; }
+.tile-practice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.me-profile-card { padding: 16px; display: flex; align-items: center; gap: 14px; }
+.me-avatar-btn { border: none; background: none; padding: 0; border-radius: 50%; flex: none; display: inline-flex; }
+.me-name-btn { border: none; background: none; padding: 0; display: inline-flex; align-items: center; gap: 6px; text-align: left; max-width: 100%; color: var(--ink); }
+.me-name-text { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-stats-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; }
+.me-stat-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 14px 8px; text-decoration: none; color: var(--ink); position: relative; }
+.me-stat-cell + .me-stat-cell::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 1px; background: var(--line); }
+.me-stat-num { font-size: 20px; font-weight: 700; line-height: 1.1; }
+.me-list { display: flex; flex-direction: column; overflow: hidden; }
+.me-list-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 16px; border: none; background: transparent; color: var(--ink); font-size: 15px; text-decoration: none; }
+.me-list-row + .me-list-row { border-top: 1px solid var(--line); }
+.me-list-icon { color: var(--muted); flex: none; }
+.me-list-arrow { color: var(--faint); font-size: 20px; line-height: 1; }
 .arf-main { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink); text-decoration: none; }
 .arf-dot { width: 8px; height: 8px; border-radius: 50%; background: #2f9e66; flex: none; }
 .arf-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }

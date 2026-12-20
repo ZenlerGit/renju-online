@@ -48,3 +48,23 @@ export function vcfWin(pos: Position): Analysis | null {
   }
   return { candidates: [{ move: first, winrate: 1, eval: 30000 - mate, mate, pv, depth: mate }], engine: 'vcf', timeMs: Date.now() - started };
 }
+
+/**
+ * 对方已有冲四、并且只有一个挡点时直接返回（不用再跑引擎）：
+ * - 挡点合法：返回 block
+ * - 黑棋被迫落禁手：返回 lose
+ * 己方已经能直接成五、没有威胁、或有两个以上成五点（包括活四/双冲四）时返回 null。
+ */
+export function forcedBlock(pos: Position): { kind: 'block' | 'lose'; move: Point } | null {
+  const me = pos.toMove;
+  const opp = me === 'black' ? 'white' : 'black';
+  const v = new Vcf(pos.rule, pos.stones);
+  if (v.fivePoints(me).length > 0) return null;
+  const oppFives = v.fivePoints(opp);
+  if (oppFives.length !== 1) return null;
+  const move = oppFives[0]!;
+  if (me === 'black' && getRule(pos.rule).forbidden(v.board, move.x, move.y, 'black')) {
+    return { kind: 'lose', move };
+  }
+  return { kind: 'block', move };
+}

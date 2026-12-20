@@ -145,3 +145,79 @@ export function getBlocked(): BlockedUser[] {
 export function setBlocked(list: BlockedUser[]): void {
   safeSet(KEY_BLOCKED, JSON.stringify(list.slice(-200)));
 }
+
+const KEY_DEVICE_KEY = 'renju.deviceKey';
+
+export function getDeviceKey(): string | null {
+  const k = safeGet(KEY_DEVICE_KEY);
+  return k && k.length >= 8 ? k : null;
+}
+
+export function setDeviceKey(key: string): void {
+  if (key && key.length >= 8) safeSet(KEY_DEVICE_KEY, key);
+}
+
+/** 认证请求头：没有设备钥匙时返回空对象 */
+export function authHeaders(): Record<string, string> {
+  const key = getDeviceKey();
+  if (!key) return {};
+  return { 'x-user-id': getUserId(), 'x-device-key': key };
+}
+
+let inflightRegister: Promise<string | null> | null = null;
+
+/**
+ * 静默注册游客账号：拿回设备钥匙存本机。
+ * 已有钥匙且不强制刷新时直接返回；失败静默忽略，不打扰用户。
+ */
+export async function ensureAccount(force = false): Promise<string | null> {
+  if (!force) {
+    const existing = getDeviceKey();
+    if (existing) return existing;
+  }
+  if (inflightRegister) return inflightRegister;
+  inflightRegister = (async () => {
+    try {
+      const currentId = safeGet(KEY_ID);
+      const validId = currentId && /^[\w-]{8,64}$/.test(currentId) ? currentId : undefined;
+      const r = await fetch('/api/account/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(validId && !force ? { userId: validId } : {}),
+      });
+      if (!r.ok) return null;
+      const data = (await r.json()) as { userId?: string; key?: string };
+      if (!data.userId || !data.key) return null;
+      safeSet(KEY_ID, data.userId);
+      setDeviceKey(data.key);
+      // 顺手同步一次已选昵称和头像
+      if (hasChosenNickname() || getAvatar()) {
+        void syncProfile(hasChosenNickname() ? getNickname() : undefined, getAvatar() || undefined);
+      }
+      return data.key;
+    } catch {
+      return null;
+    } finally {
+      inflightRegister = null;
+    }
+  })();
+  return inflightRegister;
+}
+
+/** 把昵称、头像同步到服务端账号（失败静默） */
+export async function syncProfile(nickname?: string, avatar?: string): Promise<void> {
+  const key = getDeviceKey();
+  if (!key) return;
+  try {
+    await fetch('/api/account/profile', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-user-id': getUserId(), 'x-device-key': key },
+      body: JSON.stringify({
+        ...(nickname !== undefined ? { nickname } : {}),
+        ...(avatar !== undefined ? { avatar } : {}),
+      }),
+    });
+  } catch {
+    /* 离线时忽略 */
+  }
+}

@@ -1454,7 +1454,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
             {standards.filter((x) => x.id.startsWith(prefix)).map((label) => {
-              const bookEntry = book?.openings?.find((o) => o.id === label.id || o.name === label.name);
+              const bookEntry = book?.openings?.find((o) => o.code === label.id.replace('direct-', 'd').replace('indirect-', 'i') || o.name === label.name);
               const isExp = expandedId === label.id;
               return (
                 <div key={label.id} class={`op-row${label.enabled ? '' : ' off'}`}>
@@ -1791,6 +1791,9 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘分析最长时间（秒）" hint="老手机算不完时，到这个时间就用当前最好的结果">
             <input class="adm-input" type="number" min={5} max={600} value={c.bots.analysisMaxSeconds} onInput={(e) => set((x) => (x.bots.analysisMaxSeconds = Math.min(600, Math.max(5, Math.round(Number((e.target as HTMLInputElement).value) || 5)))))} />
+          </Field>
+          <Field label="复盘分析候选点数量" hint="1–5 个。设为 1 只找唯一最强点，同时间下会搜得更快、更深">
+            <input class="adm-input" type="number" min={1} max={5} value={c.bots.analysisNbest ?? 3} onInput={(e) => set((x) => (x.bots.analysisNbest = Math.min(5, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)))))} />
           </Field>
           <GameAnalysisFields c={c} set={set} />
         </div>

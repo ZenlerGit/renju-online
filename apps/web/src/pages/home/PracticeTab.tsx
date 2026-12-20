@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { movesFromString, type MyGame, type SiteConfig, type Stone } from '@renju/core';
+import { Logo } from '../../components/Logo.tsx';
+import { HomeSettings } from '../../components/Settings.tsx';
+import { Board } from '../../components/Board.tsx';
+import { done, popOut } from '../../flip.ts';
+import { myGames, puzzleProgress } from '../../store/index.ts';
+import { beijingDay } from '@renju/core';
+import { subPath } from './routes.ts';
+
+function shortDate(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGames?: () => void }) {
+  const busy = useRef(false);
+  const [recentGames, setRecentGames] = useState<MyGame[]>([]);
+  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK');
+
+  useEffect(() => {
+    void myGames.list().then((list) => setRecentGames(list.slice(0, 3))).catch(() => undefined);
+    void puzzleProgress
+      .get('me')
+      .then((p) => {
+        if (!p) return;
+        const today = beijingDay();
+        const tried = p.day === today ? p.todayTried : 0;
+        if (p.totalTried > 0 || p.level > 1 || tried > 0) {
+          setPuzzleSub(`当前 第 ${p.level} 级 · 今天做了 ${tried} 题`);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const openStudy = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    const els = Array.from(document.querySelectorAll('.tab-pane .tile'));
+    const outs = els.map((el) => popOut(el, { dx: 0, dy: 0, scale: 1, ms: 200 }));
+    try {
+      sessionStorage.setItem('renju.studyArrive', '1');
+    } catch {}
+    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 220))]);
+    location.href = '/study';
+  };
+
+  return (
+    <div class="tab-pane stack" style={{ gap: '12px' }}>
+      <header class="row" style={{ gap: '12px', padding: '4px 0 2px' }}>
+        <Logo />
+        <div class="stack grow" style={{ gap: 0, minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: '21px', whiteSpace: 'nowrap' }}>五子棋多人混战</h1>
+          <span class="small muted">{site.texts.slogan}</span>
+        </div>
+        <HomeSettings />
+      </header>
+
+      {site.web.features.study ? (
+        <a
+          class="tile tile-hero tile-home-hero tile-practice-study"
+          href="/study"
+          data-nofx
+          onClick={(e) => {
+            e.preventDefault();
+            void openStudy();
+          }}
+        >
+          <span class="tile-practice-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="44" height="44">
+              <rect x="3" y="3" width="18" height="18" rx="2.5" />
+              <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+            </svg>
+          </span>
+          <span class="tile-text">
+            <span class="tile-title sm">复盘推演</span>
+            <span class="tile-sub">摆棋、识谱，让 AI 分析整盘</span>
+          </span>
+        </a>
+      ) : null}
+
+      <a class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
+        <span class="tile-practice-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44">
+            <path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" />
+            <path d="M20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z" />
+          </svg>
+        </span>
+        <span class="tile-text">
+          <span class="tile-title sm">残局挑战</span>
+          <span class="tile-sub">{puzzleSub}</span>
+        </span>
+      </a>
+
+      {recentGames.length > 0 ? (
+        <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
+          <div class="row" style={{ justifyContent: 'space-between' }}>
+            <h2 style={{ margin: 0, fontSize: '15px' }}>最近存的棋谱</h2>
+            <a
+              href={subPath('games')}
+              class="small muted"
+              style={{ textDecoration: 'none' }}
+              onClick={(e) => {
+                if (!onOpenGames) return;
+                e.preventDefault();
+                onOpenGames();
+              }}
+            >
+              全部 ›
+            </a>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+            {recentGames.map((g) => {
+              const moves = (() => {
+                try {
+                  return movesFromString(g.moves);
+                } catch {
+                  return [];
+                }
+              })();
+              const stones = moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
+              return (
+                <a
+                  key={g.id}
+                  href={`/study?my=${encodeURIComponent(g.id)}`}
+                  class="card stack"
+                  style={{ padding: '6px', gap: '4px', textDecoration: 'none', color: 'inherit' }}
+                >
+                  <div style={{ width: '100%', aspectRatio: '1', pointerEvents: 'none', borderRadius: '4px', overflow: 'hidden' }}>
+                    <Board stones={stones} showNumbers={false} />
+                  </div>
+                  <span class="tiny bold" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {g.title}
+                  </span>
+                  <span class="tiny muted" style={{ fontSize: '10px' }}>{shortDate(g.savedAt)}</span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      <div class="watermark" style={{ padding: '8px 0 0' }}>{site.texts.watermark}</div>
+    </div>
+  );
+}

@@ -15,6 +15,7 @@ import {
   teamLabel,
   ROOM_NAME_MAX,
   botLevelsForRule,
+  type BotLevel,
   type ConfigPatch,
   type GameConfig,
   type FxSwitch,
@@ -1625,7 +1626,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               class="review-arrow-btn"
               aria-label="前进一手"
               disabled={!mySeat || !nextFree}
-              onClick={() => mySeat && free && freeLive && nextFree && send({ t: 'free', op: { op: 'put', x: nextFree.x, y: nextFree.y }, rev: free.rev })}
+              onClick={() => mySeat && free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev })}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
             </button>

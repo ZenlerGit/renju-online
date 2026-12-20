@@ -124,9 +124,10 @@ export interface SiteConfig {
     analysis: boolean;
     /** 赛博斗蛐蛐（纯 AI 对局）每步最小思考间隔（毫秒） */
     aiVsAiIntervalMs: number;
-    /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒（老手机到时就用当前最好的结果） */
+    /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒，同时选几个候选点（1–5） */
     analysisNodes: number;
     analysisMaxSeconds: number;
+    analysisNbest: number;
     /**
      * 历史对局的整盘分析（在看棋的人手机上算）：每个局面快扫多少步、最长几秒；关键手深算多少步、最长几秒；
      * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
@@ -393,7 +394,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     analysis: true,
     aiVsAiIntervalMs: 2200,
     analysisNodes: 2_000_000,
-    analysisMaxSeconds: 60,
+    analysisMaxSeconds: 10,
+    analysisNbest: 3,
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数

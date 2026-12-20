@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import {
   Board as BoardModel,
   createReview,
+  favoritePositionId,
   getRule,
   matchOpeningLabel,
   movesFromString,
@@ -31,9 +32,10 @@ import { Board } from './Board.tsx';
 import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from './Presence.tsx';
-import { analyzeHere, type AnalyzeProgress } from '../engine/analyze.ts';
+import { analyzeHere, getEngineModeLabel, type AnalyzeProgress } from '../engine/analyze.ts';
 import { KeyMoveBox, WinCurve } from './GameReview.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
+import { getStore } from '../store/index.ts';
 
 /** 黑棋禁手点：复盘时照常标出，但不强制 */
 export function forbiddenOf(moves: Point[]): Point[] {
@@ -82,6 +84,17 @@ interface Props {
   afterPlay?: ComponentChildren;
   /** 整盘分析模式（历史对局）：拖动条换成胜率曲线，多出关键手跳转和关键手说明框 */
   review?: ReviewMode | null;
+  /** 复盘推演：开启「AI 分析」两选一底部弹窗（分析这一步 / 整盘分析） */
+  onStartFullAnalysis?: () => void;
+  /** 整盘分析不可用时的灰掉原因 */
+  fullAnalysisDisabledReason?: string | null;
+  /** 当前棋谱是否已有整盘分析结果 */
+  hasFullAnalysis?: boolean;
+  /** 整盘分析完成后，在复盘推演中切进/退出分析模式 */
+  onEnterFullAnalysis?: () => void;
+  onExitFullAnalysis?: () => void;
+  /** 棋谱被改过后，提示对应原棋谱的分析 */
+  analysisChanged?: { onBackToSnapshot: () => void; onReanalyze: () => void } | null;
 }
 
 export interface ReviewMode {
@@ -96,20 +109,54 @@ export interface ReviewMode {
 }
 
 /** 分析结果：按节点缓存，翻回去还能看。saved：别人分析过、从服务器读的 */
-type Result = { status: 'running'; progress: AnalyzeProgress | null } | { status: 'done'; points: AnalysisPoint[]; strong: boolean; saved: boolean } | { status: 'failed'; message: string };
+type Result =
+  | { status: 'running'; progress: AnalyzeProgress | null }
+  | { status: 'done'; points: AnalysisPoint[]; strong: boolean; saved: boolean; early?: boolean; stopped?: boolean; note?: string; engineMode?: string }
+  | { status: 'failed'; message: string };
 
 /**
  * 棋盘 + 前进后退 + 拖动条 + AI 分析。
  * 历史对局（hasGame）：点一个和实战不同的点就进推演，右上角“回实战”；
  * 复盘推演页（没有原局）：只有一条线，点棋盘就改写后面的棋。
  */
-export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numbers = true, autoplay, openingLabel, lead, onLine, canPlay = true, analysis = true, showCode = true, beforePlay, afterPlay, review }: Props) {
+export function StudyBoard({
+  initial,
+  rule,
+  hasGame,
+  extra,
+  autoAt,
+  onCode,
+  numbers = true,
+  autoplay,
+  openingLabel,
+  lead,
+  onLine,
+  canPlay = true,
+  analysis = true,
+  showCode = true,
+  beforePlay,
+  afterPlay,
+  review,
+  onStartFullAnalysis,
+  fullAnalysisDisabledReason,
+  hasFullAnalysis,
+  onEnterFullAnalysis,
+  onExitFullAnalysis,
+  analysisChanged,
+}: Props) {
   const site = useSite();
   const features = site.web.features;
   const [tree, setTree] = useState(initial);
   const [codeOpen, setCodeOpen] = useState(false);
+  const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [showNumbers, setShowNumbers] = useState(numbers);
   const [playing, setPlaying] = useState(false);
+  const [favPosIds, setFavPosIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void getStore().favorites.list().then((list) => {
+      setFavPosIds(new Set(list.filter((x) => x.kind === 'position').map((x) => x.id)));
+    });
+  }, []);
   const main = hasGame ? '实战' : '主线';
 
   const moves = useMemo(() => reviewMoves(tree), [tree]);
@@ -175,7 +222,14 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   };
   const node = tree.cursor;
   const res = results[node];
+  const abortRef = useRef<AbortController | null>(null);
+  const stopAnalyze = () => {
+    abortRef.current?.abort();
+  };
   const analyze = async (again = false) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     const at = node;
     const put = (r: Result) => setResults((m) => ({ ...m, [at]: r }));
     const code = movesToString(moves);
@@ -189,13 +243,27 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       }
     }
     try {
-      const a = await analyzeHere(rule, moves, { nodes: site.bots.analysisNodes, maxSeconds: site.bots.analysisMaxSeconds }, (progress) => put({ status: 'running', progress }));
+      const a = await analyzeHere(
+        rule,
+        moves,
+        { nodes: site.bots.analysisNodes, maxSeconds: site.bots.analysisMaxSeconds },
+        (progress) => put({ status: 'running', progress }),
+        ctrl.signal,
+        site.bots.analysisNbest ?? 3,
+      );
+      if (a.stopped && a.points.length === 0) {
+        put({ status: 'failed', message: '已停止，还没算完第一层，可以点「AI 分析」继续' });
+        return;
+      }
       put({ status: 'done', ...a, saved: false });
-      if (a.strong) {
+      if (a.strong && !a.stopped) {
         void fetch('/api/games/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rule, moves: code, points: a.points }) }).catch(() => undefined);
       }
-    } catch {
-      put({ status: 'failed', message: 'AI 引擎没有下载下来，检查网络后再点一次' });
+    } catch (e) {
+      const msg = e instanceof Error && e.message ? e.message : 'AI 引擎没有下载下来，检查网络后再点一次';
+      put({ status: 'failed', message: msg });
+    } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
     }
   };
   const side = depth % 2 === 0 ? '黑' : '白';
@@ -212,16 +280,27 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const t = window.setInterval(() => setTick((x) => x + 1), 500);
+    const t = window.setInterval(() => setTick((x) => x + 1), 300);
     return () => window.clearInterval(t);
   }, [!!running]);
   const progress = running?.progress;
   const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  const maxSec = Math.max(1, site.bots.analysisMaxSeconds);
+  const elapsedSec = progress?.kind === 'think' ? (Date.now() - progress.startedAt) / 1000 : 0;
+  const runningPct = !progress
+    ? 8
+    : progress.kind === 'download'
+      ? Math.max(4, Math.min(100, Math.round((progress.loaded / Math.max(1, progress.total)) * 100)))
+      : progress.kind === 'init'
+        ? 100
+        : Math.max(6, Math.min(95, Math.round((elapsedSec / maxSec) * 100)));
   const runningText = !progress
     ? 'AI 正在准备…'
     : progress.kind === 'download'
-      ? `第一次用要下载 AI 引擎：${mb(progress.loaded)} / ${mb(progress.total)} MB`
-      : `AI 正在分析…${progress.depth > 0 ? ` 已算到第 ${progress.depth} 层，` : ' '}${Math.floor((Date.now() - progress.startedAt) / 1000)} 秒`;
+      ? `正在下载 AI 引擎：${mb(progress.loaded)} / ${mb(progress.total)} MB（${runningPct}%）`
+      : progress.kind === 'init'
+        ? `AI 引擎已下载，正在启动（${getEngineModeLabel()}）…`
+        : `AI 正在分析（${getEngineModeLabel()}）…${progress.depth > 0 ? ` 已算到第 ${progress.depth} 层，` : ' '}${Math.floor(elapsedSec)} / ${maxSec} 秒`;
 
   const atLast = reviewForward(tree).cursor === tree.cursor;
 
@@ -293,6 +372,36 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
         void review.fillLine(curKey.i).finally(() => setFilling(false));
       }}
       hasKeys={keys.length > 0}
+      fav={!!(curKey && favPosIds.has(favoritePositionId(rule, movesToString(moves), curKey.i + 1)))}
+      onToggleFav={curKey ? () => {
+        const at = curKey.i + 1;
+        const movesStr = movesToString(moves);
+        const fid = favoritePositionId(rule, movesStr, at);
+        const favStore = getStore().favorites;
+        if (favPosIds.has(fid)) {
+          void favStore.remove(fid).then(() => {
+            setFavPosIds((prev) => {
+              const next = new Set(prev);
+              next.delete(fid);
+              return next;
+            });
+          });
+        } else {
+          const now = Date.now();
+          void favStore.put({
+            id: fid,
+            kind: 'position',
+            rule,
+            moves: movesStr,
+            at,
+            title: `关键手 · 第 ${at} 手`,
+            savedAt: now,
+            updatedAt: now,
+          }).then(() => {
+            setFavPosIds((prev) => new Set(prev).add(fid));
+          }).catch(() => {});
+        }
+      } : undefined}
     />
   );
   const jump = (k: { i: number } | undefined) => k && goTo(k.i + 1);
@@ -363,6 +472,25 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       )}
       {reviewBox}
 
+      {analysisChanged ? (
+        <div class="card row" style={{ padding: '10px 12px', gap: '8px', flexWrap: 'wrap' }}>
+          <span class="small muted grow">棋谱改过了，这份分析对应原来的棋谱</span>
+          <button type="button" class="btn btn-sm" onClick={analysisChanged.onBackToSnapshot}>回到原棋谱</button>
+          <button type="button" class="btn btn-sm btn-primary" onClick={analysisChanged.onReanalyze}>按现在的重新分析</button>
+        </div>
+      ) : null}
+
+      {review && (onExitFullAnalysis || onStartFullAnalysis) ? (
+        <div class="row" style={{ gap: '8px' }}>
+          {onExitFullAnalysis ? (
+            <button type="button" class="btn btn-sm grow" onClick={onExitFullAnalysis}>退出分析</button>
+          ) : null}
+          {onStartFullAnalysis ? (
+            <button type="button" class="btn btn-sm grow" onClick={onStartFullAnalysis}>重新分析</button>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* 功能按钮一行：图标 + 小字 */}
       <div class="study-acts">
         {beforePlay}
@@ -371,8 +499,15 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
             label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
             title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面'}
             on={!!done}
-            disabled={!!running || !!done || moves.length === 0}
-            onClick={() => analyze()}
+            disabled={!!running || (!onStartFullAnalysis && !!done) || moves.length === 0}
+            onClick={() => {
+              if (onStartFullAnalysis) {
+                if (hasFullAnalysis && onEnterFullAnalysis) onEnterFullAnalysis();
+                else setAiMenuOpen(true);
+              } else {
+                void analyze();
+              }
+            }}
             icon={<AiIcon spin={!!running} />}
           />
         ) : null}
@@ -396,7 +531,19 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
       </div>
       {analysisOn && res ? (
         <div class="stack" style={{ gap: '6px' }}>
-          {running ? <span class="small muted" aria-live="polite">{runningText}</span> : null}
+          {running ? (
+            <div class="stack" style={{ gap: '4px' }} aria-live="polite">
+              <div class="row" style={{ gap: '8px', alignItems: 'center' }}>
+                <span class="small muted grow">{runningText}</span>
+                <button type="button" class="chip btn-sm" style={{ minHeight: '26px', padding: '0 10px' }} onClick={stopAnalyze}>
+                  停止
+                </button>
+              </div>
+              <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={runningPct}>
+                <span style={{ width: `${runningPct}%` }} />
+              </div>
+            </div>
+          ) : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
           {done ? (
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
@@ -404,16 +551,26 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
                 <div key={i} class="row small" style={{ gap: '8px' }}>
                   <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : 'var(--muted)' }}>{i === 0 ? '最佳' : `候选 ${i}`}</span>
                   <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
-                  <span class="grow">{verdict(p)}</span>
+                  <span class="grow">
+                    {done.note ?? verdict(p)}
+                    {done.early ? <span class="muted">（已确定）</span> : null}
+                    {done.stopped ? <span class="muted">（已停止）</span> : null}
+                  </span>
                 </div>
               ))}
               <div class="row" style={{ gap: '8px' }}>
                 {done.points[0] && done.points[0].pv.length > 1 ? (
                   <button class={`chip btn-sm${pvOn ? ' on' : ''}`} style={{ minHeight: '30px' }} aria-pressed={pvOn} onClick={() => setPvOn(!pvOn)}>后续变化</button>
                 ) : null}
-                <span class="tiny muted grow">{done.strong ? `轮到${side}走 · 胜率是${side}方的${done.saved ? ' · 别人分析过的结果' : ''}` : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}</span>
-                {done.saved ? (
-                  <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>重新分析</button>
+                <span class="tiny muted grow">
+                  {done.strong
+                    ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可继续分析' : ''}`
+                    : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
+                </span>
+                {done.saved || done.stopped ? (
+                  <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
+                    {done.stopped ? '继续分析' : '重新分析'}
+                  </button>
                 ) : null}
               </div>
             </div>
@@ -423,6 +580,43 @@ export function StudyBoard({ initial, rule, hasGame, extra, autoAt, onCode, numb
 
       {canPlay && !review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
+      <Presence show={aiMenuOpen}>
+        {() => (
+          <div class="overlay" onClick={() => setAiMenuOpen(false)}>
+            <div class="sheet" role="dialog" aria-modal="true" aria-label="AI 分析" onClick={(e) => e.stopPropagation()}>
+              <span class="bold" style={{ fontSize: '16px' }}>AI 分析</span>
+              <button
+                type="button"
+                class="btn"
+                style={{ justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', padding: '12px 14px', height: 'auto', gap: '2px' }}
+                onClick={() => {
+                  setAiMenuOpen(false);
+                  void analyze();
+                }}
+              >
+                <span class="bold">分析这一步</span>
+                <span class="tiny muted">找当前局面最好的几个点</span>
+              </button>
+              <button
+                type="button"
+                class="btn"
+                disabled={!!fullAnalysisDisabledReason}
+                style={{ justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', padding: '12px 14px', height: 'auto', gap: '2px' }}
+                onClick={() => {
+                  setAiMenuOpen(false);
+                  onStartFullAnalysis?.();
+                }}
+              >
+                <span class="bold">整盘分析</span>
+                <span class="tiny muted">
+                  {fullAnalysisDisabledReason ?? `${line.length} 手，大约 2 到 5 分钟；算的时候可以接着摆`}
+                </span>
+              </button>
+              <button type="button" class="btn btn-block" onClick={() => setAiMenuOpen(false)}>取消</button>
+            </div>
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

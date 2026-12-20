@@ -89,10 +89,12 @@ export interface KeyBoxProps {
   fillLine: () => void;
   filling: boolean;
   hasKeys: boolean;
+  fav?: boolean;
+  onToggleFav?: () => void;
 }
 
 /** 关键手的说明框（固定高度，翻手数时不跳动） */
-export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, setLineStep, fillLine, filling, hasKeys }: KeyBoxProps) {
+export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, setLineStep, fillLine, filling, hasKeys, fav, onToggleFav }: KeyBoxProps) {
   if (!k || !move) {
     const v = curve[depth];
     return (
@@ -139,6 +141,11 @@ export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, set
         ) : (
           <button class="btn btn-sm" disabled={filling} onClick={fillLine}>{filling ? '计算中…' : 'AI 变化'}</button>
         )}
+        {onToggleFav ? (
+          <button class="btn btn-sm" onClick={onToggleFav} aria-label={fav ? '取消收藏局面' : '收藏局面'}>
+            {fav ? '★ 已收藏' : '☆ 收藏局面'}
+          </button>
+        ) : null}
       </div>
     </div>
   );
