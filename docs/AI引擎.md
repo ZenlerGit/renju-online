@@ -1,12 +1,14 @@
 # AI 引擎：全部在玩家浏览器里算
 
-服务器只做房间调度、玩家操作和走子校验，不跑任何 AI。所有 AI 计算都在玩家自己的浏览器里：复盘分析在看复盘的人手机上算，房间机器人由房间里在线玩家的设备替它算，后台生成平衡开局在管理员浏览器里算。
+玩家用到的 AI 都在玩家自己的浏览器里算：复盘分析在看复盘的人手机上算，房间机器人由房间里在线玩家的设备替它算。服务器只做房间调度、玩家操作和走子校验。
+
+服务器上的 Rapfi 保留，只给后台「生成平衡开局」（管理员点了才算，结果存库）用，见第五节。
 
 ## 一、引擎
 
 | 用途 | 做法 | 代码 |
 |---|---|---|
-| 困难、大师机器人，复盘分析，平衡开局 | **Rapfi**（作者 dhbloo，GPL-3.0，tag `250615`）编译成 WebAssembly，在 Web Worker 里跑 | `apps/web/src/engine/`，文件在 `apps/web/public/rapfi/250615/` |
+| 困难、大师机器人，复盘分析 | **Rapfi**（作者 dhbloo，GPL-3.0，tag `250615`）编译成 WebAssembly，在 Web Worker 里跑 | `apps/web/src/engine/`，文件在 `apps/web/public/rapfi/250615/` |
 | 入门、简单、中等机器人，引擎不会的规则（反向、六子等） | 自研简易算法（TypeScript） | `packages/engine/src/local.ts`、`simple.ts` |
 | 连续冲四必胜 | 自研 VCF 搜索 | `packages/engine/src/vcf.ts`、`check.ts` 的 `vcfWin` |
 | 开局阶段机器人（交换、打点、选点） | 漱星阁开局知识库 + 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
@@ -17,7 +19,7 @@
 
 - `scripts/rapfi-wasm/build.sh` 从上游源码编译：Emscripten，单线程，WebAssembly SIMD。上游 250615 的神经网络评估必须有 SIMD 才能编译，所以只有 SIMD 版；浏览器要求 iOS 16.4、安卓 Chrome / WebView 91 起。不支持的设备用简易算法。
 - 大小：`rapfi.js` 88KB、`rapfi.wasm` 1.1MB（gzip 后 340KB）、经典模型 23KB；神经网络权重按规则分开：无禁 10.0MB，有禁手 19.8MB（黑白各一份），合计约 31MB。权重来自 rapfi-networks（CC0）。
-- 下载：进网站 3 秒后在后台把所有文件下好（`files.ts` 的 `preloadEngine`，不提示），存进浏览器的 Cache Storage，以后不再下；服务器给 `/rapfi/` 加了一年缓存头。真用到时还没下好就显示进度。换引擎版本时改目录名和 `files.ts` 的 `VERSION`。
+- 下载（`files.ts` 的 `preloadWhenIdle`）：进网站后等页面加载完、浏览器空闲（`requestIdleCallback`）才开始，在后台把所有文件下好，不提示；一个文件下完再下下一个，请求标低优先级，不和页面抢网速。顺序是引擎 → 无禁权重 → 有禁手权重；还没下完就进了某个规则的房间、打开这个规则的复盘或历史对局，这个规则要的文件提到最前面。存进浏览器的 Cache Storage，以后不再下；服务器给 `/rapfi/` 加了一年缓存头。真要算时还没下好就显示下载进度。换引擎版本时改目录名和 `files.ts` 的 `VERSION`。
 - 运行：一个 Worker 只管一种规则（引擎配置里只列这个规则的权重；列了没下载的文件，引擎会整个不用神经网络），换规则时重开。置换表 64MB，整个引擎约占 130MB 内存。
 - 没做多线程：要整站加 COOP/COEP 跨域隔离响应头，可能影响微信里打开和分享，iOS 微信也不确定能不能用。
 
@@ -43,7 +45,6 @@ Rapfi 的 `INFO max_node` 限制节点数：同样的步数在快手机慢手机
 | 困难 | 7.5 万步，最短 0.6 秒、最长 10 秒；前 3 个候选里和最佳胜率差 5% 内随机 | 按原来服务器上 0.2 秒换算 |
 | 大师 | 170 万步，最短 0.6 秒、最长 30 秒；只走最佳点 | 按原来服务器上 5 秒换算；手机上约 15–20 秒 |
 | 复盘分析 | 200 万步，最长 60 秒，前 3 个候选 | 先找连续冲四必胜，找到直接给 |
-| 平衡开局 | 选点 3 万步、估胜率 10 万步 | 按原来 80 毫秒、250 毫秒换算 |
 
 有必胜就走必胜，对方要赢就走最佳防守，不随机。计时紧时机器人最多用剩余时间的四分之一。
 
@@ -62,9 +63,15 @@ Rapfi 的 `INFO max_node` 限制节点数：同样的步数在快手机慢手机
 - 按局面存（新表 `analysis`，键是规则 + 黑白子位置，和走子顺序、哪盘棋无关），每个局面存前 3 个候选点 `[x, y, 胜率×1000, 必胜手数, 后续变化代码]`，约 100–200 字节。
 - 服务器只检查格式和落点合法，不验证结果对不对。
 
-## 五、许可
+## 五、服务器上的 Rapfi（只给后台生成平衡开局）
 
-- Rapfi 是 GPL-3.0。wasm 下发到用户设备等同于分发：`apps/web/public/rapfi/250615/` 里放了 GPL 正文、`NOTICE.txt`（上游 tag、我们对源码的唯一改动、编译参数）和校验值，编译脚本在仓库里。我们的网页代码通过 Worker 消息和引擎通信，不和引擎链接在一起。见根目录 `THIRD-PARTY-NOTICES.md`。
+- 后台「生成平衡开局」调 `/api/manage/balanced/generate`，服务器用 Rapfi 试下前 5 手（每手 80 毫秒、前 5 个候选里挑接近均势的）、再算 250 毫秒估黑方胜率，落在范围里的存进库。只在管理员点的时候算。
+- 安装：`deploy/install-engine.sh` 下载官方 Linux AVX2 版装到 `/opt/rapfi`，`deploy/renju-online-engine.conf` 给服务加 `RAPFI_CMD` 和资源上限。代码在 `apps/server/src/engine.ts` 和 `packages/engine` 的 `piskvork.ts`、`rapfi.ts`、`service.ts`。房间和复盘不调它。
+
+## 六、许可
+
+- 服务器上的 Rapfi 作为独立进程、通过标准输入输出通信，只在服务器上运行，不向用户分发。
+- 浏览器版 Rapfi 是 GPL-3.0。wasm 下发到用户设备等同于分发：`apps/web/public/rapfi/250615/` 里放了 GPL 正文、`NOTICE.txt`（上游 tag、我们对源码的唯一改动、编译参数）和校验值，编译脚本在仓库里。我们的网页代码通过 Worker 消息和引擎通信，不和引擎链接在一起。见根目录 `THIRD-PARTY-NOTICES.md`。
 - 权重是 CC0，没有限制。
 - 我们的仓库还没有 LICENSE 文件，建议定下来（例如 MIT）。
 
