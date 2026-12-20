@@ -350,6 +350,8 @@ export class VcfPool {
       buckets,
       levelLabels: VCF_LEVEL_LABELS,
       challengeMaxLevel: maxCh,
+      baseSource: BASE_SOURCE,
+      uploadCount: this.uploads.length,
       manifest: JSON.parse(this.files.get('manifest.json')!) as unknown,
       baseDropped: this.baseDropped,
     };
@@ -432,6 +434,38 @@ export class VcfPool {
       this.rebuild();
     }
     return { added, skipped };
+  }
+
+  /** 定向清理上传的题（不影响内置基础题库）：按分组键、来源，或全部上传题 */
+  async removeUploads(filter: { source?: string; bucketKey?: string }): Promise<{ removed: number; remaining: number }> {
+    const before = this.uploads.length;
+    if (filter.bucketKey) {
+      this.uploads = this.uploads.filter((p) => bucketKey(p) !== filter.bucketKey);
+    } else if (filter.source) {
+      this.uploads = this.uploads.filter((p) => p.source !== filter.source);
+    } else {
+      this.uploads = [];
+    }
+    const removed = before - this.uploads.length;
+    if (removed > 0) {
+      this.keys.clear();
+      this.ids.clear();
+      for (const p of [...this.base, ...this.uploads]) {
+        this.keys.add(positionKey(p.side, p.black, p.white));
+        this.ids.add(p.id);
+      }
+      const validGroups = this.groups();
+      for (const k of Object.keys(this.config.buckets)) {
+        if (!validGroups.has(k)) delete this.config.buckets[k];
+      }
+      await mkdir(join(this.uploadsFile, '..'), { recursive: true });
+      const tmp = `${this.uploadsFile}.tmp`;
+      await writeFile(tmp, JSON.stringify(this.uploads));
+      await rename(tmp, this.uploadsFile);
+      this.store.setMeta(META_KEY, JSON.stringify(this.config));
+      this.rebuild();
+    }
+    return { removed, remaining: this.uploads.length };
   }
 }
 

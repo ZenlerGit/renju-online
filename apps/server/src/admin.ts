@@ -435,6 +435,18 @@ export class Admin {
       }
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/vcf/upload/clear') {
+      try {
+        const body = (await readBody(16 * 1024)) as { source?: unknown; bucketKey?: unknown };
+        const source = typeof body?.source === 'string' && body.source.trim() ? body.source.trim() : undefined;
+        const bucketKey = typeof body?.bucketKey === 'string' && body.bucketKey.trim() ? body.bucketKey.trim() : undefined;
+        const result = await this.vcf.removeUploads({ source, bucketKey });
+        json(res, 200, { ...result, ...this.vcf.stats(), pkCountOptions: this.readVcfPkCounts() });
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '清理失败' });
+      }
+      return true;
+    }
     if (m === 'POST' && p === '/api/manage/vcf/pk-counts') {
       try {
         const body = (await readBody(4096)) as { options?: unknown };
