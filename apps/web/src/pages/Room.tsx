@@ -45,6 +45,7 @@ import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
+import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { leaveTo } from '../pageFx.ts';
@@ -257,6 +258,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
   const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
   const openHistory = (gameId: string | null = null) => (setHistoryGame(gameId), setHistoryOpen(true));
+  // 右上角“第 X 局分析好了”点进来：直接打开那盘
+  useEffect(() => {
+    const on = (e: Event) => openHistory((e as CustomEvent<string>).detail);
+    window.addEventListener(OPEN_GAME_EVENT, on);
+    return () => window.removeEventListener(OPEN_GAME_EVENT, on);
+  }, []);
   const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
   /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
   const [memberAnchor, setMemberAnchor] = useState<DOMRect | null>(null);

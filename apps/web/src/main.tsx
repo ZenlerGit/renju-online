@@ -22,6 +22,8 @@ import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
+import { AnalysisBadge } from './components/AnalysisBadge.tsx';
+import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
 
 /**
  * 路由只看网址路径。进入房间用整页跳转（location.href），
@@ -29,6 +31,14 @@ import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
  */
 
 const root = document.getElementById('app')!;
+
+// 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
+if (!/^\/(manage|debug)\b/.test(location.pathname)) {
+  resumeGameAnalysis();
+  const badge = document.createElement('div');
+  document.body.appendChild(badge);
+  render(<AnalysisBadge />, badge);
+}
 if (/^\/manage\/?$/.test(location.pathname)) {
   // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载
   void import('./pages/Admin.tsx').then(({ AdminPage }) => render(<AdminPage />, root));

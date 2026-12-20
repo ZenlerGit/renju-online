@@ -104,6 +104,30 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
 
 let queue: Promise<unknown> = Promise.resolve();
 
+/** 正在替房间机器人算的步数：整盘分析每算一个局面前先等它们算完，让机器人先走 */
+let urgent = 0;
+let idleWaiters: (() => void)[] = [];
+
+/** 替机器人算棋时包一下：期间整盘分析暂停 */
+export async function urgentJob<T>(job: () => Promise<T>): Promise<T> {
+  urgent++;
+  try {
+    return await job();
+  } finally {
+    urgent--;
+    if (urgent === 0) {
+      const ws = idleWaiters;
+      idleWaiters = [];
+      ws.forEach((w) => w());
+    }
+  }
+}
+
+/** 等到没有机器人的活在算 */
+export function whenNoUrgent(): Promise<void> {
+  return urgent === 0 ? Promise.resolve() : new Promise((ok) => idleWaiters.push(ok));
+}
+
 /** 一次只算一个：后来的排在前一个后面 */
 function serial<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job);

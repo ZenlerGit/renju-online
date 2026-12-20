@@ -1,6 +1,6 @@
 import { positionFromMoves, type BotJob, type Point } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
-import { engineCandidates, engineUsable } from './analyze.ts';
+import { engineCandidates, engineUsable, urgentJob } from './analyze.ts';
 
 /**
  * 替房间里的机器人（或托管）算一步：服务器派来的活在这台设备上算，算好交回去。
@@ -29,7 +29,8 @@ export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
   if (!engineUsable(job.rule)) return simple(3);
   const pick = PICK[job.level as 4 | 5];
   const started = Date.now();
-  const cands = await engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, nbest: pick.nbest });
+  // 整盘分析在算时先让给机器人：它只在两个局面之间停下，最多多等一个局面
+  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, nbest: pick.nbest }));
   const best = cands[0];
   if (!best) return simple(3);
   const seconds = Math.max(0.05, (Date.now() - started) / 1000);
