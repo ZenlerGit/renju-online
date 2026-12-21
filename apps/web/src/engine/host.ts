@@ -9,7 +9,8 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean };
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean }
+  | { type: 'stop' };
 
 export type FromWorker =
   | { type: 'ready' }
@@ -144,6 +145,11 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
             post({ type: 'error', message: `引擎加载失败：${detail}` });
           },
         );
+        return;
+      }
+      if (msg.type === 'stop') {
+        // 让引擎自己停下、吐出当前最好的点（和五子棋计算器一样发 YXSTOP）；只给多线程版用，单线程版这时线程被占住收不到
+        if (engine && current >= 0) engine.sendCommand('YXSTOP');
         return;
       }
       if (!engine) return post({ type: 'error', message: '引擎没有启动' });

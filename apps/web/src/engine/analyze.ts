@@ -67,7 +67,7 @@ max_search_depth = 99
 `;
 }
 
-type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string };
+type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean };
 let live: Live | null = null;
 
 /** 多线程版在这台设备上启动失败过：记在本机，引擎版本（ENGINE_REV）变了再重新试 */
@@ -101,12 +101,13 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
   let dropped = false;
   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
-  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中' };
+  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false };
   const start = async (useMulti: boolean) => {
     // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
     const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
     const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
     l.worker = worker;
+    l.multi = useMulti;
     if (dropped) {
       worker.terminate();
       throw new Error('引擎已换掉');
@@ -247,17 +248,38 @@ export function engineCandidates(
     const candidates = await new Promise<Candidate[]>((ok, fail) => {
       let settled = false;
       let latest: Candidate[] = [];
-      const timer = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        if (live === eng) live = null;
-        eng.worker.terminate();
-        fail(new Error('分析超时，请重试'));
-      }, Math.max(8_000, opts.maxSeconds * 1000 + 8_000));
+      let stopTimer = 0;
       const cleanup = () => {
         window.clearTimeout(timer);
+        window.clearTimeout(stopTimer);
         opts.signal?.removeEventListener('abort', onAbort);
       };
+      // 强行关掉引擎：单线程版在后台线程里，直接关不碍事；多线程版只在软停 1.5 秒还停不下来时才这样兜底
+      const kill = () => {
+        if (live === eng) live = null;
+        eng.worker.terminate();
+      };
+      // 多线程版：发停止命令，引擎自己停下并交回结果，引擎留着下次接着用（不在页面里强杀子线程，那会卡死页面）
+      const softStop = (onTimeout: () => void) => {
+        eng.worker.postMessage({ type: 'stop' });
+        window.clearTimeout(stopTimer);
+        stopTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          kill();
+          onTimeout();
+        }, 1_500);
+      };
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        const fail_ = () => fail(new Error('分析超时，请重试'));
+        if (eng.multi) return softStop(fail_);
+        settled = true;
+        cleanup();
+        kill();
+        fail_();
+      }, Math.max(8_000, opts.maxSeconds * 1000 + 8_000));
       const finishOk = (cs: Candidate[]) => {
         if (settled) return;
         settled = true;
@@ -272,10 +294,10 @@ export function engineCandidates(
       };
       const onAbort = () => {
         if (settled) return;
+        if (eng.multi) return softStop(() => ok(latest));
         settled = true;
         cleanup();
-        if (live === eng) live = null;
-        eng.worker.terminate();
+        kill();
         ok(latest);
       };
       opts.signal?.addEventListener('abort', onAbort, { once: true });
