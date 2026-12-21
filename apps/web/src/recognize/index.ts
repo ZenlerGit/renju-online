@@ -1,9 +1,11 @@
 import type { Point, Stone } from '@renju/core';
-import { recognizeBoardImage } from './image-recognition.ts';
+import { recognizeBoardImage, type BoardScanner, type DigitReader } from './image-recognition.ts';
 
 /**
  * 图片识谱对外接口：传一张图，得到棋盘上的子和（读得出时）落子顺序。
- * 识别本身见 image-recognition.ts（移植自半步五子棋打谱，MIT）。
+ * 识别本身见 image-recognition.ts（移植自半步五子棋打谱，MIT）；
+ * 认子模型（cell-cls）和读号模型（digit-head）见 digit-head.ts / model-inference.ts，
+ * 模型在 public/recognize/models-1/，onnxruntime 运行库在 public/recognize/ort-<版本>/，第一次识谱时才下载。
  */
 export interface ImageReadResult {
   /** 认出的子（不分先后） */
@@ -18,9 +20,29 @@ export interface ImageReadResult {
   confidence: number;
 }
 
+let modelsPromise: Promise<{ boardScanner?: BoardScanner; digitReader?: DigitReader }> | null = null;
+/** 装载两个模型（只装一次）。下载或初始化失败就不用模型，识别退回模板匹配。 */
+function loadModels(): Promise<{ boardScanner?: BoardScanner; digitReader?: DigitReader }> {
+  modelsPromise ??= (async () => {
+    try {
+      const m = await import('./digit-head.ts');
+      const [digitReader, boardScanner] = await Promise.all([
+        m.createDigitHeadReader({ modelUrl: m.DIGIT_HEAD_MODEL_URL }),
+        m.createBoardScanner({ modelUrl: m.CELL_CLS_MODEL_URL, digitModelUrl: m.DIGIT_HEAD_MODEL_URL }),
+      ]);
+      return { digitReader: digitReader ?? undefined, boardScanner: boardScanner ?? undefined };
+    } catch (e) {
+      console.warn('[识谱] 模型加载失败，改用模板匹配：', e);
+      return {};
+    }
+  })();
+  return modelsPromise;
+}
+
 /** 只认 15 路。识别要几秒，期间页面会卡住，调用前先把“识别中”画出来。 */
 export async function readBoardImage(file: File): Promise<ImageReadResult> {
-  const r = await recognizeBoardImage(file, 15, { skipMoveOrder: false });
+  const models = await loadModels();
+  const r = await recognizeBoardImage(file, 15, { skipMoveOrder: false, ...models });
   const stones: ImageReadResult['stones'] = [];
   r.board.forEach((line, y) => line.forEach((c, x) => c && stones.push({ x, y, stone: c })));
   const black = stones.filter((s) => s.stone === 'black').length;
