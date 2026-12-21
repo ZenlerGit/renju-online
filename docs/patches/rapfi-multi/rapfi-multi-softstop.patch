@@ -1,0 +1,137 @@
+From ad1ac8d8999cb85b2acf97e863fc1631fb470558 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 02:28:28 +0000
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=9B=98=E5=88=86=E6=9E=90=EF=BC=9A?=
+ =?UTF-8?q?=E5=A4=9A=E7=BA=BF=E7=A8=8B=E7=89=88=E5=81=9C=E6=AD=A2=E6=94=B9?=
+ =?UTF-8?q?=E4=B8=BA=E5=8F=91=20YXSTOP=20=E8=AE=A9=E5=BC=95=E6=93=8E?=
+ =?UTF-8?q?=E8=87=AA=E5=B7=B1=E5=81=9C=E5=B9=B6=E4=BA=A4=E5=9B=9E=E7=BB=93?=
+ =?UTF-8?q?=E6=9E=9C=EF=BC=8C=E5=BC=95=E6=93=8E=E7=95=99=E7=9D=80=E5=A4=8D?=
+ =?UTF-8?q?=E7=94=A8=EF=BC=9B1.5=20=E7=A7=92=E5=81=9C=E4=B8=8D=E4=B8=8B?=
+ =?UTF-8?q?=E6=9D=A5=E6=89=8D=E5=BC=BA=E5=85=B3=EF=BC=9B=E5=8D=95=E7=BA=BF?=
+ =?UTF-8?q?=E7=A8=8B=E7=89=88=E7=85=A7=E6=97=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/web/src/engine/analyze.ts | 44 +++++++++++++++++++++++++---------
+ apps/web/src/engine/host.ts    |  8 ++++++-
+ 2 files changed, 40 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/engine/analyze.ts b/apps/web/src/engine/analyze.ts
+index fe36fa2..bfb01dc 100644
+--- a/apps/web/src/engine/analyze.ts
++++ b/apps/web/src/engine/analyze.ts
+@@ -67,7 +67,7 @@ max_search_depth = 99
+ `;
+ }
+ 
+-type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string };
++type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean };
+ let live: Live | null = null;
+ 
+ /** 多线程版在这台设备上启动失败过：记在本机，引擎版本（ENGINE_REV）变了再重新试 */
+@@ -101,12 +101,13 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+   // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
+   let dropped = false;
+   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
+-  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中' };
++  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false };
+   const start = async (useMulti: boolean) => {
+     // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
+     const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
+     const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
+     l.worker = worker;
++    l.multi = useMulti;
+     if (dropped) {
+       worker.terminate();
+       throw new Error('引擎已换掉');
+@@ -247,17 +248,38 @@ export function engineCandidates(
+     const candidates = await new Promise<Candidate[]>((ok, fail) => {
+       let settled = false;
+       let latest: Candidate[] = [];
+-      const timer = window.setTimeout(() => {
+-        if (settled) return;
+-        settled = true;
+-        if (live === eng) live = null;
+-        eng.worker.terminate();
+-        fail(new Error('分析超时，请重试'));
+-      }, Math.max(8_000, opts.maxSeconds * 1000 + 8_000));
++      let stopTimer = 0;
+       const cleanup = () => {
+         window.clearTimeout(timer);
++        window.clearTimeout(stopTimer);
+         opts.signal?.removeEventListener('abort', onAbort);
+       };
++      // 强行关掉引擎：单线程版在后台线程里，直接关不碍事；多线程版只在软停 1.5 秒还停不下来时才这样兜底
++      const kill = () => {
++        if (live === eng) live = null;
++        eng.worker.terminate();
++      };
++      // 多线程版：发停止命令，引擎自己停下并交回结果，引擎留着下次接着用（不在页面里强杀子线程，那会卡死页面）
++      const softStop = (onTimeout: () => void) => {
++        eng.worker.postMessage({ type: 'stop' });
++        window.clearTimeout(stopTimer);
++        stopTimer = window.setTimeout(() => {
++          if (settled) return;
++          settled = true;
++          cleanup();
++          kill();
++          onTimeout();
++        }, 1_500);
++      };
++      const timer = window.setTimeout(() => {
++        if (settled) return;
++        const fail_ = () => fail(new Error('分析超时，请重试'));
++        if (eng.multi) return softStop(fail_);
++        settled = true;
++        cleanup();
++        kill();
++        fail_();
++      }, Math.max(8_000, opts.maxSeconds * 1000 + 8_000));
+       const finishOk = (cs: Candidate[]) => {
+         if (settled) return;
+         settled = true;
+@@ -272,10 +294,10 @@ export function engineCandidates(
+       };
+       const onAbort = () => {
+         if (settled) return;
++        if (eng.multi) return softStop(() => ok(latest));
+         settled = true;
+         cleanup();
+-        if (live === eng) live = null;
+-        eng.worker.terminate();
++        kill();
+         ok(latest);
+       };
+       opts.signal?.addEventListener('abort', onAbort, { once: true });
+diff --git a/apps/web/src/engine/host.ts b/apps/web/src/engine/host.ts
+index 9b03c45..72c15ba 100644
+--- a/apps/web/src/engine/host.ts
++++ b/apps/web/src/engine/host.ts
+@@ -9,7 +9,8 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
+ 
+ export type ToWorker =
+   | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
+-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean };
++  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean }
++  | { type: 'stop' };
+ 
+ export type FromWorker =
+   | { type: 'ready' }
+@@ -146,6 +147,11 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
+         );
+         return;
+       }
++      if (msg.type === 'stop') {
++        // 让引擎自己停下、吐出当前最好的点（和五子棋计算器一样发 YXSTOP）；只给多线程版用，单线程版这时线程被占住收不到
++        if (engine && current >= 0) engine.sendCommand('YXSTOP');
++        return;
++      }
+       if (!engine) return post({ type: 'error', message: '引擎没有启动' });
+       lines = [];
+       errLines = [];
+-- 
+2.43.0
+

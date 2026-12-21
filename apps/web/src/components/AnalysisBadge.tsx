@@ -1,11 +1,12 @@
-import { badgeState, dismissNotice, isStudyKey, jobProgress, useGameAnalysis } from '../engine/gameAnalysis.ts';
+import { badgeState, cancelGameAnalysis, dismissNotice, isStudyKey, jobProgress, useGameAnalysis } from '../engine/gameAnalysis.ts';
 import { movesToString } from '@renju/core';
 
 /** 房间页收到这个事件就直接打开那盘历史对局，不用整页跳转 */
 export const OPEN_GAME_EVENT = 'renju:open-game';
 
 /**
- * 右上角的小标：整盘分析在后台算的时候显示“分析中 40%”，算完显示“第 X 局分析好了”或“复盘推演的棋谱分析好了”，点了回到那盘。
+ * 右上角的小标：整盘分析在后台算的时候显示“分析中 40%”（点 × 取消本次分析，保留旧结果），
+ * 算完显示“第 X 局分析好了”或“复盘推演的棋谱分析好了”，点了回到那盘。
  * 正在看那一盘时不显示。
  */
 export function AnalysisBadge() {
@@ -34,7 +35,16 @@ export function AnalysisBadge() {
         <button class="ab-x" aria-label="关掉提示" onClick={dismissNotice}>
           ✕
         </button>
-      ) : null}
+      ) : (
+        <button
+          class="ab-x"
+          aria-label="取消本次整盘分析（保留旧结果）"
+          title="取消本次分析，保留上一次结果"
+          onClick={() => cancelGameAnalysis(job.gameId)}
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }

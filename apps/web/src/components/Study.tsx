@@ -176,10 +176,12 @@ export function StudyBoard({
   // ---------- AI 分析（在自己的手机上算；别人分析过的同一局面直接读服务器存的结果） ----------
   const analysisOn = site.bots.analysis && analysis && !review;
   const [results, setResults] = useState<Record<number, Result>>({});
+  const [collapsedNodes, setCollapsedNodes] = useState<Set<number>>(() => new Set());
   // 换了一局：节点编号会重复，分析结果一起清掉
   useEffect(() => {
     setTree(initial);
     setResults({});
+    setCollapsedNodes(new Set());
     setShowNumbers(numbers);
     setPlaying(false);
   }, [initial]);
@@ -231,6 +233,12 @@ export function StudyBoard({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const at = node;
+    setCollapsedNodes((prev) => {
+      if (!prev.has(at)) return prev;
+      const next = new Set(prev);
+      next.delete(at);
+      return next;
+    });
     const put = (r: Result) => setResults((m) => ({ ...m, [at]: r }));
     const code = movesToString(moves);
     put({ status: 'running', progress: null });
@@ -270,12 +278,29 @@ export function StudyBoard({
   const pct = (w: number) => `${Math.round(w * 100)}%`;
   const verdict = (p: AnalysisPoint) => (p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`);
   const done = res?.status === 'done' ? res : undefined;
-  const [pvOn, setPvOn] = useState(false);
-  const hints = done ? done.points.map((p, i) => ({ x: p.x, y: p.y, rank: i, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') })) : undefined;
-  const ghosts =
-    done && pvOn && done.points[0]
-      ? done.points[0].pv.slice(1, 9).map((p, i) => ({ x: p.x, y: p.y, stone: ((depth + 1 + i) % 2 === 0 ? 'black' : 'white') as Stone, label: String(i + 2) }))
+  const isCollapsed = !!done && collapsedNodes.has(node);
+  const visibleDone = done && !isCollapsed ? done : undefined;
+  const toggleCollapse = () =>
+    setCollapsedNodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(node)) next.delete(node);
+      else next.add(node);
+      return next;
+    });
+  const [selIdx, setSelIdx] = useState(0);
+  const [pvBranch, setPvBranch] = useState<{ pv: Point[]; step: number; label: string } | null>(null);
+  useEffect(() => {
+    setSelIdx(0);
+    setPvBranch(null);
+  }, [node, done]);
+  const activePoint = visibleDone?.points[selIdx] ?? visibleDone?.points[0];
+  const hints =
+    visibleDone && !pvBranch
+      ? visibleDone.points.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
       : undefined;
+  const pvAiLine = pvBranch
+    ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: ((depth + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    : undefined;
   const running = res?.status === 'running' ? res : null;
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -321,7 +346,11 @@ export function StudyBoard({
     : undefined;
   const ring = curKey ? moves[curKey.i] : null;
   const canAnalyzeHere = site.bots.analysis && moves.length > 0;
-  const back = hasGame && !onMain ? (
+  const back = pvBranch ? (
+    <button class="btn btn-sm btn-primary study-back" onClick={() => setPvBranch(null)}>
+      回{main}
+    </button>
+  ) : hasGame && !onMain ? (
     <button class="btn btn-sm btn-primary study-back" onClick={backToMain}>
       回{main}
     </button>
@@ -419,8 +448,9 @@ export function StudyBoard({
       ) : null}
       <div class="study-board">
       <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} />
-      <Board stones={boardStones} aiLine={aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine ? undefined : marks} hints={hints} ghosts={ghosts} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <Board stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
         if (!canPlay || showLine) return;
+        if (pvBranch) setPvBranch(null);
         const next = reviewPlay(tree, p);
         if (!next) return;
         // 没有原局：后面的棋直接改写（不留分支）
@@ -432,11 +462,15 @@ export function StudyBoard({
       <div class={`study-nav${review ? ' review' : ''}`}>
         {review ? (
           <button class="btn" disabled={!onMain || !prevKey || !!showLine} aria-label="上一个关键手" onClick={() => jump(prevKey)}>‹ 关键</button>
+        ) : pvBranch ? (
+          <button class="btn" disabled={pvBranch.step === 0} aria-label="回到分支开头" onClick={() => setPvBranch({ ...pvBranch, step: 0 })}>⏮</button>
         ) : (
           <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
         )}
         {showLine ? (
           <button class="btn big" disabled={lineStep === 0} aria-label="变化后退一手" onClick={() => setLineStep(lineStep - 1)}>◀</button>
+        ) : pvBranch ? (
+          <button class="btn big" disabled={pvBranch.step === 0} aria-label="分支后退一手" onClick={() => setPvBranch({ ...pvBranch, step: pvBranch.step - 1 })}>◀</button>
         ) : (
           <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
         )}
@@ -444,6 +478,10 @@ export function StudyBoard({
           {showLine ? (
             <span class="bold" style={{ color: '#1d4ed8' }}>
               AI 变化 {lineStep} / {curLine.length}
+            </span>
+          ) : pvBranch ? (
+            <span class="bold" style={{ color: '#1d4ed8' }}>
+              {pvBranch.label} {pvBranch.step} / {pvBranch.pv.length}
             </span>
           ) : !lead && back && !review ? (
             back
@@ -456,17 +494,23 @@ export function StudyBoard({
         </span>
         {showLine ? (
           <button class="btn big" disabled={lineStep >= curLine.length} aria-label="变化前进一手" onClick={() => setLineStep(lineStep + 1)}>▶</button>
+        ) : pvBranch ? (
+          <button class="btn big" disabled={pvBranch.step >= pvBranch.pv.length} aria-label="分支前进一手" onClick={() => setPvBranch({ ...pvBranch, step: pvBranch.step + 1 })}>▶</button>
         ) : (
           <button class="btn big" disabled={depth >= line.length} aria-label="前进" onClick={() => act(reviewForward(tree))}>▶</button>
         )}
         {review ? (
           <button class="btn" disabled={!onMain || !nextKey || !!showLine} aria-label="下一个关键手" onClick={() => jump(nextKey)}>关键 ›</button>
+        ) : pvBranch ? (
+          <button class="btn" disabled={pvBranch.step >= pvBranch.pv.length} aria-label="跳到分支结尾" onClick={() => setPvBranch({ ...pvBranch, step: pvBranch.pv.length })}>⏭</button>
         ) : (
           <button class="btn" disabled={depth >= line.length} aria-label="跳到结尾" onClick={() => act(reviewEnd(tree))}>⏭</button>
         )}
       </div>
       {review ? (
         <WinCurve curve={review.report.curve} keys={keys} depth={onMain ? depth : branchAt} gray={!onMain || !!showLine} onGo={(n) => (onMain && !showLine ? goTo(n) : undefined)} />
+      ) : pvBranch ? (
+        <input class="study-slider" type="range" min={0} max={pvBranch.pv.length} value={pvBranch.step} aria-label="拖动到分支第几手" disabled={pvBranch.pv.length === 0} onInput={(e) => setPvBranch({ ...pvBranch, step: Number((e.target as HTMLInputElement).value) })} />
       ) : (
         <input class="study-slider" type="range" min={0} max={line.length} value={depth} aria-label="拖动到第几手" disabled={line.length === 0} onInput={(e) => goTo(Number((e.target as HTMLInputElement).value))} />
       )}
@@ -486,7 +530,7 @@ export function StudyBoard({
             <button type="button" class="btn btn-sm grow" onClick={onExitFullAnalysis}>退出分析</button>
           ) : null}
           {onStartFullAnalysis ? (
-            <button type="button" class="btn btn-sm grow" onClick={onStartFullAnalysis}>重新分析</button>
+            <button type="button" class="btn btn-sm grow" onClick={() => setAiMenuOpen(true)}>重新分析</button>
           ) : null}
         </div>
       ) : null}
@@ -496,19 +540,30 @@ export function StudyBoard({
         {beforePlay}
         {analysisOn ? (
           <IconAction
-            label={done ? '已分析' : running ? '分析中' : 'AI 分析'}
-            title={moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析这个局面'}
-            on={!!done}
-            disabled={!!running || (!onStartFullAnalysis && !!done) || moves.length === 0}
+            label={running ? '分析中' : '单步分析'}
+            title={done ? (isCollapsed ? '展开这一步的 AI 分析结果' : '收起这一步的 AI 分析结果') : moves.length === 0 ? '摆几手棋后可以让 AI 分析' : 'AI 分析当前局面'}
+            on={!!done && !isCollapsed}
+            badge={!!done}
+            disabled={!!running || moves.length === 0}
             onClick={() => {
-              if (onStartFullAnalysis) {
-                if (hasFullAnalysis && onEnterFullAnalysis) onEnterFullAnalysis();
-                else setAiMenuOpen(true);
-              } else {
-                void analyze();
-              }
+              if (done) toggleCollapse();
+              else void analyze();
             }}
             icon={<AiIcon spin={!!running} />}
+          />
+        ) : null}
+        {analysisOn && onStartFullAnalysis ? (
+          <IconAction
+            label="整盘分析"
+            title={fullAnalysisDisabledReason ?? (hasFullAnalysis ? '查看整盘分析报告' : '分析整盘棋并生成报告')}
+            on={!!review}
+            badge={!!hasFullAnalysis}
+            disabled={!hasFullAnalysis && !!fullAnalysisDisabledReason}
+            onClick={() => {
+              if (hasFullAnalysis && onEnterFullAnalysis) onEnterFullAnalysis();
+              else setAiMenuOpen(true);
+            }}
+            icon={<AiIcon />}
           />
         ) : null}
         {autoplay && onMain ? (
@@ -535,8 +590,13 @@ export function StudyBoard({
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
               <div class="row" style={{ gap: '8px', alignItems: 'center' }}>
                 <span class="small muted grow">{runningText}</span>
-                <button type="button" class="chip btn-sm" style={{ minHeight: '26px', padding: '0 10px' }} onClick={stopAnalyze}>
-                  停止
+                <button
+                  type="button"
+                  class="chip btn-sm"
+                  style={{ minHeight: '26px', padding: '0 10px', color: '#b42318', borderColor: 'rgba(180, 35, 24, 0.35)' }}
+                  onClick={stopAnalyze}
+                >
+                  停止并返回结果
                 </button>
               </div>
               <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={runningPct}>
@@ -545,33 +605,73 @@ export function StudyBoard({
             </div>
           ) : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
-          {done ? (
+          {done && !isCollapsed ? (
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
-              {done.points.map((p, i) => (
-                <div key={i} class="row small" style={{ gap: '8px' }}>
-                  <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : 'var(--muted)' }}>{i === 0 ? '最佳' : `候选 ${i}`}</span>
-                  <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
-                  <span class="grow">
-                    {done.note ?? verdict(p)}
-                    {done.early ? <span class="muted">（已确定）</span> : null}
-                    {done.stopped ? <span class="muted">（已停止）</span> : null}
-                  </span>
-                </div>
-              ))}
-              <div class="row" style={{ gap: '8px' }}>
-                {done.points[0] && done.points[0].pv.length > 1 ? (
-                  <button class={`chip btn-sm${pvOn ? ' on' : ''}`} style={{ minHeight: '30px' }} aria-pressed={pvOn} onClick={() => setPvOn(!pvOn)}>后续变化</button>
+              {done.points.map((p, i) => {
+                const active = i === selIdx;
+                const label = i === 0 ? '最佳' : `候选 ${i}`;
+                return (
+                  <div
+                    key={i}
+                    role="button"
+                    tabIndex={0}
+                    class="row small"
+                    style={{
+                      gap: '8px',
+                      padding: '4px 6px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      background: active ? 'rgba(29, 78, 216, 0.08)' : 'transparent',
+                      border: active ? '1px solid rgba(29, 78, 216, 0.35)' : '1px solid transparent',
+                    }}
+                    onClick={() => {
+                      setSelIdx(i);
+                      if (pvBranch) {
+                        if (p.pv.length > 1) setPvBranch({ pv: p.pv, step: 1, label: `${label} ${toCoord(p)}` });
+                        else setPvBranch(null);
+                      }
+                    }}
+                  >
+                    <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{label}</span>
+                    <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+                    <span class="grow">
+                      {done.note ?? verdict(p)}
+                      {done.early ? <span class="muted">（已确定）</span> : null}
+                      {done.stopped ? <span class="muted">（已停止）</span> : null}
+                    </span>
+                    {p.pv.length > 1 ? (
+                      <span class="tiny" style={{ color: active ? '#1d4ed8' : 'var(--muted)' }}>
+                        {active ? '已选' : '查看'}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+              <div class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                {activePoint && activePoint.pv.length > 1 ? (
+                  <button
+                    class={`chip btn-sm${pvBranch ? ' on' : ''}`}
+                    style={{ minHeight: '30px' }}
+                    aria-pressed={!!pvBranch}
+                    onClick={() => {
+                      if (pvBranch) setPvBranch(null);
+                      else {
+                        const label = `${selIdx === 0 ? '最佳' : `候选 ${selIdx}`} ${toCoord(activePoint)}`;
+                        setPvBranch({ pv: activePoint.pv, step: 1, label });
+                      }
+                    }}
+                  >
+                    {pvBranch ? `回${main}` : '后续变化'}
+                  </button>
                 ) : null}
                 <span class="tiny muted grow">
                   {done.strong
-                    ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可继续分析' : ''}`
+                    ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可重新分析' : ''}`
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
                 </span>
-                {done.saved || done.stopped ? (
-                  <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
-                    {done.stopped ? '继续分析' : '重新分析'}
-                  </button>
-                ) : null}
+                <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
+                  重新分析
+                </button>
               </div>
             </div>
           ) : null}
@@ -581,41 +681,36 @@ export function StudyBoard({
       {canPlay && !review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
       <Presence show={aiMenuOpen}>
-        {() => (
-          <div class="overlay" onClick={() => setAiMenuOpen(false)}>
-            <div class="sheet" role="dialog" aria-modal="true" aria-label="AI 分析" onClick={(e) => e.stopPropagation()}>
-              <span class="bold" style={{ fontSize: '16px' }}>AI 分析</span>
-              <button
-                type="button"
-                class="btn"
-                style={{ justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', padding: '12px 14px', height: 'auto', gap: '2px' }}
-                onClick={() => {
-                  setAiMenuOpen(false);
-                  void analyze();
-                }}
-              >
-                <span class="bold">分析这一步</span>
-                <span class="tiny muted">找当前局面最好的几个点</span>
-              </button>
-              <button
-                type="button"
-                class="btn"
-                disabled={!!fullAnalysisDisabledReason}
-                style={{ justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', padding: '12px 14px', height: 'auto', gap: '2px' }}
-                onClick={() => {
-                  setAiMenuOpen(false);
-                  onStartFullAnalysis?.();
-                }}
-              >
-                <span class="bold">整盘分析</span>
-                <span class="tiny muted">
-                  {fullAnalysisDisabledReason ?? `${line.length} 手，大约 2 到 5 分钟；算的时候可以接着摆`}
-                </span>
-              </button>
-              <button type="button" class="btn btn-block" onClick={() => setAiMenuOpen(false)}>取消</button>
+        {() => {
+          const estMinLow = Math.max(1, Math.round((line.length + 1) * 0.06));
+          const estMinHigh = Math.max(estMinLow + 1, Math.ceil((line.length + 1) * 0.13));
+          return (
+            <div class="overlay" onClick={() => setAiMenuOpen(false)}>
+              <div class="sheet" role="dialog" aria-modal="true" aria-label="确认整盘分析" onClick={(e) => e.stopPropagation()}>
+                <span class="bold" style={{ fontSize: '16px' }}>确定要整盘分析吗？</span>
+                <p class="small muted" style={{ margin: '6px 0 10px', lineHeight: 1.55 }}>
+                  共 {line.length} 手，预计耗时约 <b>{estMinLow}–{estMinHigh} 分钟</b>（视设备性能而定）。<br />
+                  分析期间<b>请不要关闭游戏/页面</b>，但可以在游戏内自由做其他操作，分析完成后会通知你。
+                  {hasFullAnalysis ? <><br />重新分析期间若点右上角「×」取消，会保留上一次已保存的结果。</> : null}
+                </p>
+                <div class="row" style={{ gap: '8px' }}>
+                  <button type="button" class="btn grow" onClick={() => setAiMenuOpen(false)}>取消</button>
+                  <button
+                    type="button"
+                    class="btn btn-primary grow"
+                    disabled={!!fullAnalysisDisabledReason}
+                    onClick={() => {
+                      setAiMenuOpen(false);
+                      onStartFullAnalysis?.();
+                    }}
+                  >
+                    确定开始分析
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        }}
       </Presence>
     </div>
   );
@@ -703,10 +798,32 @@ function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void
   );
 }
 
-/** 复盘下面一行功能按钮里的一个：上面图标、下面小字 */
-export function IconAction({ icon, label, title, onClick, disabled, on }: { icon: ComponentChildren; label: string; title?: string; onClick: () => void; disabled?: boolean; on?: boolean }) {
+/** 复盘下面一行功能按钮里的一个：上面图标、下面小字；badge 为 true 时右上角显示绿色小对号 */
+export function IconAction({ icon, label, title, onClick, disabled, on, badge }: { icon: ComponentChildren; label: string; title?: string; onClick: () => void; disabled?: boolean; on?: boolean; badge?: boolean }) {
   return (
-    <button class={`study-act${on ? ' on' : ''}`} title={title ?? label} aria-label={title ?? label} disabled={disabled} onClick={onClick}>
+    <button class={`study-act${on ? ' on' : ''}`} style={{ position: 'relative' }} title={title ?? label} aria-label={title ?? label} disabled={disabled} onClick={onClick}>
+      {badge ? (
+        <span
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: '3px',
+            right: '5px',
+            width: '14px',
+            height: '14px',
+            borderRadius: '999px',
+            background: '#16a34a',
+            color: '#fff',
+            fontSize: '10px',
+            fontWeight: 900,
+            lineHeight: '14px',
+            textAlign: 'center',
+            boxShadow: '0 0 0 1.5px #fff',
+          }}
+        >
+          ✓
+        </span>
+      ) : null}
       <span class="study-act-icon" aria-hidden="true">{icon}</span>
       <span class="study-act-label">{label}</span>
     </button>

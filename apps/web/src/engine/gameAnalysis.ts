@@ -98,12 +98,18 @@ async function pump() {
       await whenNoUrgent();
       try {
         if (j.scan.length <= j.moves.length) {
-          j.scan.push(await scanOne(j, j.scan.length));
+          const sp = await scanOne(j, j.scan.length);
+          if (jobs.get(j.gameId) !== j) continue;
+          j.scan.push(sp);
         } else {
           j.deep ??= gradeGame(j.moves, j.scan, j.skip, j.cfg).keys.map((k) => k.i);
           const next = j.deep.find((i) => !j.lines[i]);
-          if (next !== undefined) j.lines[next] = await deepLine(j.rule, j.moves, next, j.cfg);
-          else {
+          if (next !== undefined) {
+            const line = await deepLine(j.rule, j.moves, next, j.cfg);
+            if (jobs.get(j.gameId) !== j) continue;
+            j.lines[next] = line;
+          } else {
+            if (jobs.get(j.gameId) !== j) continue;
             const a: GameAnalysis = { scan: j.scan, lines: j.lines, nodes: j.cfg.scanNodes };
             results.set(j.gameId, a);
             j.status = 'done';
@@ -112,6 +118,7 @@ async function pump() {
           }
         }
       } catch {
+        if (jobs.get(j.gameId) !== j) continue;
         j.status = 'failed';
       }
       persist();
@@ -157,7 +164,7 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
     return void pump();
   }
   const skip = await openingSkip(game);
-  results.delete(game.id);
+  // 重新分析时不删除上一次已保存的结果：只有本次全部算完才会覆盖 results，取消/关闭就继续保留旧结果
   jobs.set(game.id, {
     gameId: game.id,
     roomId: game.roomId,
@@ -175,6 +182,16 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
   persist();
   emit();
   void pump();
+}
+
+/** 取消正在进行的整盘分析：不保存这一次的半成品，上一次已保存的结果原样保留 */
+export function cancelGameAnalysis(gameId: string): void {
+  const j = jobs.get(gameId);
+  if (!j) return;
+  jobs.delete(gameId);
+  if (notice?.gameId === gameId) notice = null;
+  persist();
+  emit();
 }
 
 /** 复盘推演：按当前主线快照开始整盘分析（使用 study: 键，不上传服务器） */
