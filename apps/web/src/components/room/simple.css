@@ -12,3 +12,6 @@
 .s-hide { display: none !important; }
 .simple-mode .under-actions .rc-btn { height: 44px; font-size: 14px; }
 .simple-mode .rc-btns .rc-btn { min-height: 46px; font-size: 15px; }
+/* 首页对战 tab 顶上的模式条 */
+.mode-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
+.mode-bar.simple { background: #fff4d6; border-color: #e3b24c; color: #3d2b06; }

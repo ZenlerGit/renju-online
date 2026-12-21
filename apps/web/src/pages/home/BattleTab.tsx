@@ -3,6 +3,7 @@ import { getRule, OPENINGS, type OpenRoomSummary, type SiteConfig } from '@renju
 import { getRecentRooms } from '../../identity.ts';
 import { Logo } from '../../components/Logo.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
+import { setMode, useMode } from '../../mode.ts';
 
 type Filter = 'all' | 'waiting' | 'playing';
 
@@ -46,6 +47,7 @@ export function BattleTab({
     };
   }, []);
 
+  const mode = useMode(site);
   const canJoin = /^\d{6}$/.test(roomNo);
   const shown = (rooms ?? []).filter((r) => filter === 'all' || r.status === filter);
 
@@ -59,6 +61,18 @@ export function BattleTab({
         </div>
         <HomeSettings />
       </header>
+
+      {mode === 'simple' ? (
+        <div class="mode-bar simple">
+          <span class="grow"><b>简易模式</b> · 选项少，上手快</span>
+          <button type="button" class="btn btn-sm" onClick={() => setMode('full')}>切到完整模式 ›</button>
+        </div>
+      ) : (
+        <div class="mode-bar">
+          <span class="grow small muted">完整模式</span>
+          <button type="button" class="btn btn-sm" onClick={() => setMode('simple')}>切回简易模式</button>
+        </div>
+      )}
 
       <button class="tile tile-hero tile-home-hero" onClick={onOpenCreate} disabled={creating} data-guide="create">
         <span class="tile-art tile-art-sm" aria-hidden="true"><i /><i /><i /><i /><i /></span>

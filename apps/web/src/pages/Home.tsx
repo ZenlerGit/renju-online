@@ -6,6 +6,7 @@ import {
   ROOM_NAME_MAX,
   selectableRules,
   shortDuration,
+  stepLabel,
   type ConfigPatch,
   type SiteConfig,
 } from '@renju/core';
@@ -26,6 +27,8 @@ import { RecordsPage } from './home/RecordsPage.tsx';
 import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
+import { SimpleCreate } from '../components/SimpleCreate.tsx';
+import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
@@ -99,6 +102,7 @@ export function Home() {
   };
 
   const site = useSite();
+  const mode = useMode(site);
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -209,7 +213,13 @@ export function Home() {
       <TabBar active={route.tab} onSelect={goTab} />
 
       <Presence show={showCreate}>
-        {() => <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />}
+        {() =>
+          mode === 'simple' ? (
+            <SimpleCreate creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+          ) : (
+            <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+          )
+        }
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
@@ -390,7 +400,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={setMinutes} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, shortDuration(v)])} onChange={setStep} wide />
+          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
           <span class="cs-sub">加时</span>
           <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide />
         </div>
