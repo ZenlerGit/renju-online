@@ -90,14 +90,19 @@ async function openCache(): Promise<Cache | null> {
 export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto'): Promise<ArrayBuffer> {
   const url = ENGINE_DIR + name;
   const cache = await openCache();
-  const hit = await cache?.match(url).catch(() => undefined);
+  let hit = await cache?.match(url).catch(() => undefined);
+  // 缓存里存过网页（文件当时不在，服务器回了首页）就丢掉重下
+  if (hit && (hit.headers.get('content-type') ?? '').includes('text/html')) {
+    await cache?.delete(url).catch(() => undefined);
+    hit = undefined;
+  }
   if (hit) {
     const buf = await hit.arrayBuffer();
     onBytes?.(buf.byteLength);
     return buf;
   }
   const res = await fetch(url, { priority } as RequestInit);
-  if (!res.ok) throw new Error(`下载 ${name} 失败（${res.status}）`);
+  if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`下载 ${name} 失败（${res.status}）`);
   let buf: ArrayBuffer;
   if (onBytes && res.body) {
     const reader = res.body.getReader();
