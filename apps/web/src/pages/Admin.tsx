@@ -3279,7 +3279,7 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
 
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">简易模式的房间布局</h2>
-        <p class="small muted">在房间布局调试台（/debug/room）上面切到「简易模式」，拖好后发布；没发布过用出厂布局（棋盘中间加入游戏或下来观战、准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局）。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
+        <p class="small muted">在房间布局调试台（/debug/room）点「改简易模式布局」，拖好后发布；没发布过用出厂布局（棋盘中间加入游戏或下来观战、准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局）。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
       </section>
     </div>
   );
