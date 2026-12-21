@@ -262,12 +262,9 @@ export function ImageImportDialog({
           <>
             <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
               <span class="grow ir-hint">{numbered ? '点红圈补号' : '点击棋子可删除或改色'}</span>
-              {[1, 2, 3].map((z) => (
-                <button key={z} class={`btn btn-sm${zoom === z ? ' btn-primary' : ''}`} style={{ minHeight: '28px', padding: '0 8px' }} onClick={() => applyZoom(z)}>
-                  {z}×
-                </button>
-              ))}
-              <button class="btn btn-sm" style={{ minHeight: '28px', padding: '0 8px' }} onPointerDown={() => setPeek(true)} onPointerUp={() => setPeek(false)} onPointerLeave={() => setPeek(false)} onPointerCancel={() => setPeek(false)}>按住看原图</button>
+              <button class={`btn btn-sm ir-eye${peek ? ' btn-primary' : ''}`} aria-label="原图" onClick={() => setPeek((v) => !v)}>
+                👁
+              </button>
             </div>
             <div class="ir-scroll" ref={scrollRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
               <div class={`ir-wrap${peek ? ' peek' : ''}`} ref={wrapRef} style={{ width: `${zoom * 100}%`, aspectRatio: `${box.w} / ${box.h}` }}>
@@ -351,7 +348,7 @@ export function ImageImportDialog({
                     <b class="warn">{missing.length ? `缺 ${missing.length} 个号` : '号重复或单双不对'}</b>
                   )
                 ) : fake ? null : (
-                  <b class="warn">黑白子数不对</b>
+                  <b class="warn">⚠ ● {cells.filter((c) => c.stone === 'black').length} ○ {cells.filter((c) => c.stone === 'white').length}</b>
                 )}
                 <span class="tiny muted">{total} 子{first.gridFallback ? ' · 网格可能错开' : ''}</span>
               </div>
