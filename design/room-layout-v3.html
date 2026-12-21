@@ -1,0 +1,97 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>房间页方案 A 细化</title><style>
+:root{--paper:#f5f2eb;--card:#fff;--ink:#1c1b19;--muted:#6b665c;--faint:#8a8478;--line:#e4ded2;--chip:#f0ece3;--a:#2457c5;--b:#b4540a;--ok:#1a6440;--wood:#e6c08a;--wl:#7a5428;--red:#c2272d}
+*{box-sizing:border-box}
+body{margin:0;background:#dcd6ca;font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;color:var(--ink);padding:20px}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--muted);font-size:14px;margin:0 0 20px;line-height:1.6}
+.scheme{background:#efe9de;border-radius:18px;padding:18px;margin-bottom:24px}
+.scheme h2{margin:0 0 4px;font-size:18px}
+.scheme p{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.6}
+.phones{display:flex;gap:22px;flex-wrap:wrap}
+.cap{font-size:12px;color:var(--muted);text-align:center;margin-top:6px}
+.phone{width:360px;height:690px;background:var(--paper);border-radius:28px;border:8px solid #222;overflow:hidden;display:flex;flex-direction:column;position:relative;font-size:13px}
+/* top bar */
+.top{display:flex;align-items:center;gap:4px;padding:6px 8px;height:46px;border-bottom:1px solid var(--line);background:var(--paper)}
+.top .title{flex:1;min-width:0;line-height:1.15}
+.top .title b{font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .title span{font-size:11px;color:var(--muted)}
+.ib{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--ink);position:relative;flex:none}
+.ib svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.badge{position:absolute;top:1px;right:0;background:var(--red);color:#fff;font-size:9px;border-radius:8px;padding:0 4px;line-height:14px}
+.pill{font-size:11px;background:var(--chip);border-radius:999px;padding:3px 8px;display:inline-flex;gap:3px;align-items:center;white-space:nowrap}
+/* avatars */
+.av{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;position:relative;flex:none}
+.av.sm{width:30px;height:30px;font-size:12px}
+.av.empty{background:transparent!important;border:1.5px dashed #c5bdac;color:#b3aa98;font-weight:400;font-size:18px}
+.av.cap::after{content:'';position:absolute;top:-7px;left:50%;transform:translateX(-50%);width:14px;height:9px;background:#e0a100;clip-path:polygon(0 100%,0 20%,25% 60%,50% 0,75% 60%,100% 20%,100% 100%)}
+.av .ok{position:absolute;inset:0;border-radius:50%;background:rgba(26,100,64,.5);box-shadow:inset 0 0 0 2.5px #1a6440;display:flex;align-items:center;justify-content:center}
+.av .ok svg{width:22px;height:22px;stroke:#fff;stroke-width:3.2;fill:none;filter:drop-shadow(0 0 1px #0a3d24)}
+.av.off{filter:grayscale(1);opacity:.55}
+.offtag{position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);background:var(--red);color:#fff;font-size:9px;font-weight:700;border-radius:6px;padding:0 4px;line-height:13px;white-space:nowrap}
+.ai{position:absolute;bottom:-4px;right:-4px;background:#333;color:#fff;font-size:8px;border-radius:5px;padding:0 3px;line-height:12px}
+.me{box-shadow:0 0 0 2px var(--paper),0 0 0 4px #e0a100}
+.ta{background:#5b80d6}.tb{background:#cf8446}
+.tname{font-weight:800;font-size:12px;white-space:nowrap}
+.clock{font-weight:900;font-variant-numeric:tabular-nums;font-size:15px}
+/* board */
+.boardwrap{flex:1;display:flex;align-items:center;justify-content:center;padding:6px;min-height:0}
+.board{width:100%;aspect-ratio:1;max-height:100%}
+/* rule strip */
+.strip{display:flex;align-items:center;gap:6px;margin:0 8px;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);min-height:38px}
+.strip.turn{background:var(--ink);color:#fff;border:none}
+.strip .rule{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.strip .q{width:18px;height:18px;border-radius:50%;border:1.3px solid currentColor;font-size:11px;display:flex;align-items:center;justify-content:center;opacity:.7;flex:none}
+.cd{font-weight:900;font-size:17px;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.16);border-radius:7px;padding:0 7px}
+.cd.low{background:var(--red)}
+/* bottom bar */
+.bottom{border-top:1px solid var(--line);background:var(--card);padding:7px 8px 10px;display:flex;align-items:center;gap:6px}
+.tb-btn{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px;color:var(--muted);width:44px;flex:none;position:relative}
+.tb-btn svg{width:21px;height:21px;stroke:var(--ink);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.main{flex:1;height:42px;border-radius:12px;background:var(--ok);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
+.main.ghost{background:var(--chip);color:var(--ink)}
+.main.dark{background:var(--ink)}
+.chatpeek{flex:1;height:36px;border-radius:18px;background:var(--chip);color:var(--faint);display:flex;align-items:center;padding:0 12px;font-size:12px;gap:6px;min-width:0;white-space:nowrap;overflow:hidden}
+.chatpeek b{color:var(--ink);font-weight:600}
+.mini{height:36px;border-radius:10px;background:var(--chip);font-size:12px;font-weight:700;padding:0 10px;display:flex;align-items:center;flex:none}
+.note{position:absolute;background:#fff7d6;border:1px solid #e8d48a;color:#6b5600;font-size:10.5px;border-radius:7px;padding:3px 6px;line-height:1.35;max-width:150px;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.pop{position:absolute;left:8px;right:8px;background:#fff;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px;z-index:6}
+.pop .row{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--chip);border-radius:999px;font-size:12px;padding:4px 10px}
+.vs{font-weight:900;color:var(--faint);font-size:11px}
+
+.phone{height:720px}
+.rulebar{margin:0 8px;padding:7px 10px;border-radius:11px;background:#fff;border:1.5px solid var(--line);display:flex;align-items:center;gap:8px}
+.rulebar .big{font-size:15px;font-weight:900}
+.rulebar .sub{font-size:12px;color:var(--muted);margin-top:1px}
+.rulebar .pen{margin-left:auto;font-size:11px;color:var(--a);border:1px solid #c9d6f2;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.rulebar.flash{border-color:#e0a100;box-shadow:0 0 0 4px rgba(224,161,0,.25);transform:scale(1.03)}
+.acts{display:flex;gap:6px;padding:4px 8px 0}
+.act{flex:1;height:34px;border-radius:10px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:4px;font-size:12.5px;font-weight:700}
+.act svg{width:16px;height:16px;stroke:var(--ink);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.msgs{padding:6px 12px 6px;display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.35}
+.msgs div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msgs div:nth-child(2){opacity:.7}.msgs div:nth-child(3){opacity:.45}
+.msgs b{font-weight:700}
+.two{flex:1;display:flex;gap:6px}
+.two .main{height:40px;font-size:13.5px}
+.tg{flex:1;height:40px;border-radius:12px;background:var(--chip);display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:700}
+.tg.on{background:var(--ink);color:#fff}
+.menu{position:absolute;background:#fff;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.2);padding:6px;z-index:7;width:150px;font-size:13px}
+.menu div{padding:8px 10px;border-radius:8px}
+.menu div.h{font-weight:800;color:var(--muted);font-size:11px;padding:4px 10px}
+.menu div.red{color:var(--red)}
+.boardwrap{padding:4px 8px}
+</style></head><body>
+<h1>房间页 · 方案 A 细化</h1>
+<p class="lead">从上到下：房间信息栏（赫兹的房间 / 房间号、静音、分享）→ 一行对阵（每队最多 4 人，队名取队长名）→ 规则条（开局后变成轮到谁）→ 棋盘 → 悔棋/和棋/认输/托管（只在对局中）→ 最新 3 条消息 → 底部操作栏。<br>
+底部操作栏右边两个按钮随状态变化：观战时“出战 A 队 / 出战 B 队”，上座后“下来观战 / 准备”，开局后“手数 / 坐标”开关。</p>
+<div class="scheme"><div class="phones">
+<div><div class="phone"><div class="top"><span class="ib"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span><div class="title"><b>赫兹的房间 · <span style="font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums">932177</span></b></div><span class="ib"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg></span><span class="ib" style="width:auto;padding:0 9px;gap:3px;background:var(--chip);font-size:12px;font-weight:700"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6h14v-6"/></svg>分享</span></div><div style="display:flex;align-items:center;gap:4px;padding:10px 10px 8px"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;align-items:flex-start">
+    <div style="display:flex;gap:5px;align-items:center;"><span class="tname" style="color:var(--a)">赫兹队</span></div>
+    <div style="display:flex;gap:5px;"><span style="position:relative;display:inline-flex"><span class="av sm ta cap">赫<span class="ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span></span></span><span style="position:relative;display:inline-flex"><span class="av sm ta">机<span class="ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span><span class="ai">AI</span></span></span><span style="position:relative;display:inline-flex"><span class="av empty sm">+</span></span></div></div><span class="vs">VS</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;align-items:flex-end">
+    <div style="display:flex;gap:5px;align-items:center;flex-direction:row-reverse"><span class="tname" style="color:var(--b)">王小二队</span></div>
+    <div style="display:flex;gap:5px;flex-direction:row-reverse"><span style="position:relative;display:inline-flex"><span class="av sm tb cap">王</span></span><span style="position:relative;display:inline-flex"><span class="av empty sm">+</span></span></div></div></div><div class="rulebar"><div><div class="big">2v2 · 连珠</div><div class="sub">局时 10 分 · 步时 30 秒 · 悔棋 3 次</div></div><span class="q" style="margin-left:auto;width:20px;height:20px;border-radius:50%;border:1.3px solid var(--muted);color:var(--muted);font-size:12px;display:flex;align-items:center;justify-content:center">?</span></div>
+<div class="boardwrap"><svg class="board" viewBox="0 0 300 300"><rect width="300" height="300" rx="6" fill="#e6c08a"/><line x1="14" y1="14" x2="14" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="14" x2="286" y2="14" stroke="#7a5428" stroke-width=".7"/><line x1="33.42857142857143" y1="14" x2="33.42857142857143" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="33.42857142857143" x2="286" y2="33.42857142857143" stroke="#7a5428" stroke-width=".7"/><line x1="52.857142857142854" y1="14" x2="52.857142857142854" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="52.857142857142854" x2="286" y2="52.857142857142854" stroke="#7a5428" stroke-width=".7"/><line x1="72.28571428571428" y1="14" x2="72.28571428571428" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="72.28571428571428" x2="286" y2="72.28571428571428" stroke="#7a5428" stroke-width=".7"/><line x1="91.71428571428571" y1="14" x2="91.71428571428571" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="91.71428571428571" x2="286" y2="91.71428571428571" stroke="#7a5428" stroke-width=".7"/><line x1="111.14285714285714" y1="14" x2="111.14285714285714" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="111.14285714285714" x2="286" y2="111.14285714285714" stroke="#7a5428" stroke-width=".7"/><line x1="130.57142857142856" y1="14" x2="130.57142857142856" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="130.57142857142856" x2="286" y2="130.57142857142856" stroke="#7a5428" stroke-width=".7"/><line x1="150" y1="14" x2="150" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="150" x2="286" y2="150" stroke="#7a5428" stroke-width=".7"/><line x1="169.42857142857142" y1="14" x2="169.42857142857142" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="169.42857142857142" x2="286" y2="169.42857142857142" stroke="#7a5428" stroke-width=".7"/><line x1="188.85714285714283" y1="14" x2="188.85714285714283" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="188.85714285714283" x2="286" y2="188.85714285714283" stroke="#7a5428" stroke-width=".7"/><line x1="208.28571428571428" y1="14" x2="208.28571428571428" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="208.28571428571428" x2="286" y2="208.28571428571428" stroke="#7a5428" stroke-width=".7"/><line x1="227.7142857142857" y1="14" x2="227.7142857142857" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="227.7142857142857" x2="286" y2="227.7142857142857" stroke="#7a5428" stroke-width=".7"/><line x1="247.1428571428571" y1="14" x2="247.1428571428571" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="247.1428571428571" x2="286" y2="247.1428571428571" stroke="#7a5428" stroke-width=".7"/><line x1="266.57142857142856" y1="14" x2="266.57142857142856" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="266.57142857142856" x2="286" y2="266.57142857142856" stroke="#7a5428" stroke-width=".7"/><line x1="286" y1="14" x2="286" y2="286" stroke="#7a5428" stroke-width=".7"/><line x1="14" y1="286" x2="286" y2="286" stroke="#7a5428" stroke-width=".7"/><circle cx="72.28571428571428" cy="72.28571428571428" r="2.2" fill="#7a5428"/><circle cx="227.7142857142857" cy="72.28571428571428" r="2.2" fill="#7a5428"/><circle cx="150" cy="150" r="2.2" fill="#7a5428"/><circle cx="72.28571428571428" cy="227.7142857142857" r="2.2" fill="#7a5428"/><circle cx="227.7142857142857" cy="227.7142857142857" r="2.2" fill="#7a5428"/></svg></div><div class="msgs"><div><b style="color:var(--b)">王小二：</b>人齐了，开吧</div><div><b style="color:var(--a)">赫兹：</b>等我改个局时</div><div><b style="color:var(--muted)">路人甲：</b>来看高手对决</div></div><div class="bottom"><span class="tb-btn"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>聊天<span class="badge">3</span></span><span class="tb-btn"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 103-6.2"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>历史对局</span><span class="tb-btn"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>观战 3</span><div class="two"><div class="main dark">出战 赫兹队</div><div class="main" style="background:var(--b)">出战 王小二队</div></div></div>
+<div class="note" style="top:190px;left:120px">进来都先在观战席；队伍里没人时按钮写“出战甲队 / 出战乙队”</div>
+<div class="note" style="bottom:110px;right:10px">最新 3 条消息，最新的在上</div></div><div class="cap">刚进房间（观战席）</div></div>
+</div></div></body></html>

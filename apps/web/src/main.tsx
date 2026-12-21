@@ -3,6 +3,7 @@ import './styles.css';
 import { initPageFx } from './pageFx.ts';
 import { loadSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
+import { ensureAccount } from './identity.ts';
 
 const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
 const applyBoardSkin = (value: string | null) => {
@@ -16,6 +17,8 @@ window.addEventListener('storage', (event) => {
 if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !localStorage.getItem('renju.board-skin') && applyBoardSkin(s.defaults.view.skin));
 
 initPageFx();
+// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
+if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
 preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
@@ -24,6 +27,8 @@ import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
+import { debugProbe, enableDebug } from './engine/debug.ts';
+import { EngineDebug } from './components/EngineDebug.tsx';
 
 /**
  * 路由只看网址路径。进入房间用整页跳转（location.href），
@@ -38,6 +43,15 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
+  // 后台开了「调试模式」才出调试面板、才往服务器发日志
+  void loadSite().then((s) => {
+    if (!s.bots.debugMode) return;
+    enableDebug(true);
+    void debugProbe();
+    const dbg = document.createElement('div');
+    document.body.appendChild(dbg);
+    render(<EngineDebug />, dbg);
+  });
 }
 if (/^\/manage\/?$/.test(location.pathname)) {
   // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载

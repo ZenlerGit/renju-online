@@ -11,11 +11,11 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 export type ClientMessage =
-  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师） */
-  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean }
+  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
+  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean; multi?: boolean; key?: string }
   | { t: 'join'; roomId: string }
   | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
@@ -125,6 +125,7 @@ export type ErrorCode =
   | 'counting-down'
   | 'no-vote'
   | 'no-change'
+  | 'auth'
   | OpeningErrorCode;
 
 export type ServerMessage =

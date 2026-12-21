@@ -1,14 +1,13 @@
 // @ts-nocheck —— 整份照搬的第三方代码，按原仓库的编译设置写的，不按本仓库更严的设置检查
 /**
- * 图片识谱：认棋盘网格、认子、读手数（模板匹配，不用模型）。
+ * 图片识谱：认棋盘网格、认子、读手数（模板匹配，调用方传了模型就用认子 / 读号模型补强）。
  *
  * 移植自「半步五子棋打谱」src/image-recognition.ts（gomoku-lab 591e608，2026-10-16），
  * MIT License，Copyright (c) 2026 gugujiao953-ship-it，许可正文见同目录 LICENSE-banbu.txt。
  *
  * 本仓库的改动只有三处：
  *  1. 类型和 isSupportedBoardSize 就地定义（原来从 ./types、./game 导入）；
- *  2. 不带模型（cell-cls、digit-head）：两个推理函数换成不会被调用的空实现，
- *     原代码只在调用方传了 boardScanner / digitReader 时才用模型，我们不传；
+ *  2. 模型推理从同目录 model-inference.ts 导入（原来在 ./features/record/）；
  *  3. 不带多核 worker 池：opts.parallel 一律当作关闭。
  * 其余逻辑逐行未改，以后同步上游直接替换这份文件再重做这三处即可。
  */
@@ -16,9 +15,8 @@ export type Player = "black" | "white";
 export type Cell = Player | null;
 export interface Position { row: number; col: number }
 const isSupportedBoardSize = (size: number): boolean => Number.isInteger(size) && size >= 5 && size <= 30;
-// 不带模型：这两个函数只在传了 boardScanner / digitReader 时才会被调到
-const classifyCells = async (..._args: unknown[]): Promise<never> => { throw new Error("模型未启用"); };
-const readDigitCandidates = async (..._args: unknown[]): Promise<never> => { throw new Error("模型未启用"); };
+// 模型推理（cell-cls + digit-head）：只在调用方传了 boardScanner / digitReader 时才会被调到
+import { classifyCells, readDigitCandidates } from "./model-inference.ts";
 
 export interface RecognizeOptions {
   skipMoveOrder?: boolean;

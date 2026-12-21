@@ -17,3 +17,4 @@ export * from './ruleSteps.ts';
 export * from './vcfJudge.ts';
 export * from './opening-book.ts';
 export * from './gameAnalysis.ts';
+export * from './mine.ts';

@@ -1,0 +1,43 @@
+export type HomeTab = 'battle' | 'practice' | 'me';
+export type MeSubPage = 'records' | 'games' | 'favorites';
+
+export type HomeRoute =
+  | { kind: 'tab'; tab: HomeTab }
+  | { kind: 'sub'; page: MeSubPage; tab: 'me' };
+
+const SUB_PATHS: Record<MeSubPage, string> = {
+  records: '/me/records',
+  games: '/me/games',
+  favorites: '/me/favorites',
+};
+
+const TAB_PATHS: Record<HomeTab, string> = {
+  battle: '/',
+  practice: '/practice',
+  me: '/me',
+};
+
+export function tabPath(tab: HomeTab): string {
+  return TAB_PATHS[tab];
+}
+
+export function subPath(page: MeSubPage): string {
+  return SUB_PATHS[page];
+}
+
+/** 将网址路径解析为首页 tab 或「我的」二级页 */
+export function parseHomePath(pathname: string): HomeRoute {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (clean === '/practice') return { kind: 'tab', tab: 'practice' };
+  if (clean === '/me') return { kind: 'tab', tab: 'me' };
+  if (clean === '/me/records') return { kind: 'sub', page: 'records', tab: 'me' };
+  if (clean === '/me/games') return { kind: 'sub', page: 'games', tab: 'me' };
+  if (clean === '/me/favorites') return { kind: 'sub', page: 'favorites', tab: 'me' };
+  return { kind: 'tab', tab: 'battle' };
+}
+
+/** 当前路径是否显示底部 tab 栏（供悬浮岛避让使用） */
+export function isHomeTabPath(pathname: string): boolean {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return clean === '/' || clean === '/practice' || clean === '/me';
+}

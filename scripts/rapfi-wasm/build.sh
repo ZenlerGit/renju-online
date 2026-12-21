@@ -40,10 +40,16 @@ new = """void ThreadPool::waitForIdle()
 assert old in s, 'waitForIdle 没找到'
 open(p, 'w').write(s.replace(old, new))
 
+for p in ('database/dbtypes.h', 'search/searchoutput.h'):
+    s = open(p).read()
+    if '#include <vector>' not in s:
+        open(p, 'w').write('#include <vector>\n' + s)
+
 p = 'CMakeLists.txt'
 s = open(p).read()
 s = s.replace('"--closure=1 "\n', '')
 s = s.replace("['cwrap']", "['cwrap','FS']")
+s = re.sub(r'TEXTDECODER\s*=\s*0', 'TEXTDECODER=1', s)
 a = s.index('    # get the list of files to preload')
 b = s.index('    set(WASM_OUTPUT_NAME "rapfi")')
 s = s[:a] + s[b:]
@@ -56,10 +62,23 @@ cmake --build build -j"$(nproc)"
 cp build/rapfi-single-simd128.wasm "$OUT/rapfi.wasm"
 # 胶水脚本里引用的 wasm 文件名跟着改
 sed 's/rapfi-single-simd128\.wasm/rapfi.wasm/g' build/rapfi-single-simd128.js > "$OUT/rapfi.js"
+
+# 多线程版（需要 COOP/COEP 响应头开启 SharedArrayBuffer）；支持多线程的浏览器优先用它，旧浏览器回退单线程
+emcmake cmake -S . -B build-multi -DCMAKE_BUILD_TYPE=Release -DNO_COMMAND_MODULES=ON -DNO_MULTI_THREADING=OFF -DUSE_WASM_SIMD=ON >/dev/null
+cmake --build build-multi -j"$(nproc)"
+cp build-multi/rapfi-multi-simd128.wasm "$OUT/rapfi-multi.wasm"
+# 新版 Emscripten 开子线程时用胶水脚本自己所在的地址（在我们的 Worker 里会变成 Worker 自己的地址），
+# 改成优先用传进来的 mainScriptUrlOrBlob，子线程才能加载到 rapfi-multi.js
+sed 's/rapfi-multi-simd128\.wasm/rapfi-multi.wasm/g; s/var pthreadMainJs=_scriptName;/var pthreadMainJs=Module["mainScriptUrlOrBlob"]||_scriptName;/' build-multi/rapfi-multi-simd128.js > "$OUT/rapfi-multi.js"
+grep -q 'mainScriptUrlOrBlob' "$OUT/rapfi-multi.js" || { echo 'rapfi-multi.js 里没找到 pthreadMainJs，Emscripten 版本变了，要重新看子线程怎么加载'; exit 1; }
+if [ -f build-multi/rapfi-multi-simd128.worker.js ]; then
+  sed 's/rapfi-multi-simd128\.wasm/rapfi-multi.wasm/g; s/rapfi-multi-simd128\.js/rapfi-multi.js/g' build-multi/rapfi-multi-simd128.worker.js > "$OUT/rapfi-multi.worker.js"
+fi
+
 N="$WORK/rapfi/Networks"
 cp "$N/classical/model210901.bin" "$N/mix9svq/mix9svqfreestyle_bsmix.bin.lz4" "$N/mix9svq/mix9svqrenju_bs15_black.bin.lz4" "$N/mix9svq/mix9svqrenju_bs15_white.bin.lz4" "$OUT/"
 cp "$WORK/rapfi/Copying.txt" "$OUT/LICENSE-GPL-3.0.txt"
 cp "$N/LICENSE" "$OUT/LICENSE-networks-CC0.txt"
 cp "$ROOT/scripts/rapfi-wasm/NOTICE.txt" "$OUT/NOTICE.txt"
-(cd "$OUT" && sha256sum rapfi.js rapfi.wasm *.bin *.lz4 > SHA256SUMS)
+(cd "$OUT" && sha256sum rapfi*.js rapfi*.wasm *.bin *.lz4 > SHA256SUMS)
 ls -la "$OUT"

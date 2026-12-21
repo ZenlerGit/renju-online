@@ -2,15 +2,45 @@ import type { RuleId } from '@renju/core';
 
 /**
  * 浏览器里的 AI 引擎（Rapfi 网页版）用到的文件，放在 public/rapfi/<版本>/（见 scripts/rapfi-wasm/build.sh）。
- * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换。
+ * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
  */
 const VERSION = '250615';
 export const ENGINE_DIR = `/rapfi/${VERSION}/`;
-const CACHE_NAME = `rapfi-${VERSION}`;
+/** 同一目录里的文件重新编译过就加 1：缓存名和多线程脚本的地址跟着换，旧缓存不会再被用到 */
+export const ENGINE_REV = 2;
+const CACHE_NAME = `rapfi-${VERSION}-${ENGINE_REV}`;
 
 export const ENGINE_SCRIPT = 'rapfi.js';
 export const ENGINE_WASM = 'rapfi.wasm';
+export const MULTI_SCRIPT = 'rapfi-multi.js';
+export const MULTI_WASM = 'rapfi-multi.wasm';
 const COMMON = [ENGINE_SCRIPT, ENGINE_WASM, 'model210901.bin'];
+
+/** 浏览器是否开启了跨源隔离并支持 SharedArrayBuffer（多线程 WASM 必需） */
+export function threadsSupported(): boolean {
+  try {
+    return typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+  } catch {
+    return false;
+  }
+}
+
+/** 推荐线程数（至少 1，最多 8；留 1 核给界面） */
+export function recommendedThreads(): number {
+  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
+  return Math.max(1, Math.min(8, cores - 1));
+}
+
+let multiProbe: Promise<boolean> | null = null;
+/** 检测服务器上是否已部署多线程版 rapfi-multi.wasm（只探测一次） */
+export function hasMultiEngine(): Promise<boolean> {
+  if (!threadsSupported()) return Promise.resolve(false);
+  if (multiProbe) return multiProbe;
+  multiProbe = fetch(ENGINE_DIR + MULTI_WASM, { method: 'HEAD' })
+    .then((r) => r.ok && (r.headers.get('content-type') ?? '').includes('wasm'))
+    .catch(() => false);
+  return multiProbe;
+}
 
 /** 每种规则要的神经网络权重；不在这里的规则（反向、六子等）引擎不会下，用简易算法 */
 export const RULE_WEIGHTS: Partial<Record<RuleId, string[]>> = {
@@ -20,17 +50,21 @@ export const RULE_WEIGHTS: Partial<Record<RuleId, string[]>> = {
 
 /** 各文件大小（字节），下载进度和“要下多少”用 */
 export const FILE_BYTES: Record<string, number> = {
-  'rapfi.js': 88_083,
-  'rapfi.wasm': 1_138_958,
+  'rapfi.js': 75_271,
+  'rapfi.wasm': 1_161_789,
+  'rapfi-multi.js': 94_796,
+  'rapfi-multi.wasm': 1_134_584,
   'model210901.bin': 23_204,
   'mix9svqrenju_bs15_black.bin.lz4': 9_984_172,
   'mix9svqrenju_bs15_white.bin.lz4': 9_844_944,
   'mix9svqfreestyle_bsmix.bin.lz4': 10_030_398,
 };
 
-export function engineFiles(rule: RuleId): string[] | null {
+export function engineFiles(rule: RuleId, multi = false): string[] | null {
   const w = RULE_WEIGHTS[rule];
-  return w ? [...COMMON, ...w] : null;
+  if (!w) return null;
+  const base = multi ? [MULTI_SCRIPT, MULTI_WASM, 'model210901.bin'] : COMMON;
+  return [...base, ...w];
 }
 
 /** 浏览器支不支持 WebAssembly SIMD（引擎要用；iOS 16.4、安卓 Chrome 91 起都有） */
@@ -52,18 +86,30 @@ async function openCache(): Promise<Cache | null> {
   }
 }
 
+/** wasm 文件开头必须是 00 61 73 6d；不是的（比如拿到了网页）说明文件坏了 */
+const badWasm = (name: string, buf: ArrayBuffer): boolean => name.endsWith('.wasm') && !(buf.byteLength > 4 && new DataView(buf).getUint32(0) === 0x0061736d);
+const headHex = (buf: ArrayBuffer): string => [...new Uint8Array(buf.slice(0, 4))].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+
 /** 有缓存用缓存，没有就下载并存进缓存；onBytes 报告这个文件已下了多少字节 */
 export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto'): Promise<ArrayBuffer> {
   const url = ENGINE_DIR + name;
   const cache = await openCache();
-  const hit = await cache?.match(url).catch(() => undefined);
+  let hit = await cache?.match(url).catch(() => undefined);
+  // 缓存里存过网页（文件当时不在，服务器回了首页）就丢掉重下
+  if (hit && (hit.headers.get('content-type') ?? '').includes('text/html')) {
+    await cache?.delete(url).catch(() => undefined);
+    hit = undefined;
+  }
   if (hit) {
     const buf = await hit.arrayBuffer();
-    onBytes?.(buf.byteLength);
-    return buf;
+    if (!badWasm(name, buf)) {
+      onBytes?.(buf.byteLength);
+      return buf;
+    }
+    await cache?.delete(url).catch(() => undefined);
   }
   const res = await fetch(url, { priority } as RequestInit);
-  if (!res.ok) throw new Error(`下载 ${name} 失败（${res.status}）`);
+  if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`下载 ${name} 失败（${res.status}）`);
   let buf: ArrayBuffer;
   if (onBytes && res.body) {
     const reader = res.body.getReader();
@@ -85,6 +131,11 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
     buf = all.buffer;
   } else {
     buf = await res.arrayBuffer();
+  }
+  if (badWasm(name, buf)) {
+    // 浏览器或微信自己的缓存里可能是坏的：绕过缓存再下一次
+    buf = await (await fetch(url, { cache: 'reload' })).arrayBuffer();
+    if (badWasm(name, buf)) throw new Error(`${name} 下回来不是 wasm（开头 ${headHex(buf)}），请刷新重试`);
   }
   await cache?.put(url, new Response(buf.slice(0), { headers: { 'content-type': res.headers.get('content-type') ?? 'application/octet-stream' } })).catch(() => undefined);
   return buf;

@@ -7,6 +7,7 @@ import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedO
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { sharedEngine } from './engine.ts';
+import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 
 /**
@@ -319,6 +320,15 @@ export class Admin {
       const body = await readBody(512 * 1024);
       const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
       this.save(res, json, raw, ip);
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/debug/log') {
+      json(res, 200, { lines: await debugLogTail(300), on: currentSite().bots.debugMode });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/debug/clear') {
+      await debugLogClear();
+      json(res, 200, { ok: true });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/feedback') {

@@ -1,11 +1,14 @@
-import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
-import { boardLines, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
-import { ENGINE_SCRIPT, ENGINE_WASM, engineFiles, fetchEngineFile, FILE_BYTES, RULE_WEIGHTS, simdSupported } from './files.ts';
-import type { FromWorker, ToWorker } from './rapfi.worker.ts';
+import { getRule, movesToString, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
+import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
+import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
+import type { FromWorker, ToWorker } from './host.ts';
+import { loadSite } from '../site.ts';
+import { debugNote, debugRunStart, debugSend, debugServerRun } from './debug.ts';
+import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
  * 复盘的 AI 分析：全部在玩家自己的浏览器里算，不经过服务器。
- * 先找连续冲四必胜；没有就让 Rapfi 按计算量（节点数）算，到了最长时间也停，给出前 nbest 个候选点。
+ * 先找连续冲四必胜和对方冲四单挡点；没有就让 Rapfi 按计算量（节点数）算，到了最长时间或连续两层报必胜/必败就停，给出前 nbest 个候选点。
  * 引擎不会的规则、或手机不支持 WebAssembly SIMD 时，用简易算法估一下（strong 为 false）。
  */
 
@@ -18,24 +21,32 @@ export interface AnalyzeBudget {
 
 export type AnalyzeProgress =
   | { kind: 'download'; loaded: number; total: number }
+  | { kind: 'init' }
   | { kind: 'think'; depth: number; startedAt: number };
 
 export interface LocalAnalysis {
   points: AnalysisPoint[];
   /** false：简易算法的估算（只有排序，胜率不准） */
   strong: boolean;
+  /** 是否提前确定结果（必胜、冲四单挡点、禁手必败、连续两层 mate） */
+  early?: boolean;
+  /** 用户手动点「停止」提前返回 */
+  stopped?: boolean;
+  /** 早停说明（如“对方冲四，只能挡这里”） */
+  note?: string;
+  /** 本次实际运行的引擎模式标记（如 多线程 · 7核 / 单线程） */
+  engineMode?: string;
 }
 
 const NBEST = 3;
 /** 引擎的置换表大小；加上权重，整个引擎约占 130MB 内存 */
-const MEMORY_MB = 64;
 
 /** 引擎配置（Rapfi 的 config.toml），只列这个规则的权重：列了没下载的文件，引擎会整个不用神经网络 */
-function engineConfig(rule: RuleId): string {
+function engineConfig(rule: RuleId, threads = 1): string {
   const w = RULE_WEIGHTS[rule]!;
   const weights = w.length === 1 ? `weight_file = "${w[0]}"` : `weight_file_black = "${w[0]}"\nweight_file_white = "${w[1]}"`;
   return `[general]
-default_thread_num = 1
+default_thread_num = ${threads}
 message_mode = "normal"
 coord_conversion_mode = "none"
 default_candidate_range = "square3_line4"
@@ -51,23 +62,67 @@ ${weights}
 
 [search]
 aspiration_window = true
-num_iteration_after_mate = 24
+num_iteration_after_mate = 2
 num_iteration_after_singular_root = 24
 max_search_depth = 99
 `;
 }
 
-type Live = { rule: RuleId; worker: Worker; ready: Promise<void> };
+type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean };
 let live: Live | null = null;
+
+/** 多线程版在这台设备上启动失败过：记在本机，引擎版本（ENGINE_REV）变了再重新试 */
+const MULTI_BROKEN_KEY = 'rapfi-multi-broken';
+function multiBroken(): boolean {
+  try {
+    return localStorage.getItem(MULTI_BROKEN_KEY) === String(ENGINE_REV);
+  } catch {
+    return false;
+  }
+}
+function markMultiBroken(): void {
+  try {
+    localStorage.setItem(MULTI_BROKEN_KEY, String(ENGINE_REV));
+  } catch {
+    // 存不了就只在这次退回
+  }
+}
+let lastMode = '未启动';
+/** 最近一次是不是服务器代算的 */
+let lastViaServer = false;
 let nextId = 1;
+
+/** 当前或最近一次分析使用的引擎模式标记 */
+export function getEngineModeLabel(): string {
+  return lastViaServer ? '服务器代算' : (live?.mode ?? lastMode);
+}
 
 /** 拿到某个规则的引擎线程：第一次要下载（有缓存就不下）并启动 */
 function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live {
   if (live && live.rule === rule) return live;
   live?.worker.terminate();
-  const worker = new Worker(new URL('./rapfi.worker.ts', import.meta.url));
-  const ready = (async () => {
-    const names = engineFiles(rule)!;
+  // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
+  let dropped = false;
+  const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
+  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false };
+  const start = async (useMulti: boolean) => {
+    // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
+    const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
+    const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
+    l.worker = worker;
+    l.multi = useMulti;
+    if (dropped) {
+      worker.terminate();
+      throw new Error('引擎已换掉');
+    }
+    const threads = useMulti ? recommendedThreads() : 1;
+    const site = await loadSite();
+    l.mode = useMulti ? '多线程' : '单线程';
+    lastMode = l.mode;
+    const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
+    const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
+    // 多线程的胶水脚本由 <script> 直接加载，不经缓存
+    const names = engineFiles(rule, useMulti)!.filter((n) => !(useMulti && n === scriptName));
     const total = names.reduce((s, n) => s + (FILE_BYTES[n] ?? 0), 0);
     const got: Record<string, number> = {};
     const report = () => onProgress({ kind: 'download', loaded: Object.values(got).reduce((a, b) => a + b, 0), total });
@@ -79,32 +134,71 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
         }),
       ),
     );
+    onProgress({ kind: 'init' });
     const files: Record<string, ArrayBuffer> = {};
     names.forEach((n, i) => {
-      if (n !== ENGINE_SCRIPT && n !== ENGINE_WASM) files[n] = bufs[i]!;
+      if (n !== scriptName && n !== wasmName) files[n] = bufs[i]!;
     });
-    const script = new TextDecoder().decode(bufs[names.indexOf(ENGINE_SCRIPT)]);
-    const wasm = bufs[names.indexOf(ENGINE_WASM)]!;
+    const script = useMulti ? undefined : new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
+    const wasm = bufs[names.indexOf(wasmName)]!;
     await new Promise<void>((ok, fail) => {
-      worker.onmessage = (e: MessageEvent<FromWorker>) => (e.data.type === 'ready' ? ok() : e.data.type === 'error' ? fail(new Error(e.data.message)) : undefined);
-      worker.onerror = () => fail(new Error('引擎启动失败'));
-      const init: ToWorker = { type: 'init', script, wasm, files, config: engineConfig(rule), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB };
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        fail(new Error('引擎启动超时，请刷新重试'));
+      }, 15_000);
+      const finishOk = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        ok();
+      };
+      const finishErr = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        fail(err);
+      };
+      worker.onmessage = (e: MessageEvent<FromWorker>) => {
+        if (e.data.type === 'ready') finishOk();
+        else if (e.data.type === 'error') finishErr(new Error(e.data.message));
+      };
+      worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
+      const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
+      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: useMulti ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
       worker.postMessage(init, [wasm, ...Object.values(files)]);
     });
+  };
+  const ready = (async () => {
+    const useMulti = !multiBroken() && (await hasMultiEngine());
+    if (!useMulti) {
+      debugNote(`用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
+      return start(false);
+    }
+    try {
+      await start(true);
+    } catch (err) {
+      if (dropped || live !== l) throw err;
+      // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
+      console.warn('多线程引擎启动失败，改用单线程：', err);
+      debugNote(`多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);
+      markMultiBroken();
+      l.worker.terminate();
+      await start(false);
+    }
   })();
-  const l: Live = { rule, worker, ready };
+  l.ready = ready;
   live = l;
-  // 下载或启动失败：扔掉，下次点重新来
-  ready.catch(() => {
+  ready.catch((err: unknown) => {
+    debugSend('engine-error', { mode: l.mode, message: err instanceof Error ? err.message : String(err) });
     if (live === l) live = null;
-    worker.terminate();
+    l.worker.terminate();
   });
   return l;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
-
-/** 正在替房间机器人算的步数：整盘分析每算一个局面前先等它们算完，让机器人先走 */
 let urgent = 0;
 let idleWaiters: (() => void)[] = [];
 
@@ -128,7 +222,6 @@ export function whenNoUrgent(): Promise<void> {
   return urgent === 0 ? Promise.resolve() : new Promise((ok) => idleWaiters.push(ok));
 }
 
-/** 一次只算一个：后来的排在前一个后面 */
 function serial<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job);
   queue = run.catch(() => undefined);
@@ -140,50 +233,197 @@ export function engineUsable(rule: RuleId): boolean {
   return getRule(rule).strongEngine && !!engineFiles(rule) && simdSupported();
 }
 
-/**
- * 让 Rapfi 算一个局面，返回前 nbest 个候选点（已用我们的规则查过合法、补上一步成五）。
- * 调用前先用 engineUsable 判断能不能用。
- */
+/** 这台设备能不能用多线程引擎（要跨源隔离、有多线程文件、之前没启动失败过） */
+async function canUseMulti(): Promise<boolean> {
+  return !multiBroken() && (await hasMultiEngine());
+}
+
+/** 这台设备大概率能用多线程（同步判断，连房间时报给服务器） */
+export function multiLikely(): boolean {
+  return threadsSupported() && !multiBroken();
+}
+
+/** 房间机器人的服务器代算由服务器按房间里有没有多线程设备来定；这里只管复盘分析 */
+async function wantServerAssist(source: 'room' | 'review'): Promise<boolean> {
+  if (source === 'room') return false;
+  const site = await loadSite();
+  if (!site.bots.serverAssist?.review) return false;
+  return !(await canUseMulti());
+}
+
+async function serverCandidates(rule: RuleId, moves: readonly Point[], opts: AnalyzeBudget & { nbest: number; signal?: AbortSignal; tag?: string }): Promise<Candidate[]> {
+  const run = debugRunStart(`${opts.tag ?? '引擎'}（服务器代算）`, 'Rapfi原生 · 服务器', opts.nodes, opts.maxSeconds);
+  try {
+    const r = await fetch('/api/engine/analyze', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rule, code: movesToString([...moves]), nodes: opts.nodes, maxSeconds: Math.min(120, opts.maxSeconds), nbest: opts.nbest }),
+      signal: opts.signal,
+    });
+    if (!r.ok) throw new Error(`服务器回了 ${r.status}`);
+    const data = (await r.json()) as { candidates: Candidate[] };
+    run?.end('完成');
+    return data.candidates;
+  } catch (e) {
+    run?.end(`出错：${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
+}
+
 export function engineCandidates(
   rule: RuleId,
   moves: readonly Point[],
-  opts: AnalyzeBudget & { nbest: number },
+  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal; tag?: string; source?: 'room' | 'review' },
   onProgress: (p: AnalyzeProgress) => void = () => undefined,
 ): Promise<Candidate[]> {
   return serial(async () => {
+    if (opts.signal?.aborted) return [];
     const pos = positionFromMoves(rule, moves);
+    // 多线程补偿：这台设备只能单线程，且后台开了对应的开关，就让服务器代算；服务器算不了再回本机
+    if (await wantServerAssist(opts.source ?? 'review')) {
+      const cs = await serverCandidates(rule, moves, opts).catch((e: unknown) => {
+        debugNote(`服务器代算失败，改在本机算：${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      });
+      if (cs) {
+        lastViaServer = true;
+        return cs.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
+      }
+    }
+    lastViaServer = false;
     const eng = engineFor(rule, onProgress);
     await eng.ready;
+    if (opts.signal?.aborted) return [];
     const id = nextId++;
     const startedAt = Date.now();
     onProgress({ kind: 'think', depth: 0, startedAt });
+    const run = debugRunStart(opts.tag ?? '引擎', eng.mode, opts.nodes, opts.maxSeconds);
     const candidates = await new Promise<Candidate[]>((ok, fail) => {
+      let settled = false;
+      let latest: Candidate[] = [];
+      let stopTimer = 0;
+      const cleanup = () => {
+        window.clearTimeout(timer);
+        window.clearTimeout(stopTimer);
+        opts.signal?.removeEventListener('abort', onAbort);
+      };
+      // 强行关掉引擎：单线程版在后台线程里，直接关不碍事；多线程版只在软停 1.5 秒还停不下来时才这样兜底
+      const kill = () => {
+        if (live === eng) live = null;
+        eng.worker.terminate();
+      };
+      // 多线程版：发停止命令，引擎自己停下并交回结果，引擎留着下次接着用（不在页面里强杀子线程，那会卡死页面）
+      const softStop = (onTimeout: () => void) => {
+        eng.worker.postMessage({ type: 'stop' });
+        window.clearTimeout(stopTimer);
+        stopTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          kill();
+          onTimeout();
+        }, 1_500);
+      };
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        const fail_ = () => fail(new Error('分析超时，请重试'));
+        if (eng.multi) return softStop(fail_);
+        settled = true;
+        cleanup();
+        kill();
+        fail_();
+      }, Math.max(8_000, opts.maxSeconds * 1000 + 8_000));
+      const finishOk = (cs: Candidate[]) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        ok(cs);
+      };
+      const finishErr = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fail(err);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        if (eng.multi) return softStop(() => ok(latest));
+        settled = true;
+        cleanup();
+        kill();
+        ok(latest);
+      };
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
       eng.worker.onmessage = (e: MessageEvent<FromWorker>) => {
         const m = e.data;
-        if (m.type === 'progress' && m.id === id) onProgress({ kind: 'think', depth: m.depth, startedAt });
-        else if (m.type === 'done' && m.id === id) ok(m.candidates);
-        else if (m.type === 'error') fail(new Error(m.message));
+        if (m.type === 'progress' && m.id === id) {
+          if (m.candidates?.length) latest = m.candidates;
+          run?.progress(m.info ?? `第${m.depth}层`);
+          onProgress({ kind: 'think', depth: m.depth, startedAt });
+        } else if (m.type === 'done' && m.id === id) finishOk(m.candidates);
+        else if (m.type === 'error') finishErr(new Error(m.message));
       };
-      eng.worker.onerror = () => {
+      eng.worker.onerror = (ev) => {
         if (live === eng) live = null;
-        fail(new Error('引擎出错了'));
+        finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000 };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, stopOnMate: opts.stopOnMate };
       eng.worker.postMessage(msg);
-    });
+    }).then(
+      (cs) => {
+        run?.end(opts.signal?.aborted ? '已停止' : '完成');
+        return cs;
+      },
+      (err: Error) => {
+        run?.end(`出错：${err.message}`);
+        throw err;
+      },
+    );
     return candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
   });
 }
 
 const toPoints = (cs: readonly Candidate[]): AnalysisPoint[] => cs.map((c) => ({ x: c.move.x, y: c.move.y, winrate: c.winrate, mate: c.mate, pv: c.pv.slice(0, 12) }));
 
-/** 复盘的「AI 分析」 */
-export async function analyzeHere(rule: RuleId, moves: readonly Point[], budget: AnalyzeBudget, onProgress: (p: AnalyzeProgress) => void): Promise<LocalAnalysis> {
+/** 复盘的「AI 分析」：单步早停（必胜、冲四单挡点、禁手必败、连续两层 mate），支持中途停止返回当前结果 */
+export async function analyzeHere(
+  rule: RuleId,
+  moves: readonly Point[],
+  budget: AnalyzeBudget,
+  onProgress: (p: AnalyzeProgress) => void,
+  signal?: AbortSignal,
+  nbest = NBEST,
+): Promise<LocalAnalysis> {
+  const safeNbest = Math.max(1, Math.min(5, Math.round(nbest)));
   const pos = positionFromMoves(rule, moves);
-  const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, NBEST).candidates), strong: false });
+  const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, safeNbest).candidates), strong: false });
   if (!engineUsable(rule)) return simple();
   const win = vcfWin(pos);
-  if (win) return { points: toPoints(win.candidates), strong: true };
-  const good = await engineCandidates(rule, moves, { ...budget, nbest: NBEST }, onProgress);
-  return good.length > 0 ? { points: toPoints(good), strong: true } : simple();
+  if (win) return { points: toPoints(win.candidates), strong: true, early: true };
+  const fb = forcedBlock(pos);
+  if (fb) {
+    if (fb.kind === 'lose') {
+      return {
+        points: [{ x: fb.move.x, y: fb.move.y, winrate: 0, mate: -1, pv: [fb.move] }],
+        strong: true,
+        early: true,
+        note: '挡点是禁手，必败',
+      };
+    }
+    return {
+      points: [{ x: fb.move.x, y: fb.move.y, winrate: 0.5, pv: [fb.move] }],
+      strong: true,
+      early: true,
+      note: '对方冲四，只能挡这里',
+    };
+  }
+  debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
+  const good = await engineCandidates(rule, moves, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopOnMate: true, signal }, onProgress);
+  const engineMode = getEngineModeLabel();
+  if (signal?.aborted) {
+    return { points: toPoints(good), strong: true, stopped: true, engineMode };
+  }
+  if (good.length === 0) return simple();
+  const hasMate = good[0]?.mate !== undefined;
+  return { points: toPoints(good), strong: true, engineMode, ...(hasMate ? { early: true } : {}) };
 }

@@ -15,6 +15,8 @@ import { AiIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from './St
 import { WeChatMenuArt } from './Guide.tsx';
 import { shareGame, shareToast, takeShareGuide } from '../shareGame.ts';
 import { useSite } from '../site.ts';
+import { getStore, StoreFullError } from '../store/index.ts';
+import { favoriteGameId } from '@renju/core';
 import { analysisOf, canAnalyzeGame, fillLine, jobProgress, loadSavedAnalysis, openingSkip, setViewingGame, startGameAnalysis, useGameAnalysis } from '../engine/gameAnalysis.ts';
 import '../gamepage.css';
 
@@ -39,6 +41,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const [guide, setGuide] = useState(false);
   const [reviewOn, setReviewOn] = useState(false);
   const [skip, setSkip] = useState<number | null>(null);
+  const [starred, setStarred] = useState(false);
   const tick = useGameAnalysis();
   useEffect(() => {
     if (gameId) setOpenId(gameId);
@@ -71,6 +74,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
         if (!r.ok || !data.game) throw new Error();
         if (!alive) return;
         setGame(data.game);
+        void getStore().favorites.get(favoriteGameId(data.game.id)).then((hit) => alive && setStarred(!!hit));
         if (takeShareGuide(data.game.id)) setGuide(true);
         void loadSavedAnalysis(data.game);
         void openingSkip(data.game).then((n) => alive && setSkip(n));
@@ -166,6 +170,43 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
             ‹ {alive ? '返回房间' : '返回'}
           </button>
           <span class="bold grow" style={{ textAlign: 'center' }}>{game ? `第 ${game.number} 局` : '历史对局'}</span>
+          {game ? (
+            <button
+              class="btn btn-sm"
+              style={{ minWidth: '34px', padding: '0 6px', background: 'transparent', border: 'none', fontSize: '18px', color: starred ? '#eab308' : 'var(--muted)' }}
+              aria-label={starred ? '取消收藏这局' : '收藏这局'}
+              title={starred ? '取消收藏这局' : '收藏这局'}
+              onClick={async () => {
+                const fid = favoriteGameId(game.id);
+                const store = getStore().favorites;
+                if (starred) {
+                  await store.remove(fid);
+                  setStarred(false);
+                  flash('已取消收藏');
+                  return;
+                }
+                try {
+                  const now = Date.now();
+                  await store.put({
+                    id: fid,
+                    kind: 'game',
+                    gameId: game.id,
+                    roomId,
+                    number: game.number,
+                    title: `房间 ${roomId} · 第 ${game.number} 局`,
+                    savedAt: now,
+                    updatedAt: now,
+                  });
+                  setStarred(true);
+                  flash('已收藏到「我的 → 收藏」');
+                } catch (e) {
+                  if (e instanceof StoreFullError) flash(e.message);
+                }
+              }}
+            >
+              {starred ? '★' : '☆'}
+            </button>
+          ) : null}
           {game ? (
             <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={share}>
               <ShareIcon />

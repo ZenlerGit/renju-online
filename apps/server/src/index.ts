@@ -11,6 +11,7 @@ import {
   isBotLevel,
   type GameSummary,
   replay,
+  positionFromMoves,
   matchOpeningLabel,
   packAnalysis,
   unpackAnalysis,
@@ -33,6 +34,8 @@ import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
+import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
+import { AccountService } from './account/routes.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -43,6 +46,7 @@ const WEB_DIST = resolve(here, '../../web/dist');
 const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
 const store = new Store(DB_FILE);
+setDebugLogFile(join(dirname(DB_FILE), 'debug.log'));
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
@@ -53,6 +57,7 @@ const vcfPool = new VcfPool(
   process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
 );
 const admin = new Admin(store, vcfPool, VOICE_DIR);
+const account = new AccountService(store);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -65,6 +70,7 @@ const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -122,13 +128,13 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
   try {
     const body = await readFile(file);
-    // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），内容不会变
-    const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`);
+    // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
+    const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
     res.writeHead(200, {
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
-    res.end(body);
+    res.end(req.method === 'HEAD' ? undefined : body);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('前端还没有构建：先运行 npm run build');
   }
@@ -138,6 +144,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
+    if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown };
@@ -319,8 +326,28 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(body);
     }
+    if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
+      const sa = currentSite().bots.serverAssist;
+      if (!sa.review && !sa.room) return json(res, 403, { error: '服务器代算没有开' });
+      const b = (await readBody(req, 16_384)) as Record<string, unknown>;
+      const parsed = parsePosition(b.rule, b.code);
+      const nodes = Number(b.nodes);
+      const maxSeconds = Number(b.maxSeconds);
+      const nbest = Number(b.nbest);
+      if (!parsed || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000 || !(maxSeconds >= 1 && maxSeconds <= 120) || !Number.isInteger(nbest) || nbest < 1 || nbest > 5) return json(res, 400, { error: '参数不对' });
+      const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs: maxSeconds * 1000, nbest, maxNodes: nodes });
+      return json(res, 200, { engine: a.engine, candidates: a.candidates });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugModeOn()) {
+      await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/debug/analyze' && debugAnalyzeEnabled()) {
+      const r = await debugAnalyze(await readBody(req, 16_384));
+      return json(res, r.status, r.data);
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
-    if (req.method === 'GET') return await serveStatic(req, res);
+    if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
     json(res, 404, { error: 'not found' });
   } catch (e) {
     if (e instanceof BadBody) return void (!res.headersSent && json(res, 400, { error: '请求内容不对或太大' }));
@@ -381,6 +408,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'counting-down': '马上要开局了，不能再改规则',
   'no-vote': '没有进行中的投票',
   'no-change': '规则和现在一样',
+  auth: '身份验证失败，请刷新重试',
 };
 
 // 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。
@@ -398,6 +426,7 @@ wss.on('connection', (ws: WebSocket) => {
   let avatar = '';
   /** 这台设备能不能跑 Rapfi 网页版（hello 里报的） */
   let rapfi = false;
+  let multi = false;
   let room: Room | null = null;
   const msgLimiter = new RateLimiter(30, 5_000);
   let alive = true;
@@ -438,10 +467,12 @@ wss.on('connection', (ws: WebSocket) => {
     if (msg.t === 'hello') {
       if (msg.v !== PROTOCOL_VERSION) return fail('version');
       if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
+      if (!account.verifyWsHello(msg.userId, msg.key)) return fail('auth');
       userId = msg.userId;
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
       avatar = sanitizeAvatar(msg.avatar);
       rapfi = msg.rapfi === true;
+      multi = msg.multi === true;
       return conn.send({ t: 'welcome', userId });
     }
     if (!userId) return fail('bad-request');
@@ -450,7 +481,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (room) return fail('bad-request');
       const r = isRoomId(msg.roomId) ? rooms.get(msg.roomId) : null;
       if (!r) return fail('no-room');
-      const err = r.join(userId, nickname, conn, avatar, rapfi);
+      const err = r.join(userId, nickname, conn, avatar, rapfi, multi);
       if (err) return fail(err);
       room = r;
       room.markActive();

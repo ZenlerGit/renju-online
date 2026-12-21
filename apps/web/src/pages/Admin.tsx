@@ -51,7 +51,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'tg' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -63,6 +63,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
   { id: 'events', name: '用户日志', desc: '玩家进站、建房、进房和模式统计，只读，按时间倒序' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
+  { id: 'debug', name: '调试日志', desc: '打开「默认设置」里的调试模式后，玩家页面发来的引擎调试信息和报错；只读，最新的在前' },
   { id: 'tg', name: 'Telegram 通知', desc: '绑定你的 Telegram 机器人，每次服务器自动部署完成或失败时推送消息' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -92,6 +93,7 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'vcf', title: '上传求解结果', heading: '上传求解结果', keywords: '上传 求解 结果 残局 练习' },
   { section: 'vcf', title: 'PK 房间可选题数', heading: 'PK 房间可选题数', keywords: 'PK 房间 题数 挑战' },
   { section: 'feedback', title: '意见反馈', keywords: '意见 反馈 只读 玩家建议' },
+  { section: 'debug', title: '调试日志', keywords: '调试 日志 引擎 多线程 报错' },
   { section: 'tg', title: 'Telegram 部署通知', keywords: 'Telegram TG 通知 部署 机器人' },
   { section: 'log', title: '修改记录与回退', keywords: '修改记录 历史 回退 版本' },
 ];
@@ -458,6 +460,14 @@ function Console({ onOut }: { onOut: () => void }) {
           ) : null}
           {section === 'events' ? <UserEventsList /> : null}
           {section === 'feedback' ? <FeedbackList /> : null}
+          {section === 'debug' ? (
+            <>
+              <Field label="调试模式" hint="开：玩家页面底部出引擎调试面板，调试信息发到下面的日志；调完记得关，改完要点保存">
+                <Toggle on={draft.bots.debugMode} label="调试模式" onChange={(v) => set((x) => (x.bots.debugMode = v))} />
+              </Field>
+              <DebugLog />
+            </>
+          ) : null}
           {section === 'tg' ? (
             <TelegramForm
               onOk={(t) => setToast({ kind: 'ok', text: t })}
@@ -545,6 +555,37 @@ function Select<T extends string | number>({ value, options, onChange, label }: 
 const range = (lo: number, hi: number) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
 // ---------- 规则列表 ----------
+
+/** 调试日志：玩家页面在调试模式下发来的引擎信息，只读，最新的在前 */
+function DebugLog() {
+  const [lines, setLines] = useState<string[] | null>(null);
+  const [on, setOn] = useState(false);
+  const [err, setErr] = useState('');
+  const load = () =>
+    void call<{ lines: string[]; on: boolean }>('GET', '/api/manage/debug/log').then((r) => {
+      if (r.ok && r.data) {
+        setLines(r.data.lines);
+        setOn(r.data.on);
+      } else setErr(r.data?.error ?? '读取失败');
+    });
+  useEffect(load, []);
+  if (err) return <p class="adm-hint">{err}</p>;
+  if (!lines) return <p class="adm-hint">正在读取…</p>;
+  return (
+    <div>
+      <p class="adm-hint">调试模式：{on ? '开着' : '关着（在「默认设置」里打开）'}</p>
+      <div style={{ display: 'flex', gap: '8px', margin: '8px 0' }}>
+        <button class="btn btn-sm" onClick={load}>刷新</button>
+        <button class="btn btn-sm" onClick={() => void call('POST', '/api/manage/debug/clear').then(load)}>清空</button>
+      </div>
+      {lines.length ? (
+        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', lineHeight: 1.4 }}>{lines.join('\n\n')}</pre>
+      ) : (
+        <p class="adm-hint">还没有日志。</p>
+      )}
+    </div>
+  );
+}
 
 /** 玩家意见反馈列表（只读） */
 function FeedbackList() {
@@ -1454,7 +1495,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
             {standards.filter((x) => x.id.startsWith(prefix)).map((label) => {
-              const bookEntry = book?.openings?.find((o) => o.id === label.id || o.name === label.name);
+              const bookEntry = book?.openings?.find((o) => o.code === label.id.replace('direct-', 'd').replace('indirect-', 'i') || o.name === label.name);
               const isExp = expandedId === label.id;
               return (
                 <div key={label.id} class={`op-row${label.enabled ? '' : ' off'}`}>
@@ -1755,6 +1796,15 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
           </Field>
+          <Field label="复盘分析：服务器代算" hint="开：只能单线程的设备由服务器的引擎代算；关：一直在本机算">
+            <Toggle on={c.bots.serverAssist.review} label="复盘分析：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.review = v))} />
+          </Field>
+          <Field label="房间机器人：服务器代算" hint="开：只能单线程的设备替机器人算棋时，由服务器的引擎代算；关：一直在本机算">
+            <Toggle on={c.bots.serverAssist.room} label="房间机器人：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
+          </Field>
+          <Field label="房间机器人：服务器代算前几手" hint="只在房间里没有任何多线程设备时有效：这一手之前由服务器算，之后交给设备本机算。0 表示不限手数，一直由服务器算">
+            <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
+          </Field>
           <Field
             label="赛博斗蛐蛐每步最小间隔（毫秒）"
             hint={`纯 AI 对局至少间隔多少毫秒落一子（当前 ${(c.bots.aiVsAiIntervalMs / 1000).toFixed(1)} 秒，范围 300–30000）`}
@@ -1791,6 +1841,15 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘分析最长时间（秒）" hint="老手机算不完时，到这个时间就用当前最好的结果">
             <input class="adm-input" type="number" min={5} max={600} value={c.bots.analysisMaxSeconds} onInput={(e) => set((x) => (x.bots.analysisMaxSeconds = Math.min(600, Math.max(5, Math.round(Number((e.target as HTMLInputElement).value) || 5)))))} />
+          </Field>
+          <Field label="复盘分析候选点数量" hint="1–5 个。设为 1 只找唯一最强点，同时间下会搜得更快、更深">
+            <input class="adm-input" type="number" min={1} max={5} value={c.bots.analysisNbest ?? 3} onInput={(e) => set((x) => (x.bots.analysisNbest = Math.min(5, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)))))} />
+          </Field>
+          <Field label="引擎记忆表 · 多线程（MB）" hint="多线程版多半在电脑上。大一些深算更顺，点「多算一会儿」也接得上前面算过的；改了要等玩家刷新页面才生效">
+            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.multi} onInput={(e) => set((x) => (x.bots.engineMemoryMb.multi = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
+          </Field>
+          <Field label="引擎记忆表 · 单线程（MB）" hint="单线程版多半在手机上，给太大手机浏览器可能直接崩">
+            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.single} onInput={(e) => set((x) => (x.bots.engineMemoryMb.single = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
           </Field>
           <GameAnalysisFields c={c} set={set} />
         </div>

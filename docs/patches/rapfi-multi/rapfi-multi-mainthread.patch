@@ -1,0 +1,600 @@
+From bec43ae27f277ef862b0bb5b4cdb98edb17164af Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 21:21:11 +0000
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=9B=98=E5=88=86=E6=9E=90=E5=A4=9A?=
+ =?UTF-8?q?=E7=BA=BF=E7=A8=8B=20Rapfi=20=E6=94=B9=E5=9C=A8=E9=A1=B5?=
+ =?UTF-8?q?=E9=9D=A2=E9=87=8C=E8=B7=91=EF=BC=88=E7=85=A7=E4=BA=94=E5=AD=90?=
+ =?UTF-8?q?=E6=A3=8B=E8=AE=A1=E7=AE=97=E5=99=A8=EF=BC=89=EF=BC=9B=E5=8D=95?=
+ =?UTF-8?q?=E7=BA=BF=E7=A8=8B=E7=95=99=E5=9C=A8=20Worker=EF=BC=8C=E4=B8=A4?=
+ =?UTF-8?q?=E8=BE=B9=E5=85=B1=E7=94=A8=20host.ts=EF=BC=9B=E5=BC=95?=
+ =?UTF-8?q?=E6=93=8E=E7=BC=93=E5=AD=98=E5=8A=A0=20ENGINE=5FREV?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/web/src/engine/analyze.ts                |  30 ++-
+ apps/web/src/engine/files.ts                  |   6 +-
+ apps/web/src/engine/host.ts                   | 174 ++++++++++++++++++
+ apps/web/src/engine/mainThread.ts             |  65 +++++++
+ apps/web/src/engine/rapfi.worker.ts           | 169 ++---------------
+ ...03\350\257\225\344\272\244\346\216\245.md" |   9 +-
+ ...00\345\217\221\350\277\233\345\272\246.md" |   1 +
+ 7 files changed, 285 insertions(+), 169 deletions(-)
+ create mode 100644 apps/web/src/engine/host.ts
+ create mode 100644 apps/web/src/engine/mainThread.ts
+
+diff --git a/apps/web/src/engine/analyze.ts b/apps/web/src/engine/analyze.ts
+index b470c6a..b3e1bdc 100644
+--- a/apps/web/src/engine/analyze.ts
++++ b/apps/web/src/engine/analyze.ts
+@@ -1,7 +1,8 @@
+ import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
+ import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
+-import { ENGINE_DIR, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
+-import type { FromWorker, ToWorker } from './rapfi.worker.ts';
++import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
++import type { FromWorker, ToWorker } from './host.ts';
++import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
+ 
+ /**
+  * 复盘的 AI 分析：全部在玩家自己的浏览器里算，不经过服务器。
+@@ -66,7 +67,7 @@ max_search_depth = 99
+ `;
+ }
+ 
+-type Live = { rule: RuleId; worker: Worker; ready: Promise<void>; mode: string };
++type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string };
+ let live: Live | null = null;
+ let lastMode = '未启动';
+ let nextId = 1;
+@@ -80,10 +81,20 @@ export function getEngineModeLabel(): string {
+ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live {
+   if (live && live.rule === rule) return live;
+   live?.worker.terminate();
+-  const worker = new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' });
+-  const l: Live = { rule, worker, ready: Promise.resolve(), mode: '检测中' };
++  // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
++  let dropped = false;
++  const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
++  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中' };
+   const ready = (async () => {
+     const useMulti = await hasMultiEngine();
++    // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
++    const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
++    const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
++    l.worker = worker;
++    if (dropped) {
++      worker.terminate();
++      throw new Error('引擎已换掉');
++    }
+     const threads = useMulti ? recommendedThreads() : 1;
+     l.mode = useMulti
+       ? `多线程 · ${threads}核`
+@@ -93,7 +104,8 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+     lastMode = l.mode;
+     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
+     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
+-    const names = engineFiles(rule, useMulti)!;
++    // 多线程的胶水脚本由 <script> 直接加载，不经缓存
++    const names = engineFiles(rule, useMulti)!.filter((n) => !(useMulti && n === scriptName));
+     const total = names.reduce((s, n) => s + (FILE_BYTES[n] ?? 0), 0);
+     const got: Record<string, number> = {};
+     const report = () => onProgress({ kind: 'download', loaded: Object.values(got).reduce((a, b) => a + b, 0), total });
+@@ -110,7 +122,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+     names.forEach((n, i) => {
+       if (n !== scriptName && n !== wasmName) files[n] = bufs[i]!;
+     });
+-    const script = new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
++    const script = useMulti ? undefined : new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
+     const wasm = bufs[names.indexOf(wasmName)]!;
+     await new Promise<void>((ok, fail) => {
+       let settled = false;
+@@ -137,7 +149,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+       };
+       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
+       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
+-      const init: ToWorker = { type: 'init', script, scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
++      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
+       worker.postMessage(init, [wasm, ...Object.values(files)]);
+     });
+   })();
+@@ -145,7 +157,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+   live = l;
+   ready.catch(() => {
+     if (live === l) live = null;
+-    worker.terminate();
++    l.worker.terminate();
+   });
+   return l;
+ }
+diff --git a/apps/web/src/engine/files.ts b/apps/web/src/engine/files.ts
+index 1b3818b..0d113e2 100644
+--- a/apps/web/src/engine/files.ts
++++ b/apps/web/src/engine/files.ts
+@@ -2,11 +2,13 @@ import type { RuleId } from '@renju/core';
+ 
+ /**
+  * 浏览器里的 AI 引擎（Rapfi 网页版）用到的文件，放在 public/rapfi/<版本>/（见 scripts/rapfi-wasm/build.sh）。
+- * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换。
++ * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
+  */
+ const VERSION = '250615';
+ export const ENGINE_DIR = `/rapfi/${VERSION}/`;
+-const CACHE_NAME = `rapfi-${VERSION}`;
++/** 同一目录里的文件重新编译过就加 1：缓存名和多线程脚本的地址跟着换，旧缓存不会再被用到 */
++export const ENGINE_REV = 2;
++const CACHE_NAME = `rapfi-${VERSION}-${ENGINE_REV}`;
+ 
+ export const ENGINE_SCRIPT = 'rapfi.js';
+ export const ENGINE_WASM = 'rapfi.wasm';
+diff --git a/apps/web/src/engine/host.ts b/apps/web/src/engine/host.ts
+new file mode 100644
+index 0000000..9b03c45
+--- /dev/null
++++ b/apps/web/src/engine/host.ts
+@@ -0,0 +1,174 @@
++import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/browser';
++
++/**
++ * 跟 Rapfi 打交道的那一层：送命令、读输出、拼出候选点。
++ * 单线程版放在后台线程（rapfi.worker.ts）里跑，因为它一算就占住线程；
++ * 多线程版照「五子棋计算器」的做法放在页面里跑（engine/mainThread.ts）：它的 main() 本来就在自己的子线程里，
++ * 命令送进去立刻返回，搜索在子线程里算，不会卡界面；子线程也只有在页面里才能找到胶水脚本的地址。
++ */
++
++export type ToWorker =
++  | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
++  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean };
++
++export type FromWorker =
++  | { type: 'ready' }
++  | { type: 'error'; message: string }
++  | { type: 'progress'; id: number; depth: number; candidates?: Candidate[] }
++  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean };
++
++export interface RapfiModule {
++  sendCommand(cmd: string): void;
++  terminate?(): void;
++}
++export interface RapfiArgs {
++  wasmBinary: ArrayBuffer;
++  preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
++  onReceiveStdout: (line: string) => void;
++  onReceiveStderr: (line: string) => void;
++  onExit: (code: number) => void;
++}
++export type RapfiFactory = (args: RapfiArgs) => Promise<RapfiModule>;
++
++export interface EngineHost {
++  handle(msg: ToWorker): void;
++  terminate(): void;
++}
++
++/** 一个引擎实例；post 把结果发给调用方，load 负责拿到胶水脚本定义的 Rapfi 函数 */
++export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<ToWorker, { type: 'init' }>) => Promise<RapfiFactory>): EngineHost {
++  let engine: RapfiModule | null = null;
++  let lines: string[] = [];
++  let errLines: string[] = [];
++  let current = -1;
++  let stopOnMate = false;
++  let lastMateSign = 0;
++  let mateStreak = 0;
++  let earlyMate = false;
++
++  function finishAnalyze() {
++    if (current < 0) return;
++    const id = current;
++    current = -1;
++    const candidates = parseCandidates(lines);
++    // 一步就能成五时引擎不搜索，只回一个落点
++    const final = lines.map(parseMoveLine).filter((p) => p !== null).pop();
++    if (candidates.length === 0 && final) candidates.push({ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 });
++    if (candidates.length === 0) {
++      const tail = [...errLines, ...lines].slice(-6).join(' | ');
++      return post({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
++    }
++    post({ type: 'done', id, candidates, earlyMate });
++  }
++
++  function onLine(line: string) {
++    lines.push(line);
++    if (current < 0) return;
++    if (/^ERROR\b/i.test(line.trim())) {
++      current = -1;
++      return post({ type: 'error', message: `引擎报错：${line.trim()}` });
++    }
++    // MESSAGE Depth 15-22 | Eval -393 | Time 1708ms | ...
++    const m = /^MESSAGE Depth (\d+)/.exec(line);
++    if (m) {
++      const candidates = parseCandidates(lines);
++      post({ type: 'progress', id: current, depth: Number(m[1]), ...(candidates.length > 0 ? { candidates } : {}) });
++      if (stopOnMate && !earlyMate) {
++        const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
++        if (mm) {
++          const sign = mm[1] === '-' ? -1 : 1;
++          if (sign === lastMateSign) mateStreak += 1;
++          else {
++            lastMateSign = sign;
++            mateStreak = 1;
++          }
++          // 不在输出回调里重入 sendCommand('STOP')（单线程会卡死），由 config.toml 的 num_iteration_after_mate 让引擎自己停
++          if (mateStreak >= 2) earlyMate = true;
++        } else {
++          lastMateSign = 0;
++          mateStreak = 0;
++        }
++      }
++      return;
++    }
++    // 最终落点行（"x,y"）到了才算搜完：单线程在 sendCommand 里同步到达，多线程过一会儿才到
++    if (parseMoveLine(line) !== null) finishAnalyze();
++  }
++
++  function start(Rapfi: RapfiFactory, msg: Extract<ToWorker, { type: 'init' }>) {
++    Rapfi({
++      wasmBinary: msg.wasm,
++      preRun: [
++        (m) => {
++          for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
++          m.FS.writeFile('/config.toml', msg.config);
++        },
++      ],
++      onReceiveStdout: onLine,
++      onReceiveStderr: (s) => {
++        errLines.push(s);
++      },
++      onExit: () => {
++        engine = null;
++      },
++    }).then(
++      (m) => {
++        engine = m;
++        // 线程数写在 config.toml 的 default_thread_num 里；引擎不认 INFO threads，发了会报错卡住
++        for (const c of [
++          `INFO rule ${msg.ruleCode}`,
++          'START 15',
++          `INFO max_memory ${msg.memoryMb * 1024 * 1024}`,
++          'INFO timeout_match 100000000',
++          'INFO time_left 2147483647',
++          'INFO show_detail 2',
++          'INFO pondering 0',
++        ])
++          m.sendCommand(c);
++        post({ type: 'ready' });
++      },
++      (err) => {
++        const detail = err instanceof Error ? err.message : String(err);
++        post({ type: 'error', message: detail ? `引擎启动失败：${detail}` : '引擎启动失败' });
++      },
++    );
++  }
++
++  return {
++    handle(msg) {
++      if (msg.type === 'init') {
++        load(msg).then(
++          (Rapfi) => start(Rapfi, msg),
++          (err) => {
++            const detail = err instanceof Error ? err.message : String(err);
++            post({ type: 'error', message: `引擎加载失败：${detail}` });
++          },
++        );
++        return;
++      }
++      if (!engine) return post({ type: 'error', message: '引擎没有启动' });
++      lines = [];
++      errLines = [];
++      current = msg.id;
++      stopOnMate = !!msg.stopOnMate;
++      lastMateSign = 0;
++      mateStreak = 0;
++      earlyMate = false;
++      engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
++      engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
++      // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
++      engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
++      engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);
++    },
++    terminate() {
++      const e = engine;
++      engine = null;
++      current = -1;
++      try {
++        e?.terminate?.();
++      } catch {
++        // 引擎退出时会抛一个退出状态，忽略
++      }
++    },
++  };
++}
+diff --git a/apps/web/src/engine/mainThread.ts b/apps/web/src/engine/mainThread.ts
+new file mode 100644
+index 0000000..a435a9c
+--- /dev/null
++++ b/apps/web/src/engine/mainThread.ts
+@@ -0,0 +1,65 @@
++import { createHost, type FromWorker, type RapfiFactory, type ToWorker } from './host.ts';
++
++/**
++ * 多线程版 Rapfi 在页面里跑（和「五子棋计算器」一样）：用 <script> 加载胶水脚本，
++ * Emscripten 才能拿到脚本地址给子线程用。对外长得像一个 Worker，analyze.ts 两种版本一样用。
++ */
++
++let loading: Promise<RapfiFactory> | null = null;
++function loadScript(url: string): Promise<RapfiFactory> {
++  loading ??= new Promise<RapfiFactory>((ok, fail) => {
++    const el = document.createElement('script');
++    el.src = url;
++    el.async = true;
++    el.onload = () => {
++      const f = (window as unknown as { Rapfi?: RapfiFactory }).Rapfi;
++      if (f) ok(f);
++      else fail(new Error('脚本里没有 Rapfi'));
++    };
++    el.onerror = () => fail(new Error(`下载 ${url} 失败`));
++    document.head.appendChild(el);
++  }).catch((err: unknown) => {
++    loading = null;
++    throw err;
++  });
++  return loading;
++}
++
++export interface EngineChannel {
++  onmessage: ((e: MessageEvent<FromWorker>) => void) | null;
++  onerror: ((e: ErrorEvent) => void) | null;
++  postMessage(msg: ToWorker, transfer?: Transferable[]): void;
++  terminate(): void;
++}
++
++export function mainThreadEngine(scriptUrl: string): EngineChannel {
++  let dead = false;
++  const ch: EngineChannel = {
++    onmessage: null,
++    onerror: null,
++    postMessage(msg) {
++      if (dead) return;
++      // 跟 Worker 一样异步投递，调用方先挂好 onmessage
++      queueMicrotask(() => {
++        if (dead) return;
++        try {
++          host.handle(msg);
++        } catch (err) {
++          const message = err instanceof Error ? err.message : String(err);
++          ch.onerror?.(new ErrorEvent('error', { message }));
++        }
++      });
++    },
++    terminate() {
++      dead = true;
++      host.terminate();
++    },
++  };
++  const host = createHost(
++    (m) => {
++      if (!dead) ch.onmessage?.(new MessageEvent('message', { data: m }));
++    },
++    () => loadScript(scriptUrl),
++  );
++  return ch;
++}
+diff --git a/apps/web/src/engine/rapfi.worker.ts b/apps/web/src/engine/rapfi.worker.ts
+index abe04f4..63cdcdc 100644
+--- a/apps/web/src/engine/rapfi.worker.ts
++++ b/apps/web/src/engine/rapfi.worker.ts
+@@ -1,166 +1,21 @@
+-import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/browser';
++import { createHost, type FromWorker, type RapfiFactory, type ToWorker } from './host.ts';
+ 
+-/**
+- * 后台线程里跑的 Rapfi（单线程 WebAssembly）。一个线程只管一种规则：换规则时主线程关掉它另起一个。
+- * 搜索是同步的，一次分析从头算到尾会占住这个线程；中途的每层结果随时发回主线程显示进度。
+- */
++/** 后台线程里跑单线程版 Rapfi：它一次分析从头算到尾会占住线程，所以不能放页面里。 */
+ 
+-export type ToWorker =
+-  | { type: 'init'; script: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
+-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean };
++export type { FromWorker, ToWorker };
+ 
+-export type FromWorker =
+-  | { type: 'ready' }
+-  | { type: 'error'; message: string }
+-  | { type: 'progress'; id: number; depth: number; candidates?: Candidate[] }
+-  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean };
+-
+-interface RapfiModule {
+-  sendCommand(cmd: string): void;
+-}
+-interface RapfiArgs {
+-  wasmBinary: ArrayBuffer;
+-  mainScriptUrlOrBlob?: string;
+-  locateFile?: (path: string) => string;
+-  preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
+-  onReceiveStdout: (line: string) => void;
+-  onReceiveStderr: (line: string) => void;
+-  onExit: (code: number) => void;
+-}
+ const scope = self as unknown as {
+   postMessage(m: FromWorker): void;
+   onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
+ };
+ 
+-let engine: RapfiModule | null = null;
+-let lines: string[] = [];
+-let errLines: string[] = [];
+-let current = -1;
+-let stopOnMate = false;
+-let lastMateSign = 0;
+-let mateStreak = 0;
+-let earlyMate = false;
+-
+-function finishAnalyze() {
+-  if (current < 0) return;
+-  const id = current;
+-  current = -1;
+-  const candidates = parseCandidates(lines);
+-  // 一步就能成五时引擎不搜索，只回一个落点
+-  const final = lines.map(parseMoveLine).filter((p) => p !== null).pop();
+-  if (candidates.length === 0 && final) candidates.push({ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 });
+-  if (candidates.length === 0) {
+-    const tail = [...errLines, ...lines].slice(-6).join(' | ');
+-    return scope.postMessage({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
+-  }
+-  scope.postMessage({ type: 'done', id, candidates, earlyMate });
+-}
++const host = createHost(
++  (m) => scope.postMessage(m),
++  async (msg) => {
++    if (!msg.script) throw new Error('没有引擎脚本');
++    // 引擎的胶水脚本（Emscripten 生成）定义一个全局函数 Rapfi
++    return new Function(`${msg.script}\nreturn Rapfi;`)() as RapfiFactory;
++  },
++);
+ 
+-function onLine(line: string) {
+-  lines.push(line);
+-  if (current < 0) return;
+-  if (/^ERROR\b/i.test(line.trim())) {
+-    current = -1;
+-    return scope.postMessage({ type: 'error', message: `引擎报错：${line.trim()}` });
+-  }
+-  // MESSAGE Depth 15-22 | Eval -393 | Time 1708ms | ...
+-  const m = /^MESSAGE Depth (\d+)/.exec(line);
+-  if (m) {
+-    const candidates = parseCandidates(lines);
+-    scope.postMessage({ type: 'progress', id: current, depth: Number(m[1]), ...(candidates.length > 0 ? { candidates } : {}) });
+-    if (stopOnMate && !earlyMate) {
+-      const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
+-      if (mm) {
+-        const sign = mm[1] === '-' ? -1 : 1;
+-        if (sign === lastMateSign) mateStreak += 1;
+-        else {
+-          lastMateSign = sign;
+-          mateStreak = 1;
+-        }
+-        if (mateStreak >= 2) {
+-          earlyMate = true;
+-          // 不可在 onReceiveStdout 回调里重入调用 engine.sendCommand('STOP')（单线程 WASM 会卡死）；
+-          // 由 config.toml 的 num_iteration_after_mate = 2 让引擎自己停。
+-        }
+-      } else {
+-        lastMateSign = 0;
+-        mateStreak = 0;
+-      }
+-    }
+-    return;
+-  }
+-  // 多线程 Rapfi 里 sendCommand('YXNBEST ...') 会立即返回，等最终落点行（"x,y"）到达才算搜完
+-  if (parseMoveLine(line) !== null) {
+-    finishAnalyze();
+-  }
+-}
+-
+-scope.onmessage = (e) => {
+-  const msg = e.data;
+-  if (msg.type === 'init') {
+-    let Rapfi: (args: RapfiArgs) => Promise<RapfiModule>;
+-    try {
+-      // 引擎的胶水脚本（Emscripten 生成）定义一个全局函数 Rapfi
+-      Rapfi = new Function(`${msg.script}\nreturn Rapfi;`)() as typeof Rapfi;
+-    } catch (err) {
+-      const detail = err instanceof Error ? err.message : String(err);
+-      return scope.postMessage({ type: 'error', message: `引擎加载失败：${detail}` });
+-    }
+-    Rapfi({
+-      wasmBinary: msg.wasm,
+-      ...(msg.scriptUrl ? { mainScriptUrlOrBlob: msg.scriptUrl, locateFile: (p: string) => new URL(p, msg.scriptUrl).href } : {}),
+-      preRun: [
+-        (m) => {
+-          for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
+-          m.FS.writeFile('/config.toml', msg.config);
+-        },
+-      ],
+-      onReceiveStdout: onLine,
+-      onReceiveStderr: (s) => {
+-        errLines.push(s);
+-        // 子线程出错时 Emscripten 先把真正的原因写到这里，再抛一个看不出内容的 ErrorEvent
+-        if (/worker sent an error/i.test(s)) scope.postMessage({ type: 'error', message: `引擎子线程出错：${s}` });
+-      },
+-      onExit: () => {
+-        engine = null;
+-      },
+-    }).then(
+-      (m) => {
+-        engine = m;
+-        for (const c of [
+-          `INFO rule ${msg.ruleCode}`,
+-          'START 15',
+-          `INFO max_memory ${msg.memoryMb * 1024 * 1024}`,
+-          'INFO timeout_match 100000000',
+-          'INFO time_left 2147483647',
+-          'INFO show_detail 2',
+-          'INFO pondering 0',
+-        ])
+-          m.sendCommand(c);
+-        scope.postMessage({ type: 'ready' });
+-      },
+-      (err) => {
+-        const detail = err instanceof Error ? err.message : String(err);
+-        scope.postMessage({ type: 'error', message: detail ? `引擎启动失败：${detail}` : '引擎启动失败' });
+-      },
+-    );
+-    return;
+-  }
+-  if (msg.type === 'analyze') {
+-    if (!engine) return scope.postMessage({ type: 'error', message: '引擎没有启动' });
+-    lines = [];
+-    errLines = [];
+-    current = msg.id;
+-    stopOnMate = !!msg.stopOnMate;
+-    lastMateSign = 0;
+-    mateStreak = 0;
+-    earlyMate = false;
+-    engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
+-    engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
+-    // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
+-    engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
+-    engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);
+-    // 同步（单线程）模式下上面已经触发过 onLine -> finishAnalyze；
+-    // 异步（多线程）模式下等最终落点行到达时再结束（外层有 watchdog 超时保护）。
+-  }
+-};
++scope.onmessage = (e) => host.handle(e.data);
+diff --git "a/docs/\345\244\232\347\272\277\347\250\213WASM\350\260\203\350\257\225\344\272\244\346\216\245.md" "b/docs/\345\244\232\347\272\277\347\250\213WASM\350\260\203\350\257\225\344\272\244\346\216\245.md"
+index b92e87d..df2f46f 100644
+--- "a/docs/\345\244\232\347\272\277\347\250\213WASM\350\260\203\350\257\225\344\272\244\346\216\245.md"
++++ "b/docs/\345\244\232\347\272\277\347\250\213WASM\350\260\203\350\257\225\344\272\244\346\216\245.md"
+@@ -60,7 +60,14 @@
+    - 排查：在 `rapfi.worker.ts` 增加空结果诊断，确认报 `引擎未返回结果（stdout/stderr 为空）`。
+    - 改法：将 `rapfi.worker.ts` 改为在 `onLine` 收到最终落点行 `x,y`（`parseMoveLine(line) !== null`）时调用 `finishAnalyze()`，兼容同步（单线程）与异步（多线程）两种模式；同时处理 `ERROR` 行。
+ 
+-## 当前卡点（待接手排查）
++## 12-21 处理结果
++
++- 「Uncaught [object ErrorEvent]」是子线程加载错了文件：胶水脚本用 `new Function` 塞进 module Worker 里跑，Emscripten 开子线程时用的是 Worker 自己的地址，子线程加载失败。
++- 改法照五子棋计算器（dhbloo/gomoku-calculator 的 src/ai/engine.js）：支持多线程时直接在页面里用 `<script>` 加载 `rapfi-multi.js` 并调用 `Rapfi()`，它的 main() 在自己的子线程里，命令送进去立刻返回，不卡界面；不支持时才把单线程版放进 Worker。见 `engine/mainThread.ts`、`engine/host.ts`。
++- `INFO threads N` 引擎不认，会报 `ERROR Unknown command` 后卡住，已删；线程数由 config.toml 的 `default_thread_num` 设。
++- 旧的 `rapfi-multi.js` 留在浏览器 Cache Storage 里，换了文件也不生效：`files.ts` 加了 `ENGINE_REV`，同目录重编时加 1。
++
++## 原来的卡点（已处理，留作记录）
+ 
+ 刷新后点击「AI 分析这一步」，报错：
+ ```
+diff --git "a/docs/\345\274\200\345\217\221\350\277\233\345\272\246.md" "b/docs/\345\274\200\345\217\221\350\277\233\345\272\246.md"
+index a85767d..f561925 100644
+--- "a/docs/\345\274\200\345\217\221\350\277\233\345\272\246.md"
++++ "b/docs/\345\274\200\345\217\221\350\277\233\345\272\246.md"
+@@ -59,6 +59,7 @@
+ | （分支 `claude/client-analysis-1220`，已合 main c29f11a）复盘 AI 分析在玩家浏览器里算：Rapfi 网页版（`apps/web/public/rapfi/250615/`，GPL-3.0）、Web Worker、按节点数限强度、进站后台静默下载；结果按局面存服务器（`analysis` 表）供别人直接读；删掉服务器的 `/api/games/analyze` | 986838d / dcff0d7 |
+ | （同一分支）房间机器人和托管改由房间里玩家的设备算：服务器派活（`botJob` / `botResult`）、挑人（队友、观众优先，不派给对手）、超时换人、检查落点；困难、大师按计算量（节点数），后台可配计算量和最短、最长时间；协议版本 14 | 8068260 |
+ | （同一分支）服务器上的 Rapfi 保留，只给后台生成平衡开局用（用户 12-20 定：平衡开局要存库，引擎一定要留）；中途删过又恢复 | 1e7c4a5 |
++| （分支 `fix/rapfi-multi-wasm`）复盘分析用多线程 Rapfi：照五子棋计算器的做法，多线程版用 `<script>` 在页面里跑（`engine/mainThread.ts`），单线程版留在 Web Worker；两边共用 `engine/host.ts`；去掉引擎不认的 `INFO threads`（线程数写在 config.toml）；同目录重编时改 `ENGINE_REV`，缓存名和脚本地址跟着换 | （本次提交） |
+ | （同一分支）AI 预下载：页面空闲后低优先级在后台下全部文件（引擎 → 无禁 → 有禁手），用到的规则提到最前 | 17d2f2c |
+ | （分支 `claude/game-analysis-1220`，已合 main c29f11a）历史对局整盘分析：每手快扫、分失误/疑问手/好手/大失误、挑关键手深算 AI 变化，在看棋的人浏览器里算，结果按盘存服务器（新表 `game_analysis`）；后台可配计算量和门槛 | 2783971 |
+ | （同一分支）整盘分析挂在整个网页上：离开也接着算、断点续算、给房间机器人让路、右上角进度小标 | 4d8a19f |
+-- 
+2.43.0
+

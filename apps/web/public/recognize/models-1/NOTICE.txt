@@ -1,0 +1,7 @@
+图片识谱用的两个模型，取自「半步五子棋打谱」（https://github.com/gugujiao953-ship-it/banbu-gomoku，qa/fixtures/models/）。
+作者原创，MIT License，Copyright (c) 2026 gugujiao953-ship-it，许可正文见同目录 LICENSE-banbu.txt。
+
+- cell-cls-real-mix.onnx：逐格判断空 / 黑 / 白（上游文件名 cell-cls-real-mix-fp16.onnx）
+- digit-head-combo46-fp16.onnx：读棋子上的手数（0 = 无号，1–225）
+
+运行库 onnxruntime-web（Microsoft，MIT）不在这个目录，在 ../ort-<版本>/，构建时从 node_modules 拷过来，许可正文随包拷进同目录 LICENSE.txt。

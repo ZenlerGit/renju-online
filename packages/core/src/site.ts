@@ -124,9 +124,16 @@ export interface SiteConfig {
     analysis: boolean;
     /** 赛博斗蛐蛐（纯 AI 对局）每步最小思考间隔（毫秒） */
     aiVsAiIntervalMs: number;
-    /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒（老手机到时就用当前最好的结果） */
+    /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒，同时选几个候选点（1–5） */
     analysisNodes: number;
     analysisMaxSeconds: number;
+    analysisNbest: number;
+    /** 多线程补偿：这台设备只能单线程时，让服务器的 Rapfi 代算。分别管复盘分析和房间机器人；关着就一直在本机算 */
+    serverAssist: { review: boolean; room: boolean; roomMoves: number };
+    /** 调试模式：开了以后玩家页面底部出现引擎调试面板，并把调试信息发到服务器日志（后台「调试日志」里看）。平时关着 */
+    debugMode: boolean;
+    /** 引擎记忆表（置换表）大小 MB：多线程版（多半是电脑）、单线程版（多半是手机）。大了深算和接着算更顺，手机给太大会崩 */
+    engineMemoryMb: { multi: number; single: number };
     /**
      * 历史对局的整盘分析（在看棋的人手机上算）：每个局面快扫多少步、最长几秒；关键手深算多少步、最长几秒；
      * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
@@ -393,7 +400,11 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     analysis: true,
     aiVsAiIntervalMs: 2200,
     analysisNodes: 2_000_000,
-    analysisMaxSeconds: 60,
+    analysisMaxSeconds: 10,
+    analysisNbest: 3,
+    serverAssist: { review: false, room: false, roomMoves: 0 },
+    debugMode: false,
+    engineMemoryMb: { multi: 256, single: 64 },
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
@@ -447,7 +458,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
-    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
+    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
     minigame: {
       ...d.minigame,

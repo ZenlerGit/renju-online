@@ -1,0 +1,185 @@
+import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/browser';
+
+/**
+ * 跟 Rapfi 打交道的那一层：送命令、读输出、拼出候选点。
+ * 单线程版放在后台线程（rapfi.worker.ts）里跑，因为它一算就占住线程；
+ * 多线程版照「五子棋计算器」的做法放在页面里跑（engine/mainThread.ts）：它的 main() 本来就在自己的子线程里，
+ * 命令送进去立刻返回，搜索在子线程里算，不会卡界面；子线程也只有在页面里才能找到胶水脚本的地址。
+ */
+
+export type ToWorker =
+  | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean }
+  | { type: 'stop' };
+
+export type FromWorker =
+  | { type: 'ready' }
+  | { type: 'error'; message: string }
+  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[] }
+  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean };
+
+export interface RapfiModule {
+  sendCommand(cmd: string): void;
+  terminate?(): void;
+}
+export interface RapfiArgs {
+  wasmBinary: ArrayBuffer;
+  /** 引擎找 wasm 文件的地址；这版胶水脚本不读 wasmBinary，要从这里拿 */
+  locateFile?: (path: string) => string;
+  preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
+  onReceiveStdout: (line: string) => void;
+  onReceiveStderr: (line: string) => void;
+  onExit: (code: number) => void;
+}
+export type RapfiFactory = (args: RapfiArgs) => Promise<RapfiModule>;
+
+export interface EngineHost {
+  handle(msg: ToWorker): void;
+  terminate(): void;
+}
+
+/** 一个引擎实例；post 把结果发给调用方，load 负责拿到胶水脚本定义的 Rapfi 函数 */
+export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<ToWorker, { type: 'init' }>) => Promise<RapfiFactory>): EngineHost {
+  let engine: RapfiModule | null = null;
+  let lines: string[] = [];
+  let errLines: string[] = [];
+  let current = -1;
+  let stopOnMate = false;
+  let lastMateSign = 0;
+  let mateStreak = 0;
+  let earlyMate = false;
+
+  function finishAnalyze() {
+    if (current < 0) return;
+    const id = current;
+    current = -1;
+    const candidates = parseCandidates(lines);
+    // 一步就能成五时引擎不搜索，只回一个落点
+    const final = lines.map(parseMoveLine).filter((p) => p !== null).pop();
+    if (candidates.length === 0 && final) candidates.push({ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 });
+    if (candidates.length === 0) {
+      const tail = [...errLines, ...lines].slice(-6).join(' | ');
+      return post({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
+    }
+    post({ type: 'done', id, candidates, earlyMate });
+  }
+
+  function onLine(line: string) {
+    lines.push(line);
+    if (current < 0) return;
+    if (/^ERROR\b/i.test(line.trim())) {
+      current = -1;
+      return post({ type: 'error', message: `引擎报错：${line.trim()}` });
+    }
+    // MESSAGE Depth 15-22 | Eval -393 | Time 1708ms | ...
+    const m = /^MESSAGE Depth (\d+)/.exec(line);
+    if (m) {
+      const candidates = parseCandidates(lines);
+      post({ type: 'progress', id: current, depth: Number(m[1]), info: line.replace(/^MESSAGE\s*/, ''), ...(candidates.length > 0 ? { candidates } : {}) });
+      if (stopOnMate && !earlyMate) {
+        const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
+        if (mm) {
+          const sign = mm[1] === '-' ? -1 : 1;
+          if (sign === lastMateSign) mateStreak += 1;
+          else {
+            lastMateSign = sign;
+            mateStreak = 1;
+          }
+          // 不在输出回调里重入 sendCommand('STOP')（单线程会卡死），由 config.toml 的 num_iteration_after_mate 让引擎自己停
+          if (mateStreak >= 2) earlyMate = true;
+        } else {
+          lastMateSign = 0;
+          mateStreak = 0;
+        }
+      }
+      return;
+    }
+    // 最终落点行（"x,y"）到了才算搜完：单线程在 sendCommand 里同步到达，多线程过一会儿才到
+    if (parseMoveLine(line) !== null) finishAnalyze();
+  }
+
+  function start(Rapfi: RapfiFactory, msg: Extract<ToWorker, { type: 'init' }>) {
+    const wasmUrl = URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
+    Rapfi({
+      wasmBinary: msg.wasm,
+      // 只有单线程版（脚本是整段传进来的，胶水脚本不知道自己的地址）要这样；多线程版按自己的地址找，不动
+      ...(msg.script ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
+      preRun: [
+        (m) => {
+          for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
+          m.FS.writeFile('/config.toml', msg.config);
+        },
+      ],
+      onReceiveStdout: onLine,
+      onReceiveStderr: (s) => {
+        errLines.push(s);
+      },
+      onExit: () => {
+        engine = null;
+      },
+    }).then(
+      (m) => {
+        engine = m;
+        // 线程数写在 config.toml 的 default_thread_num 里；引擎不认 INFO threads，发了会报错卡住
+        for (const c of [
+          `INFO rule ${msg.ruleCode}`,
+          'START 15',
+          `INFO max_memory ${msg.memoryMb * 1024 * 1024}`,
+          'INFO timeout_match 100000000',
+          'INFO time_left 2147483647',
+          'INFO show_detail 2',
+          'INFO pondering 0',
+        ])
+          m.sendCommand(c);
+        post({ type: 'ready' });
+      },
+      (err) => {
+        const detail = err instanceof Error ? err.message : String(err);
+        post({ type: 'error', message: detail ? `引擎启动失败：${detail}` : '引擎启动失败' });
+      },
+    );
+  }
+
+  return {
+    handle(msg) {
+      if (msg.type === 'init') {
+        load(msg).then(
+          (Rapfi) => start(Rapfi, msg),
+          (err) => {
+            const detail = err instanceof Error ? err.message : String(err);
+            post({ type: 'error', message: `引擎加载失败：${detail}` });
+          },
+        );
+        return;
+      }
+      if (msg.type === 'stop') {
+        // 让引擎自己停下、吐出当前最好的点（和五子棋计算器一样发 YXSTOP）；只给多线程版用，单线程版这时线程被占住收不到
+        if (engine && current >= 0) engine.sendCommand('YXSTOP');
+        return;
+      }
+      if (!engine) return post({ type: 'error', message: '引擎没有启动' });
+      lines = [];
+      errLines = [];
+      current = msg.id;
+      stopOnMate = !!msg.stopOnMate;
+      lastMateSign = 0;
+      mateStreak = 0;
+      earlyMate = false;
+      engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
+      engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
+      // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
+      engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
+      engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);
+    },
+    terminate() {
+      const e = engine;
+      engine = null;
+      current = -1;
+      try {
+        e?.terminate?.();
+      } catch {
+        // 引擎退出时会抛一个退出状态，忽略
+      }
+    },
+  };
+}
