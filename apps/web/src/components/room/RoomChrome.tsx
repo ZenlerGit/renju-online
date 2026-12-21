@@ -55,6 +55,7 @@ export function actionIcon(id: RoomActionId): ComponentChildren {
     stand: ROOM_ICONS.stand,
     join0: ROOM_ICONS.sit,
     join1: ROOM_ICONS.sit,
+    join: ROOM_ICONS.sit,
     view: ROOM_ICONS.view,
     unreview: ROOM_ICONS.unreview,
     bwd: ROOM_ICONS.bwd,

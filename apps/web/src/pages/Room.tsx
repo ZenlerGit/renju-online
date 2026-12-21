@@ -44,7 +44,7 @@ import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
-import { setActiveRoom } from '../components/ActiveRoomFloat.tsx';
+import { clearActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
@@ -71,8 +71,11 @@ import {
   computeBarLayout,
   getEffectiveOpeningLayout,
   getEffectiveRoomLayout,
+  simpleRoomLayout,
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
+import { simpleSettings, stepText, useSimpleMode } from '../components/room/simple.ts';
+import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
@@ -179,6 +182,9 @@ function resultText(g: GameView, team: (t: TeamId) => string = (t) => (g.colors[
 
 export function RoomPage({ roomId }: { roomId: string }) {
   const site = useSite();
+  /** 简易模式：这台设备的显示方式，房间本身不分 */
+  const simple = useSimpleMode(site);
+  const simpleCfg = simpleSettings(site);
   const siteRef = useRef(site);
   siteRef.current = site;
   const me = getUserId();
@@ -283,6 +289,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [hintsOn, setHintsOn] = useState(getForbiddenHints());
   const [muted, setMutedState] = useState(isMuted());
   const [leaveAsk, setLeaveAsk] = useState(false);
+  /** 简易模式对局中点返回：先确认退出会判负 */
+  const [exitAsk, setExitAsk] = useState(false);
   /** 顶栏齿轮：打开的设置弹框贴着齿轮显示 */
   const [prefsAnchor, setPrefsAnchor] = useState<DOMRect | null>(null);
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
@@ -380,7 +388,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomName, !!room]);
 
   useEffect(() => {
-    if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room')) return;
+    if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
   }, [room?.status]);
@@ -681,7 +689,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 计时：当前行动方的已用时间从 turnStart 算起；剩余局时小于步时时，步时同样从剩余局时开始倒计时
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
-  const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds * 1000 - elapsed, bankLeft(turn.team)) : 0;
+  const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds ? game.config.clock.moveSeconds * 1000 - elapsed : Infinity, bankLeft(turn.team)) : 0;
   // 轮到自己最后 10 秒：沉闷读秒提示音（每秒只响一次）
   const lastTickSecRef = useRef<string>('');
   useEffect(() => {
@@ -850,7 +858,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return (
       <div class="rk">
         <span class={'rk-i' + chg(c.clock.gameSeconds, from?.clock.gameSeconds)}><b class="num">{gameMin(c)} 分</b>局时</span>
-        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{shortDuration(c.clock.moveSeconds)}</b>步时</span>
+        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{stepText(c.clock.moveSeconds)}</b>步时</span>
         <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}</b>加时</span>
       </div>
     );
@@ -870,7 +878,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {allSeats.some((st) => st?.bot) ? <span class="vchip"><em class="pd">机器人默认同意</em></span> : null}
     </div>
   );
-  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${shortDuration(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
+  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${stepText(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
   const myChannel = writableChannels(chatMode, chatRole, playing)[0] ?? 'public';
   const sayQuick = (text: string) => {
     send({ t: 'chat', channel: myChannel, text });
@@ -902,6 +910,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
     const i = room.seats[t].findIndex((st) => !st);
     if (i >= 0) send({ t: 'sit', team: t, seat: i });
   };
+  /** 离开房间回首页 */
+  const leaveRoom = () => {
+    clearActiveRoom(room.id);
+    send({ t: 'leave' });
+    window.setTimeout(() => {
+      client.current?.stop();
+      leaveTo('/');
+    }, 150);
+  };
+  /** 对局中我这队只有我一个人：退出就认输 */
+  const soloInGame = !!(playing && game && mySeat && game.roster[mySeat.team].length === 1);
   const roomTitle = room.config.name || `${hostName}的房间`;
   const isAllBotSeated = allSeats.length > 0 && allSeats.every((st) => !!st && st.bot !== undefined);
   const isAllBotGame = playing && !!game && [...game.roster[0], ...game.roster[1]].every((id) => id.startsWith('bot:'));
@@ -933,7 +952,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
     : review
       ? freeCaption + (mySeat ? '' : ' · 你只能看')
       : !mySeat
-        ? '你在观战席，点棋盘上的「加入」或空位 + 入座'
+        ? simple
+          ? '你在观战，点「加入游戏」坐下'
+          : '你在观战席，点棋盘上的「加入」或空位 + 入座'
         : filled < allSeats.length
           ? `等待坐满：还差 ${allSeats.length - filled} 个座位`
           : !allReady
@@ -976,10 +997,34 @@ export function RoomPage({ roomId }: { roomId: string }) {
     </div>
   );
 
+  /** 每方时间的说法：「每方 10 分钟」，有步时、加时再加在后面 */
+  const timeLine = (c: GameConfig) =>
+    `每方 ${gameMin(c)} 分钟` + (c.clock.moveSeconds ? ` · 每步 ${shortDuration(c.clock.moveSeconds)}` : '') + (c.clock.incrementSeconds ? ` · 每步加 ${shortDuration(c.clock.incrementSeconds)}` : '');
+  /** 简易模式的规则卡：人数和规则、每方时间、更换规则 */
+  const simpleCard = (() => {
+    const c = vote && where !== 'flash' ? vote.config : room.config;
+    return (
+      <div class={`rcard${where === 'flash' ? ' flash' : ''}`} ref={(el) => void (where !== 'top' && (ruleEl.current = el))} data-guide="status">
+        {where === 'flash' || vote ? (
+          <p class="rc-lb">{where === 'flash' ? <span class="ok">规则已更改 · 准备已清零</span> : <span>{vote!.by === me ? '你' : nameOf(vote!.by)} 提议改规则 · {Math.ceil(voteLeft / 1000)} 秒</span>}</p>
+        ) : null}
+        <p class="rc-nm">{ruleName(c)}</p>
+        <p class="s-time">{timeLine(c)}</p>
+        {vote && where !== 'flash' ? voterChips(vote) : null}
+        {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)} · {timeLine(room.config)}</p> : null}
+        {canPropose && !vote && startLeft === null ? (
+          <button class="s-change" onClick={() => (proposeWhy ? flash(proposeWhy) : setSheet('settings'))}>
+            更换规则
+          </button>
+        ) : null}
+      </div>
+    );
+  })();
+
   // ---------- 布局槽位（支持 /debug/room 本地实时套用） ----------
   const barState: BarState = barMode === 'pre-watch' ? 'preWatch' : barMode === 'watch-review' ? 'watchReview' : barMode === 'seat-review' ? 'seatReview' : barMode;
   const openingLayout = useMemo(() => getEffectiveOpeningLayout(site), [site]);
-  const roomLayout = useMemo(() => getEffectiveRoomLayout(site), [site]);
+  const roomLayout = useMemo(() => (simple ? simpleRoomLayout(simpleCfg.roomLayout?.layout) : getEffectiveRoomLayout(site)), [site, simple]);
   const slots = roomLayout[barState];
   /** 复盘（非正常对局）只显示开局名角标、不弹大图：退到第 3 手之前匹配不上自动消失，重新打到第 3 手再出现 */
   const reviewOpeningLabel = free ? matchOpeningLabel(free.moves, site.openingLabels) : null;
@@ -992,7 +1037,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (k === 'rules') return canPropose;
     if (k === 'guide') return !playing;
     if (k === 'ready' || k === 'stand') return !playing && !!mySeat;
-    if (k === 'join0' || k === 'join1') return !playing && !mySeat;
+    if (k === 'join0' || k === 'join1' || k === 'join') return !playing && !mySeat;
     if (k === 'view') return !playing && !review;
     if (k === 'unreview') return !playing && review;
     if (k === 'bwd' || k === 'fwd') return !playing && review && !!mySeat;
@@ -1032,6 +1077,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
         const full = room.seats[t].every(Boolean);
         return { label: full ? `${teamName(t)}已满` : `加入${teamName(t)}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
       }
+      case 'join': {
+        const seated = (t: TeamId) => room.seats[t].filter(Boolean).length;
+        const open = ([room.config.firstTeam, room.config.firstTeam === 0 ? 1 : 0] as TeamId[]).filter((t) => room.seats[t].some((st) => !st));
+        const t = open.sort((a, b) => seated(a) - seated(b))[0];
+        return { label: t === undefined ? '座位满了' : '加入游戏', disabled: t === undefined || !!room.cyberMode, onClick: closeAnd(() => t !== undefined && sitIn(t)) };
+      }
       case 'share': return { onClick: closeAnd(() => setSheet('invite')) };
       case 'gap': return { onClick: () => {} };
       case 'settings': return { active: !!prefsAnchor, onClick: (e) => setPrefsAnchor(prefsAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect()) };
@@ -1049,14 +1100,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const barLayout = computeBarLayout(slots.bar, actionAvail, pageW);
 
   return (
-    <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}`} ref={pageRef}>
+    <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}`} ref={pageRef}>
       {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
       <header class="room-island glass">
         <a
           class="ri-icon plain"
           href="/?lobby=1"
           aria-label="返回房间列表"
-          onClick={() => {
+          onClick={(e) => {
+            // 简易模式不要浮窗：返回就是离开房间
+            if (simple && !simpleCfg.float) {
+              e.preventDefault();
+              if (playing && mySeat) setExitAsk(true);
+              else if (isHost && [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me)) setLeaveAsk(true);
+              else leaveRoom();
+              return;
+            }
             // 返回大厅时生成悬浮窗，点击快速回到房间；点悬浮窗上的 × 才真正触发退出提醒/离开
             const others = [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me && p.online);
             setActiveRoom({
@@ -1098,9 +1157,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {review ? null : <i aria-hidden="true">?</i>}
           </button>
         ) : null}
-        <button class="ri-icon" aria-label="分享" onClick={() => setSheet('invite')} data-guide="share">
-          {icon(IC.share)}
-        </button>
+        {simple ? (
+          <button class="s-invite" onClick={() => setSheet('invite')} data-guide="share">
+            邀请好友
+          </button>
+        ) : (
+          <button class="ri-icon" aria-label="分享" onClick={() => setSheet('invite')} data-guide="share">
+            {icon(IC.share)}
+          </button>
+        )}
         <button
           class={`ri-icon${prefsAnchor ? ' on' : ''}`}
           aria-label="设置"
@@ -1255,7 +1320,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         class="board-stage"
         ref={stageRef}
         onPointerDown={(e) => {
-          if (playing || where === 'top') return;
+          if (playing || where === 'top' || simple) return;
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           const el = e.target as HTMLElement | null;
           if (el?.closest('.rc-btns, .rc-corner, button, a, input, .b-edge-pull')) return;
@@ -1425,7 +1490,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {where !== 'top' ? (
                 <>
                   <div
-                    class="b-swipe-hint"
+                    class={simple ? 'b-swipe-hint s-hide' : 'b-swipe-hint'}
                     aria-hidden="true"
                     style={(() => {
                       try {
@@ -1453,7 +1518,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     </span>
                   </div>
                   <div class="rcard-wrap">
-                    {ruleCard}
+                    {simple ? simpleCard : ruleCard}
                     {ruleLeftActions.length ? (
                       <div class="rc-corner rc-corner-l">
                         {ruleLeftActions.map((item, i) => (
@@ -1824,14 +1889,23 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '规则', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
 
-      <Presence show={!!(sheet === 'settings')}>{() => (
-        <SettingsSheet
-          config={room.config}
-          host={isHost}
-          onClose={() => setSheet('none')}
-          onSave={(patch) => send(isHost ? { t: 'config', patch } : { t: 'propose', patch })}
-        />
-      )}</Presence>
+      <Presence show={!!(sheet === 'settings')}>{() =>
+        simple ? (
+          <SimpleRulesSheet
+            config={room.config}
+            host={isHost}
+            onClose={() => setSheet('none')}
+            onSave={(patch) => send(isHost ? { t: 'config', patch } : { t: 'propose', patch })}
+          />
+        ) : (
+          <SettingsSheet
+            config={room.config}
+            host={isHost}
+            onClose={() => setSheet('none')}
+            onSave={(patch) => send(isHost ? { t: 'config', patch } : { t: 'propose', patch })}
+          />
+        )
+      }</Presence>
 
       {/* 房主改房间名 */}
       <Presence show={sheet === 'rename' && isHost}>{() => (
@@ -2038,14 +2112,34 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 class="btn btn-primary grow"
                 onClick={() => {
                   setLeaveAsk(false);
-                  send({ t: 'leave' });
-                  window.setTimeout(() => {
-                    client.current?.stop();
-                    leaveTo('/');
-                  }, 150);
+                  leaveRoom();
                 }}
               >
                 离开
+              </button>
+            </div>
+          </div>
+        </div>
+      )}</Presence>
+
+      <Presence show={exitAsk}>{() => (
+        <div class="overlay" onClick={() => setExitAsk(false)}>
+          <div class="dialog" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="退出房间">
+            <span class="bold" style={{ fontSize: '18px' }}>退出房间？</span>
+            <span class="small muted">{soloInGame ? '正在对局，退出就算认输，本局判负。' : '正在对局，退出后由机器人替你下完这一局。'}</span>
+            <div class="row">
+              <button class="btn grow" onClick={() => setExitAsk(false)}>
+                接着下
+              </button>
+              <button
+                class="btn btn-primary grow"
+                onClick={() => {
+                  setExitAsk(false);
+                  if (soloInGame) send({ t: 'resign' });
+                  leaveRoom();
+                }}
+              >
+                {soloInGame ? '认输退出' : '退出'}
               </button>
             </div>
           </div>
@@ -2113,7 +2207,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
               {endMood === 'win' ? '🎉 我方获胜' : endMood === 'lose' ? '我方惜败' : game.result?.kind === 'win' ? `${gameTeamName(game.result.winner)}获胜` : '和棋'}
             </span>
             <span class="small muted">{resultText(game).sub}</span>
-            <span class="small">下一局自动交换先后手，{mySeat ? '点“准备”就能再来一局' : '想参加就点空位坐下'}。</span>
+            <span class="small">下一局自动交换先后手，{mySeat ? (simple ? '点「再来一局」接着下' : '点“准备”就能再来一局') : simple ? '想参加就点「加入游戏」' : '想参加就点空位坐下'}。</span>
+            {simple ? (
+              <div class="row">
+                <button class="btn grow" onClick={() => setResultFor(null)}>
+                  关闭
+                </button>
+                {mySeat ? (
+                  <button
+                    class="btn btn-primary grow"
+                    onClick={() => {
+                      if (!myReady) send({ t: 'ready', ready: true });
+                      setResultFor(null);
+                    }}
+                  >
+                    再来一局
+                  </button>
+                ) : null}
+              </div>
+            ) : (
             <div class="row">
               <button
                 class="btn grow"
@@ -2129,6 +2241,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 好的
               </button>
             </div>
+            )}
           </div>
         </div>
       )}</Presence>
@@ -2207,7 +2320,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={(m) => setClock({ gameSeconds: m * 60 })} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, shortDuration(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
+          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, stepText(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
           <span class="cs-sub">加时</span>
           <Pick label="每步加时" value={c.clock.incrementSeconds} options={withCur(o.incrementSeconds, c.clock.incrementSeconds).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={(v) => setClock({ incrementSeconds: v })} wide />
         </div>
