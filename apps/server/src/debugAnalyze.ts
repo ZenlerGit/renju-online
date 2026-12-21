@@ -1,6 +1,7 @@
 import { positionFromMoves } from '@renju/core';
 import { RapfiEngine } from '@renju/engine';
 import { dirname } from 'node:path';
+import { appendFile, stat } from 'node:fs/promises';
 import { parsePosition } from './analysis.ts';
 
 /**
@@ -40,5 +41,17 @@ export async function debugAnalyze(body: unknown): Promise<{ status: number; dat
   } finally {
     engine.close();
     busy = false;
+  }
+}
+
+/** 测试环境：浏览器把调试信息和报错发过来，追加写进日志文件，方便直接看（文件超过 5MB 就不再写） */
+export async function debugLog(body: unknown, ua: string): Promise<void> {
+  const file = process.env.DEBUG_LOG_FILE || '/var/lib/renju-staging/debug.log';
+  const text = JSON.stringify(body ?? {}).slice(0, 8000);
+  try {
+    if (((await stat(file).catch(() => null))?.size ?? 0) > 5_000_000) return;
+    await appendFile(file, `${new Date().toISOString()} ${ua.slice(0, 160)} ${text}\n`);
+  } catch {
+    // 写不了日志不影响别的
   }
 }
