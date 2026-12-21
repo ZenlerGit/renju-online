@@ -2,10 +2,14 @@ import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import { movesToString, type Point, type RuleId } from '@renju/core';
 
 /**
- * 测试环境（9443）的引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时，
- * 以及多线程退回单线程的原因。线上端口不同，永远不开。
+ * 引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时，
+ * 以及多线程退回单线程的原因。后台「调试模式」开关关着时什么都不做。
  */
-export const ENGINE_DEBUG = typeof location !== 'undefined' && location.port === '9443';
+/** 后台开了「调试模式」才为真（页面取到站点配置后由 main.tsx 打开） */
+export let ENGINE_DEBUG = false;
+export function enableDebug(on: boolean): void {
+  ENGINE_DEBUG = on;
+}
 
 export interface DebugRun {
   id: number;

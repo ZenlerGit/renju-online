@@ -27,7 +27,7 @@ import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
-import { ENGINE_DEBUG, debugProbe } from './engine/debug.ts';
+import { debugProbe, enableDebug } from './engine/debug.ts';
 import { EngineDebug } from './components/EngineDebug.tsx';
 
 /**
@@ -43,12 +43,15 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
-  if (ENGINE_DEBUG) {
+  // 后台开了「调试模式」才出调试面板、才往服务器发日志
+  void loadSite().then((s) => {
+    if (!s.bots.debugMode) return;
+    enableDebug(true);
     void debugProbe();
     const dbg = document.createElement('div');
     document.body.appendChild(dbg);
     render(<EngineDebug />, dbg);
-  }
+  });
 }
 if (/^\/manage\/?$/.test(location.pathname)) {
   // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载

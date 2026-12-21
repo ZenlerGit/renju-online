@@ -347,6 +347,8 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const sa = { ...DEFAULT_SITE_CONFIG.bots.serverAssist, ...(isObj(b.serverAssist) ? b.serverAssist : {}) } as Record<string, unknown>;
     need(typeof sa.review === 'boolean' && typeof sa.room === 'boolean', '多线程补偿开关格式不对');
     const serverAssist = { review: sa.review as boolean, room: sa.room as boolean };
+    need(b.debugMode === undefined || typeof b.debugMode === 'boolean', '调试模式开关格式不对');
+    const debugMode = b.debugMode === true;
     const mem = { ...DEFAULT_SITE_CONFIG.bots.engineMemoryMb, ...(isObj(b.engineMemoryMb) ? b.engineMemoryMb : {}) } as Record<string, unknown>;
     need(isInt(mem.multi, 16, 1024) && isInt(mem.single, 16, 1024), '引擎记忆表要在 16 到 1024 MB 之间');
     const engineMemoryMb = { multi: mem.multi, single: mem.single } as SiteConfig['bots']['engineMemoryMb'];
@@ -372,7 +374,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
       strength[lv] = { nodes, minSeconds, maxSeconds };
     }
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, engineMemoryMb, gameAnalysis, strength };
+    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

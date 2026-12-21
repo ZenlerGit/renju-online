@@ -34,7 +34,7 @@ import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
-import { debugAnalyze, debugAnalyzeEnabled, debugLog } from './debugAnalyze.ts';
+import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -46,6 +46,7 @@ const WEB_DIST = resolve(here, '../../web/dist');
 const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
 const store = new Store(DB_FILE);
+setDebugLogFile(join(dirname(DB_FILE), 'debug.log'));
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
@@ -337,7 +338,7 @@ const server = createServer(async (req, res) => {
       const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs: maxSeconds * 1000, nbest, maxNodes: nodes });
       return json(res, 200, { engine: a.engine, candidates: a.candidates });
     }
-    if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugAnalyzeEnabled()) {
+    if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugModeOn()) {
       await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));
       return json(res, 200, { ok: true });
     }

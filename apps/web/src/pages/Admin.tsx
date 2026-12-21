@@ -51,7 +51,7 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'tg' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
@@ -63,6 +63,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
   { id: 'events', name: '用户日志', desc: '玩家进站、建房、进房和模式统计，只读，按时间倒序' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
+  { id: 'debug', name: '调试日志', desc: '打开「默认设置」里的调试模式后，玩家页面发来的引擎调试信息和报错；只读，最新的在前' },
   { id: 'tg', name: 'Telegram 通知', desc: '绑定你的 Telegram 机器人，每次服务器自动部署完成或失败时推送消息' },
   { id: 'log', name: '修改记录', desc: '每次保存都会留一份，可以退回到任意一版' },
 ];
@@ -92,6 +93,7 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'vcf', title: '上传求解结果', heading: '上传求解结果', keywords: '上传 求解 结果 残局 练习' },
   { section: 'vcf', title: 'PK 房间可选题数', heading: 'PK 房间可选题数', keywords: 'PK 房间 题数 挑战' },
   { section: 'feedback', title: '意见反馈', keywords: '意见 反馈 只读 玩家建议' },
+  { section: 'debug', title: '调试日志', keywords: '调试 日志 引擎 多线程 报错' },
   { section: 'tg', title: 'Telegram 部署通知', keywords: 'Telegram TG 通知 部署 机器人' },
   { section: 'log', title: '修改记录与回退', keywords: '修改记录 历史 回退 版本' },
 ];
@@ -361,7 +363,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' && section !== 'feedback' && section !== 'events' && section !== 'vcf' && section !== 'tg' ? (
+          {section !== 'log' && section !== 'feedback' && section !== 'debug' && section !== 'events' && section !== 'vcf' && section !== 'tg' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -458,6 +460,7 @@ function Console({ onOut }: { onOut: () => void }) {
           ) : null}
           {section === 'events' ? <UserEventsList /> : null}
           {section === 'feedback' ? <FeedbackList /> : null}
+          {section === 'debug' ? <DebugLog /> : null}
           {section === 'tg' ? (
             <TelegramForm
               onOk={(t) => setToast({ kind: 'ok', text: t })}
@@ -545,6 +548,37 @@ function Select<T extends string | number>({ value, options, onChange, label }: 
 const range = (lo: number, hi: number) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
 // ---------- 规则列表 ----------
+
+/** 调试日志：玩家页面在调试模式下发来的引擎信息，只读，最新的在前 */
+function DebugLog() {
+  const [lines, setLines] = useState<string[] | null>(null);
+  const [on, setOn] = useState(false);
+  const [err, setErr] = useState('');
+  const load = () =>
+    void call<{ lines: string[]; on: boolean }>('GET', '/api/manage/debug/log').then((r) => {
+      if (r.ok && r.data) {
+        setLines(r.data.lines);
+        setOn(r.data.on);
+      } else setErr(r.data?.error ?? '读取失败');
+    });
+  useEffect(load, []);
+  if (err) return <p class="adm-hint">{err}</p>;
+  if (!lines) return <p class="adm-hint">正在读取…</p>;
+  return (
+    <div>
+      <p class="adm-hint">调试模式：{on ? '开着' : '关着（在「默认设置」里打开）'}</p>
+      <div style={{ display: 'flex', gap: '8px', margin: '8px 0' }}>
+        <button class="btn btn-sm" onClick={load}>刷新</button>
+        <button class="btn btn-sm" onClick={() => void call('POST', '/api/manage/debug/clear').then(load)}>清空</button>
+      </div>
+      {lines.length ? (
+        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', lineHeight: 1.4 }}>{lines.join('\n\n')}</pre>
+      ) : (
+        <p class="adm-hint">还没有日志。</p>
+      )}
+    </div>
+  );
+}
 
 /** 玩家意见反馈列表（只读） */
 function FeedbackList() {
@@ -1754,8 +1788,15 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
-            <Toggle on={c.bots.serverAssist.review} label="复盘分析：单线程设备由服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.review = v))} />
-            <Toggle on={c.bots.serverAssist.room} label="房间机器人：单线程设备由服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
+          </Field>
+          <Field label="复盘分析：服务器代算" hint="开：只能单线程的设备由服务器的引擎代算；关：一直在本机算">
+            <Toggle on={c.bots.serverAssist.review} label="复盘分析：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.review = v))} />
+          </Field>
+          <Field label="房间机器人：服务器代算" hint="开：只能单线程的设备替机器人算棋时，由服务器的引擎代算；关：一直在本机算">
+            <Toggle on={c.bots.serverAssist.room} label="房间机器人：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
+          </Field>
+          <Field label="调试模式" hint="开：玩家页面底部出引擎调试面板，调试信息发到「调试日志」；调完记得关">
+            <Toggle on={c.bots.debugMode} label="调试模式" onChange={(v) => set((x) => (x.bots.debugMode = v))} />
           </Field>
           <Field
             label="赛博斗蛐蛐每步最小间隔（毫秒）"

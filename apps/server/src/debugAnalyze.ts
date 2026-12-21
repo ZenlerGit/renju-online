@@ -1,7 +1,8 @@
 import { positionFromMoves } from '@renju/core';
 import { RapfiEngine } from '@renju/engine';
 import { dirname } from 'node:path';
-import { appendFile, stat } from 'node:fs/promises';
+import { appendFile, readFile, stat, writeFile } from 'node:fs/promises';
+import { currentSite } from './site.ts';
 import { parsePosition } from './analysis.ts';
 
 /**
@@ -10,7 +11,23 @@ import { parsePosition } from './analysis.ts';
  */
 let busy = false;
 
-export const debugAnalyzeEnabled = (): boolean => process.env.ENGINE_DEBUG_API === '1' && !!process.env.RAPFI_CMD?.trim();
+/** 后台开了「调试模式」才接受调试请求；服务器对比还要配了 RAPFI_CMD */
+export const debugModeOn = (): boolean => currentSite().bots.debugMode;
+export const debugAnalyzeEnabled = (): boolean => debugModeOn() && !!process.env.RAPFI_CMD?.trim();
+
+let logFile = 'debug.log';
+export function setDebugLogFile(path: string): void {
+  logFile = path;
+}
+
+/** 后台「调试日志」读最近的记录（最新的在前） */
+export async function debugLogTail(maxLines = 300): Promise<string[]> {
+  const text = await readFile(logFile, 'utf8').catch(() => '');
+  return text.split('\n').filter(Boolean).slice(-maxLines).reverse();
+}
+export async function debugLogClear(): Promise<void> {
+  await writeFile(logFile, '').catch(() => undefined);
+}
 
 export async function debugAnalyze(body: unknown): Promise<{ status: number; data: unknown }> {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -46,7 +63,7 @@ export async function debugAnalyze(body: unknown): Promise<{ status: number; dat
 
 /** 测试环境：浏览器把调试信息和报错发过来，追加写进日志文件，方便直接看（文件超过 5MB 就不再写） */
 export async function debugLog(body: unknown, ua: string): Promise<void> {
-  const file = process.env.DEBUG_LOG_FILE || '/var/lib/renju-staging/debug.log';
+  const file = logFile;
   const text = JSON.stringify(body ?? {}).slice(0, 8000);
   try {
     if (((await stat(file).catch(() => null))?.size ?? 0) > 5_000_000) return;
