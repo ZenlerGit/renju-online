@@ -69,6 +69,23 @@ max_search_depth = 99
 
 type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string };
 let live: Live | null = null;
+
+/** 多线程版在这台设备上启动失败过：记在本机，引擎版本（ENGINE_REV）变了再重新试 */
+const MULTI_BROKEN_KEY = 'rapfi-multi-broken';
+function multiBroken(): boolean {
+  try {
+    return localStorage.getItem(MULTI_BROKEN_KEY) === String(ENGINE_REV);
+  } catch {
+    return false;
+  }
+}
+function markMultiBroken(): void {
+  try {
+    localStorage.setItem(MULTI_BROKEN_KEY, String(ENGINE_REV));
+  } catch {
+    // 存不了就只在这次退回
+  }
+}
 let lastMode = '未启动';
 let nextId = 1;
 
@@ -85,8 +102,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   let dropped = false;
   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
   const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中' };
-  const ready = (async () => {
-    const useMulti = await hasMultiEngine();
+  const start = async (useMulti: boolean) => {
     // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
     const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
     const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
@@ -98,9 +114,11 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     const threads = useMulti ? recommendedThreads() : 1;
     l.mode = useMulti
       ? `多线程 · ${threads}核`
-      : threadsSupported()
-        ? '单线程（未部署多线程版）'
-        : '单线程（未开跨源隔离）';
+      : multiBroken()
+        ? '单线程（多线程启动失败）'
+        : threadsSupported()
+          ? '单线程（未部署多线程版）'
+          : '单线程（未开跨源隔离）';
     lastMode = l.mode;
     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
@@ -152,6 +170,20 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
       worker.postMessage(init, [wasm, ...Object.values(files)]);
     });
+  };
+  const ready = (async () => {
+    const useMulti = !multiBroken() && (await hasMultiEngine());
+    if (!useMulti) return start(false);
+    try {
+      await start(true);
+    } catch (err) {
+      if (dropped || live !== l) throw err;
+      // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
+      console.warn('多线程引擎启动失败，改用单线程：', err);
+      markMultiBroken();
+      l.worker.terminate();
+      await start(false);
+    }
   })();
   l.ready = ready;
   live = l;
