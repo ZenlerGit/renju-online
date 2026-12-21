@@ -210,7 +210,7 @@ export function StudyBoard({
 
   // ---------- AI 分析（在自己的手机上算；别人分析过的同一局面直接读服务器存的结果） ----------
   const analysisOn = site.bots.analysis && analysis && !review;
-  const [results, setResults] = useState<Record<number, Result>>({});
+  const [results, setResults] = useState<Record<string, Result>>({});
   const [collapsedNodes, setCollapsedNodes] = useState<Set<number>>(() => new Set());
   // 换了一局：节点编号会重复，分析结果一起清掉
   useEffect(() => {
@@ -258,7 +258,9 @@ export function StudyBoard({
     act(t!);
   };
   const node = tree.cursor;
-  const res = results[node];
+  // 分析结果按「节点 + 这一手的局面」存：局面变了（回到实战、改局面代码）就不会把旧局面的点显示在新局面上
+  const resultKey = `${node}|${moves.map((m) => `${m.x},${m.y}`).join(';')}`;
+  const res = results[resultKey];
   const abortRef = useRef<AbortController | null>(null);
   const stopAnalyze = () => {
     abortRef.current?.abort();
@@ -274,7 +276,7 @@ export function StudyBoard({
       next.delete(at);
       return next;
     });
-    const put = (r: Result) => setResults((m) => ({ ...m, [at]: r }));
+    const put = (r: Result) => setResults((m) => ({ ...m, [resultKey]: r }));
     const ck = canonicalPositionKey(rule, moves);
     put({ status: 'running', progress: null });
     if (!again) {
