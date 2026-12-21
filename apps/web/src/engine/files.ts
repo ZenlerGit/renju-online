@@ -86,6 +86,10 @@ async function openCache(): Promise<Cache | null> {
   }
 }
 
+/** wasm 文件开头必须是 00 61 73 6d；不是的（比如拿到了网页）说明文件坏了 */
+const badWasm = (name: string, buf: ArrayBuffer): boolean => name.endsWith('.wasm') && !(buf.byteLength > 4 && new DataView(buf).getUint32(0) === 0x0061736d);
+const headHex = (buf: ArrayBuffer): string => [...new Uint8Array(buf.slice(0, 4))].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+
 /** 有缓存用缓存，没有就下载并存进缓存；onBytes 报告这个文件已下了多少字节 */
 export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto'): Promise<ArrayBuffer> {
   const url = ENGINE_DIR + name;
@@ -98,8 +102,11 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
   }
   if (hit) {
     const buf = await hit.arrayBuffer();
-    onBytes?.(buf.byteLength);
-    return buf;
+    if (!badWasm(name, buf)) {
+      onBytes?.(buf.byteLength);
+      return buf;
+    }
+    await cache?.delete(url).catch(() => undefined);
   }
   const res = await fetch(url, { priority } as RequestInit);
   if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`下载 ${name} 失败（${res.status}）`);
@@ -124,6 +131,11 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
     buf = all.buffer;
   } else {
     buf = await res.arrayBuffer();
+  }
+  if (badWasm(name, buf)) {
+    // 浏览器或微信自己的缓存里可能是坏的：绕过缓存再下一次
+    buf = await (await fetch(url, { cache: 'reload' })).arrayBuffer();
+    if (badWasm(name, buf)) throw new Error(`${name} 下回来不是 wasm（开头 ${headHex(buf)}），请刷新重试`);
   }
   await cache?.put(url, new Response(buf.slice(0), { headers: { 'content-type': res.headers.get('content-type') ?? 'application/octet-stream' } })).catch(() => undefined);
   return buf;
