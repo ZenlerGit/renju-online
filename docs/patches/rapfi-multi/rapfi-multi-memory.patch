@@ -1,0 +1,149 @@
+From 0a7970fc207326d36c39357b315131cfb32f2bbb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 03:10:14 +0000
+Subject: [PATCH] =?UTF-8?q?=E5=BC=95=E6=93=8E=E8=AE=B0=E5=BF=86=E8=A1=A8?=
+ =?UTF-8?q?=E5=A4=A7=E5=B0=8F=E6=94=B9=E6=88=90=E5=90=8E=E5=8F=B0=E5=8F=AF?=
+ =?UTF-8?q?=E9=85=8D=EF=BC=88=E5=A4=9A=E7=BA=BF=E7=A8=8B=E9=BB=98=E8=AE=A4?=
+ =?UTF-8?q?=20256MB=E3=80=81=E5=8D=95=E7=BA=BF=E7=A8=8B=2064MB=EF=BC=89?=
+ =?UTF-8?q?=EF=BC=9B=E5=A4=9A=E7=BA=BF=E7=A8=8B=E7=89=88=E7=AE=97=E5=AE=8C?=
+ =?UTF-8?q?=E5=90=8E=E6=8C=89=E9=92=AE=E5=8F=AB=E3=80=8C=E5=A4=9A=E7=AE=97?=
+ =?UTF-8?q?=E4=B8=80=E4=BC=9A=E5=84=BF=E3=80=8D=EF=BC=8C=E6=B2=BF=E7=94=A8?=
+ =?UTF-8?q?=E5=BC=95=E6=93=8E=E5=92=8C=E8=AE=B0=E5=BF=86=E8=A1=A8=E6=8E=A5?=
+ =?UTF-8?q?=E7=9D=80=E5=BE=80=E6=B7=B1=E9=87=8C=E7=AE=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/server/src/site.ts           | 5 ++++-
+ apps/web/src/components/Study.tsx | 3 ++-
+ apps/web/src/engine/analyze.ts    | 5 +++--
+ apps/web/src/pages/Admin.tsx      | 6 ++++++
+ packages/core/src/site.ts         | 5 ++++-
+ 5 files changed, 19 insertions(+), 5 deletions(-)
+
+diff --git a/apps/server/src/site.ts b/apps/server/src/site.ts
+index 6cf59d8..fb3b32d 100644
+--- a/apps/server/src/site.ts
++++ b/apps/server/src/site.ts
+@@ -344,6 +344,9 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
+     need(isInt(analysisNodes, 10_000, 100_000_000), '复盘分析的计算量要在 1 万到 1 亿步之间');
+     need(isInt(analysisMaxSeconds, 5, 600), '复盘分析最长时间要在 5 到 600 秒之间');
+     need(isInt(analysisNbest, 1, 5), '复盘分析候选点数量要在 1 到 5 个之间');
++    const mem = { ...DEFAULT_SITE_CONFIG.bots.engineMemoryMb, ...(isObj(b.engineMemoryMb) ? b.engineMemoryMb : {}) } as Record<string, unknown>;
++    need(isInt(mem.multi, 16, 1024) && isInt(mem.single, 16, 1024), '引擎记忆表要在 16 到 1024 MB 之间');
++    const engineMemoryMb = { multi: mem.multi, single: mem.single } as SiteConfig['bots']['engineMemoryMb'];
+     const ga = { ...DEFAULT_SITE_CONFIG.bots.gameAnalysis, ...(isObj(b.gameAnalysis) ? b.gameAnalysis : {}) } as Record<string, unknown>;
+     need(isInt(ga.scanNodes, 1_000, 10_000_000) && isInt(ga.deepNodes, 1_000, 100_000_000), '整盘分析的计算量要在 1000 步到 1 亿步之间');
+     need(isInt(ga.scanMaxSeconds, 1, 120) && isInt(ga.deepMaxSeconds, 1, 600), '整盘分析的最长时间不对');
+@@ -366,7 +369,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
+       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
+       strength[lv] = { nodes, minSeconds, maxSeconds };
+     }
+-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, gameAnalysis, strength };
++    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, engineMemoryMb, gameAnalysis, strength };
+ 
+     need(isObj(raw.texts), '文案格式不对');
+     const t = raw.texts;
+diff --git a/apps/web/src/components/Study.tsx b/apps/web/src/components/Study.tsx
+index 239a06f..fcf81fd 100644
+--- a/apps/web/src/components/Study.tsx
++++ b/apps/web/src/components/Study.tsx
+@@ -670,7 +670,8 @@ export function StudyBoard({
+                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
+                 </span>
+                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
+-                  重新分析
++                  {/* 多线程版引擎和记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
++                  {done.strong && !done.saved && done.engineMode?.startsWith('多线程') ? '多算一会儿' : '重新分析'}
+                 </button>
+               </div>
+             </div>
+diff --git a/apps/web/src/engine/analyze.ts b/apps/web/src/engine/analyze.ts
+index bfb01dc..8cc9e16 100644
+--- a/apps/web/src/engine/analyze.ts
++++ b/apps/web/src/engine/analyze.ts
+@@ -2,6 +2,7 @@ import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId
+ import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
+ import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
+ import type { FromWorker, ToWorker } from './host.ts';
++import { loadSite } from '../site.ts';
+ import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
+ 
+ /**
+@@ -38,7 +39,6 @@ export interface LocalAnalysis {
+ 
+ const NBEST = 3;
+ /** 引擎的置换表大小；加上权重，整个引擎约占 130MB 内存 */
+-const MEMORY_MB = 64;
+ 
+ /** 引擎配置（Rapfi 的 config.toml），只列这个规则的权重：列了没下载的文件，引擎会整个不用神经网络 */
+ function engineConfig(rule: RuleId, threads = 1): string {
+@@ -113,6 +113,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+       throw new Error('引擎已换掉');
+     }
+     const threads = useMulti ? recommendedThreads() : 1;
++    const site = await loadSite();
+     l.mode = useMulti
+       ? `多线程 · ${threads}核`
+       : multiBroken()
+@@ -168,7 +169,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
+       };
+       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
+       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
+-      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
++      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: useMulti ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
+       worker.postMessage(init, [wasm, ...Object.values(files)]);
+     });
+   };
+diff --git a/apps/web/src/pages/Admin.tsx b/apps/web/src/pages/Admin.tsx
+index 25796ae..17e1eee 100644
+--- a/apps/web/src/pages/Admin.tsx
++++ b/apps/web/src/pages/Admin.tsx
+@@ -1795,6 +1795,12 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
+           <Field label="复盘分析候选点数量" hint="1–5 个。设为 1 只找唯一最强点，同时间下会搜得更快、更深">
+             <input class="adm-input" type="number" min={1} max={5} value={c.bots.analysisNbest ?? 3} onInput={(e) => set((x) => (x.bots.analysisNbest = Math.min(5, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)))))} />
+           </Field>
++          <Field label="引擎记忆表 · 多线程（MB）" hint="多线程版多半在电脑上。大一些深算更顺，点「多算一会儿」也接得上前面算过的；改了要等玩家刷新页面才生效">
++            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.multi} onInput={(e) => set((x) => (x.bots.engineMemoryMb.multi = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
++          </Field>
++          <Field label="引擎记忆表 · 单线程（MB）" hint="单线程版多半在手机上，给太大手机浏览器可能直接崩">
++            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.single} onInput={(e) => set((x) => (x.bots.engineMemoryMb.single = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
++          </Field>
+           <GameAnalysisFields c={c} set={set} />
+         </div>
+       </section>
+diff --git a/packages/core/src/site.ts b/packages/core/src/site.ts
+index 8665fd7..01c6e08 100644
+--- a/packages/core/src/site.ts
++++ b/packages/core/src/site.ts
+@@ -128,6 +128,8 @@ export interface SiteConfig {
+     analysisNodes: number;
+     analysisMaxSeconds: number;
+     analysisNbest: number;
++    /** 引擎记忆表（置换表）大小 MB：多线程版（多半是电脑）、单线程版（多半是手机）。大了深算和接着算更顺，手机给太大会崩 */
++    engineMemoryMb: { multi: number; single: number };
+     /**
+      * 历史对局的整盘分析（在看棋的人手机上算）：每个局面快扫多少步、最长几秒；关键手深算多少步、最长几秒；
+      * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
+@@ -396,6 +398,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
+     analysisNodes: 2_000_000,
+     analysisMaxSeconds: 10,
+     analysisNbest: 3,
++    engineMemoryMb: { multi: 256, single: 64 },
+     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
+     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
+     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
+@@ -449,7 +452,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
+     ruleGroups: [],
+     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
+     options: { ...d.options, ...r.options },
+-    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
++    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
+     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
+     minigame: {
+       ...d.minigame,
+-- 
+2.43.0
+
