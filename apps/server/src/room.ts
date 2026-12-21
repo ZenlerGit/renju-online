@@ -1215,14 +1215,13 @@ export class Room {
     const deadline = clockDeadline(g);
     // 计时紧时少想一点：最多用剩余时间的四分之一
     const maxTimeMs = deadline ? Math.max(100, (deadline.at - started) / 4) : undefined;
-    // 普通无限制开局（有禁/无禁）下机器人执黑：随机轮换后台启用的 26 个标准开局与自定义开局，不总下最强开局
+    // 普通无限制开局（有禁/无禁）：黑 1 天元；白 2 贴着黑 1 随机；黑 3 随机轮换后台启用的 26 个标准开局与自定义开局，不总下最强开局；第 4 手起才用引擎算
     let openingBookMove: Point | null = null;
     if (
       !g.opening &&
       g.config.opening === 'none' &&
       (g.config.rule === 'renju' || g.config.rule === 'freestyle') &&
-      turn.stone === 'black' &&
-      g.moves.length < 3
+      ((turn.stone === 'black' && g.moves.length < 3) || (turn.stone === 'white' && g.moves.length === 1))
     ) {
       openingBookMove = this.pickRandomBotOpeningMove(g.moves);
     }
@@ -1361,6 +1360,13 @@ export class Room {
    */
   private pickRandomBotOpeningMove(moves: readonly { x: number; y: number; stone: Stone }[]): Point | null {
     if (moves.length === 0) return { x: 7, y: 7 };
+    // 白第二手：贴着黑 1 随机下一个（直指或斜指），不用算
+    if (moves.length === 1) {
+      const m = moves[0]!;
+      const near: Point[] = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if ((dx || dy) && m.x + dx >= 0 && m.x + dx < 15 && m.y + dy >= 0 && m.y + dy < 15) near.push({ x: m.x + dx, y: m.y + dy });
+      return near[Math.floor(Math.random() * near.length)]!;
+    }
     if (moves.length !== 2) return null;
 
     const m0 = moves[0]!;
