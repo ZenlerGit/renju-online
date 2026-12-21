@@ -2,6 +2,7 @@ import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
+import { loadSite } from '../site.ts';
 import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
@@ -38,7 +39,6 @@ export interface LocalAnalysis {
 
 const NBEST = 3;
 /** 引擎的置换表大小；加上权重，整个引擎约占 130MB 内存 */
-const MEMORY_MB = 64;
 
 /** 引擎配置（Rapfi 的 config.toml），只列这个规则的权重：列了没下载的文件，引擎会整个不用神经网络 */
 function engineConfig(rule: RuleId, threads = 1): string {
@@ -113,6 +113,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       throw new Error('引擎已换掉');
     }
     const threads = useMulti ? recommendedThreads() : 1;
+    const site = await loadSite();
     l.mode = useMulti
       ? `多线程 · ${threads}核`
       : multiBroken()
@@ -168,7 +169,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       };
       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
-      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: MEMORY_MB, threads };
+      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: useMulti ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
       worker.postMessage(init, [wasm, ...Object.values(files)]);
     });
   };
