@@ -1,4 +1,4 @@
-import { getRule, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
+import { getRule, movesToString, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
@@ -88,11 +88,13 @@ function markMultiBroken(): void {
   }
 }
 let lastMode = '未启动';
+/** 最近一次是不是服务器代算的 */
+let lastViaServer = false;
 let nextId = 1;
 
 /** 当前或最近一次分析使用的引擎模式标记 */
 export function getEngineModeLabel(): string {
-  return live?.mode ?? lastMode;
+  return lastViaServer ? '服务器代算' : (live?.mode ?? lastMode);
 }
 
 /** 拿到某个规则的引擎线程：第一次要下载（有缓存就不下）并启动 */
@@ -237,15 +239,57 @@ export function engineUsable(rule: RuleId): boolean {
   return getRule(rule).strongEngine && !!engineFiles(rule) && simdSupported();
 }
 
+/** 这台设备能不能用多线程引擎（要跨源隔离、有多线程文件、之前没启动失败过） */
+async function canUseMulti(): Promise<boolean> {
+  return !multiBroken() && (await hasMultiEngine());
+}
+
+async function wantServerAssist(source: 'room' | 'review'): Promise<boolean> {
+  const site = await loadSite();
+  if (!site.bots.serverAssist?.[source]) return false;
+  return !(await canUseMulti());
+}
+
+async function serverCandidates(rule: RuleId, moves: readonly Point[], opts: AnalyzeBudget & { nbest: number; signal?: AbortSignal; tag?: string }): Promise<Candidate[]> {
+  const run = debugRunStart(`${opts.tag ?? '引擎'}（服务器代算）`, 'Rapfi原生 · 服务器', opts.nodes, opts.maxSeconds);
+  try {
+    const r = await fetch('/api/engine/analyze', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rule, code: movesToString([...moves]), nodes: opts.nodes, maxSeconds: Math.min(120, opts.maxSeconds), nbest: opts.nbest }),
+      signal: opts.signal,
+    });
+    if (!r.ok) throw new Error(`服务器回了 ${r.status}`);
+    const data = (await r.json()) as { candidates: Candidate[] };
+    run?.end('完成');
+    return data.candidates;
+  } catch (e) {
+    run?.end(`出错：${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
+}
+
 export function engineCandidates(
   rule: RuleId,
   moves: readonly Point[],
-  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal; tag?: string },
+  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal; tag?: string; source?: 'room' | 'review' },
   onProgress: (p: AnalyzeProgress) => void = () => undefined,
 ): Promise<Candidate[]> {
   return serial(async () => {
     if (opts.signal?.aborted) return [];
     const pos = positionFromMoves(rule, moves);
+    // 多线程补偿：这台设备只能单线程，且后台开了对应的开关，就让服务器代算；服务器算不了再回本机
+    if (await wantServerAssist(opts.source ?? 'review')) {
+      const cs = await serverCandidates(rule, moves, opts).catch((e: unknown) => {
+        debugNote(`服务器代算失败，改在本机算：${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      });
+      if (cs) {
+        lastViaServer = true;
+        return cs.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
+      }
+    }
+    lastViaServer = false;
     const eng = engineFor(rule, onProgress);
     await eng.ready;
     if (opts.signal?.aborted) return [];
