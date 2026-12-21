@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
-import { versusLabel, type ConfigPatch, type GameConfig } from '@renju/core';
+import { simpleRules, versusLabel, type ConfigPatch, type GameConfig } from '@renju/core';
 import { useSite } from '../../site.ts';
-import { simpleRules, simpleSettings } from './simple.ts';
 import './simple.css';
 
 /**
@@ -10,8 +9,8 @@ import './simple.css';
  */
 export function SimpleRulesSheet({ config, host, onClose, onSave }: { config: GameConfig; host: boolean; onClose: () => void; onSave: (p: ConfigPatch) => void }) {
   const site = useSite();
-  const s = simpleSettings(site);
-  const rules = simpleRules(site, s);
+  const s = site.simple;
+  const rules = simpleRules(site);
   const [size, setSize] = useState(config.teamSizes[0] === config.teamSizes[1] ? config.teamSizes[0] : 0);
   const [ruleKey, setRuleKey] = useState(rules.find((r) => r.rule === config.rule && r.opening === config.opening)?.key ?? '');
   const curMin = config.clock.moveSeconds === 0 && config.clock.incrementSeconds === 0 ? config.clock.gameSeconds / 60 : 0;

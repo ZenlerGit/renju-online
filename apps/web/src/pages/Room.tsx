@@ -12,6 +12,7 @@ import {
   groupedRules,
   selectableRules,
   shortDuration,
+  stepLabel,
   teamLabel,
   ROOM_NAME_MAX,
   botLevelsForRule,
@@ -74,7 +75,7 @@ import {
   simpleRoomLayout,
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
-import { simpleSettings, stepText, useSimpleMode } from '../components/room/simple.ts';
+import { useMode } from '../mode.ts';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
@@ -183,8 +184,8 @@ function resultText(g: GameView, team: (t: TeamId) => string = (t) => (g.colors[
 export function RoomPage({ roomId }: { roomId: string }) {
   const site = useSite();
   /** 简易模式：这台设备的显示方式，房间本身不分 */
-  const simple = useSimpleMode(site);
-  const simpleCfg = simpleSettings(site);
+  const simple = useMode(site) === 'simple';
+  const simpleCfg = site.simple;
   const siteRef = useRef(site);
   siteRef.current = site;
   const me = getUserId();
@@ -858,7 +859,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return (
       <div class="rk">
         <span class={'rk-i' + chg(c.clock.gameSeconds, from?.clock.gameSeconds)}><b class="num">{gameMin(c)} 分</b>局时</span>
-        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{stepText(c.clock.moveSeconds)}</b>步时</span>
+        <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{stepLabel(c.clock.moveSeconds)}</b>步时</span>
         <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}</b>加时</span>
       </div>
     );
@@ -878,7 +879,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {allSeats.some((st) => st?.bot) ? <span class="vchip"><em class="pd">机器人默认同意</em></span> : null}
     </div>
   );
-  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${stepText(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
+  const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${stepLabel(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
   const myChannel = writableChannels(chatMode, chatRole, playing)[0] ?? 'public';
   const sayQuick = (text: string) => {
     send({ t: 'chat', channel: myChannel, text });
@@ -1278,7 +1279,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       captain={i === 0 && !!st && !st.bot}
                       playing={playing}
                       active={seatActive}
-                      stepText={seatActive ? fmt(stepLeft) : undefined}
+                      stepText={seatActive && game?.config.clock.moveSeconds ? fmt(stepLeft) : undefined}
                       last10={seatActive && last10}
                       say={st ? sayOf(st.userId) : undefined}
                       away={awayLeft(st, t)}
@@ -2320,7 +2321,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={(m) => setClock({ gameSeconds: m * 60 })} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, stepText(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
+          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, stepLabel(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
           <span class="cs-sub">加时</span>
           <Pick label="每步加时" value={c.clock.incrementSeconds} options={withCur(o.incrementSeconds, c.clock.incrementSeconds).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={(v) => setClock({ incrementSeconds: v })} wide />
         </div>

@@ -547,6 +547,12 @@ export function groupedRules(site: SiteConfig, rules: SiteRule[]): { key: string
   return site.ruleGroups.map((g) => ({ ...g, rules: rules.filter((r) => r.group === g.key) })).filter((g) => g.rules.length > 0);
 }
 
+/** 简易模式能选的规则：按后台顺序，只留能选的（启用的） */
+export function simpleRules(site: SiteConfig): SiteRule[] {
+  const all = selectableRules(site);
+  return site.simple.rules.map((k) => all.find((r) => r.key === k)).filter((r): r is SiteRule => !!r);
+}
+
 /** 步时的说法：0 是不限，其余同 shortDuration */
 export function stepLabel(seconds: number): string {
   return seconds ? shortDuration(seconds) : '不限';
