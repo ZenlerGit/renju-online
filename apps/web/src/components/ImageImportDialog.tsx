@@ -260,12 +260,8 @@ export function ImageImportDialog({
 
         {first && g && box ? (
           <>
-            <div class="row tiny muted" style={{ gap: '6px' }}>
-              <span class="grow">
-                {numbered
-                  ? '子上的小数字是读到的手数，红圈是没读到或有问题的。点子可以改。'
-                  : '半透明圈是认出的子，和原图对一下；双指缩放、单指拖动，点子可以改颜色或删掉。'}
-              </span>
+            <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
+              <span class="grow ir-hint">{numbered ? '点红圈补号' : '点击棋子可删除或改色'}</span>
               {[1, 2, 3].map((z) => (
                 <button key={z} class={`btn btn-sm${zoom === z ? ' btn-primary' : ''}`} style={{ minHeight: '28px', padding: '0 8px' }} onClick={() => applyZoom(z)}>
                   {z}×
@@ -308,7 +304,7 @@ export function ImageImportDialog({
                   <span class="muted">第 {reading.stage} / 2 遍</span>
                 </div>
                 <div class="ir-bar"><i style={{ width: `${Math.round(bar * 100)}%` }} /></div>
-                <span class="tiny muted">这一步要慢一点才准，手机上可能要半分钟到一分多钟，期间页面可能卡顿，请别关闭。</span>
+                
               </div>
             ) : null}
 
@@ -323,9 +319,7 @@ export function ImageImportDialog({
                 </div>
                 {numbered ? (
                   <>
-                    <span class="tiny muted">
-                      选它的手数{selCell.n != null ? `（现在是 ${selCell.n}）` : ''}：奇数手是黑、偶数手是白。
-                    </span>
+                    <span class="bold small">手数</span>
                     <div class="ir-nums">
                       {choices.map((n) => (
                         <button
@@ -348,37 +342,28 @@ export function ImageImportDialog({
               </div>
             ) : null}
 
-            {numbered && !reading ? (
-              <span class="small" style={{ color: canOrder ? undefined : '#b42318' }}>
-                {canOrder
-                  ? `手数 1–${total} 都对上了，可以按手序导入。`
-                  : missing.length
-                    ? `还缺 ${missing.length} 个号：${missing.slice(0, 20).join('、')}${missing.length > 20 ? '…' : ''}。点红圈的子，从缺的号里选。`
-                    : '有号重复，或单双数和子的黑白对不上（红圈），点红圈的子改一改。'}
-              </span>
-            ) : null}
-            {!numbered && !reading ? (
-              <span class="tiny muted">
-                认出 {total} 颗子（黑 {cells.filter((c) => c.stone === 'black').length}、白 {cells.filter((c) => c.stone === 'white').length}）
-                {first.gridFallback ? '；没找到清楚的网格，位置可能整体错开，请对照原图。' : '。'}
-              </span>
-            ) : null}
-            {!numbered && !reading && !fake ? (
-              <span class="small" style={{ color: '#b42318' }}>黑白子数对不上（黑应等于白或多一颗），点子改颜色或删掉认错的。</span>
+            {!reading ? (
+              <div class="ir-status">
+                {numbered ? (
+                  canOrder ? (
+                    <b class="ok">✓ 1–{total}</b>
+                  ) : (
+                    <b class="warn">{missing.length ? `缺 ${missing.length} 个号` : '号重复或单双不对'}</b>
+                  )
+                ) : fake ? null : (
+                  <b class="warn">黑白子数不对</b>
+                )}
+                <span class="tiny muted">{total} 子{first.gridFallback ? ' · 网格可能错开' : ''}</span>
+              </div>
             ) : null}
 
             {!reading ? (
-              <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              <div class="row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                 <button class="btn btn-sm" onClick={onRetry}>换一张图</button>
                 <span class="grow" />
-                {!numbered ? (
-                  <button class="btn btn-sm" onClick={readNumbers}>继续识别手数</button>
-                ) : (
-                  <button class="btn btn-sm" onClick={readNumbers}>重新读手数</button>
-                )}
                 {canOrder ? (
                   <button
-                    class="btn btn-sm btn-primary"
+                    class="btn btn-primary ir-main"
                     onClick={() =>
                       onImport(
                         [...cells].sort((a, b) => a.n! - b.n!).map((c) => ({ x: c.x, y: c.y })),
@@ -388,15 +373,19 @@ export function ImageImportDialog({
                   >
                     按手序导入
                   </button>
-                ) : fake ? (
-                  <button class="btn btn-sm btn-primary" onClick={() => onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}>
-                    按局面导入
-                  </button>
-                ) : null}
+                ) : (
+                  <>
+                    {fake ? (
+                      <button class="btn btn-sm" onClick={() => onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}>
+                        按局面导入
+                      </button>
+                    ) : null}
+                    <button class={`btn${numbered ? ' btn-sm' : ' btn-primary ir-main'}`} onClick={readNumbers}>
+                      {numbered ? '重新读手数' : '继续识别手数'}
+                    </button>
+                  </>
+                )}
               </div>
-            ) : null}
-            {!reading && numbered && !canOrder && fake ? (
-              <span class="tiny muted">按局面导入：没有真手序，会按“黑白轮流”随便排一个顺序，局面是对的，手数不是真的。</span>
             ) : null}
           </>
         ) : null}
