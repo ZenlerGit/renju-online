@@ -234,7 +234,10 @@ export function ImageImportDialog({
         role="dialog"
         aria-modal="true"
         aria-label="图片识谱"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!(e.target as HTMLElement).closest('.ir-stone, .ir-picker')) setSel(null);
+        }}
       >
         <div class="row">
           <span class="bold grow">图片识谱</span>
@@ -344,10 +347,10 @@ export function ImageImportDialog({
             {!reading ? (
               <div class="ir-status">
                 <span class="ir-only">只看：</span>
-                <button class={`ir-count${show.black ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
+                <button class={`ir-count${show.black ? ' on' : ''}${!numbered ? (fake ? ' good' : ' warn') : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
                   {show.black ? '☑' : '☐'} 黑 {cells.filter((c) => c.stone === 'black').length}
                 </button>
-                <button class={`ir-count${show.white ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
+                <button class={`ir-count${show.white ? ' on' : ''}${!numbered ? (fake ? ' good' : ' warn') : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
                   {show.white ? '☑' : '☐'} 白 {cells.filter((c) => c.stone === 'white').length}
                 </button>
                 {numbered ? (
