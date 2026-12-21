@@ -24,6 +24,8 @@ export interface RapfiModule {
 }
 export interface RapfiArgs {
   wasmBinary: ArrayBuffer;
+  /** 引擎找 wasm 文件的地址；这版胶水脚本不读 wasmBinary，要从这里拿 */
+  locateFile?: (path: string) => string;
   preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
   onReceiveStdout: (line: string) => void;
   onReceiveStderr: (line: string) => void;
@@ -97,8 +99,11 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   }
 
   function start(Rapfi: RapfiFactory, msg: Extract<ToWorker, { type: 'init' }>) {
+    const wasmUrl = URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
     Rapfi({
       wasmBinary: msg.wasm,
+      // 只有单线程版（脚本是整段传进来的，胶水脚本不知道自己的地址）要这样；多线程版按自己的地址找，不动
+      ...(msg.script ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
       preRun: [
         (m) => {
           for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
