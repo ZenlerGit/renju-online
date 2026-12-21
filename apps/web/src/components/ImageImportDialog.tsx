@@ -378,11 +378,13 @@ export function ImageImportDialog({
                   </button>
                 ) : (
                   <>
-                    {fake ? (
-                      <button class="btn btn-sm" onClick={() => onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}>
-                        按局面导入
-                      </button>
-                    ) : null}
+                    <button
+                      class={`btn btn-sm${fake ? '' : ' ir-bad'}`}
+                      disabled={!fake}
+                      onClick={() => fake && onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}
+                    >
+                      {fake ? '导入不带序号局面' : '黑白数量不对，请修改'}
+                    </button>
                     <button class={`btn${numbered ? ' btn-sm' : ' btn-primary ir-main'}`} onClick={readNumbers}>
                       {numbered ? '重新读手数' : '继续识别手数'}
                     </button>

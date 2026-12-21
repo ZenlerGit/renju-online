@@ -1288,3 +1288,4 @@ html, body { overflow-x: clip; }
 .ir-stone.dim { opacity: 0; pointer-events: none; }
 .ir-only { font-size: 16px; font-weight: 700; }
 .ir-count:not(.on) { background: transparent; border-color: rgba(0,0,0,.25); opacity: .7; }
+.ir-bad:disabled { color: #e5322d; border-color: #e5322d; opacity: 1; font-weight: 700; }
