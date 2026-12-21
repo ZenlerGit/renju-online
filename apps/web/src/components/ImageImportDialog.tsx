@@ -263,6 +263,7 @@ export function ImageImportDialog({
           <>
             <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
               <span class="grow ir-hint">{numbered ? '点红圈补号' : '点击棋子可删除或改色'}</span>
+              <span class="ir-eye-label">显示<br />原图</span>
               <button class={`btn btn-sm ir-eye${peek ? ' btn-primary' : ''}`} aria-label="原图" onClick={() => setPeek((v) => !v)}>
                 👁
               </button>
@@ -344,10 +345,10 @@ export function ImageImportDialog({
               <div class="ir-status">
                 <span class="ir-only">只看：</span>
                 <button class={`ir-count${show.black ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
-                  {show.black ? '☑' : '☐'} ● {cells.filter((c) => c.stone === 'black').length}
+                  {show.black ? '☑' : '☐'} 黑 {cells.filter((c) => c.stone === 'black').length}
                 </button>
                 <button class={`ir-count${show.white ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
-                  {show.white ? '☑' : '☐'} ○ {cells.filter((c) => c.stone === 'white').length}
+                  {show.white ? '☑' : '☐'} 白 {cells.filter((c) => c.stone === 'white').length}
                 </button>
                 {numbered ? (
                   canOrder ? (
@@ -362,8 +363,6 @@ export function ImageImportDialog({
 
             {!reading ? (
               <div class="row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <button class="btn btn-sm" onClick={onRetry}>换一张图</button>
-                <span class="grow" />
                 {canOrder ? (
                   <button
                     class="btn btn-primary ir-main"
@@ -378,15 +377,26 @@ export function ImageImportDialog({
                   </button>
                 ) : (
                   <>
+                    <button class={`btn${numbered ? ' btn-sm' : ' btn-primary ir-main'}`} onClick={readNumbers}>
+                      {numbered ? '重新读手数' : '继续识别手数'}
+                    </button>
+                    <span class="grow" />
                     <button
-                      class={`btn btn-sm${fake ? '' : ' ir-bad'}`}
+                      class={`btn ir-imp ${fake ? 'ok' : 'bad'}`}
                       disabled={!fake}
                       onClick={() => fake && onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}
                     >
-                      {fake ? '导入不带序号局面' : '黑白数量不对，请修改'}
-                    </button>
-                    <button class={`btn${numbered ? ' btn-sm' : ' btn-primary ir-main'}`} onClick={readNumbers}>
-                      {numbered ? '重新读手数' : '继续识别手数'}
+                      {fake ? (
+                        <>
+                          按当前<b>无序号</b>局面导入
+                        </>
+                      ) : (
+                        <>
+                          当前局面黑白棋数量不对
+                          <br />
+                          请修改后导入
+                        </>
+                      )}
                     </button>
                   </>
                 )}

@@ -1289,3 +1289,8 @@ html, body { overflow-x: clip; }
 .ir-only { font-size: 16px; font-weight: 700; }
 .ir-count:not(.on) { background: transparent; border-color: rgba(0,0,0,.25); opacity: .7; }
 .ir-bad:disabled { color: #e5322d; border-color: #e5322d; opacity: 1; font-weight: 700; }
+.ir-eye-label { font-size: 11px; line-height: 1.15; text-align: center; opacity: .7; }
+.ir-imp { min-height: 56px; padding: 6px 14px; font-size: 15px; line-height: 1.3; border-radius: 12px; border: 0; color: #fff; text-align: center; }
+.ir-imp.ok { background: #16a34a; }
+.ir-imp.ok b { color: #fef08a; font-weight: 900; font-size: 17px; }
+.ir-imp.bad { background: #e5322d; opacity: 1; font-weight: 700; }
