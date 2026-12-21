@@ -51,7 +51,7 @@ export function ImageImportDialog({
   const [sel, setSel] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [peek, setPeek] = useState(false);
-  const [only, setOnly] = useState<Stone | null>(null);
+  const [show, setShow] = useState({ black: true, white: true });
   const [baseW, setBaseW] = useState(300);
   const alive = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -278,7 +278,7 @@ export function ImageImportDialog({
                 {cells.map((c, i) => (
                   <button
                     key={`${c.x},${c.y}`}
-                    class={`ir-stone ${c.stone}${bad(c) ? ' bad' : ''}${sel === i ? ' sel' : ''}${only && only !== c.stone ? ' dim' : ''}`}
+                    class={`ir-stone ${c.stone}${bad(c) ? ' bad' : ''}${sel === i ? ' sel' : ''}${show[c.stone] ? '' : ' dim'}`}
                     style={{
                       left: pct(g.grid.originX + c.x * g.grid.spacingX - box.x0, box.w),
                       top: pct(g.grid.originY + c.y * g.grid.spacingY - box.y0, box.h),
@@ -342,11 +342,12 @@ export function ImageImportDialog({
 
             {!reading ? (
               <div class="ir-status">
-                <button class={`ir-count${only === 'black' ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-label="只看黑子" onClick={() => setOnly(only === 'black' ? null : 'black')}>
-                  ● {cells.filter((c) => c.stone === 'black').length}
+                <span class="ir-only">只看：</span>
+                <button class={`ir-count${show.black ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
+                  {show.black ? '☑' : '☐'} ● {cells.filter((c) => c.stone === 'black').length}
                 </button>
-                <button class={`ir-count${only === 'white' ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-label="只看白子" onClick={() => setOnly(only === 'white' ? null : 'white')}>
-                  ○ {cells.filter((c) => c.stone === 'white').length}
+                <button class={`ir-count${show.white ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
+                  {show.white ? '☑' : '☐'} ○ {cells.filter((c) => c.stone === 'white').length}
                 </button>
                 {numbered ? (
                   canOrder ? (

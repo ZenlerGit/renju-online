@@ -1286,3 +1286,5 @@ html, body { overflow-x: clip; }
 .ir-count.warn { color: #e5322d; }
 .ir-count.on { border-color: #2b7bff; background: rgba(43,123,255,.14); }
 .ir-stone.dim { opacity: 0; pointer-events: none; }
+.ir-only { font-size: 16px; font-weight: 700; }
+.ir-count:not(.on) { background: transparent; border-color: rgba(0,0,0,.25); opacity: .7; }
