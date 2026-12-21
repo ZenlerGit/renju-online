@@ -137,7 +137,7 @@ export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, set
           <span class="muted">实战 {toCoord(move)} · AI 选 {toCoord(ai)}</span>
         </span>
         {line && line.length ? (
-          <button class="btn btn-sm btn-primary" onClick={() => setLineStep(0)}>AI 变化</button>
+          <button class="btn btn-sm btn-primary" onClick={() => setLineStep(line && line.length > 0 ? 1 : 0)}>AI 变化</button>
         ) : (
           <button class="btn btn-sm" disabled={filling} onClick={fillLine}>{filling ? '计算中…' : 'AI 变化'}</button>
         )}

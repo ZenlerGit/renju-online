@@ -28,13 +28,25 @@ import { popIn } from '../flip.ts';
 import { engineUsable } from '../engine/analyze.ts';
 import {
   analysisOf,
+  cancelGameAnalysis,
   jobProgress,
   loadSavedAnalysis,
+  pauseGameAnalysis,
   putCachedAnalysis,
+  resumePausedAnalysis,
   setViewingGame,
   startStudyAnalysis,
   useGameAnalysis,
 } from '../engine/gameAnalysis.ts';
+import {
+  deleteAnalysisHistory,
+  findAnalysisHistory,
+  listAnalysisHistory,
+  unpackEntryAnalysis,
+  type SavedAnalysisEntry,
+} from '../engine/analysisHistory.ts';
+import { canonicalPositionKey } from '../engine/symmetry.ts';
+import { AnalysisHistoryModal } from '../components/AnalysisHistoryModal.tsx';
 import { myGames, StoreFullError } from '../store/index.ts';
 
 type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
@@ -76,7 +88,26 @@ const studyUrl = (line: Point[], at: number, rule: RuleId) =>
   line.length ? `/study?code=${movesToString(line).replace(/[^a-o0-9]/gi, '')}&rule=${rule}&at=${at}` : `/study?rule=${rule}`;
 
 const WX_HINT_KEY = 'renju.studyWxHint';
+const DRAFT_KEY = 'renju.studyDraft';
 const firstUrl = location.pathname + location.search;
+
+function loadDraft(): Loaded | null {
+  try {
+    if (new URLSearchParams(location.search).get('my')) return null;
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as { rule?: unknown; code?: unknown; at?: unknown };
+    if (typeof d.code !== 'string' || !d.code) return null;
+    const moves = movesFromString(d.code);
+    if (!moves.length || !validMoves(moves)) return null;
+    const rule: RuleId = d.rule === 'freestyle' ? 'freestyle' : 'renju';
+    const tree = createReview(null, moves);
+    const at = typeof d.at === 'number' && Number.isInteger(d.at) && d.at >= 0 && d.at < moves.length ? d.at : moves.length;
+    return { tree: reviewBack(tree, moves.length - at), rule, title: '', numbers: true, source: 'manual' };
+  } catch {
+    return null;
+  }
+}
 
 type Snapshot = { key: string; rule: RuleId; moves: Point[]; numbers: boolean };
 
@@ -92,7 +123,7 @@ export function StudyPage() {
   const f = site.web.features;
   useGameAnalysis();
 
-  const [loaded, setLoaded] = useState<Loaded>(() => fromUrl() ?? EMPTY('renju'));
+  const [loaded, setLoaded] = useState<Loaded>(() => fromUrl() ?? loadDraft() ?? EMPTY('renju'));
   const rule = loaded.rule;
   const [image, setImage] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -139,7 +170,17 @@ export function StudyPage() {
   const activeKey = snapshot?.key ?? currentKey;
   const av = analysisOf(activeKey);
   const currentAv = analysisOf(currentKey);
-  const hasAnyForCurrent = !!(currentAv.result || currentAv.job);
+  const currentFullStatus: 'none' | 'done' | 'running' | 'paused' | 'failed' =
+    currentAv.job?.status === 'running'
+      ? 'running'
+      : currentAv.job?.status === 'paused'
+        ? 'paused'
+        : currentAv.job?.status === 'failed'
+          ? 'failed'
+          : currentAv.result
+            ? 'done'
+            : 'none';
+  const currentFullProgress = currentAv.job ? jobProgress(currentAv.job) : 0;
   const snapshotChanged = !!(snapshot && (snapshot.rule !== rule || movesToString(snapshot.moves) !== currentMovesCode));
 
   useEffect(() => {
@@ -214,6 +255,15 @@ export function StudyPage() {
   useEffect(() => {
     if (!new URLSearchParams(location.search).get('my')) {
       history.replaceState(null, '', studyUrl(cur.line, cur.at, rule));
+      try {
+        if (cur.line.length > 0) {
+          localStorage.setItem(DRAFT_KEY, JSON.stringify({ rule, code: movesToString(cur.line), at: cur.at }));
+        } else {
+          localStorage.removeItem(DRAFT_KEY);
+        }
+      } catch {
+        /* 存不上就算了 */
+      }
     }
   }, [cur, rule]);
 
@@ -291,6 +341,7 @@ export function StudyPage() {
           total: av.job.moves.length + 1,
           progress: jobProgress(av.job),
           failed: av.job.status === 'failed',
+          paused: av.job.status === 'paused',
         },
         who: () => undefined,
         fillLine: async () => undefined,
@@ -336,6 +387,81 @@ export function StudyPage() {
     }
   };
 
+  const [transformMenu, setTransformMenu] = useState<'rotate' | 'shift' | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<SavedAnalysisEntry[]>([]);
+  const refreshHistory = async () => {
+    setHistoryEntries(await listAnalysisHistory());
+  };
+  useEffect(() => {
+    void refreshHistory();
+  }, [currentKey, isJobRunningNow]);
+
+  const visibleMoves = useMemo(() => cur.line.slice(0, cur.at), [cur.line, cur.at]);
+  const currentCanonId = useMemo(
+    () => (visibleMoves.length > 0 ? canonicalPositionKey(rule, visibleMoves).key : null),
+    [rule, visibleMoves],
+  );
+  const historyHit = useMemo(
+    () => !!currentCanonId && historyEntries.some((e) => e.id === currentCanonId),
+    [currentCanonId, historyEntries],
+  );
+
+  const canShift = useMemo(() => {
+    let minX = 14, maxX = 0, minY = 14, maxY = 0;
+    for (const m of cur.line) {
+      if (m.x < minX) minX = m.x;
+      if (m.x > maxX) maxX = m.x;
+      if (m.y < minY) minY = m.y;
+      if (m.y > maxY) maxY = m.y;
+    }
+    return {
+      up: cur.line.length > 0 && minY > 0,
+      down: cur.line.length > 0 && maxY < 14,
+      left: cur.line.length > 0 && minX > 0,
+      right: cur.line.length > 0 && maxX < 14,
+    };
+  }, [cur.line]);
+
+  const applyTransform = (fn: (p: Point) => Point) => {
+    if (!cur.line.length) return;
+    const moved = cur.line.map((m) => fn(m));
+    if (moved.some((m) => m.x < 0 || m.x > 14 || m.y < 0 || m.y > 14)) return;
+    const tree = createReview(null, moved);
+    const back = Math.max(0, moved.length - cur.at);
+    setSnapshot(null);
+    setReviewOn(false);
+    setLoaded((l) => ({ ...l, tree: reviewBack(tree, back) }));
+  };
+
+  const openHistoryEntry = (entry: SavedAnalysisEntry, isCurrentMatch: boolean) => {
+    setHistoryOpen(false);
+    if (isCurrentMatch && visibleMoves.length > 0) {
+      const targetMoves = visibleMoves.map((m) => ({ ...m }));
+      const key = studyKey(rule, movesToString(targetMoves));
+      void findAnalysisHistory(rule, targetMoves).then((hit) => {
+        if (!hit) return;
+        putCachedAnalysis(key, hit.analysis);
+        setSnapshot({ key, rule, moves: targetMoves, numbers: loaded.numbers });
+        setReviewOn(true);
+      });
+      return;
+    }
+    const unpacked = unpackEntryAnalysis(entry);
+    if (!unpacked) return say('这份记录已损坏，无法打开');
+    const key = studyKey(entry.rule, entry.code);
+    putCachedAnalysis(key, unpacked.analysis);
+    setLoaded({
+      tree: createReview(null, unpacked.moves),
+      rule: entry.rule,
+      title: `${unpacked.moves.length} 手`,
+      numbers: true,
+      source: 'manual',
+    });
+    setSnapshot({ key, rule: entry.rule, moves: unpacked.moves, numbers: true });
+    setReviewOn(true);
+  };
+
   const canUpdateAnalysis = !!(savedGame && currentAv.result && !savedGame.analysis);
   const saveButtonLabel = !savedGame
     ? '存到我的棋谱'
@@ -373,16 +499,95 @@ export function StudyPage() {
             onLine={(line, at) => setCur({ line, at })}
             analysis
             review={reviewMode}
-            hasFullAnalysis={hasAnyForCurrent}
+            hasFullAnalysis={!!currentAv.result}
+            fullAnalysisStatus={currentFullStatus}
+            fullAnalysisProgress={currentFullProgress}
             fullAnalysisDisabledReason={fullAnalysisDisabledReason}
             onStartFullAnalysis={() => void startFull()}
             onEnterFullAnalysis={() => {
               setSnapshot({ key: currentKey, rule, moves: cur.line.map((m) => ({ ...m })), numbers: loaded.numbers });
               setReviewOn(true);
             }}
-            onExitFullAnalysis={() => setReviewOn(false)}
+            onExitFullAnalysis={() => {
+              if (av.job) cancelGameAnalysis(activeKey);
+              setSnapshot(null);
+              setReviewOn(false);
+            }}
+            onPauseFullAnalysis={() => pauseGameAnalysis(activeKey)}
+            onResumeFullAnalysis={() => resumePausedAnalysis(activeKey)}
+            navCenter={
+              <div class="study-tools-mid">
+                <button
+                  type="button"
+                  class="study-tool-btn"
+                  disabled={cur.line.length === 0}
+                  title="左右镜像翻转"
+                  onClick={() => applyTransform((p) => ({ x: 14 - p.x, y: p.y }))}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v18" />
+                    <path d="M8 7l-4 5 4 5V7z" />
+                    <path d="M16 7l4 5-4 5V7z" />
+                  </svg>
+                  <span>镜像</span>
+                </button>
+                <button
+                  type="button"
+                  class={`study-tool-btn${transformMenu === 'rotate' ? ' on' : ''}`}
+                  disabled={cur.line.length === 0}
+                  title="旋转棋盘"
+                  onClick={() => setTransformMenu((m) => (m === 'rotate' ? null : 'rotate'))}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                  <span>旋转</span>
+                </button>
+                <button
+                  type="button"
+                  class={`study-tool-btn${transformMenu === 'shift' ? ' on' : ''}`}
+                  disabled={cur.line.length === 0}
+                  title="平移棋盘"
+                  onClick={() => setTransformMenu((m) => (m === 'shift' ? null : 'shift'))}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2v20M2 12h20" />
+                    <path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3" />
+                  </svg>
+                  <span>平移</span>
+                </button>
+              </div>
+            }
+            afterNav={
+              cur.line.length > 0 && transformMenu === 'rotate' ? (
+                <div class="row" style={{ gap: '8px' }}>
+                  <button type="button" class="btn btn-sm grow" onClick={() => applyTransform((p) => ({ x: p.y, y: 14 - p.x }))}>
+                    ↺ 左转 90°
+                  </button>
+                  <button type="button" class="btn btn-sm grow" onClick={() => applyTransform((p) => ({ x: 14 - p.y, y: p.x }))}>
+                    ↻ 右转 90°
+                  </button>
+                </div>
+              ) : cur.line.length > 0 && transformMenu === 'shift' ? (
+                <div class="row" style={{ gap: '6px' }}>
+                  <button type="button" class="btn btn-sm grow" disabled={!canShift.up} onClick={() => applyTransform((p) => ({ x: p.x, y: p.y - 1 }))}>
+                    ↑ 上
+                  </button>
+                  <button type="button" class="btn btn-sm grow" disabled={!canShift.down} onClick={() => applyTransform((p) => ({ x: p.x, y: p.y + 1 }))}>
+                    ↓ 下
+                  </button>
+                  <button type="button" class="btn btn-sm grow" disabled={!canShift.left} onClick={() => applyTransform((p) => ({ x: p.x - 1, y: p.y }))}>
+                    ← 左
+                  </button>
+                  <button type="button" class="btn btn-sm grow" disabled={!canShift.right} onClick={() => applyTransform((p) => ({ x: p.x + 1, y: p.y }))}>
+                    → 右
+                  </button>
+                </div>
+              ) : null
+            }
             analysisChanged={
-              snapshot && snapshotChanged && (av.result || av.job)
+              reviewOn && snapshot && snapshotChanged && (av.result || av.job)
                 ? {
                     onBackToSnapshot: () => {
                       setLoaded({
@@ -434,25 +639,66 @@ export function StudyPage() {
             }
           />
 
-          {cur.line.length > 0 ? (
+          <div class="row" style={{ gap: '8px', marginTop: '10px' }}>
+            {cur.line.length > 0 ? (
+              <button
+                type="button"
+                class="btn grow"
+                disabled={!!savedGame && !canUpdateAnalysis}
+                onClick={() =>
+                  setSaveDialog({
+                    title: savedGame?.title ?? defaultTitle(loaded.source, cur.line.length, loaded.title),
+                    isUpdate: !!savedGame,
+                  })
+                }
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                  <path d="M6 4h12v16l-6-4-6 4z" />
+                </svg>
+                <span>{saveButtonLabel}</span>
+              </button>
+            ) : null}
             <button
               type="button"
-              class="btn btn-block"
-              style={{ marginTop: '10px' }}
-              disabled={!!savedGame && !canUpdateAnalysis}
-              onClick={() =>
-                setSaveDialog({
-                  title: savedGame?.title ?? defaultTitle(loaded.source, cur.line.length, loaded.title),
-                  isUpdate: !!savedGame,
-                })
-              }
+              class="btn grow"
+              style={{ position: 'relative' }}
+              onClick={() => {
+                void refreshHistory().then(() => setHistoryOpen(true));
+              }}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-                <path d="M6 4h12v16l-6-4-6 4z" />
-              </svg>
-              <span>{saveButtonLabel}</span>
+              <span>我分析过的{historyEntries.length > 0 ? `（${historyEntries.length}）` : ''}</span>
+              {historyHit ? (
+                <span
+                  aria-label="当前局面有分析记录"
+                  style={{
+                    marginLeft: '6px',
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    background: 'rgba(22, 163, 74, 0.14)',
+                    color: '#15803d',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    lineHeight: '16px',
+                  }}
+                >
+                  有记录
+                </span>
+              ) : null}
             </button>
-          ) : null}
+          </div>
+          <Presence show={historyOpen}>
+            {() => (
+              <AnalysisHistoryModal
+                entries={historyEntries}
+                currentCanonId={currentCanonId}
+                onSelect={openHistoryEntry}
+                onDelete={(id) => {
+                  void deleteAnalysisHistory(id).then(() => refreshHistory());
+                }}
+                onClose={() => setHistoryOpen(false)}
+              />
+            )}
+          </Presence>
 
           <Presence show={!!saveDialog}>
             {() =>

@@ -1795,6 +1795,12 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="复盘分析候选点数量" hint="1–5 个。设为 1 只找唯一最强点，同时间下会搜得更快、更深">
             <input class="adm-input" type="number" min={1} max={5} value={c.bots.analysisNbest ?? 3} onInput={(e) => set((x) => (x.bots.analysisNbest = Math.min(5, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)))))} />
           </Field>
+          <Field label="引擎记忆表 · 多线程（MB）" hint="多线程版多半在电脑上。大一些深算更顺，点「多算一会儿」也接得上前面算过的；改了要等玩家刷新页面才生效">
+            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.multi} onInput={(e) => set((x) => (x.bots.engineMemoryMb.multi = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
+          </Field>
+          <Field label="引擎记忆表 · 单线程（MB）" hint="单线程版多半在手机上，给太大手机浏览器可能直接崩">
+            <input class="adm-input" type="number" min={16} max={1024} step={16} value={c.bots.engineMemoryMb.single} onInput={(e) => set((x) => (x.bots.engineMemoryMb.single = Math.min(1024, Math.max(16, Math.round(Number((e.target as HTMLInputElement).value) || 16)))))} />
+          </Field>
           <GameAnalysisFields c={c} set={set} />
         </div>
       </section>

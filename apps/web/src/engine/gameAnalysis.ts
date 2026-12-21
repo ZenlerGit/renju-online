@@ -16,6 +16,8 @@ import {
 } from '@renju/core';
 import type { Candidate } from '@renju/engine/browser';
 import { engineCandidates, engineUsable, whenNoUrgent } from './analyze.ts';
+import { canonicalPositionKey, transformGameAnalysis } from './symmetry.ts';
+import { findAnalysisHistory, saveAnalysisHistory } from './analysisHistory.ts';
 import { loadOpeningBook } from '../openingBook.ts';
 import { myGames } from '../store/index.ts';
 
@@ -38,7 +40,7 @@ export interface AnalysisJob {
   scan: (ScanPoint | null)[];
   lines: Record<number, Point[]>;
   deep: number[] | null;
-  status: 'running' | 'done' | 'failed';
+  status: 'running' | 'paused' | 'done' | 'failed';
 }
 
 export const isStudyKey = (gameId: string): boolean => gameId.startsWith('study:');
@@ -47,6 +49,7 @@ export const shouldUploadAnalysis = (gameId: string): boolean => !isStudyKey(gam
 const STORE_KEY = 'renju.gameAnalysisJobs';
 const jobs = new Map<string, AnalysisJob>();
 const results = new Map<string, GameAnalysis>();
+const canonResults = new Map<string, GameAnalysis>();
 const listeners = new Set<() => void>();
 let viewing: string | null = null;
 let notice: AnalysisJob | null = null;
@@ -54,7 +57,7 @@ const emit = () => listeners.forEach((f) => f());
 
 function persist() {
   try {
-    const open = [...jobs.values()].filter((j) => j.status === 'running');
+    const open = [...jobs.values()].filter((j) => j.status === 'running' || j.status === 'paused');
     if (open.length) localStorage.setItem(STORE_KEY, JSON.stringify(open));
     else localStorage.removeItem(STORE_KEY);
   } catch {
@@ -99,26 +102,31 @@ async function pump() {
       try {
         if (j.scan.length <= j.moves.length) {
           const sp = await scanOne(j, j.scan.length);
-          if (jobs.get(j.gameId) !== j) continue;
+          if (jobs.get(j.gameId) !== j || j.status !== 'running') continue;
           j.scan.push(sp);
         } else {
           j.deep ??= gradeGame(j.moves, j.scan, j.skip, j.cfg).keys.map((k) => k.i);
           const next = j.deep.find((i) => !j.lines[i]);
           if (next !== undefined) {
             const line = await deepLine(j.rule, j.moves, next, j.cfg);
-            if (jobs.get(j.gameId) !== j) continue;
+            if (jobs.get(j.gameId) !== j || j.status !== 'running') continue;
             j.lines[next] = line;
           } else {
-            if (jobs.get(j.gameId) !== j) continue;
+            if (jobs.get(j.gameId) !== j || j.status !== 'running') continue;
             const a: GameAnalysis = { scan: j.scan, lines: j.lines, nodes: j.cfg.scanNodes };
             results.set(j.gameId, a);
+            if (isStudyKey(j.gameId)) {
+              const ck = canonicalPositionKey(j.rule, j.moves);
+              canonResults.set(ck.key, transformGameAnalysis(a, ck.transform));
+              void saveAnalysisHistory(j.rule, j.moves, a);
+            }
             j.status = 'done';
             if (viewing !== j.gameId) notice = j;
             if (shouldUploadAnalysis(j.gameId)) void upload(j.gameId, a);
           }
         }
       } catch {
-        if (jobs.get(j.gameId) !== j) continue;
+        if (jobs.get(j.gameId) !== j || j.status !== 'running') continue;
         j.status = 'failed';
       }
       persist();
@@ -157,7 +165,7 @@ export function canAnalyzeGame(game: Pick<SharedGame, 'rule' | 'moves'>): boolea
 export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfig): Promise<void> {
   const old = jobs.get(game.id);
   if (old?.status === 'running') return;
-  if (old?.status === 'failed') {
+  if (old?.status === 'failed' || old?.status === 'paused') {
     old.status = 'running';
     persist();
     emit();
@@ -179,6 +187,26 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
     deep: null,
     status: 'running',
   });
+  persist();
+  emit();
+  void pump();
+}
+
+/** 暂停整盘分析：保留已算完的进度，稍后可继续分析 */
+export function pauseGameAnalysis(gameId: string): void {
+  const j = jobs.get(gameId);
+  if (!j || j.status !== 'running') return;
+  j.status = 'paused';
+  if (notice?.gameId === gameId) notice = null;
+  persist();
+  emit();
+}
+
+/** 继续暂停或中断的整盘分析 */
+export function resumePausedAnalysis(gameId: string): void {
+  const j = jobs.get(gameId);
+  if (!j || (j.status !== 'paused' && j.status !== 'failed')) return;
+  j.status = 'running';
   persist();
   emit();
   void pump();
@@ -229,11 +257,26 @@ export async function fillLine(game: SharedGame, i: number, cfg: GameAnalysisCon
 export async function loadSavedAnalysis(game: Pick<SharedGame, 'id' | 'rule' | 'moves'>): Promise<void> {
   if (results.has(game.id) || jobs.get(game.id)?.status === 'running') return;
   if (isStudyKey(game.id)) {
+    const ck = canonicalPositionKey(game.rule, game.moves);
+    const canonHit = canonResults.get(ck.key);
+    if (canonHit) {
+      results.set(game.id, transformGameAnalysis(canonHit, ck.transform, true));
+      emit();
+      return;
+    }
     try {
       const saved = await myGames.get(game.id);
       const a = saved?.analysis ? unpackAnalysis(game.rule, game.moves, saved.analysis) : null;
       if (a) {
         results.set(game.id, a);
+        canonResults.set(ck.key, transformGameAnalysis(a, ck.transform));
+        emit();
+        return;
+      }
+      const hist = await findAnalysisHistory(game.rule, game.moves);
+      if (hist) {
+        results.set(game.id, hist.analysis);
+        canonResults.set(ck.key, transformGameAnalysis(hist.analysis, ck.transform));
         emit();
       }
     } catch {
@@ -282,11 +325,13 @@ export function resumeGameAnalysis(): void {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return;
-    for (const j of JSON.parse(raw) as AnalysisJob[]) if (j && j.status === 'running' && Array.isArray(j.scan)) jobs.set(j.gameId, j);
+    for (const j of JSON.parse(raw) as AnalysisJob[]) {
+      if (j && (j.status === 'running' || j.status === 'paused') && Array.isArray(j.scan)) jobs.set(j.gameId, j);
+    }
   } catch {
     return;
   }
-  if (jobs.size) void pump();
+  if (runningJob()) void pump();
 }
 
 export function setViewingGame(id: string | null): void {

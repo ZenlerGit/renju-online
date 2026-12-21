@@ -238,6 +238,17 @@ a { color: inherit; text-decoration: none; }
 .study-nav { display: flex; align-items: center; gap: 6px; }
 .study-nav .btn { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 16px; }
 .study-nav .btn.big { flex: 0 0 72px; min-height: 52px; font-size: 22px; }
+.study-nav.has-tools { gap: 5px; }
+.study-nav.has-tools .btn { min-width: 34px; min-height: 40px; padding: 0 6px; font-size: 14px; }
+.study-nav.has-tools .btn.big { flex: 0 0 48px; min-height: 46px; font-size: 19px; }
+.study-meta { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; min-height: 20px; margin-top: -2px; padding: 0 2px; }
+.study-meta .opening-badge { position: static; justify-self: start; }
+.study-meta-mid { justify-self: center; text-align: center; white-space: nowrap; }
+.study-meta .board-mark { justify-self: end; text-align: right; margin-top: 0; letter-spacing: 1.5px; white-space: nowrap; font-size: 10.5px; }
+.study-tools-mid { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; }
+.study-tool-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 42px; height: 40px; padding: 2px 5px; border-radius: 10px; border: 1px solid rgba(120, 88, 44, 0.22); background: rgba(255, 250, 240, 0.9); color: #5b411f; font-size: 10px; font-weight: 600; line-height: 1.1; cursor: pointer; }
+.study-tool-btn.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.study-tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .study-slider { width: 100%; margin: 2px 0; accent-color: var(--ink); }
 .study-act { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; border-radius: 12px; border: 1px solid var(--line, #e2dccf); background: var(--card, #fff); color: var(--ink, #1c1b19); font: inherit; cursor: pointer; }
 .study-act:disabled { opacity: .45; cursor: default; }
@@ -1087,8 +1098,18 @@ html, body { overflow-x: clip; }
 
 /* ---------- 首页底部三个 tab 与「我的」 ---------- */
 .home-page-shell { padding: 14px 16px calc(56px + 18px + env(safe-area-inset-bottom)); gap: 12px; }
-.tab-pane { animation: tab-fade-in 0.15s ease-out; }
+.tab-pane { animation: tab-fade-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tab-pane > * { animation: tab-item-rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.tab-pane > *:nth-child(2) { animation-delay: 0.03s; }
+.tab-pane > *:nth-child(3) { animation-delay: 0.06s; }
+.tab-pane > *:nth-child(4) { animation-delay: 0.09s; }
+.tab-pane > *:nth-child(5) { animation-delay: 0.12s; }
+.tab-pane > *:nth-child(n+6) { animation-delay: 0.15s; }
 @keyframes tab-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tab-item-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-pane, .tab-pane > * { animation: none; }
+}
 
 .home-tabbar { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; z-index: 15; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(3, 1fr); background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
 .home-tab-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--faint); font-size: 11px; line-height: 1; text-decoration: none; }
