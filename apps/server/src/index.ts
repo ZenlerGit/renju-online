@@ -131,7 +131,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
-    res.end(body);
+    res.end(req.method === 'HEAD' ? undefined : body);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('前端还没有构建：先运行 npm run build');
   }
@@ -324,7 +324,7 @@ const server = createServer(async (req, res) => {
       return void res.end(body);
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
-    if (req.method === 'GET') return await serveStatic(req, res);
+    if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
     json(res, 404, { error: 'not found' });
   } catch (e) {
     if (e instanceof BadBody) return void (!res.headersSent && json(res, 400, { error: '请求内容不对或太大' }));
