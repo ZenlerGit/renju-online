@@ -1,3 +1,4 @@
+import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import { movesToString, type Point, type RuleId } from '@renju/core';
 
 /**
@@ -61,7 +62,7 @@ export function debugEnvLine(): string {
   const ua = navigator.userAgent;
   const where = /MicroMessenger/i.test(ua) ? '微信' : /; wv\)|Version\/[\d.]+ Chrome/.test(ua) ? 'App/WebView' : '浏览器';
   const sab = typeof SharedArrayBuffer !== 'undefined';
-  return `${where} · 隔离${crossOriginIsolated ? '✓' : '✗'} · 共享内存${sab ? '✓' : '✗'} · ${navigator.hardwareConcurrency ?? '?'}核`;
+  return `${APP_VERSION}·${APP_COMMIT} · ${where} · 隔离${crossOriginIsolated ? '✓' : '✗'} · 共享内存${sab ? '✓' : '✗'} · ${navigator.hardwareConcurrency ?? '?'}核`;
 }
 
 export const serverCompareOn = (): boolean => ENGINE_DEBUG && localStorage.getItem('eng-debug-server') === '1';
