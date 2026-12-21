@@ -15,7 +15,7 @@
 <p>用 <code>npm run dev:web</code> 起前端后打开本页，自动识别下面每张样图，对照真值：子的位置颜色、手序 1–N 是否完整读出。</p>
 <div id="out">识别中…</div>
 <script type="module">
-  import { readBoardImage } from '/src/recognize/index.ts';
+  import { readStones, readNumbers } from '/src/recognize/index.ts';
 
   // 真值：按手序写坐标，奇数手黑、偶数手白；列 A–O，行 1–15（下面是 1）
   const SAMPLES = [
@@ -35,7 +35,11 @@
     const want = sample.moves.split(/\s+/).map(toPoint);
     const blob = await (await fetch(new URL(sample.file, import.meta.url))).blob();
     const t0 = performance.now();
-    const r = await readBoardImage(new File([blob], sample.file.split('/').pop(), { type: blob.type }));
+    const f = new File([blob], sample.file.split('/').pop(), { type: blob.type });
+    const st = await readStones(f);
+    const nums = await readNumbers(f, st);
+    const full = nums.length === st.stones.length && nums.every((e) => (e.n % 2 === 1) === (st.stones.find((s) => s.x === e.x && s.y === e.y)?.stone === 'black'));
+    const r = { stones: st.stones, moves: full ? nums.slice().sort((a, b) => a.n - b.n).map((e) => ({ x: e.x, y: e.y })) : null, note: `认出 ${st.stones.length} 子，读到 ${nums.length} 个号` };
     const ms = Math.round(performance.now() - t0);
     const problems = [];
     const wantStones = new Map(want.map((p, i) => [name(p), i % 2 === 0 ? 'black' : 'white']));
