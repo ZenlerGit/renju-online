@@ -391,11 +391,11 @@ export function ImageImportDialog({
                     >
                       {fake ? (
                         <>
-                          按当前<b>无序号</b>局面导入
+                          <b>无序号</b>导入
                         </>
                       ) : (
                         <>
-                          当前局面黑白棋数量不对
+                          黑白数量不一致
                           <br />
                           请修改后导入
                         </>
