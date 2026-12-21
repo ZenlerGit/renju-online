@@ -51,6 +51,7 @@ export function sharedResultReason(g: SharedGame): string {
   if (r.reason === 'five') return '连成五子';
   if (r.reason === 'resign') return `${loser}方认输`;
   if (r.reason === 'timeout') return `${loser}方超时`;
+  if (r.reason === 'away') return `${loser}方掉线超时`;
   return `${loser}方禁手${r.forbidden ? `（${FORBIDDEN_NAMES[r.forbidden]}）` : ''}`;
 }
 

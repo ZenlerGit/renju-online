@@ -32,6 +32,8 @@ export type GameAction =
   | { type: 'draw'; by: string; team: TeamId; accepted: boolean; at: number }
   /** 当前行动方超时（由服务端在到点时写入） */
   | { type: 'timeout'; team: TeamId; at: number }
+  /** 步时不限的对局里，这一队的真人都掉线太久，判负（由服务端写入） */
+  | { type: 'away'; team: TeamId; at: number }
   /** 服务器重启后恢复对局：本步从此刻重新计时，停机时间不算 */
   | { type: 'resume'; at: number }
   /** 换人：掉线的队员由观众接替，接替者坐到同一座位，轮次不变 */
@@ -47,7 +49,7 @@ export interface PlacedMove extends Point {
 
 export type GameResult =
   /** forbidden：禁手判负时是哪种禁手 */
-  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout' | 'gave-five'; forbidden?: ForbiddenKind }
+  | { kind: 'win'; winner: TeamId; reason: 'five' | 'resign' | 'forbidden' | 'timeout' | 'gave-five' | 'away'; forbidden?: ForbiddenKind }
   | { kind: 'draw'; reason: 'board-full' | 'agreed' };
 
 export interface Turn {
@@ -155,11 +157,13 @@ export function teamOfUser(state: GameState, userId: string): TeamId | null {
   return null;
 }
 
-/** 当前行动方的超时时刻：步时和局时先到的那个。对局结束返回 null。 */
+/** 当前行动方的超时时刻：步时和局时先到的那个（步时不限就只看局时）。对局结束返回 null。 */
 export function clockDeadline(state: GameState): { team: TeamId; at: number } | null {
   const turn = currentTurn(state);
   if (!turn) return null;
-  const limit = Math.min(state.config.clock.moveSeconds * 1000, state.clock.remaining[turn.team]);
+  const move = state.config.clock.moveSeconds;
+  const bank = state.clock.remaining[turn.team];
+  const limit = move ? Math.min(move * 1000, bank) : bank;
   return { team: turn.team, at: state.clock.turnStart + Math.max(0, limit) };
 }
 
@@ -218,6 +222,8 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       const remaining = spend(state, action.team, deadline.at);
       return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     }
+    case 'away':
+      return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'away' } };
     case 'substitute': {
       const row = state.roster[action.team];
       if (row[action.seat] !== action.from) throw new GameError('not-in-game', '座位上不是这个人');

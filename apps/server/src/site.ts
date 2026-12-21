@@ -22,6 +22,7 @@ import {
   normalizeSiteConfig,
   fixRoomBar,
   fixViewDefaults,
+  fixSimpleConfig,
   type GameConfig,
   type OpeningId,
   type RuleId,
@@ -202,6 +203,35 @@ function checkRoomLayout(v: unknown): SiteConfig['roomLayout'] {
   return { layout: v.layout ?? null, opening: v.opening ?? null };
 }
 
+/** 简易模式：开关、建房页签、能选的规则、每方时间档位（顺序按后台拖的，不重排）；没传就用出厂值 */
+function checkSimple(v: unknown, rules: SiteConfig['rules']): SiteConfig['simple'] {
+  if (v === undefined || v === null) return fixSimpleConfig(null);
+  need(isObj(v), '简易模式格式不对');
+  const s = fixSimpleConfig(v);
+  need(typeof s.defaultOn === 'boolean' && typeof s.float === 'boolean' && typeof s.guide === 'boolean', '简易模式开关不对');
+  need(s.rules.length <= 12 && s.rules.every((k) => typeof k === 'string'), '简易模式最多 12 条规则');
+  const ruleKeys = [...new Set(s.rules)];
+  for (const k of ruleKeys) {
+    const r = rules.find((x) => x.key === k);
+    need(r, `简易模式的规则“${k}”不存在`);
+    need(r.enabled, `简易模式的规则“${r.name}”没有启用`);
+  }
+  need(s.minutes.length <= 10 && s.minutes.every((m) => isInt(m, 1, MAX_CLOCK_VALUE)), `简易模式的时间只能是 1–${MAX_CLOCK_VALUE} 分钟，最多 10 档`);
+  const minutes = [...new Set(s.minutes)];
+  need(s.tabs.length <= MAX_TEAM_SIZE, `简易模式最多 ${MAX_TEAM_SIZE} 个页签`);
+  const sizes = new Set<number>();
+  const tabs = s.tabs.map((t, i) => {
+    const at = `简易模式第 ${i + 1} 个页签`;
+    need(isObj(t) && isInt(t.teamSize, 1, MAX_TEAM_SIZE), `${at}的人数只能是 1–${MAX_TEAM_SIZE}`);
+    need(!sizes.has(t.teamSize), `简易模式有两个 ${t.teamSize}v${t.teamSize} 页签`);
+    sizes.add(t.teamSize);
+    need(ruleKeys.includes(t.ruleKey), `${at}的默认规则要在简易模式能选的规则里`);
+    need(minutes.includes(t.minutes), `${at}的默认时间要在简易模式的时间档位里`);
+    return { teamSize: t.teamSize, ruleKey: t.ruleKey, minutes: t.minutes };
+  });
+  return { defaultOn: s.defaultOn, float: s.float, guide: s.guide, tabs, rules: ruleKeys, minutes, roomLayout: checkRoomLayout(s.roomLayout) };
+}
+
 export function validateSiteConfig(raw: unknown): SiteCheck {
   try {
     need(isObj(raw), '配置格式不对');
@@ -272,7 +302,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const options: SiteConfig['options'] = {
       ...(o as object),
       minutes: checkNumList(o.minutes, 1, MAX_CLOCK_VALUE, '局时档位'),
-      moveSeconds: checkNumList(o.moveSeconds, 1, MAX_CLOCK_VALUE, '步时档位'),
+      moveSeconds: checkNumList(o.moveSeconds, 0, MAX_CLOCK_VALUE, '步时档位'),
       incrementSeconds: checkNumList(o.incrementSeconds, 0, MAX_CLOCK_VALUE, '加秒档位'),
       maxTeamSize: o.maxTeamSize,
       maxUndo: o.maxUndo,
@@ -291,7 +321,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(def.enabled, `默认规则“${def.name}”没有启用`);
     need(d.hostColor === 'random' || d.hostColor === 'black' || d.hostColor === 'white', '房主先后手只能是随机、先手、后手');
     need(isInt(d.minutes, 1, MAX_CLOCK_VALUE) && options.minutes.includes(d.minutes), '默认局时要在局时档位里');
-    need(isInt(d.moveSeconds, 1, MAX_CLOCK_VALUE) && options.moveSeconds.includes(d.moveSeconds), '默认步时要在步时档位里');
+    need(isInt(d.moveSeconds, 0, MAX_CLOCK_VALUE) && options.moveSeconds.includes(d.moveSeconds), '默认步时要在步时档位里');
     need(isInt(d.incrementSeconds, 0, MAX_CLOCK_VALUE) && options.incrementSeconds.includes(d.incrementSeconds), '默认加秒要在加秒档位里');
     need(isInt(d.undoLimit, 0, options.maxUndo), `默认悔棋次数只能是 0–${options.maxUndo}`);
     need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '聊天频道设置不对');
@@ -417,6 +447,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(isInt(away.autoSeconds, 5, 3600), '掉线托管的时间只能是 5–3600 秒');
     for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–5');
     need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
+    need(isInt(away.unlimitedLoseSeconds, 10, 3600), '步时不限时掉线判负的时间只能是 10–3600 秒');
 
     const ch = isObj(raw.chat) ? raw.chat : {};
     const rawPhrases = ch.phrases ?? DEFAULT_SITE_CONFIG.chat.phrases;
@@ -445,7 +476,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple, rules) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

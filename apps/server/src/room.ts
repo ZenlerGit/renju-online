@@ -420,10 +420,33 @@ export class Room {
     return due;
   }
 
-  /** 到时间的掉线棋手转为机器人托管。返回是否有变化。 */
+  /** 步时不限的对局：这一队的真人都掉线了，到这个时刻判负；不用判负为 null */
+  private loseDueAt(team: TeamId): number | null {
+    const g = this.game;
+    if (!g || g.result || g.config.clock.moveSeconds !== 0) return null;
+    const humans = g.roster[team].filter((id) => !isBotId(id));
+    if (!humans.length) return null;
+    let last = 0;
+    for (const id of humans) {
+      const m = this.members.get(id);
+      if (m?.conn) return null;
+      last = Math.max(last, m?.offlineSince ?? (this.restoredAt || this.meta?.startedAt || Date.now()));
+    }
+    return last + currentSite().away.unlimitedLoseSeconds * 1000;
+  }
+
+  /** 到时间的掉线棋手转为机器人托管；步时不限的对局里一队真人都掉线太久就判负。返回是否有变化。 */
   private checkAway(now: number): boolean {
     const g = this.game;
     if (!g || g.result) return false;
+    for (const t of [0, 1] as const) {
+      const due = this.loseDueAt(t);
+      if (due === null || now < due) continue;
+      this.request = null;
+      this.system(`${this.side(t)}掉线超过 ${secondsText(currentSite().away.unlimitedLoseSeconds)}，判负`);
+      this.act({ type: 'away', team: t, at: now });
+      return true;
+    }
     let changed = false;
     for (const id of [...g.roster[0], ...g.roster[1]]) {
       const due = this.awayDueAt(id);
@@ -637,7 +660,7 @@ export class Room {
   }
 
   private rulesText(c: GameConfig): string {
-    return `${c.teamSizes[0]}v${c.teamSizes[1]} · ${configSummary(c)} · 步时 ${formatMinutes(c.clock.moveSeconds)}`;
+    return `${c.teamSizes[0]}v${c.teamSizes[1]} · ${configSummary(c)} · 步时 ${c.clock.moveSeconds ? formatMinutes(c.clock.moveSeconds) : '不限'}`;
   }
 
   // ---------- 改规则投票 ----------
@@ -993,6 +1016,7 @@ export class Room {
   tick(now: number): boolean {
     if (!this.game) return false;
     let changed = this.checkAway(now);
+    if (!this.game || this.game.result) return changed;
     const deadline = clockDeadline(this.game);
     if (deadline && now >= deadline.at) {
       this.request = null;
@@ -1446,7 +1470,8 @@ export class Room {
     this.timer = null;
     if (!this.game) return;
     const away = [...this.game.roster[0], ...this.game.roster[1]].map((id) => this.awayDueAt(id) ?? undefined);
-    const times = [clockDeadline(this.game)?.at, this.request?.expiresAt, ...away].filter((t): t is number => t !== undefined);
+    const lose = ([0, 1] as const).map((t) => this.loseDueAt(t) ?? undefined);
+    const times = [clockDeadline(this.game)?.at, this.request?.expiresAt, ...away, ...lose].filter((t): t is number => t !== undefined);
     if (times.length === 0) return;
     const delay = Math.max(0, Math.min(...times) - Date.now()) + 5;
     this.timer = setTimeout(() => {
@@ -1496,7 +1521,7 @@ export class Room {
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     this.free = null; // 局后自由棋盘从这一局的终局重新开始
     const r = this.game!.result!;
-    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）' }[r.reason];
+    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）', away: '对方掉线超时' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
     this.gamesPlayed += 1;
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始

@@ -28,7 +28,7 @@ export type ChatMode = 'single' | 'split' | 'team';
 export interface ClockConfig {
   /** 每队局时（秒） */
   gameSeconds: number;
-  /** 步时（秒） */
+  /** 步时（秒），0 = 不限 */
   moveSeconds: number;
   /** 每步加秒 */
   incrementSeconds: number;
@@ -131,10 +131,10 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   for (const k of ROOM_SWITCHES) if (typeof patch[k] === 'boolean') next[k] = patch[k];
   if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {
-    // 必须是有限值：最小 1 分钟 / 5 秒 / 0 秒
+    // 必须是有限值：局时最少 1 分钟；步时 0 是不限，否则最少 5 秒；加时最少 0 秒
     next.clock = {
       gameSeconds: clampInt(patch.clock.gameSeconds, 60, MAX_CLOCK_VALUE * 60, base.clock.gameSeconds),
-      moveSeconds: clampInt(patch.clock.moveSeconds, 5, MAX_CLOCK_VALUE, base.clock.moveSeconds),
+      moveSeconds: patch.clock.moveSeconds === 0 ? 0 : clampInt(patch.clock.moveSeconds, 5, MAX_CLOCK_VALUE, base.clock.moveSeconds),
       incrementSeconds: clampInt(patch.clock.incrementSeconds, 0, MAX_CLOCK_VALUE, base.clock.incrementSeconds),
     };
   }
