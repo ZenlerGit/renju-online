@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>图片识谱测试</title>
+<style>
+  body { font: 14px/1.6 system-ui, sans-serif; margin: 16px; }
+  .pass { color: #15803d; } .fail { color: #b91c1c; }
+  pre { white-space: pre-wrap; background: #f4f4f5; padding: 8px; }
+</style>
+</head>
+<body>
+<h3>图片识谱测试</h3>
+<p>用 <code>npm run dev:web</code> 起前端后打开本页，自动识别下面每张样图，对照真值：子的位置颜色、手序 1–N 是否完整读出。</p>
+<div id="out">识别中…</div>
+<script type="module">
+  import { readBoardImage } from '/src/recognize/index.ts';
+
+  // 真值：按手序写坐标，奇数手黑、偶数手白；列 A–O，行 1–15（下面是 1）
+  const SAMPLES = [
+    {
+      file: 'fixtures/numbered-44.jpg',
+      note: '15 路，44 手，两位数手数，最后一手红字',
+      moves: 'H8 I7 J6 J8 H6 I5 I6 G6 H7 H5 J5 K4 I9 H9 J10 K11 I11 K9 I10 I13 J12 G10 F8 F9 I8 I12 E8 G8 J13 J11 G9 H10 E7 G7 E9 E10 D8 E5 G5 C9 C7 F10 D10 D7',
+    },
+  ];
+
+  const toPoint = (s) => ({ x: s.charCodeAt(0) - 65, y: 15 - Number(s.slice(1)) });
+  const name = (p) => `${String.fromCharCode(65 + p.x)}${15 - p.y}`;
+  const out = document.getElementById('out');
+  out.textContent = '';
+  let allPass = true;
+  for (const sample of SAMPLES) {
+    const want = sample.moves.split(/\s+/).map(toPoint);
+    const blob = await (await fetch(new URL(sample.file, import.meta.url))).blob();
+    const t0 = performance.now();
+    const r = await readBoardImage(new File([blob], sample.file.split('/').pop(), { type: blob.type }));
+    const ms = Math.round(performance.now() - t0);
+    const problems = [];
+    const wantStones = new Map(want.map((p, i) => [name(p), i % 2 === 0 ? 'black' : 'white']));
+    const gotStones = new Map(r.stones.map((s) => [name(s), s.stone]));
+    for (const [k, c] of wantStones) if (gotStones.get(k) !== c) problems.push(`${k} 应为${c === 'black' ? '黑' : '白'}，认成${gotStones.has(k) ? (gotStones.get(k) === 'black' ? '黑' : '白') : '空'}`);
+    for (const k of gotStones.keys()) if (!wantStones.has(k)) problems.push(`${k} 多认了一颗子`);
+    if (!r.moves) problems.push('没读出完整手序');
+    else {
+      if (r.moves.length !== want.length) problems.push(`手序读出 ${r.moves.length} 手，应为 ${want.length} 手`);
+      r.moves.forEach((p, i) => { if (want[i] && name(p) !== name(want[i])) problems.push(`第 ${i + 1} 手读成 ${name(p)}，应为 ${name(want[i])}`); });
+    }
+    const pass = problems.length === 0;
+    allPass &&= pass;
+    const div = document.createElement('div');
+    div.innerHTML = `<h4 class="${pass ? 'pass' : 'fail'}">${pass ? '通过' : '不通过'}：${sample.file}（${sample.note}）</h4>`;
+    const pre = document.createElement('pre');
+    pre.textContent = [`用时 ${ms} ms（第一次含下载模型和运行库）`, r.note, ...problems].join('\n');
+    div.append(pre);
+    out.append(div);
+  }
+  const done = document.createElement('h3');
+  done.className = allPass ? 'pass' : 'fail';
+  done.textContent = allPass ? '全部通过' : '有样图没通过';
+  out.prepend(done);
+  document.title = allPass ? '识谱测试：全部通过' : '识谱测试：有不通过';
+</script>
+</body>
+</html>
