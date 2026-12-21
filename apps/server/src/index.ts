@@ -33,6 +33,7 @@ import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
+import { debugAnalyze, debugAnalyzeEnabled } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -322,6 +323,10 @@ const server = createServer(async (req, res) => {
       if (body === null) return json(res, 404, { error: 'not-found' });
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(body);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/debug/analyze' && debugAnalyzeEnabled()) {
+      const r = await debugAnalyze(await readBody(req, 16_384));
+      return json(res, r.status, r.data);
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);

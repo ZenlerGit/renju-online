@@ -35,7 +35,7 @@ export interface SuggestResult {
 export interface Engine {
   readonly id: string;
   suggest(pos: Position, opts: { timeMs: number; maxNodes?: number }): Promise<SuggestResult>;
-  analyze(pos: Position, opts: { timeMs: number; nbest: number }): Promise<Analysis>;
+  analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number }): Promise<Analysis>;
   close(): void;
 }
 

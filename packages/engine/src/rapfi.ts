@@ -72,10 +72,10 @@ export class RapfiEngine implements Engine {
     return { move, engine: this.id, winrate: best && best.move.x === move.x && best.move.y === move.y ? best.winrate : undefined };
   }
 
-  async analyze(pos: Position, opts: { timeMs: number; nbest: number }): Promise<Analysis> {
+  async analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number }): Promise<Analysis> {
     const started = Date.now();
     const lines = await this.proc.request(
-      [...this.setup(pos, opts.timeMs), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
+      [...this.setup(pos, opts.timeMs, opts.maxNodes), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
       (l) => parseMoveLine(l) !== null,
       this.budget(opts.timeMs),
     );
