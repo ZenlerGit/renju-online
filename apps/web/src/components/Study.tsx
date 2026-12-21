@@ -732,7 +732,7 @@ export function StudyBoard({
                 ) : null}
                 <span class="tiny muted grow">
                   {done.strong
-                    ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode.startsWith('单线程') ? '单线程 · 想用多线程请用浏览器打开' : done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可重新分析' : ''}`
+                    ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可重新分析' : ''}`
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
                 </span>
                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>

@@ -117,13 +117,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     }
     const threads = useMulti ? recommendedThreads() : 1;
     const site = await loadSite();
-    l.mode = useMulti
-      ? `多线程 · ${threads}核`
-      : multiBroken()
-        ? '单线程（多线程启动失败）'
-        : threadsSupported()
-          ? '单线程（未部署多线程版）'
-          : '单线程（未开跨源隔离）';
+    l.mode = useMulti ? '多线程' : '单线程';
     lastMode = l.mode;
     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
