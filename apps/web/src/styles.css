@@ -1282,3 +1282,7 @@ html, body { overflow-x: clip; }
 .ir-status .warn { color: #e5322d; }
 .ir-dialog, .ir-wrap, .ir-wrap img, .ir-eye { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ir-eye { min-width: 44px; font-size: 18px; }
+.ir-count { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 2px solid transparent; background: rgba(0,0,0,.06); font-size: 18px; font-weight: 800; color: inherit; cursor: pointer; }
+.ir-count.warn { color: #e5322d; }
+.ir-count.on { border-color: #2b7bff; background: rgba(43,123,255,.14); }
+.ir-stone.dim { opacity: 0; pointer-events: none; }

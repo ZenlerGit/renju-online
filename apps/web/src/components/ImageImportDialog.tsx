@@ -51,6 +51,7 @@ export function ImageImportDialog({
   const [sel, setSel] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [peek, setPeek] = useState(false);
+  const [only, setOnly] = useState<Stone | null>(null);
   const [baseW, setBaseW] = useState(300);
   const alive = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -277,7 +278,7 @@ export function ImageImportDialog({
                 {cells.map((c, i) => (
                   <button
                     key={`${c.x},${c.y}`}
-                    class={`ir-stone ${c.stone}${bad(c) ? ' bad' : ''}${sel === i ? ' sel' : ''}`}
+                    class={`ir-stone ${c.stone}${bad(c) ? ' bad' : ''}${sel === i ? ' sel' : ''}${only && only !== c.stone ? ' dim' : ''}`}
                     style={{
                       left: pct(g.grid.originX + c.x * g.grid.spacingX - box.x0, box.w),
                       top: pct(g.grid.originY + c.y * g.grid.spacingY - box.y0, box.h),
@@ -341,16 +342,20 @@ export function ImageImportDialog({
 
             {!reading ? (
               <div class="ir-status">
+                <button class={`ir-count${only === 'black' ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-label="只看黑子" onClick={() => setOnly(only === 'black' ? null : 'black')}>
+                  ● {cells.filter((c) => c.stone === 'black').length}
+                </button>
+                <button class={`ir-count${only === 'white' ? ' on' : ''}${!numbered && !fake ? ' warn' : ''}`} aria-label="只看白子" onClick={() => setOnly(only === 'white' ? null : 'white')}>
+                  ○ {cells.filter((c) => c.stone === 'white').length}
+                </button>
                 {numbered ? (
                   canOrder ? (
-                    <b class="ok">✓ 1–{total}</b>
+                    <b class="ok">✓</b>
                   ) : (
-                    <b class="warn">{missing.length ? `缺 ${missing.length} 个号` : '号重复或单双不对'}</b>
+                    <b class="warn">{missing.length ? `缺 ${missing.length}` : '⚠'}</b>
                   )
-                ) : fake ? null : (
-                  <b class="warn">⚠ ● {cells.filter((c) => c.stone === 'black').length} ○ {cells.filter((c) => c.stone === 'white').length}</b>
-                )}
-                <span class="tiny muted">{total} 子{first.gridFallback ? ' · 网格可能错开' : ''}</span>
+                ) : null}
+                {first.gridFallback ? <b class="warn">▦?</b> : null}
               </div>
             ) : null}
 
