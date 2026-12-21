@@ -3,7 +3,7 @@ import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, v
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
 import { loadSite } from '../site.ts';
-import { debugNote, debugRunStart, debugServerRun } from './debug.ts';
+import { debugNote, debugRunStart, debugSend, debugServerRun } from './debug.ts';
 import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
@@ -194,7 +194,8 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   })();
   l.ready = ready;
   live = l;
-  ready.catch(() => {
+  ready.catch((err: unknown) => {
+    debugSend('engine-error', { mode: l.mode, message: err instanceof Error ? err.message : String(err) });
     if (live === l) live = null;
     l.worker.terminate();
   });

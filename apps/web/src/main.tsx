@@ -27,7 +27,7 @@ import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
-import { ENGINE_DEBUG } from './engine/debug.ts';
+import { ENGINE_DEBUG, debugProbe } from './engine/debug.ts';
 import { EngineDebug } from './components/EngineDebug.tsx';
 
 /**
@@ -44,6 +44,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
   if (ENGINE_DEBUG) {
+    void debugProbe();
     const dbg = document.createElement('div');
     document.body.appendChild(dbg);
     render(<EngineDebug />, dbg);

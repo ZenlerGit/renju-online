@@ -30,8 +30,19 @@ export function subscribeDebug(f: () => void): () => void {
   return () => void listeners.delete(f);
 }
 
+/** 把调试信息发给服务器写进日志（测试环境），不用用户截图 */
+export function debugSend(kind: string, data: unknown): void {
+  if (!ENGINE_DEBUG) return;
+  try {
+    void fetch('/api/debug/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ build: APP_COMMIT, kind, data }), keepalive: true }).catch(() => undefined);
+  } catch {
+    // 发不出去就算了
+  }
+}
+
 export function debugNote(text: string): void {
   if (!ENGINE_DEBUG) return;
+  debugSend('note', text);
   state.notes = [...state.notes.slice(-5), text];
   emit();
 }
@@ -51,6 +62,7 @@ export function debugRunStart(tag: string, mode: string, nodes: number, maxSecon
       run.endedAt = Date.now();
       const depth = /Depth (\S+)/.exec(run.info)?.[1];
       const why = result === '完成' ? (run.endedAt - run.startedAt >= limitMs * 0.95 ? '到时间停止' : '算完') : result;
+      debugSend('run', { tag, mode, budget: run.budget, ms: run.endedAt - run.startedAt, info: run.info, result });
       run.result = depth ? `${why} · 到第${depth}层` : why;
       emit();
     },
@@ -84,4 +96,40 @@ export function debugServerRun(rule: RuleId, moves: readonly Point[], nodes: num
       run.end('完成');
     })
     .catch((e: unknown) => run.end(`出错：${e instanceof Error ? e.message : String(e)}`));
+}
+
+/** 启动时把环境和引擎文件的真实情况报给服务器：每个 wasm 下回来的状态、类型、大小、开头字节，以及浏览器缓存里存的是什么 */
+export async function debugProbe(): Promise<void> {
+  if (!ENGINE_DEBUG) return;
+  const head = (b: ArrayBuffer) => [...new Uint8Array(b.slice(0, 4))].map((x) => x.toString(16).padStart(2, '0')).join(' ');
+  debugSend('env', { env: debugEnvLine(), ua: navigator.userAgent, isolated: crossOriginIsolated });
+  window.addEventListener('error', (e) => debugSend('error', { message: e.message, file: e.filename, line: e.lineno }));
+  window.addEventListener('unhandledrejection', (e) => debugSend('rejection', String((e.reason as Error)?.message ?? e.reason)));
+  const files: unknown[] = [];
+  for (const n of ['rapfi.wasm', 'rapfi-multi.wasm']) {
+    for (const mode of ['default', 'reload'] as const) {
+      try {
+        const r = await fetch(`/rapfi/250615/${n}`, { cache: mode });
+        const b = await r.arrayBuffer();
+        files.push({ n, mode, status: r.status, type: r.headers.get('content-type'), size: b.byteLength, head: head(b), cc: r.headers.get('cache-control') });
+      } catch (e) {
+        files.push({ n, mode, error: String(e) });
+      }
+    }
+  }
+  const stored: unknown[] = [];
+  try {
+    for (const key of await caches.keys()) {
+      const c = await caches.open(key);
+      for (const req of await c.keys()) {
+        if (!req.url.endsWith('.wasm')) continue;
+        const r = await c.match(req);
+        const b = r ? await r.arrayBuffer() : new ArrayBuffer(0);
+        stored.push({ cache: key, url: req.url, type: r?.headers.get('content-type'), size: b.byteLength, head: head(b) });
+      }
+    }
+  } catch (e) {
+    stored.push({ error: String(e) });
+  }
+  debugSend('probe', { files, stored });
 }
