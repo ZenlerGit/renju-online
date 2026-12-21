@@ -244,9 +244,16 @@ async function canUseMulti(): Promise<boolean> {
   return !multiBroken() && (await hasMultiEngine());
 }
 
+/** 这台设备大概率能用多线程（同步判断，连房间时报给服务器） */
+export function multiLikely(): boolean {
+  return threadsSupported() && !multiBroken();
+}
+
+/** 房间机器人的服务器代算由服务器按房间里有没有多线程设备来定；这里只管复盘分析 */
 async function wantServerAssist(source: 'room' | 'review'): Promise<boolean> {
+  if (source === 'room') return false;
   const site = await loadSite();
-  if (!site.bots.serverAssist?.[source]) return false;
+  if (!site.bots.serverAssist?.review) return false;
   return !(await canUseMulti());
 }
 

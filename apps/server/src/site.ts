@@ -346,7 +346,8 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(isInt(analysisNbest, 1, 5), '复盘分析候选点数量要在 1 到 5 个之间');
     const sa = { ...DEFAULT_SITE_CONFIG.bots.serverAssist, ...(isObj(b.serverAssist) ? b.serverAssist : {}) } as Record<string, unknown>;
     need(typeof sa.review === 'boolean' && typeof sa.room === 'boolean', '多线程补偿开关格式不对');
-    const serverAssist = { review: sa.review as boolean, room: sa.room as boolean };
+    need(isInt(sa.roomMoves, 0, 225), '房间机器人服务器代算的手数要在 0 到 225 之间（0 表示不限）');
+    const serverAssist = { review: sa.review as boolean, room: sa.room as boolean, roomMoves: sa.roomMoves as number };
     need(b.debugMode === undefined || typeof b.debugMode === 'boolean', '调试模式开关格式不对');
     const debugMode = b.debugMode === true;
     const mem = { ...DEFAULT_SITE_CONFIG.bots.engineMemoryMb, ...(isObj(b.engineMemoryMb) ? b.engineMemoryMb : {}) } as Record<string, unknown>;

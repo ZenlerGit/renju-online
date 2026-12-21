@@ -1802,6 +1802,9 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="房间机器人：服务器代算" hint="开：只能单线程的设备替机器人算棋时，由服务器的引擎代算；关：一直在本机算">
             <Toggle on={c.bots.serverAssist.room} label="房间机器人：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
           </Field>
+          <Field label="房间机器人：服务器代算前几手" hint="只在房间里没有任何多线程设备时有效：这一手之前由服务器算，之后交给设备本机算。0 表示不限手数，一直由服务器算">
+            <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
+          </Field>
           <Field
             label="赛博斗蛐蛐每步最小间隔（毫秒）"
             hint={`纯 AI 对局至少间隔多少毫秒落一子（当前 ${(c.bots.aiVsAiIntervalMs / 1000).toFixed(1)} 秒，范围 300–30000）`}

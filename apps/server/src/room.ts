@@ -42,6 +42,7 @@ import {
   botLevelOf,
   botNickname,
   isBotId,
+  positionFromMoves,
   makeBotId,
   type BotLevel,
   autoOpeningAction,
@@ -90,6 +91,7 @@ interface FreeBoard {
 import type { RoomRow, Store } from './db.ts';
 import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
+import { sharedEngine } from './engine.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
 export interface Conn {
@@ -106,6 +108,8 @@ interface Member {
   offlineSince: number | null;
   /** 这台设备能跑 Rapfi 网页版（能替机器人算困难、大师） */
   rapfi: boolean;
+  /** 这台设备能用多线程 Rapfi */
+  multi: boolean;
 }
 
 interface GameMeta {
@@ -309,10 +313,11 @@ export class Room {
 
   // ---------- 进出 ----------
 
-  join(userId: string, nickname: string, conn: Conn, avatar = '', rapfi = false): Result {
+  join(userId: string, nickname: string, conn: Conn, avatar = '', rapfi = false, multi = false): Result {
     const existing = this.members.get(userId);
     if (existing) {
       existing.rapfi = rapfi;
+      existing.multi = multi;
       if (existing.conn && existing.conn !== conn) {
         existing.conn.send({ t: 'replaced' });
         existing.conn.close();
@@ -324,7 +329,7 @@ export class Room {
     } else {
       if (this.banned.has(userId)) return 'banned';
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
-      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null, rapfi });
+      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null, rapfi, multi });
       this.system(`${nickname} 进入了房间`);
     }
     // 房主首次进房时把默认房间名固化为「房主名+的房间」，后续除非手动改名，否则不随座位/换房主变化
@@ -1233,7 +1238,7 @@ export class Room {
         ? { move: openingBookMove }
         : g.opening && turn.opening
           ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
-          : this.askHelpers(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs) }),
+          : this.askServerOrHelpers(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs) }),
     );
     think
       .then(async (res) => {
@@ -1264,6 +1269,31 @@ export class Room {
     const st = level >= 4 ? currentSite().bots.strength[level as 4 | 5] : null;
     const cap = st ? st.maxSeconds * 1000 : 10_000;
     return { nodes: st?.nodes ?? 0, maxMs: Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity))) };
+  }
+
+  /**
+   * 后台开了「房间机器人服务器代算」、房间里没有任何多线程设备、且这一步在前 N 手内（N 为 0 不限）时，用服务器的引擎算；
+   * 否则派给房间里玩家的设备。服务器算不出来就改派给设备。
+   */
+  private async askServerOrHelpers(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+    const sa = currentSite().bots.serverAssist;
+    const online = [...this.members.values()].filter((m) => m.conn && !isBotId(m.userId));
+    const useServer = sa.room && job.level >= 4 && getRule(job.rule).strongEngine && !online.some((m) => m.multi) && (sa.roomMoves === 0 || job.moves.length < sa.roomMoves);
+    if (useServer) {
+      try {
+        const nbest = job.level === 4 ? 3 : 1;
+        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest, maxNodes: job.nodes });
+        const best = a.candidates[0];
+        if (best && a.engine !== 'simple') {
+          const pool = a.candidates.filter((c) => c.mate === undefined || c.mate > 0).filter((c) => best.winrate - c.winrate <= (job.level === 4 ? 0.05 : 0));
+          const choice = best.mate !== undefined || pool.length === 0 ? best : pool[Math.floor(Math.random() * pool.length)]!;
+          return { move: choice.move, winrate: choice.winrate };
+        }
+      } catch (e) {
+        console.warn(`房间 ${this.id} 服务器代算失败，改派给设备：${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return this.askHelpers(key, bot, job);
   }
 
   /** 把机器人的这一步派给房间里玩家的设备算；先交回、合法的那个用上 */

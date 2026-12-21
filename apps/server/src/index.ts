@@ -426,6 +426,7 @@ wss.on('connection', (ws: WebSocket) => {
   let avatar = '';
   /** 这台设备能不能跑 Rapfi 网页版（hello 里报的） */
   let rapfi = false;
+  let multi = false;
   let room: Room | null = null;
   const msgLimiter = new RateLimiter(30, 5_000);
   let alive = true;
@@ -471,6 +472,7 @@ wss.on('connection', (ws: WebSocket) => {
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
       avatar = sanitizeAvatar(msg.avatar);
       rapfi = msg.rapfi === true;
+      multi = msg.multi === true;
       return conn.send({ t: 'welcome', userId });
     }
     if (!userId) return fail('bad-request');
@@ -479,7 +481,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (room) return fail('bad-request');
       const r = isRoomId(msg.roomId) ? rooms.get(msg.roomId) : null;
       if (!r) return fail('no-room');
-      const err = r.join(userId, nickname, conn, avatar, rapfi);
+      const err = r.join(userId, nickname, conn, avatar, rapfi, multi);
       if (err) return fail(err);
       room = r;
       room.markActive();

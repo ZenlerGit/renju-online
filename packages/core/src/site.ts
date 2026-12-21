@@ -129,7 +129,7 @@ export interface SiteConfig {
     analysisMaxSeconds: number;
     analysisNbest: number;
     /** 多线程补偿：这台设备只能单线程时，让服务器的 Rapfi 代算。分别管复盘分析和房间机器人；关着就一直在本机算 */
-    serverAssist: { review: boolean; room: boolean };
+    serverAssist: { review: boolean; room: boolean; roomMoves: number };
     /** 调试模式：开了以后玩家页面底部出现引擎调试面板，并把调试信息发到服务器日志（后台「调试日志」里看）。平时关着 */
     debugMode: boolean;
     /** 引擎记忆表（置换表）大小 MB：多线程版（多半是电脑）、单线程版（多半是手机）。大了深算和接着算更顺，手机给太大会崩 */
@@ -402,7 +402,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     analysisNodes: 2_000_000,
     analysisMaxSeconds: 10,
     analysisNbest: 3,
-    serverAssist: { review: false, room: false },
+    serverAssist: { review: false, room: false, roomMoves: 0 },
     debugMode: false,
     engineMemoryMb: { multi: 256, single: 64 },
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒

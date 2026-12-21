@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 import { computeBotMove } from './engine/bot.ts';
-import { engineUsable } from './engine/analyze.ts';
+import { engineUsable, multiLikely } from './engine/analyze.ts';
 import { ensureAccount, getDeviceKey } from './identity.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
@@ -82,6 +82,7 @@ export class RoomClient {
         ...(avatar ? { avatar } : {}),
         ...(key ? { key } : {}),
         rapfi: engineUsable('renju'),
+        multi: multiLikely(),
       });
       this.raw({ t: 'join', roomId: this.roomId });
       this.arm(JOIN_TIMEOUT_MS);
