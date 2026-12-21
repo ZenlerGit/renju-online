@@ -203,6 +203,17 @@ export function ImageImportDialog({
   };
 
   const g = first?.geom;
+  /** 只显示棋盘那一块：网格外各留半格多一点（单位：识别用画布的像素） */
+  const box = g
+    ? (() => {
+        const { originX, originY, spacingX: sx, spacingY: sy } = g.grid;
+        const x0 = Math.max(0, originX - sx * 0.6);
+        const y0 = Math.max(0, originY - sy * 0.6);
+        const x1 = Math.min(g.canvas.width, originX + 14 * sx + sx * 0.6);
+        const y1 = Math.min(g.canvas.height, originY + 14 * sy + sy * 0.6);
+        return { x0, y0, w: x1 - x0, h: y1 - y0 };
+      })()
+    : null;
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   const selCell = sel != null ? cells[sel] : null;
   const choices = selCell ? [...new Set([...missing, ...(selCell.n != null ? [selCell.n] : [])])].sort((a, b) => a - b) : [];
@@ -247,7 +258,7 @@ export function ImageImportDialog({
           </>
         ) : null}
 
-        {first && g ? (
+        {first && g && box ? (
           <>
             <div class="row tiny muted" style={{ gap: '6px' }}>
               <span class="grow">
@@ -263,18 +274,23 @@ export function ImageImportDialog({
               <button class="btn btn-sm" style={{ minHeight: '28px', padding: '0 8px' }} onPointerDown={() => setPeek(true)} onPointerUp={() => setPeek(false)} onPointerLeave={() => setPeek(false)} onPointerCancel={() => setPeek(false)}>按住看原图</button>
             </div>
             <div class="ir-scroll" ref={scrollRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-              <div class={`ir-wrap${peek ? ' peek' : ''}`} ref={wrapRef} style={{ width: `${zoom * 100}%` }}>
-                <img src={url} alt="原图" draggable={false} />
+              <div class={`ir-wrap${peek ? ' peek' : ''}`} ref={wrapRef} style={{ width: `${zoom * 100}%`, aspectRatio: `${box.w} / ${box.h}` }}>
+                <img
+                  src={url}
+                  alt="原图"
+                  draggable={false}
+                  style={{ position: 'absolute', maxWidth: 'none', width: `${(g.canvas.width / box.w) * 100}%`, left: `${(-box.x0 / box.w) * 100}%`, top: `${(-box.y0 / box.h) * 100}%` }}
+                />
                 {cells.map((c, i) => (
                   <button
                     key={`${c.x},${c.y}`}
                     class={`ir-stone ${c.stone}${bad(c) ? ' bad' : ''}${sel === i ? ' sel' : ''}`}
                     style={{
-                      left: pct(g.grid.originX + c.x * g.grid.spacingX, g.canvas.width),
-                      top: pct(g.grid.originY + c.y * g.grid.spacingY, g.canvas.height),
-                      width: pct(g.grid.spacingX * 0.92, g.canvas.width),
-                      height: pct(g.grid.spacingX * 0.92, g.canvas.width),
-                      fontSize: `${Math.round((g.grid.spacingX / g.canvas.width) * baseW * zoom * 0.62)}px`,
+                      left: pct(g.grid.originX + c.x * g.grid.spacingX - box.x0, box.w),
+                      top: pct(g.grid.originY + c.y * g.grid.spacingY - box.y0, box.h),
+                      width: pct(g.grid.spacingX * 0.92, box.w),
+                      aspectRatio: '1',
+                      fontSize: `${Math.round((g.grid.spacingX / box.w) * baseW * zoom * 0.62)}px`,
                     }}
                     aria-label={`第 ${c.x + 1} 列第 ${c.y + 1} 行${c.stone === 'black' ? '黑' : '白'}子`}
                     onClick={() => !dragged() && setSel(sel === i ? null : i)}
