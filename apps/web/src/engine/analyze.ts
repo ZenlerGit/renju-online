@@ -3,7 +3,7 @@ import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, v
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
 import { loadSite } from '../site.ts';
-import { debugNote, debugRunStart } from './debug.ts';
+import { debugNote, debugRunStart, debugServerRun } from './debug.ts';
 import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
@@ -371,6 +371,7 @@ export async function analyzeHere(
       note: '对方冲四，只能挡这里',
     };
   }
+  debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
   const good = await engineCandidates(rule, moves, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopOnMate: true, signal }, onProgress);
   const engineMode = getEngineModeLabel();
   if (signal?.aborted) {

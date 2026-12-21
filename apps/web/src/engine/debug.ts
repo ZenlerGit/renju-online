@@ -1,3 +1,5 @@
+import { movesToString, type Point, type RuleId } from '@renju/core';
+
 /**
  * 测试环境（9443）的引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时，
  * 以及多线程退回单线程的原因。线上端口不同，永远不开。
@@ -36,6 +38,7 @@ export function debugNote(text: string): void {
 export function debugRunStart(tag: string, mode: string, nodes: number, maxSeconds: number): { progress(info: string): void; end(result: string): void } | null {
   if (!ENGINE_DEBUG) return null;
   const run: DebugRun = { id: nextRun++, tag, mode, budget: `${Math.round(nodes / 1000)}k步 / ${maxSeconds}秒`, startedAt: Date.now(), info: '' };
+  const limitMs = maxSeconds * 1000;
   state.runs = [run, ...state.runs].slice(0, 6);
   emit();
   return {
@@ -45,7 +48,9 @@ export function debugRunStart(tag: string, mode: string, nodes: number, maxSecon
     },
     end(result) {
       run.endedAt = Date.now();
-      run.result = result;
+      const depth = /Depth (\S+)/.exec(run.info)?.[1];
+      const why = result === '完成' ? (run.endedAt - run.startedAt >= limitMs * 0.95 ? '到时间停止' : '算完') : result;
+      run.result = depth ? `${why} · 到第${depth}层` : why;
       emit();
     },
   };
@@ -57,4 +62,25 @@ export function debugEnvLine(): string {
   const where = /MicroMessenger/i.test(ua) ? '微信' : /; wv\)|Version\/[\d.]+ Chrome/.test(ua) ? 'App/WebView' : '浏览器';
   const sab = typeof SharedArrayBuffer !== 'undefined';
   return `${where} · 隔离${crossOriginIsolated ? '✓' : '✗'} · 共享内存${sab ? '✓' : '✗'} · ${navigator.hardwareConcurrency ?? '?'}核`;
+}
+
+export const serverCompareOn = (): boolean => ENGINE_DEBUG && localStorage.getItem('eng-debug-server') === '1';
+export function setServerCompare(on: boolean): void {
+  localStorage.setItem('eng-debug-server', on ? '1' : '0');
+  emit();
+}
+
+/** 把同一个局面也发给服务器上的原生 Rapfi 算，结果记成一条调试记录 */
+export function debugServerRun(rule: RuleId, moves: readonly Point[], nodes: number, maxSeconds: number, tag: string): void {
+  if (!serverCompareOn()) return;
+  const run = debugRunStart(`服务器·${tag}`, 'Rapfi原生 · 1线程', nodes, maxSeconds);
+  if (!run) return;
+  fetch('/api/debug/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rule, code: movesToString([...moves]), nodes, maxSeconds }) })
+    .then(async (r) => {
+      const data = (await r.json()) as { info?: string; error?: string };
+      if (!r.ok) return run.end(`出错：${data.error ?? r.status}`);
+      run.progress(data.info ?? '');
+      run.end('完成');
+    })
+    .catch((e: unknown) => run.end(`出错：${e instanceof Error ? e.message : String(e)}`));
 }

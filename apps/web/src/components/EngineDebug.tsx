@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { debugEnvLine, debugState, subscribeDebug } from '../engine/debug.ts';
+import { debugEnvLine, debugState, serverCompareOn, setServerCompare, subscribeDebug } from '../engine/debug.ts';
 
 /** 测试环境的引擎调试面板：固定在屏幕底部，点一下收起或展开 */
 export function EngineDebug() {
@@ -20,6 +20,9 @@ export function EngineDebug() {
       <div>🛠 {debugEnvLine()}</div>
       {open ? (
         <>
+          <label onClick={(e) => e.stopPropagation()}>
+            <input type="checkbox" checked={serverCompareOn()} onChange={(e) => setServerCompare((e.target as HTMLInputElement).checked)} /> 复盘单步分析时服务器也算（对比）
+          </label>
           {notes.map((n, i) => (
             <div key={i} class="eng-note">{n}</div>
           ))}
