@@ -222,7 +222,7 @@ function RoomPreviewFrame({
 
   const avail = (k: RoomActionId): boolean => {
     if (k === 'ready' || k === 'stand') return !playing && inSeat;
-    if (k === 'join0' || k === 'join1') return !playing && !inSeat;
+    if (k === 'join0' || k === 'join1' || k === 'join') return !playing && !inSeat;
     if (k === 'view') return !playing && !review;
     if (k === 'unreview') return !playing && review;
     if (k === 'bwd' || k === 'fwd' || k === 'reset') return !playing && review && inSeat;
@@ -246,6 +246,7 @@ function RoomPreviewFrame({
       case 'join0':
         return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
       case 'join1':
+      case 'join':
         return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
       case 'view':
         return { onClick: () => interactive && setState(inSeat ? 'seatReview' : 'watchReview') };
@@ -833,7 +834,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
     curSlots.bar,
     (id) => {
       if (id === 'ready' || id === 'stand') return curState === 'seat' || curState === 'seatReview';
-      if (id === 'join0' || id === 'join1') return curState === 'preWatch' || curState === 'watchReview';
+      if (id === 'join0' || id === 'join1' || id === 'join') return curState === 'preWatch' || curState === 'watchReview';
       if (id === 'view') return curState === 'seat' || curState === 'preWatch';
       if (id === 'unreview') return curState === 'seatReview' || curState === 'watchReview';
       if (id === 'bwd' || id === 'fwd' || id === 'reset') return curState === 'seatReview';
