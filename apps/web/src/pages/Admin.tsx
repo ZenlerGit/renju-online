@@ -363,7 +363,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : meta.name}</h1>
             <p class="adm-muted">{editingRule ? '改完记得点右上角“保存”' : meta.desc}</p>
           </div>
-          {section !== 'log' && section !== 'feedback' && section !== 'debug' && section !== 'events' && section !== 'vcf' && section !== 'tg' ? (
+          {section !== 'log' && section !== 'feedback' && section !== 'events' && section !== 'vcf' && section !== 'tg' ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <span class="adm-dirty" role="status">
@@ -460,7 +460,14 @@ function Console({ onOut }: { onOut: () => void }) {
           ) : null}
           {section === 'events' ? <UserEventsList /> : null}
           {section === 'feedback' ? <FeedbackList /> : null}
-          {section === 'debug' ? <DebugLog /> : null}
+          {section === 'debug' ? (
+            <>
+              <Field label="调试模式" hint="开：玩家页面底部出引擎调试面板，调试信息发到下面的日志；调完记得关，改完要点保存">
+                <Toggle on={draft.bots.debugMode} label="调试模式" onChange={(v) => set((x) => (x.bots.debugMode = v))} />
+              </Field>
+              <DebugLog />
+            </>
+          ) : null}
           {section === 'tg' ? (
             <TelegramForm
               onOk={(t) => setToast({ kind: 'ok', text: t })}
@@ -1794,9 +1801,6 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="房间机器人：服务器代算" hint="开：只能单线程的设备替机器人算棋时，由服务器的引擎代算；关：一直在本机算">
             <Toggle on={c.bots.serverAssist.room} label="房间机器人：服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
-          </Field>
-          <Field label="调试模式" hint="开：玩家页面底部出引擎调试面板，调试信息发到「调试日志」；调完记得关">
-            <Toggle on={c.bots.debugMode} label="调试模式" onChange={(v) => set((x) => (x.bots.debugMode = v))} />
           </Field>
           <Field
             label="赛博斗蛐蛐每步最小间隔（毫秒）"
