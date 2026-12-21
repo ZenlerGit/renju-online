@@ -1299,3 +1299,7 @@ html, body { overflow-x: clip; }
 .ir-imp { min-height: 42px; padding: 4px 10px; font-size: 12px; line-height: 1.3; white-space: nowrap; }
 .ir-imp.ok b { font-size: 14px; }
 .ir-imp.ok { font-size: 14px; }
+.eng-debug { position: fixed; left: 4px; right: 4px; bottom: 4px; z-index: 99999; max-height: 40vh; overflow: auto; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.78); color: #e5e7eb; font-size: 11px; line-height: 1.35; word-break: break-all; }
+.eng-debug b { color: #fde047; }
+.eng-note { color: #fca5a5; }
+.eng-info { color: #86efac; font-family: monospace; }

@@ -27,6 +27,8 @@ import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
+import { ENGINE_DEBUG } from './engine/debug.ts';
+import { EngineDebug } from './components/EngineDebug.tsx';
 
 /**
  * 路由只看网址路径。进入房间用整页跳转（location.href），
@@ -41,6 +43,11 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
+  if (ENGINE_DEBUG) {
+    const dbg = document.createElement('div');
+    document.body.appendChild(dbg);
+    render(<EngineDebug />, dbg);
+  }
 }
 if (/^\/manage\/?$/.test(location.pathname)) {
   // 管理后台：不经过昵称门，代码单独打包，前台用户不会下载

@@ -77,7 +77,7 @@ const valueOf = (c: Candidate) => (c.mate !== undefined ? (c.mate > 0 ? 1 : 0) :
 
 async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
   if (k === j.moves.length && j.five) return null;
-  const cs = await engineCandidates(j.rule, j.moves.slice(0, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2 });
+  const cs = await engineCandidates(j.rule, j.moves.slice(0, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2, tag: '整盘扫描' });
   const best = cs[0];
   if (!best) throw new Error('引擎没有给出落点');
   const second = cs[1];
@@ -85,7 +85,7 @@ async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
 }
 
 async function deepLine(rule: RuleId, moves: readonly Point[], i: number, cfg: GameAnalysisConfig): Promise<Point[]> {
-  const cs = await engineCandidates(rule, moves.slice(0, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1 });
+  const cs = await engineCandidates(rule, moves.slice(0, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1, tag: '整盘细算' });
   return cs[0] ? cs[0].pv.slice(0, MAX_LINE) : [];
 }
 

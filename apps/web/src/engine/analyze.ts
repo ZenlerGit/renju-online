@@ -3,6 +3,7 @@ import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, v
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
 import { loadSite } from '../site.ts';
+import { debugNote, debugRunStart } from './debug.ts';
 import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
 
 /**
@@ -175,13 +176,17 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   };
   const ready = (async () => {
     const useMulti = !multiBroken() && (await hasMultiEngine());
-    if (!useMulti) return start(false);
+    if (!useMulti) {
+      debugNote(`用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
+      return start(false);
+    }
     try {
       await start(true);
     } catch (err) {
       if (dropped || live !== l) throw err;
       // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
       console.warn('多线程引擎启动失败，改用单线程：', err);
+      debugNote(`多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);
       markMultiBroken();
       l.worker.terminate();
       await start(false);
@@ -234,7 +239,7 @@ export function engineUsable(rule: RuleId): boolean {
 export function engineCandidates(
   rule: RuleId,
   moves: readonly Point[],
-  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal },
+  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal; tag?: string },
   onProgress: (p: AnalyzeProgress) => void = () => undefined,
 ): Promise<Candidate[]> {
   return serial(async () => {
@@ -246,6 +251,7 @@ export function engineCandidates(
     const id = nextId++;
     const startedAt = Date.now();
     onProgress({ kind: 'think', depth: 0, startedAt });
+    const run = debugRunStart(opts.tag ?? '引擎', eng.mode, opts.nodes, opts.maxSeconds);
     const candidates = await new Promise<Candidate[]>((ok, fail) => {
       let settled = false;
       let latest: Candidate[] = [];
@@ -306,6 +312,7 @@ export function engineCandidates(
         const m = e.data;
         if (m.type === 'progress' && m.id === id) {
           if (m.candidates?.length) latest = m.candidates;
+          run?.progress(m.info ?? `第${m.depth}层`);
           onProgress({ kind: 'think', depth: m.depth, startedAt });
         } else if (m.type === 'done' && m.id === id) finishOk(m.candidates);
         else if (m.type === 'error') finishErr(new Error(m.message));
@@ -316,7 +323,16 @@ export function engineCandidates(
       };
       const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, stopOnMate: opts.stopOnMate };
       eng.worker.postMessage(msg);
-    });
+    }).then(
+      (cs) => {
+        run?.end(opts.signal?.aborted ? '已停止' : '完成');
+        return cs;
+      },
+      (err: Error) => {
+        run?.end(`出错：${err.message}`);
+        throw err;
+      },
+    );
     return candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
   });
 }
@@ -355,7 +371,7 @@ export async function analyzeHere(
       note: '对方冲四，只能挡这里',
     };
   }
-  const good = await engineCandidates(rule, moves, { ...budget, nbest: safeNbest, stopOnMate: true, signal }, onProgress);
+  const good = await engineCandidates(rule, moves, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopOnMate: true, signal }, onProgress);
   const engineMode = getEngineModeLabel();
   if (signal?.aborted) {
     return { points: toPoints(good), strong: true, stopped: true, engineMode };

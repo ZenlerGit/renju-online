@@ -15,7 +15,7 @@ export type ToWorker =
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'error'; message: string }
-  | { type: 'progress'; id: number; depth: number; candidates?: Candidate[] }
+  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[] }
   | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean };
 
 export interface RapfiModule {
@@ -73,7 +73,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
     const m = /^MESSAGE Depth (\d+)/.exec(line);
     if (m) {
       const candidates = parseCandidates(lines);
-      post({ type: 'progress', id: current, depth: Number(m[1]), ...(candidates.length > 0 ? { candidates } : {}) });
+      post({ type: 'progress', id: current, depth: Number(m[1]), info: line.replace(/^MESSAGE\s*/, ''), ...(candidates.length > 0 ? { candidates } : {}) });
       if (stopOnMate && !earlyMate) {
         const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
         if (mm) {

@@ -30,7 +30,7 @@ export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
   const pick = PICK[job.level as 4 | 5];
   const started = Date.now();
   // 整盘分析在算时先让给机器人：它只在两个局面之间停下，最多多等一个局面
-  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, nbest: pick.nbest }));
+  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, nbest: pick.nbest, tag: job.level === 5 ? '房间·大师' : '房间·困难' }));
   const best = cands[0];
   if (!best) return simple(3);
   const seconds = Math.max(0.05, (Date.now() - started) / 1000);
