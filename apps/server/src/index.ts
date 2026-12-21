@@ -11,6 +11,7 @@ import {
   isBotLevel,
   type GameSummary,
   replay,
+  positionFromMoves,
   matchOpeningLabel,
   packAnalysis,
   unpackAnalysis,
@@ -323,6 +324,18 @@ const server = createServer(async (req, res) => {
       if (body === null) return json(res, 404, { error: 'not-found' });
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(body);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
+      const sa = currentSite().bots.serverAssist;
+      if (!sa.review && !sa.room) return json(res, 403, { error: '服务器代算没有开' });
+      const b = (await readBody(req, 16_384)) as Record<string, unknown>;
+      const parsed = parsePosition(b.rule, b.code);
+      const nodes = Number(b.nodes);
+      const maxSeconds = Number(b.maxSeconds);
+      const nbest = Number(b.nbest);
+      if (!parsed || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000 || !(maxSeconds >= 1 && maxSeconds <= 120) || !Number.isInteger(nbest) || nbest < 1 || nbest > 5) return json(res, 400, { error: '参数不对' });
+      const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs: maxSeconds * 1000, nbest, maxNodes: nodes });
+      return json(res, 200, { engine: a.engine, candidates: a.candidates });
     }
     if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugAnalyzeEnabled()) {
       await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));

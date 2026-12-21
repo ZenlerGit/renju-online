@@ -113,9 +113,9 @@ export class EngineService {
   }
 
   /** 复盘分析：前 nbest 个候选点。结果缓存。Rapfi 不可用时用简易 AI 的排序。 */
-  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number } = {}): Promise<Analysis> {
+  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number; maxNodes?: number } = {}): Promise<Analysis> {
     const nbest = opts.nbest ?? 3;
-    const key = `${positionKey(pos)}|${nbest}`;
+    const key = `${positionKey(pos)}|${nbest}|${opts.maxNodes ?? 0}`;
     const hit = this.cache.get(key);
     if (hit) {
       this.cache.delete(key);
@@ -126,7 +126,7 @@ export class EngineService {
     if (this.strongAvailable && getRule(pos.rule).strongEngine) {
       if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
-        const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest }));
+        const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest, maxNodes: opts.maxNodes }));
         a.candidates = a.candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
         if (a.candidates.length > 0) {
           this.ok();

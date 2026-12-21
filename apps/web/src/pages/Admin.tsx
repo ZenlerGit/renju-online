@@ -1754,6 +1754,8 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="复盘局面分析" hint="关掉后复盘里不能让 AI 分析">
             <Toggle on={c.bots.analysis} label="复盘局面分析" onChange={(v) => set((x) => (x.bots.analysis = v))} />
+            <Toggle on={c.bots.serverAssist.review} label="复盘分析：单线程设备由服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.review = v))} />
+            <Toggle on={c.bots.serverAssist.room} label="房间机器人：单线程设备由服务器代算" onChange={(v) => set((x) => (x.bots.serverAssist.room = v))} />
           </Field>
           <Field
             label="赛博斗蛐蛐每步最小间隔（毫秒）"
