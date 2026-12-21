@@ -36,7 +36,6 @@ import { analyzeHere, getEngineModeLabel, type AnalyzeProgress } from '../engine
 import { canonicalPositionKey, transformAnalysisPoints } from '../engine/symmetry.ts';
 import { KeyMoveBox, WinCurve } from './GameReview.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
-import { getStore } from '../store/index.ts';
 
 /** 本机单步分析对称缓存（旋转/镜像同一手顺直接复用，不上传服务器） */
 const canonStepCache = new Map<
@@ -186,12 +185,6 @@ export function StudyBoard({
   const [showNumbers, setShowNumbers] = useState(numbers);
   const [playing, setPlaying] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
-  const [favPosIds, setFavPosIds] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    void getStore().favorites.list().then((list) => {
-      setFavPosIds(new Set(list.filter((x) => x.kind === 'position').map((x) => x.id)));
-    });
-  }, []);
   const main = hasGame ? '实战' : '主线';
 
   const moves = useMemo(() => reviewMoves(tree), [tree]);
