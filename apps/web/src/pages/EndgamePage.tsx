@@ -26,7 +26,7 @@ import {
 
 import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
-import { loadSanshouTotal, SanshouView } from '../endgame/SanshouView.tsx';
+import { loadSanshouTotal, SanshouView, sanshouUp } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
 import { go, goBack, up, useSearch } from '../nav.ts';
 import './endgame.css';
@@ -1053,7 +1053,7 @@ export function EndgamePage() {
   const headerMap: Record<Screen, { title: string; back: () => void }> = {
     home: { title: '残局', back: () => goBack('/practice') },
     vcf_practice: { title: 'VCF 练习', back: () => setScreen('home') },
-    sanshou: { title: '三手胜练习', back: () => setScreen('home') },
+    sanshou: { title: '三手胜练习', back: () => sanshouUp() || setScreen('home') },
     challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
     result: { title: '挑战结算', back: () => setScreen('home') },
     select: { title: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`, back: () => setScreen('vcf_practice') },

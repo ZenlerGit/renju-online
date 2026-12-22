@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { go, up, useSearch } from '../nav.ts';
 import { Board as RuleBoard, BOARD_SIZE, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -93,34 +94,52 @@ export function loadSanshouTotal(): Promise<number> {
   return loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => d.sets.reduce((n, x) => n + x.count, 0));
 }
 
+/** 三手胜里的三层（题集列表 → 题集 → 做题）记在网址里：?s=sanshou&set=题集&p=第几题 */
+function sanshouUrl(set?: string | null, p?: number | null): string {
+  return `/endgame?s=sanshou${set ? `&set=${set}` : ''}${set && p != null ? `&p=${p}` : ''}`;
+}
+
+/** 顶栏返回：在题集或做题里就回上一层，返回 true；已经在题集列表返回 false */
+export function sanshouUp(): boolean {
+  const q = new URLSearchParams(location.search);
+  const set = q.get('set');
+  if (!set) return false;
+  up(q.has('p') ? sanshouUrl(set) : sanshouUrl());
+  return true;
+}
+
 export function SanshouView() {
   const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);
-  const [open, setOpen] = useState<SanshouSet | null>(null);
   const [list, setList] = useState<SanshouPuzzle[] | null>(null);
-  const [idx, setIdx] = useState<number | null>(null);
+  const q = new URLSearchParams(useSearch());
+  const setKey = q.get('set');
+  const pNo = q.get('p');
+  const idx = pNo && /^\d+$/.test(pNo) ? Number(pNo) : null;
+  const open = sets?.find((x) => x.key === setKey) ?? null;
 
   useEffect(() => {
     loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => setSets(d.sets), () => setErr(true));
   }, []);
-
-  const openSet = (s: SanshouSet) => {
-    setOpen(s);
+  useEffect(() => {
     setList(null);
-    loadJson<{ puzzles: SanshouPuzzle[] }>(`set-${s.key}.json`).then((d) => setList(d.puzzles), () => setErr(true));
-  };
+    if (setKey) loadJson<{ puzzles: SanshouPuzzle[] }>(`set-${setKey}.json`).then((d) => setList(d.puzzles), () => setErr(true));
+  }, [setKey]);
+
+  const openSet = (s: SanshouSet) => go(sanshouUrl(s.key));
+  const setIdx = (i: number | null) => (i === null ? up(sanshouUrl(setKey)) : go(sanshouUrl(setKey, i)));
 
   if (err) return <p class="muted center" style={{ padding: '40px 16px' }}>题库读不到，稍后再试</p>;
   if (!sets) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
   if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
 
   if (open && list && idx !== null && list[idx]) {
-    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} onBack={() => setIdx(null)} onGo={setIdx} />;
+    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
   }
   if (open) {
     return (
       <div class="ss-wrap">
-        <button type="button" class="ss-back" onClick={() => setOpen(null)}>‹ {open.name}</button>
+        <button type="button" class="ss-back" onClick={() => up(sanshouUrl())}>‹ {open.name}</button>
         {!list ? (
           <p class="muted center" style={{ padding: '30px 0' }}>加载中…</p>
         ) : (
