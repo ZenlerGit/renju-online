@@ -40,7 +40,7 @@ const publish = async (who: User, extra: object = {}) => (await call(who, '/api/
 beforeEach(async () => {
   limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
   vi.spyOn(site, 'currentSite').mockImplementation(() => ({ ...DEFAULT_SITE_CONFIG, customPuzzle: limits }));
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   account = new AccountService(store);
   service = new CustomPuzzleService(store, account);
   http = createServer((req, res) => {

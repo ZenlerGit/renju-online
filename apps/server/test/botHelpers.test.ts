@@ -14,7 +14,7 @@ const fake = () => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInte
 /** 房主（黑）对机器人（白），另有一个观众；房主先下天元，白 2 是机器人贴着黑 1 随机下的（这里固定成左上），房主再下 (3,3)，这时轮到机器人第 4 手才派给设备算 */
 async function setup(level: 1 | 4 = 1) {
   vi.spyOn(Math, 'random').mockReturnValue(0);
-  const rooms = new RoomManager(new Store(':memory:'));
+  const rooms = new RoomManager(await Store.open(':memory:'));
   const room = rooms.create('host-aaaa', { teamSizes: [1, 1], firstTeam: 0 })!;
   const host = conn();
   const watcher = conn();

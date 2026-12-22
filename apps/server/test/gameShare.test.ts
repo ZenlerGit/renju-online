@@ -29,8 +29,8 @@ function record(id: string, roomId: string, number: number): GameRecord {
   };
 }
 
-describe('分享对局 GET /api/games/:id', () => {
-  const store = new Store(':memory:');
+describe('分享对局 GET /api/games/:id', async () => {
+  const store = await Store.open(':memory:');
   let server: Server;
   let base = '';
   const json = (res: ServerResponse, status: number, body: unknown) => {

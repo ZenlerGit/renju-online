@@ -9,8 +9,9 @@
   },
   "dependencies": {
     "@renju/core": "*",
-    "ws": "^8.18.0",
-    "@renju/engine": "*"
+    "@renju/engine": "*",
+    "umzug": "^3.8.3",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/ws": "^8.5.12"

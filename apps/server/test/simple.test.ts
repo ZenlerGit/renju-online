@@ -58,7 +58,7 @@ describe('简易模式配置', () => {
 
   it('简易模式建的房间用简易模式的开局倒计时', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const site = structuredClone(DEFAULT_SITE_CONFIG);
     site.simple.defaults.startCountdown = 0;
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1], simple: true })!;
@@ -78,7 +78,7 @@ describe('步时不限的掉线判负', () => {
 
   it('1v1 掉线超过 60 秒判负', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1], clock: { gameSeconds: 600, moveSeconds: 0, incrementSeconds: 0 } })!;
     room.join('host-aaaa', '房主', conn());
     const b = conn();
@@ -96,7 +96,7 @@ describe('步时不限的掉线判负', () => {
 
   it('有步时的房间不按掉线判负，照旧等超时', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1], clock: { gameSeconds: 600, moveSeconds: 120, incrementSeconds: 0 } })!;
     room.join('host-aaaa', '房主', conn());
     const b = conn();

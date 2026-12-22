@@ -17,7 +17,7 @@ beforeAll(async () => {
   const port = 20000 + Math.floor(Math.random() * 20000);
   dir = mkdtempSync(join(tmpdir(), 'renju-analysis-'));
   // 先放一盘下完的棋：黑在第 8 行连五（9 手）
-  const store = new Store(join(dir, 'test.db'));
+  const store = await Store.open(join(dir, 'test.db'));
   const actions: GameAction[] = [];
   for (let i = 0; i < 5; i++) {
     actions.push({ type: 'move', by: 'user-aaaa-1111', x: 3 + i, y: 7, at: 1000 + i * 2 });

@@ -6,8 +6,8 @@ import { defaultConfig } from '@renju/core';
 const DEFAULT_GAME_CONFIG = defaultConfig();
 
 describe('guest account provider & player games', () => {
-  it('reuses unregistered userId on first register and issues new id on second register', () => {
-    const store = new Store(':memory:');
+  it('reuses unregistered userId on first register and issues new id on second register', async () => {
+    const store = await Store.open(':memory:');
     const provider = createGuestAccountProvider(store);
 
     const legacyId = 'legacy-user-1234';
@@ -23,8 +23,8 @@ describe('guest account provider & player games', () => {
     expect(provider.verify(second.userId, second.key)).toBe(true);
   });
 
-  it('updates profile and queries only own seated games and stats', () => {
-    const store = new Store(':memory:');
+  it('updates profile and queries only own seated games and stats', async () => {
+    const store = await Store.open(':memory:');
     const provider = createGuestAccountProvider(store);
     const a = provider.register('player-a-123456');
     const b = provider.register('player-b-123456');

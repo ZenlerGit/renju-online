@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
+import { migrate } from './migrations/index.ts';
 import { PuzzleStore } from './puzzleStore.ts';
 
 /**
@@ -18,154 +19,22 @@ export interface RoomRow {
 }
 
 export class Store {
-  private db: DatabaseSync;
+  private readonly db: DatabaseSync;
   /** 玩家自己出的题和答案 */
   readonly puzzles: PuzzleStore;
 
-  constructor(file: string) {
-    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-    this.db = new DatabaseSync(file);
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS rooms (
-        id TEXT PRIMARY KEY,
-        host_id TEXT NOT NULL,
-        config TEXT NOT NULL,
-        games_played INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        last_active INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS games (
-        id TEXT PRIMARY KEY,
-        room_id TEXT NOT NULL,
-        number INTEGER NOT NULL,
-        config TEXT NOT NULL,
-        roster TEXT NOT NULL,
-        nicknames TEXT NOT NULL,
-        actions TEXT NOT NULL,
-        result TEXT,
-        started_at INTEGER NOT NULL,
-        ended_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS games_room ON games(room_id, number);
-      CREATE TABLE IF NOT EXISTS chat (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        room_id TEXT NOT NULL,
-        game_id TEXT,
-        channel TEXT NOT NULL,
-        user_id TEXT,
-        nickname TEXT NOT NULL,
-        text TEXT NOT NULL,
-        at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS chat_room ON chat(room_id, id);
-      CREATE TABLE IF NOT EXISTS site_config (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        json TEXT NOT NULL,
-        version INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS site_config_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        at INTEGER NOT NULL,
-        by TEXT NOT NULL,
-        summary TEXT NOT NULL,
-        json TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS feedback (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id TEXT,
-        nickname TEXT NOT NULL,
-        text TEXT NOT NULL,
-        at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS user_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        event TEXT NOT NULL,
-        user_id TEXT,
-        nickname TEXT,
-        room_id TEXT,
-        mode TEXT,
-        detail TEXT,
-        ip TEXT,
-        ua TEXT,
-        at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS user_events_at ON user_events(at DESC);
-      CREATE INDEX IF NOT EXISTS user_events_user ON user_events(user_id, at DESC);
-      CREATE TABLE IF NOT EXISTS user_events_daily (
-        day TEXT NOT NULL,
-        event TEXT NOT NULL,
-        ui_mode TEXT NOT NULL DEFAULT '',
-        n INTEGER NOT NULL,
-        users INTEGER NOT NULL,
-        PRIMARY KEY (day, event, ui_mode)
-      );
-      CREATE TABLE IF NOT EXISTS analysis (
-        key TEXT PRIMARY KEY,
-        points TEXT NOT NULL,
-        at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS game_analysis (
-        game_id TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS meta (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS accounts (
-        id TEXT PRIMARY KEY,
-        nickname TEXT NOT NULL,
-        avatar TEXT NOT NULL DEFAULT '',
-        created_at INTEGER NOT NULL,
-        last_seen INTEGER NOT NULL,
-        merged_into TEXT,
-        password_hash TEXT
-      );
-      CREATE TABLE IF NOT EXISTS identities (
-        kind TEXT NOT NULL,
-        value TEXT NOT NULL,
-        account_id TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        last_used INTEGER NOT NULL,
-        PRIMARY KEY (kind, value)
-      );
-      CREATE INDEX IF NOT EXISTS identities_account ON identities(account_id);
-      CREATE TABLE IF NOT EXISTS game_players (
-        game_id TEXT NOT NULL,
-        account_id TEXT NOT NULL,
-        team INTEGER NOT NULL,
-        PRIMARY KEY (game_id, account_id)
-      );
-      CREATE INDEX IF NOT EXISTS game_players_account ON game_players(account_id, game_id);
-    `);
-    this.puzzles = new PuzzleStore(this.db);
-    this.backfillGamePlayers();
-    const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
-    if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');
+  private constructor(db: DatabaseSync) {
+    this.db = db;
+    this.puzzles = new PuzzleStore(db);
   }
 
-  /** 启动时把历史 games.roster 里非机器人玩家补进 game_players（只新增，不改 games） */
-  private backfillGamePlayers(): void {
-    const count = (this.db.prepare('SELECT COUNT(*) AS c FROM game_players').get() as { c: number }).c;
-    if (count > 0) return;
-    const rows = this.db.prepare('SELECT id, roster FROM games').all() as { id: string; roster: string }[];
-    if (rows.length === 0) return;
-    const insert = this.db.prepare('INSERT OR IGNORE INTO game_players (game_id, account_id, team) VALUES (?, ?, ?)');
-    for (const r of rows) {
-      try {
-        const roster = JSON.parse(r.roster) as [string[], string[]];
-        for (const team of [0, 1] as const) {
-          for (const id of roster[team] ?? []) {
-            if (id && !id.startsWith('bot:')) insert.run(r.id, id, team);
-          }
-        }
-      } catch {
-        /* 跳过异常记录 */
-      }
-    }
+  /** 打开数据库，把表结构升到最新（见 migrations/） */
+  static async open(file: string): Promise<Store> {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+    const db = new DatabaseSync(file);
+    db.exec('PRAGMA journal_mode = WAL');
+    await migrate(db);
+    return new Store(db);
   }
 
   hasAccount(id: string): boolean {
