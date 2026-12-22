@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SITE_CONFIG, QUICK_PHRASES, normalizeSiteConfig } from '@renju/core';
 import { validateSiteConfig, summarizeChange } from '../src/site.ts';
-import { audioKind } from '../src/admin.ts';
+import { audioKind } from '../src/admin/site.ts';
 
 const withPhrases = (phrases: unknown) => ({ ...structuredClone(DEFAULT_SITE_CONFIG), chat: { phrases } });
 

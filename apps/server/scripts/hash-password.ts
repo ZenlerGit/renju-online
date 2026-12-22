@@ -5,7 +5,7 @@
  *
  * 输出形如 scrypt$<saltHex>$<hashHex>。
  */
-import { hashPassword } from '../src/admin.ts';
+import { hashPassword } from '../src/admin/auth.ts';
 
 const pw = process.argv[2];
 if (!pw) {

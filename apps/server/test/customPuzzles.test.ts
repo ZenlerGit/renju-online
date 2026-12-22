@@ -1,10 +1,12 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { createAdaptorServer } from '@hono/node-server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SITE_CONFIG } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { CustomPuzzleService } from '../src/customPuzzles.ts';
 import { Store } from '../src/db.ts';
+import { onError, router } from '../src/http.ts';
 import * as site from '../src/site.ts';
 
 /** 自己出题：起一个只有这组接口的小服务，用真的账号和内存数据库 */
@@ -14,12 +16,6 @@ let base = '';
 let store: Store;
 let service: CustomPuzzleService;
 let limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
-
-const body = async (req: IncomingMessage) => {
-  let s = '';
-  for await (const c of req) s += c;
-  return s ? JSON.parse(s) : {};
-};
 
 type User = Record<string, string>;
 let account: AccountService;
@@ -43,10 +39,9 @@ beforeEach(async () => {
   store = await Store.open(':memory:');
   account = new AccountService(store);
   service = new CustomPuzzleService(store, account);
-  http = createServer((req, res) => {
-    const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
-    void service.handle(req, res, new URL(req.url!, 'http://x'), '1.1.1.1', json, () => body(req)).then((ok) => ok || json(res, 404, {}));
-  });
+  const app = router().route('/', service.routes());
+  app.onError(onError);
+  http = createAdaptorServer({ fetch: app.fetch }) as Server;
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 });

@@ -22,7 +22,7 @@
 | 房间机器人走棋 | `apps/server/src/room.ts` 调 `EngineService.botMove`；难度表 `BOT_LEVEL_SETTINGS` 在 `packages/engine/src/service.ts` | 1 入门、2 简单、3 中等：自研简易 AI（`packages/engine/src/local.ts`，同步计算，任何规则都能用）；4 困难：Rapfi 200ms、nbest 3、和最佳胜率差 5% 内随机；5 大师：Rapfi 5000ms、nbest 1 |
 | 掉线托管、主动托管 | `room.ts` 的 `auto`（后台 `away.autoLevel` / `manualLevel` / `premiumLevel`） | 就是按某个难度的机器人走棋，同上 |
 | 机器人回应提和 | `room.ts` 的 `botAnswer` | 服务器 Rapfi 再算 500ms，胜率 ≥ 40% 才同意；悔棋直接同意，不算 |
-| 后台生成平衡开局库 | `apps/server/src/admin.ts` 的 `/api/manage/balanced/generate` 和 `generateBalanced5Moves` | 服务器 Rapfi，每手 80ms nbest 5 选点，最后 250ms 估胜率 |
+| 后台生成平衡开局库 | `apps/server/src/admin/balanced.ts` 的 `/api/manage/balanced/generate` 和 `generateBalanced5Moves` | 服务器 Rapfi，每手 80ms nbest 5 选点，最后 250ms 估胜率 |
 | 机器人最短出手时间 | `room.ts` 常量 `BOT_MIN_THINK_MS = 600`，纯机器人房 `AI_VS_AI_MIN_THINK_MS = 2200` | 是写死的常量，**不是后台配置** |
 | 开局阶段机器人（交换、打点） | `packages/core` 的 `botOpeningAction` + 漱星阁开局库 | 不调引擎，计算量小 |
 

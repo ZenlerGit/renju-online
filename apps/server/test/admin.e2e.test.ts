@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
-import { hashPassword } from '../src/admin.ts';
+import { hashPassword } from '../src/admin/auth.ts';
 
 /**
  * 管理后台端到端测试：启动真正的服务进程（临时数据库），密码用测试专用的，现场生成哈希。

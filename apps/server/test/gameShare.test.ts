@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
 import { defaultConfig, sharedTitle, type GameAction, type GameRecord, type SharedGame } from '@renju/core';
 import { Store } from '../src/db.ts';
-import { handleGameShare } from '../src/gameShare.ts';
+import { router } from '../src/http.ts';
+import { gameRoutes } from '../src/routes/games.ts';
 
 const A = 'user-aaaa-1111';
 const B = 'user-bbbb-2222';
@@ -33,10 +35,6 @@ describe('分享对局 GET /api/games/:id', async () => {
   const store = await Store.open(':memory:');
   let server: Server;
   let base = '';
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(body));
-  };
 
   beforeAll(async () => {
     store.insertRoom({ id: '123456', hostId: A, config: defaultConfig(), gamesPlayed: 60, createdAt: 1 });
@@ -44,10 +42,9 @@ describe('分享对局 GET /api/games/:id', async () => {
     for (let n = 1; n <= 60; n++) store.saveGame(record(`game-${String(n).padStart(4, '0')}-xyz`, '123456', n));
     // 房间号已经不在库里的对局
     store.saveGame(record('game-orphan-xyz', '654321', 1));
-    server = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://x');
-      if (!handleGameShare(req.method, url, res, store, json)) json(res, 418, {});
-    });
+    const app = router().route('/', gameRoutes(store));
+    app.notFound((c) => c.json({}, 418));
+    server = createAdaptorServer({ fetch: app.fetch }) as Server;
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });

@@ -8,8 +8,10 @@
     "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.13",
     "@renju/core": "*",
     "@renju/engine": "*",
+    "hono": "^5.0.5",
     "umzug": "^3.8.3",
     "ws": "^8.18.0"
   },

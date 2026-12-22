@@ -1,5 +1,4 @@
 import { randomInt } from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   CUSTOM_PUZZLE_ID,
   beijingDay,
@@ -13,8 +12,9 @@ import {
   type PuzzlePosition,
   type PuzzleVerdict,
 } from '@renju/core';
-import type { AccountService, JsonFn } from './account/routes.ts';
+import type { AccountService } from './account/routes.ts';
 import type { Store } from './db.ts';
+import { clientIp, readJson, Refuse, router, send, type Ctx } from './http.ts';
 import { toAnswer, toPuzzle, type PuzzleRow, type PuzzleStore } from './puzzleStore.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { currentSite } from './site.ts';
@@ -28,16 +28,7 @@ import { currentSite } from './site.ts';
 const PAGE = 20;
 const HOUR = 60 * 60_000;
 const CLEANUP_META = 'customPuzzle.cleanupAt';
-
-class Refuse extends Error {
-  readonly status: number;
-  readonly extra: Record<string, unknown>;
-  constructor(status: number, message: string, extra: Record<string, unknown> = {}) {
-    super(message);
-    this.status = status;
-    this.extra = extra;
-  }
-}
+const NO_PUZZLE = '没有这道题';
 
 /** 整理标题、描述：去掉控制字符，换行当空格；太长就拒绝 */
 function text(raw: unknown, max: number, name: string): string {
@@ -79,107 +70,141 @@ export class CustomPuzzleService {
     return this.puzzles.cleanup(now - cleanupOlderThanDays * 24 * HOUR);
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse, url: URL, ip: string, json: JsonFn, readBody: (limit: number) => Promise<unknown>): Promise<boolean> {
-    const p = url.pathname;
-    if (!/^\/api\/(puzzles(\/|$)|me\/puzzle)/.test(p)) return false;
-    try {
-      const body = req.method === 'POST' ? (((await readBody(4096)) ?? {}) as Record<string, unknown>) : null;
-      const out = body ? this.post(p, body, this.need(req), ip) : this.get(p, url.searchParams, req);
-      if (out === null) json(res, 404, { error: '没有这道题' });
-      else json(res, 200, out);
-    } catch (e) {
-      if (!(e instanceof Refuse)) throw e;
-      json(res, e.status, { error: e.message, ...e.extra });
-    }
-    return true;
-  }
-
-  private need(req: IncomingMessage): string {
-    const uid = this.account.authUserId(req);
+  private need(c: Ctx): string {
+    const uid = this.account.authUserId(c);
     if (!uid) throw new Refuse(401, '身份没确认，刷新页面再试');
     return uid;
   }
 
-  private get(p: string, q: URLSearchParams, req: IncomingMessage): unknown {
-    const offset = Math.max(0, Math.floor(Number(q.get('offset'))) || 0);
-    if (p === '/api/puzzles') {
-      const side = q.get('side');
-      const rule = q.get('rule');
-      const size = Math.min(PAGE, Math.max(1, Math.floor(Number(q.get('limit'))) || PAGE));
-      const rows = this.puzzles.list({
-        sort: q.get('sort') === 'hot' ? 'hot' : 'new',
-        side: side === 'black' || side === 'white' ? side : undefined,
-        rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
-        offset,
-        limit: size + 1,
-      });
-      const uid = this.account.authUserId(req);
-      return { puzzles: rows.slice(0, size).map((r) => toPuzzle(r, uid)), more: rows.length > size };
-    }
-    if (p === '/api/me/puzzle-badges') return this.puzzles.badges(this.need(req));
-    if (p === '/api/me/puzzles') {
-      const uid = this.need(req);
-      return { puzzles: this.puzzles.listByAuthor(uid).map((r) => toPuzzle(r, uid)) };
-    }
-    if (p === '/api/me/puzzle-answers') {
-      const uid = this.need(req);
-      const answers = this.puzzles.listByAccount(uid);
-      const puzzles = new Map(answers.map((a) => [a.puzzle_id, this.puzzles.get(a.puzzle_id)]));
-      return { answers: answers.map((a) => ({ ...toAnswer(a, uid), puzzle: toPuzzle(puzzles.get(a.puzzle_id)!, uid) })) };
-    }
-    const single = /^\/api\/puzzles\/answers\/(\d{1,12})$/.exec(p);
-    if (single) {
-      const uid = this.need(req);
-      const a = this.puzzles.answer(Number(single[1]));
-      const row = a ? this.puzzles.get(a.puzzle_id) : null;
-      if (!a || !row || (a.account_id !== uid && row.author_id !== uid)) throw new Refuse(404, '没有这份答案');
-      return { puzzle: toPuzzle(row, uid), answer: toAnswer(a, uid) };
-    }
-    const one = /^\/api\/puzzles\/(\d{8})(\/answers)?$/.exec(p);
-    const row = one ? this.puzzles.get(one[1]!) : null;
-    if (!one || !row) return null;
-    const uid = one[2] ? this.need(req) : this.account.authUserId(req);
-    if (one[2]) {
-      if (row.author_id !== uid) throw new Refuse(403, '只有出题人能看全部答案');
-      const v = q.get('verdict');
-      const verdict: PuzzleVerdict = v === 'ok' || v === 'wrong' ? v : '';
-      const list = this.puzzles.answersByVerdict(row.id, verdict, PAGE + 1, offset);
-      return { counts: this.puzzles.answerCounts(row.id), answers: list.slice(0, PAGE).map((a) => toAnswer(a, uid)), more: list.length > PAGE };
-    }
-    const mine = uid ? this.puzzles.answersOf(row.id, uid) : [];
-    // 被屏蔽的题只有出题人和答过的人还能看
-    if (row.status === 'hidden' && row.author_id !== uid && !mine.length) return null;
-    return { puzzle: toPuzzle(row, uid), answers: mine.map((a) => toAnswer(a, uid!)) };
+  private puzzle(id: string): PuzzleRow {
+    const row = this.puzzles.get(id);
+    if (!row) throw new Refuse(404, NO_PUZZLE);
+    return row;
   }
 
-  private post(p: string, body: Record<string, unknown>, uid: string, ip: string): unknown {
-    const answerPath = /^\/api\/puzzles\/answers\/(\d{1,12})(?:\/(seen|review))?$/.exec(p);
-    if (answerPath?.[2] === 'seen') {
-      const a = this.puzzles.answer(Number(answerPath[1]));
+  routes() {
+    const r = router();
+    const offsetOf = (c: Ctx) => Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0);
+
+    r.get('/api/puzzles', (c) => {
+      const side = c.req.query('side');
+      const rule = c.req.query('rule');
+      const size = Math.min(PAGE, Math.max(1, Math.floor(Number(c.req.query('limit'))) || PAGE));
+      const rows = this.puzzles.list({
+        sort: c.req.query('sort') === 'hot' ? 'hot' : 'new',
+        side: side === 'black' || side === 'white' ? side : undefined,
+        rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
+        offset: offsetOf(c),
+        limit: size + 1,
+      });
+      const uid = this.account.authUserId(c);
+      return send(c, 200, { puzzles: rows.slice(0, size).map((x) => toPuzzle(x, uid)), more: rows.length > size });
+    });
+
+    r.get('/api/me/puzzle-badges', (c) => send(c, 200, this.puzzles.badges(this.need(c))));
+
+    r.get('/api/me/puzzles', (c) => {
+      const uid = this.need(c);
+      return send(c, 200, { puzzles: this.puzzles.listByAuthor(uid).map((x) => toPuzzle(x, uid)) });
+    });
+
+    r.get('/api/me/puzzle-answers', (c) => {
+      const uid = this.need(c);
+      const answers = this.puzzles.listByAccount(uid);
+      const puzzles = new Map(answers.map((a) => [a.puzzle_id, this.puzzles.get(a.puzzle_id)]));
+      return send(c, 200, { answers: answers.map((a) => ({ ...toAnswer(a, uid), puzzle: toPuzzle(puzzles.get(a.puzzle_id)!, uid) })) });
+    });
+
+    r.get('/api/puzzles/answers/:aid{[0-9]{1,12}}', (c) => {
+      const uid = this.need(c);
+      const a = this.puzzles.answer(Number(c.req.param('aid')));
+      const row = a ? this.puzzles.get(a.puzzle_id) : null;
+      if (!a || !row || (a.account_id !== uid && row.author_id !== uid)) throw new Refuse(404, '没有这份答案');
+      return send(c, 200, { puzzle: toPuzzle(row, uid), answer: toAnswer(a, uid) });
+    });
+
+    r.get('/api/puzzles/:id{[0-9]{8}}', (c) => {
+      const row = this.puzzle(c.req.param('id'));
+      const uid = this.account.authUserId(c);
+      const mine = uid ? this.puzzles.answersOf(row.id, uid) : [];
+      // 被屏蔽的题只有出题人和答过的人还能看
+      if (row.status === 'hidden' && row.author_id !== uid && !mine.length) throw new Refuse(404, NO_PUZZLE);
+      return send(c, 200, { puzzle: toPuzzle(row, uid), answers: mine.map((a) => toAnswer(a, uid!)) });
+    });
+
+    r.get('/api/puzzles/:id{[0-9]{8}}/answers', (c) => {
+      const row = this.puzzle(c.req.param('id'));
+      const uid = this.need(c);
+      if (row.author_id !== uid) throw new Refuse(403, '只有出题人能看全部答案');
+      const v = c.req.query('verdict');
+      const verdict: PuzzleVerdict = v === 'ok' || v === 'wrong' ? v : '';
+      const list = this.puzzles.answersByVerdict(row.id, verdict, PAGE + 1, offsetOf(c));
+      return send(c, 200, { counts: this.puzzles.answerCounts(row.id), answers: list.slice(0, PAGE).map((a) => toAnswer(a, uid)), more: list.length > PAGE });
+    });
+
+    r.post('/api/puzzles/answers/:aid{[0-9]{1,12}}/seen', (c) => {
+      const uid = this.need(c);
+      const a = this.puzzles.answer(Number(c.req.param('aid')));
       if (!a || a.account_id !== uid) throw new Refuse(404, '没有这份答案');
       if (a.verdict) this.puzzles.markSeen(a.id);
-      return this.puzzles.badges(uid);
-    }
-    if (!this.writeLimiter.hit(uid) || !this.ipLimiter.hit(ip)) throw new Refuse(429, '操作太频繁，稍后再试');
-    if (p === '/api/puzzles') return this.publish(body, uid);
-    if (answerPath?.[2] === 'review') return this.review(Number(answerPath[1]), body, uid);
+      return send(c, 200, this.puzzles.badges(uid));
+    });
 
-    const one = /^\/api\/puzzles\/(\d{8})\/(answers|like|status)$/.exec(p);
-    const row = one ? this.puzzles.get(one[1]!) : null;
-    if (!one || !row) return null;
-    if (one[2] === 'status') {
+    /** 会写库的请求：确认身份、限流、读内容 */
+    const write = async (c: Ctx): Promise<{ uid: string; body: Record<string, unknown> }> => {
+      const body = ((await readJson(c)) ?? {}) as Record<string, unknown>;
+      const uid = this.need(c);
+      if (!this.writeLimiter.hit(uid) || !this.ipLimiter.hit(clientIp(c))) throw new Refuse(429, '操作太频繁，稍后再试');
+      return { uid, body };
+    };
+    /** 点赞、作答：别人的、还在广场上的题 */
+    const openPuzzle = (id: string, uid: string): PuzzleRow => {
+      const row = this.puzzle(id);
+      if (row.author_id === uid) throw new Refuse(400, '这是你自己出的题');
+      if (row.status !== 'open') throw new Refuse(410, '这道题已下架');
+      return row;
+    };
+
+    r.post('/api/puzzles', async (c) => {
+      const { uid, body } = await write(c);
+      return send(c, 200, this.publish(body, uid));
+    });
+
+    r.post('/api/puzzles/answers/:aid{[0-9]{1,12}}/review', async (c) => {
+      const { uid, body } = await write(c);
+      return send(c, 200, this.review(Number(c.req.param('aid')), body, uid));
+    });
+
+    r.post('/api/puzzles/:id{[0-9]{8}}/status', async (c) => {
+      const { uid, body } = await write(c);
+      const row = this.puzzle(c.req.param('id'));
       if (row.author_id !== uid) throw new Refuse(403, '只有出题人能操作');
       if (row.status === 'hidden') throw new Refuse(403, '这道题被管理员屏蔽了');
       if (body.open && row.status !== 'open') this.refuseRepeat(row.pos_key, row.rule);
       this.puzzles.setStatus(row.id, body.open ? 'open' : 'off', Date.now());
-      return { ok: true };
-    }
-    if (row.author_id === uid) throw new Refuse(400, '这是你自己出的题');
-    if (row.status !== 'open') throw new Refuse(410, '这道题已下架');
-    if (one[2] === 'like') {
+      return send(c, 200, { ok: true });
+    });
+
+    r.post('/api/puzzles/:id{[0-9]{8}}/like', async (c) => {
+      const { uid } = await write(c);
+      const row = openPuzzle(c.req.param('id'), uid);
       if (this.likeLimiter.hit(`${uid}:${row.id}`)) this.puzzles.like(row.id);
-      return { likes: this.puzzles.get(row.id)!.likes };
-    }
+      return send(c, 200, { likes: this.puzzles.get(row.id)!.likes });
+    });
+
+    r.post('/api/puzzles/:id{[0-9]{8}}/answers', async (c) => {
+      const { uid, body } = await write(c);
+      return send(c, 200, this.submit(openPuzzle(c.req.param('id'), uid), body, uid));
+    });
+
+    r.all('/api/puzzles/*', () => {
+      throw new Refuse(404, NO_PUZZLE);
+    });
+
+    return r;
+  }
+
+  private submit(row: PuzzleRow, body: Record<string, unknown>, uid: string): { id: number } {
     const site = currentSite().customPuzzle;
     const old = this.puzzles.answersOf(row.id, uid);
     if (old.some((a) => !a.verdict)) throw new Refuse(409, '上一份答案还没批改');
