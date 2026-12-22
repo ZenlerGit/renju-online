@@ -38,6 +38,8 @@ import {
   type BoardSkinId,
   VIEW_DEFAULT_SWITCHES,
   PREF_ITEMS,
+  SIMPLE_TAB_NAME_MAX,
+  simpleTabName,
   BAR_STATES,
   BAR_ITEMS,
   parseCoord,
@@ -3661,11 +3663,12 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
 
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">建房页签</h2>
-        <p class="small muted">建房和换规则上面的页签，每个是一种人数；按住 ≡ 拖动排序。默认时间要在下面的档位里。</p>
+        <p class="small muted">建房和换规则上面的页签（名字最多 {SIMPLE_TAB_NAME_MAX} 个字），每个是一种人数；按住 ≡ 拖动排序。默认时间要在下面的档位里。</p>
         <div class="adm-groups">
           {s.tabs.map((t, i) => (
             <div key={t.teamSize} class="adm-group-row" data-sort-row>
-              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.tabs, a, b))} label={`${t.teamSize}v${t.teamSize}`} />
+              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.tabs, a, b))} label={t.name} />
+              <input class="adm-input" style={{ width: '7em' }} aria-label="页签名字" maxLength={SIMPLE_TAB_NAME_MAX} value={t.name} onInput={(e) => set((x) => (x.simple.tabs[i]!.name = (e.currentTarget as HTMLInputElement).value))} />
               <Select label="人数" value={t.teamSize} options={Array.from({ length: maxSize }, (_, k) => k + 1).filter((n) => n === t.teamSize || !s.tabs.some((o) => o.teamSize === n)).map((n) => [n, `${n}v${n}`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.teamSize = v))} />
               <span class="adm-hint">默认</span>
               <Select label="默认时间" value={t.minutes} options={s.minutes.map((m) => [m, `每方 ${m} 分`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.minutes = v))} />
@@ -3676,7 +3679,7 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
           ))}
         </div>
         <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
-          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ teamSize: freeSize!, minutes: s.minutes[0]! }))}>
+          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ name: simpleTabName(freeSize!), teamSize: freeSize!, minutes: s.minutes[0]! }))}>
             加一个页签
           </button>
         </div>
@@ -3697,7 +3700,7 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
             <Select label="默认每步时间" value={d.moveSeconds} options={s.moveSeconds.map((m) => [m, stepLabel(m)])} onChange={(v) => set((x) => (x.simple.defaults.moveSeconds = v))} />
           </Field>
           <Field label="房主执子">
-            <Select label="默认房主执子" value={d.hostColor} options={[['random', '随机'], ['black', '执黑'], ['white', '执白']]} onChange={(v) => set((x) => (x.simple.defaults.hostColor = v))} />
+            <Select label="默认房主执子" value={d.hostColor} options={[['black', '执黑'], ['white', '执白']]} onChange={(v) => set((x) => (x.simple.defaults.hostColor = v))} />
           </Field>
           <Field label="悔棋次数" hint="每局每队，0 = 不能悔棋">
             <Select label="默认悔棋次数" value={d.undoLimit} options={range(0, 9).map((n) => [n, `${n} 次`])} onChange={(v) => set((x) => (x.simple.defaults.undoLimit = v))} />

@@ -170,18 +170,25 @@ export interface SiteConfig {
   simple: SimpleConfig;
 }
 
-/** 简易模式建房的一个页签：每队几人、默认每方几分钟（规则一律无禁手） */
+/** 简易模式建房的一个页签：名字（「经典模式」）、每队几人、默认每方几分钟（规则一律无禁手） */
 export interface SimpleTab {
+  name: string;
   teamSize: number;
   minutes: number;
+}
+
+export const SIMPLE_TAB_NAME_MAX = 6;
+/** 页签没起名字时的叫法 */
+export function simpleTabName(teamSize: number): string {
+  return teamSize === 1 ? '经典模式' : teamSize === 2 ? '双人组队' : `${teamSize}v${teamSize}`;
 }
 
 /** 简易模式建房和房间里的默认值（规则固定无禁手） */
 export interface SimpleDefaults {
   /** 每步时间（秒），0 = 不限 */
   moveSeconds: number;
-  /** 房主执子 */
-  hostColor: HostColor;
+  /** 房主执子（简易模式没有随机） */
+  hostColor: 'black' | 'white';
   /** 每局每队悔棋次数，0 = 不能悔棋 */
   undoLimit: number;
   /** 全员准备后几秒开局 */
@@ -221,12 +228,12 @@ export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
   float: false,
   guide: false,
   tabs: [
-    { teamSize: 1, minutes: 10 },
-    { teamSize: 2, minutes: 10 },
+    { name: '经典模式', teamSize: 1, minutes: 10 },
+    { name: '双人组队', teamSize: 2, minutes: 10 },
   ],
   minutes: [5, 10, 20, 30],
   moveSeconds: [0, 30, 60, 120],
-  defaults: { moveSeconds: 0, hostColor: 'random', undoLimit: 3, startCountdown: 3, voteSeconds: 10, chatMode: 'single' },
+  defaults: { moveSeconds: 0, hostColor: 'black', undoLimit: 3, startCountdown: 3, voteSeconds: 10, chatMode: 'single' },
   menu: {
     show: ['mode', 'numbers', 'oneTap', 'sound', 'blocked'],
     values: { skin: 'pine', numbers: false, coords: false, hints: false, oneTap: false, sound: true, fxMove: true, fxEmote: true, fxProp: true, voice: true, danmaku: true, result: true, bubble: true, hideSpecChat: false },
@@ -245,10 +252,13 @@ export function fixSimpleConfig(raw: unknown): SimpleConfig {
     defaultOn: typeof r.defaultOn === 'boolean' ? r.defaultOn : d.defaultOn,
     float: typeof r.float === 'boolean' ? r.float : d.float,
     guide: typeof r.guide === 'boolean' ? r.guide : d.guide,
-    tabs: list<SimpleTab>(r.tabs, d.tabs).map((t) => ({ teamSize: t.teamSize, minutes: t.minutes })),
+    tabs: list<SimpleTab>(r.tabs, d.tabs).map((t) => ({ name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, SIMPLE_TAB_NAME_MAX) : simpleTabName(t.teamSize), teamSize: t.teamSize, minutes: t.minutes })),
     minutes: list(r.minutes, d.minutes),
     moveSeconds: list(r.moveSeconds, d.moveSeconds),
-    defaults: { ...d.defaults, ...(r.defaults && typeof r.defaults === 'object' ? r.defaults : {}) },
+    defaults: (() => {
+      const v = { ...d.defaults, ...(r.defaults && typeof r.defaults === 'object' ? r.defaults : {}) };
+      return { ...v, hostColor: v.hostColor === 'white' ? 'white' : 'black' };
+    })(),
     menu: {
       show: Array.isArray(menu.show) ? PREF_ITEMS.map((x) => x.key).filter((k) => (menu.show as string[]).includes(k)) : [...d.menu.show],
       values: fixPrefValues(menu.values, d.menu.values),

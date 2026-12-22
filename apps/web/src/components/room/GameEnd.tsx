@@ -24,13 +24,17 @@ export interface GameEndProps {
   flash: (text: string) => void;
 }
 
-function TeamLine({ game, t, players, win }: { game: GameView; t: TeamId; players: CardPlayer[]; win: boolean }) {
+/** 一队：头像排一排，头像下写名字，右下角小棋子标执黑执白；赢的一队高一截、头顶奖杯 */
+function TeamBox({ game, t, players, win, lose }: { game: GameView; t: TeamId; players: CardPlayer[]; win: boolean; lose: boolean }) {
   return (
-    <div class={`ge-team${win ? ' win' : ''}`}>
-      <i class={`ge-stone ${game.colors[t]}`} aria-label={game.colors[t] === 'black' ? '执黑' : '执白'} />
+    <div class={`ge-team${win ? ' win' : ''}${lose ? ' lose' : ''}`} aria-label={`${game.colors[t] === 'black' ? '黑方' : '白方'}${win ? '，获胜' : ''}`}>
+      {win ? <span class="ge-cup" aria-hidden="true">🏆</span> : null}
       {players.map((p, i) => (
         <span key={i} class="ge-p">
-          <AvatarCircle avatar={p.bot ? undefined : p.avatar} name={p.bot ? '机' : p.name} size={34} color={p.bot ? '#6a6156' : '#8a6a3c'} />
+          <span class="ge-av">
+            <AvatarCircle avatar={p.bot ? undefined : p.avatar} name={p.bot ? '机' : p.name} size={46} color={p.bot ? '#6a6156' : '#8a6a3c'} />
+            <i class={`ge-stone ${game.colors[t]}`} aria-hidden="true" />
+          </span>
           <span class="ge-name">
             {p.name}
             {p.me ? <em>我</em> : null}
@@ -46,16 +50,19 @@ export function GameEnd(p: GameEndProps) {
   const [image, setImage] = useState<string | null>(null);
   const r = p.game.result;
   const winner: TeamId | null = r && r.kind === 'win' ? r.winner : null;
-  const order: TeamId[] = winner === 1 ? [1, 0] : [0, 1];
+  // 左边执黑、右边执白
+  const order: TeamId[] = p.game.colors[0] === 'black' ? [0, 1] : [1, 0];
   return (
     <div class="overlay ge-overlay" onClick={p.onClose}>
       <div class="ge" role="dialog" aria-modal="true" aria-label={p.title} onClick={(e) => e.stopPropagation()}>
         <div class="ge-head">
           <button class="ge-x" aria-label="关闭" onClick={p.onClose}>×</button>
           <b class="ge-title">{p.title}</b>
-          {order.map((t) => (
-            <TeamLine key={t} game={p.game} t={t} players={p.teams[t]} win={winner === t} />
-          ))}
+          <div class="ge-teams">
+            {order.map((t) => (
+              <TeamBox key={t} game={p.game} t={t} players={p.teams[t]} win={winner === t} lose={winner !== null && winner !== t} />
+            ))}
+          </div>
           <span class="ge-info">{p.info}</span>
         </div>
         <div class="ge-board">

@@ -47,16 +47,16 @@ export async function drawGameCard(card: GameCard): Promise<string> {
   g.fillStyle = '#f4ecdc';
   g.fillRect(0, 0, W, H);
   g.fillStyle = '#4a3220';
-  g.fillRect(0, 0, W, 330);
+  g.fillRect(0, 0, W, 340);
 
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#f2b84b';
   g.font = font(64, 900, true);
   g.textAlign = 'center';
-  g.fillText(card.title, W / 2, 92);
+  g.fillText(card.title, W / 2, 80);
   g.fillStyle = '#e9d9bb';
   g.font = font(22, 500);
-  g.fillText(card.info, W / 2, 130);
+  g.fillText(card.info, W / 2, 114);
 
   // 两队头像
   const r = game.result;
@@ -108,15 +108,22 @@ export async function drawGameCard(card: GameCard): Promise<string> {
     });
     k += card.teams[t].length;
   };
-  const top = 196;
-  const winTeam: TeamId = winner ?? 0;
+  // 左边执黑、右边执白；赢的一队高一截，头顶奖杯（和棋一样高）
+  const top = 206;
+  const leftTeam: TeamId = game.colors[0] === 'black' ? 0 : 1;
+  const yOf = (t: TeamId) => (winner === null || winner === t ? top : top + AV / 2);
   // 按队伍顺序取头像图，所以先画 0 队再画 1 队
-  if (winTeam === 0) {
-    drawTeam(0, false, top);
-    drawTeam(1, true, top + (winner === null ? 0 : AV / 2));
-  } else {
-    drawTeam(0, true, top + AV / 2);
-    drawTeam(1, false, top);
+  drawTeam(0, leftTeam !== 0, yOf(0));
+  drawTeam(1, leftTeam !== 1, yOf(1));
+  if (winner !== null) {
+    const n = Math.min(4, card.teams[winner].length);
+    const span = (n - 1) * (AV + 18);
+    const cx = winner === leftTeam ? 60 + AV / 2 + span / 2 : W - 60 - AV / 2 - span / 2;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = font(44, 400);
+    g.fillText('🏆', cx, top - AV / 2 - 26);
+    g.textBaseline = 'alphabetic';
   }
 
   // 棋盘

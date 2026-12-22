@@ -221,11 +221,11 @@ function checkSimple(v: unknown): SiteConfig['simple'] {
     need(!sizes.has(t.teamSize), `简易模式有两个 ${t.teamSize}v${t.teamSize} 页签`);
     sizes.add(t.teamSize);
     need(minutes.includes(t.minutes), `${at}的默认时间要在简易模式的时间档位里`);
-    return { teamSize: t.teamSize, minutes: t.minutes };
+    return { name: t.name, teamSize: t.teamSize, minutes: t.minutes };
   });
   const d = s.defaults;
   need(moveSeconds.includes(d.moveSeconds), '简易模式默认的每步时间要在档位里');
-  need(d.hostColor === 'random' || d.hostColor === 'black' || d.hostColor === 'white', '简易模式房主执子只能是随机、执黑、执白');
+  need(d.hostColor === 'black' || d.hostColor === 'white', '简易模式房主执子只能是执黑、执白');
   need(isInt(d.undoLimit, 0, MAX_UNDO_LIMIT), `简易模式悔棋次数只能是 0–${MAX_UNDO_LIMIT}`);
   need(isInt(d.startCountdown, 0, 30), '简易模式准备后倒计时只能是 0–30 秒');
   need(isInt(d.voteSeconds, 5, 60), '简易模式改规则投票时限只能是 5–60 秒');

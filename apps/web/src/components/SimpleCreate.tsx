@@ -5,7 +5,7 @@ import { SimpleRuleFields, firstTeamFor, type SimpleRuleValue } from './room/Sim
 import './room/simple.css';
 
 /**
- * 简易模式的建房弹层：上面页签选人数（1v1、2v2…），再选每方局时、每步时间、房主执子。规则一律无禁手、不加时；
+ * 简易模式的建房弹窗（屏幕中间）：上面页签选人数（经典模式、双人组队…），再下拉选局时、步时、我方执黑执白。规则一律无禁手、不加时；
  * 悔棋次数、聊天模式、开局倒计时、投票时限用后台「简易模式」的默认值。
  */
 export function SimpleCreate({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
@@ -33,23 +33,28 @@ export function SimpleCreate({ creating, onClose, onCreate }: { creating: boolea
       simple: true,
     });
   return (
-    <div class="overlay" onClick={onClose}>
-      <div class="sheet s-sheet" role="dialog" aria-modal="true" aria-label="创建房间" onClick={(e) => e.stopPropagation()}>
+    <div class="overlay s-center-overlay" onClick={onClose}>
+      <div class="s-dialog" role="dialog" aria-modal="true" aria-label="创建房间" onClick={(e) => e.stopPropagation()}>
         <div class="s-head">
           <span class="s-title">创建房间</span>
           <button class="s-x" aria-label="关闭" onClick={onClose}>×</button>
         </div>
-        <div class="s-tabs" role="tablist" aria-label="人数">
-          {s.tabs.map((t, i) => (
-            <button key={t.teamSize} role="tab" aria-selected={i === tab} class={i === tab ? 'on' : ''} onClick={() => setTab(i)}>
-              {t.teamSize}v{t.teamSize}
-            </button>
-          ))}
+        <div class="s-body">
+          <div class="s-tabs" role="tablist" aria-label="人数">
+            {s.tabs.map((t, i) => (
+              <button key={t.teamSize} role="tab" aria-selected={i === tab} class={i === tab ? 'on' : ''} onClick={() => setTab(i)}>
+                {t.name}
+              </button>
+            ))}
+          </div>
+          <SimpleRuleFields value={v} onChange={setV} hostColor />
         </div>
-        <SimpleRuleFields value={v} onChange={setV} hostColor />
-        <button class="s-ok" disabled={creating} onClick={submit}>
-          {creating ? '正在创建…' : '创建房间'}
-        </button>
+        <div class="s-btns">
+          <button class="s-cancel" onClick={onClose}>取消</button>
+          <button class="s-ok" disabled={creating} onClick={submit}>
+            {creating ? '正在创建…' : '确定'}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,17 +1,11 @@
 /* 对局结束页 */
-.ge-overlay { align-items: center; justify-content: center; padding: 16px; }
+.overlay.ge-overlay { align-items: center; justify-content: center; padding: 16px; }
 .ge { width: min(420px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; background: #f4ecdc; border-radius: 22px; box-shadow: 0 20px 50px rgba(0,0,0,.35); display: flex; flex-direction: column; }
 .ge-head { position: relative; background: #4a3220; color: #f4ecdc; padding: 18px 16px 14px; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .ge-x { position: absolute; right: 10px; top: 8px; width: 34px; height: 34px; border: 0; background: transparent; color: #e9d9bb; font-size: 26px; }
 .ge-title { font-family: 'Noto Serif SC', 'Songti SC', serif; font-weight: 900; font-size: 32px; color: #f2b84b; text-align: center; letter-spacing: 2px; }
-.ge-team { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.06); }
-.ge-team.win { background: rgba(242,184,75,.16); }
-.ge-team + .ge-team { margin-left: 18px; }
-.ge-stone { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1.5px solid #e9d9bb; }
 .ge-stone.black { background: #1c1b19; }
 .ge-stone.white { background: #fbf8f1; }
-.ge-p { display: inline-flex; align-items: center; gap: 6px; }
-.ge-name { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; max-width: 7em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ge-name em { font-style: normal; font-size: 10px; line-height: 16px; padding: 0 4px; border-radius: 4px; background: #f2b84b; color: #3a2a06; }
 .ge-info { font-size: 12px; color: #d9c7a5; text-align: center; }
 .ge-board { padding: 10px; }
@@ -24,3 +18,12 @@
 .ge-share-box img { width: 100%; max-height: calc(100dvh - 150px); object-fit: contain; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .ge-share-box .ge-btns { padding: 0; }
 .ge-tip { color: #fff; font-size: 13px; text-align: center; }
+.ge-teams { display: flex; gap: 10px; align-items: flex-start; padding-top: 22px; }
+.ge-team { position: relative; flex: 1; min-width: 0; display: flex; justify-content: center; gap: 12px; padding: 10px 8px 8px; border-radius: 14px; background: rgba(255,255,255,.07); transition: transform .3s; }
+.ge-team.win { background: rgba(242,184,75,.2); box-shadow: inset 0 0 0 1.5px rgba(242,184,75,.6); }
+.ge-team.lose { margin-top: 26px; }
+.ge-cup { position: absolute; top: -24px; left: 50%; transform: translateX(-50%); font-size: 28px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.ge-p { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.ge-av { position: relative; }
+.ge-stone { position: absolute; right: -2px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #e9d9bb; }
+.ge-name { font-size: 13px; display: inline-flex; align-items: center; gap: 3px; max-width: 5.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
