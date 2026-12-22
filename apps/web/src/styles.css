@@ -961,8 +961,6 @@ html, body { overflow-x: clip; }
 .cs-pick { min-width: 0; height: 38px; padding: 0 6px; font-size: 14px; }
 .cs-desc { line-height: 1.5; margin-top: -4px; }
 .cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
-.recent-rooms { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
-.recent-room { max-width: 9em; font-size: 12px; color: var(--ink); text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-links { justify-content: center; gap: 8px; }
 .home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
 .nick-overlay { z-index: 40; align-items: center; justify-content: center; padding: 24px; }

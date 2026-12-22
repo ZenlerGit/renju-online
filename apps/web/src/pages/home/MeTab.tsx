@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { SiteConfig } from '@renju/core';
-import { authHeaders, ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../../identity.ts';
+import { authHeaders, ensureAccount, getAvatar, getNickname } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
-import { AvatarCircle, ProfileDialog } from '../../components/Profile.tsx';
+import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { APP_VERSION } from '../../version.ts';
@@ -172,13 +172,9 @@ export function MeTab({
             avatar={avatar}
             onClose={() => setProfileOpen(false)}
             onSave={(n, a) => {
-              const clean = setNickname(n);
-              if (clean) setName(clean);
-              const cleanAvatar = setAvatar(a);
-              setAvatarState(cleanAvatar);
-              void ensureAccount().then((key) => {
-                if (key) void syncProfile(clean ?? undefined, cleanAvatar);
-              });
+              const saved = saveProfile(n, a);
+              if (saved.name) setName(saved.name);
+              setAvatarState(saved.avatar);
               setProfileOpen(false);
             }}
           />

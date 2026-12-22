@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
-import { Presence } from './Presence.tsx';
+import { ensureAccount, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
 export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
@@ -16,38 +15,14 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
   );
 }
 
-/** 首页右上角：自己的头像和昵称，点开改名、换头像 */
-export function ProfileButton() {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState(getNickname());
-  const [avatar, setAvatarState] = useState(getAvatar());
-  return (
-    <>
-      <button class="profile-btn" onClick={() => setOpen(true)} aria-label={`我的资料：${name}，点击修改昵称和头像`}>
-        <AvatarCircle avatar={avatar} name={name} size={32} />
-        <span class="profile-name">{name}</span>
-      </button>
-      <Presence show={open}>
-        {() => (
-          <ProfileDialog
-            name={name}
-            avatar={avatar}
-            onClose={() => setOpen(false)}
-            onSave={(n, a) => {
-              const clean = setNickname(n);
-              if (clean) setName(clean);
-              const cleanAvatar = setAvatar(a);
-              setAvatarState(cleanAvatar);
-              void ensureAccount().then((key) => {
-                if (key) void syncProfile(clean ?? undefined, cleanAvatar);
-              });
-              setOpen(false);
-            }}
-          />
-        )}
-      </Presence>
-    </>
-  );
+/** 保存改好的昵称和头像（本机，再同步到账号）；返回清理后的值 */
+export function saveProfile(n: string, a: string): { name: string | null; avatar: string } {
+  const name = setNickname(n);
+  const avatar = setAvatar(a);
+  void ensureAccount().then((key) => {
+    if (key) void syncProfile(name ?? undefined, avatar);
+  });
+  return { name, avatar };
 }
 
 export function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar: string; onSave: (name: string, avatar: string) => void; onClose: () => void }) {

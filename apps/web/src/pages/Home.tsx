@@ -169,7 +169,9 @@ export function Home() {
     },
   ];
 
-  if (route.kind === 'sub') {
+  // 简易模式没有底部 tab：只有对战页
+  const tab: HomeTab = mode === 'simple' ? 'battle' : route.kind === 'tab' ? route.tab : 'me';
+  if (route.kind === 'sub' && mode !== 'simple') {
     const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
     if (route.page === 'games') return <MyGamesPage onBack={back} />;
@@ -177,8 +179,8 @@ export function Home() {
   }
 
   return (
-    <div class="page home-page-shell">
-      {route.tab === 'battle' ? (
+    <div class={`page home-page-shell${tab === 'battle' ? ' bt-shell' : ''}${mode === 'simple' ? ' no-tabs' : ''}`}>
+      {tab === 'battle' ? (
         <BattleTab
           site={site}
           creating={creating}
@@ -187,8 +189,8 @@ export function Home() {
           onJoinRoom={goRoom}
         />
       ) : null}
-      {route.tab === 'practice' ? <PracticeTab site={site} /> : null}
-      {route.tab === 'me' ? (
+      {tab === 'practice' ? <PracticeTab site={site} /> : null}
+      {tab === 'me' ? (
         <MeTab
           site={site}
           onOpenSub={goSub}
@@ -198,7 +200,7 @@ export function Home() {
         />
       ) : null}
 
-      <TabBar active={route.tab} onSelect={goTab} />
+      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} />}
 
       <Presence show={showCreate}>
         {() =>

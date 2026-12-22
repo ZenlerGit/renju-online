@@ -2,6 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { isHomeTabPath } from '../pages/home/routes.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { go, useSearch } from '../nav.ts';
+import { useMode } from '../mode.ts';
+import { useSite } from '../site.ts';
 
 export interface ActiveRoomRef {
   kind: 'room' | 'pk';
@@ -81,6 +83,7 @@ export function ActiveRoomFloat() {
   }, []);
 
   const pathname = usePathname();
+  const tabbar = useMode(useSite()) === 'full'; // 简易模式首页没有底部 tab
   const search = useSearch();
   if (!room) return null;
 
@@ -108,7 +111,7 @@ export function ActiveRoomFloat() {
 
   return (
     <>
-      <div class={`active-room-float glass${isHomeTabPath(pathname) ? ' has-tabbar' : ''}`} role="region" aria-label="返回房间悬浮窗">
+      <div class={`active-room-float glass${tabbar && isHomeTabPath(pathname) ? ' has-tabbar' : ''}`} role="region" aria-label="返回房间悬浮窗">
         <a
           class="arf-main"
           href={room.href}

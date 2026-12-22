@@ -36,7 +36,7 @@ export function ModeSwitchDialog({ to, onClose }: { to: Mode; onClose: () => voi
             </div>
           ))}
         </div>
-        <span class="ms-foot">{full ? '随时可以在主页右上角切回简易模式。' : '你的战绩和棋谱都还在，切回完整模式就能看到。'}</span>
+        <span class="ms-foot">{full ? '随时可以在右上角设置里切回简易模式。' : '你的战绩和棋谱都还在，切回完整模式就能看到。'}</span>
         <div class="ms-btns">
           <button class="ms-no" onClick={onClose}>先不了</button>
           <button
