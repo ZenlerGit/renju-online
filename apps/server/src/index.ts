@@ -37,6 +37,7 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
+import { sendBody } from './compress.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -88,8 +89,7 @@ const MIME: Record<string, string> = {
 };
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
-  res.end(JSON.stringify(body));
+  sendBody(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }, JSON.stringify(body));
 }
 
 function clientIp(req: IncomingMessage): string {
@@ -137,11 +137,11 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
     const body = await readFile(file);
     // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
     const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
-    res.writeHead(200, {
+    const headers = {
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
-    });
-    res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    sendBody(res, 200, headers, body, file);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('前端还没有构建：先运行 npm run build');
   }
@@ -330,15 +330,13 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && vcfPath) {
       const body = vcfPool.file(`${vcfPath[1]}.json`);
       if (body === null) return json(res, 404, { error: 'not-found' });
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
-      return void res.end(body);
+      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, url.pathname);
     }
     const sanshouPath = /^\/sanshou\/(index|set-[0-9a-f]{8})\.json$/.exec(url.pathname);
     if (req.method === 'GET' && sanshouPath) {
       const body = sanshouPool.file(`${sanshouPath[1]}.json`);
       if (body === null) return json(res, 404, { error: 'not-found' });
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
-      return void res.end(body);
+      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, url.pathname);
     }
     if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
       const sa = currentSite().bots.serverAssist;
