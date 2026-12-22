@@ -4,7 +4,7 @@ name: 打发布包
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main, staging, claude/refactor-a4-1223]
   # 安卓包工作流往 main 提交后不会触发 push，这里接着给那个提交打包
   workflow_run:
     workflows: [Build Android APK]
