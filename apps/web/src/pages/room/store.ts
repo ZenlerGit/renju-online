@@ -1,4 +1,4 @@
-import { signal, type Signal } from '@preact/signals';
+import { signal } from '@preact/signals';
 import { CHAT_HISTORY, EMOTE_KINDS, voiceUrl, type BotLevel, type ChatMessage, type EmoteKind, type GameConfig, type Point, type RoomView, type SiteConfig, type TeamId, type VoteView } from '@renju/core';
 import { RoomClient, type ConnState } from '../../net.ts';
 import { getAvatar, getBlocked, getNickname, hasChosenNickname, rememberRoom, type BlockedUser } from '../../identity.ts';
@@ -12,14 +12,6 @@ import { isMuted, playVoice } from '../../sound.ts';
 export const SAY_MS = 6000;
 
 export type RoomSheet = 'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto';
-
-/** 设置一个状态：给新值，或者给「旧值 → 新值」的函数 */
-export type Setter<T> = (v: T | ((old: T) => T)) => void;
-export function setterOf<T>(sig: Signal<T>): Setter<T> {
-  return (v) => {
-    sig.value = typeof v === 'function' ? (v as (old: T) => T)(sig.peek()) : v;
-  };
-}
 
 /** 本机的特效、聊天显示开关（房间里收到表情、道具、语音时看） */
 export interface RoomFxPrefs {

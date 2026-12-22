@@ -14,7 +14,8 @@ import { guideSeen } from '../../components/Guide.tsx';
 import { getEffectiveOpeningLayout } from '../../components/room/roomLayout.ts';
 import { useMode } from '../../mode.ts';
 import { preloadWhenIdle } from '../../engine/files.ts';
-import { connectRoom, createRoomStore, flashIn, openChatIn, setterOf } from './store.ts';
+import { connectRoom, createRoomStore, flashIn, openChatIn } from './store.ts';
+import { setterOf } from '../../signals.ts';
 import { useTicker } from './helpers.tsx';
 
 /** 房间页的前半段：连房间、读设置、收状态，和不依赖房间已到的那些计算与副作用 */
