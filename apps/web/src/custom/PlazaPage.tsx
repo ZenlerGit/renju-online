@@ -59,8 +59,9 @@ export function PlazaPage() {
   const done = getLocal().done;
   const seen = new Set<string>();
   const shown = list.filter((p) => !seen.has(p.id) && seen.add(p.id) && (!f.fresh || (!p.mine && !(p.id in done))));
-  const chip = (on: boolean, label: string, patch: Partial<Filter>) => (
-    <button key={label} type="button" class={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setF({ ...f, ...patch })}>{label}</button>
+  const [makeOpen, setMakeOpen] = useState(false);
+  const chip = (on: boolean, label: string, patch: Partial<Filter>, onPick?: () => void) => (
+    <button key={label} type="button" class={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { setF({ ...f, ...patch }); onPick?.(); }}>{label}</button>
   );
   return (
     <div class="page">
@@ -72,18 +73,20 @@ export function PlazaPage() {
           ))}
         </div>
         <div class="pz-row pz-wrap">
-          {chip(!f.side && !f.rule && !f.fresh, '全部', { side: '', rule: '', fresh: false })}
+          {chip(!f.side && !f.rule && !f.fresh, '全部', { side: '', rule: '', fresh: false }, () => setMakeOpen(true))}
           {chip(f.side === 'black', '黑先', { side: f.side === 'black' ? '' : 'black' })}
           {chip(f.side === 'white', '白先', { side: f.side === 'white' ? '' : 'white' })}
           {chip(f.rule === 'renju', '有禁', { rule: f.rule === 'renju' ? '' : 'renju' })}
           {chip(f.rule === 'freestyle', '无禁', { rule: f.rule === 'freestyle' ? '' : 'freestyle' })}
           {chip(f.fresh, '没做过', { fresh: !f.fresh })}
         </div>
+        {makeOpen ? (
+          <Link href="/p/new" class="btn btn-accent btn-block">＋ 我要出题</Link>
+        ) : (
+          <div class="pz-hint"><span class="pz-arrow" aria-hidden="true">↑</span><span class="pz-fancy">可以自己出题哦</span></div>
+        )}
         {shown.map((p) => <PlazaCard key={p.id} p={p} />)}
         {err ? <Empty text={err} /> : loading ? <Empty text="加载中…" /> : !shown.length ? <Empty text="还没有这样的题" /> : more ? <button type="button" class="btn" onClick={() => void load(list)}>加载更多</button> : null}
-        <div class="pz-dock">
-          <Link href="/p/new" class="btn btn-accent btn-block">＋ 我要出题</Link>
-        </div>
       </div>
     </div>
   );

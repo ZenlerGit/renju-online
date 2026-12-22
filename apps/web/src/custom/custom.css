@@ -40,8 +40,16 @@
 .pz-menu { position: absolute; right: 0; top: 40px; z-index: 5; display: flex; flex-direction: column; min-width: 150px; overflow: hidden; box-shadow: 0 10px 26px rgba(30, 39, 51, 0.18); }
 .pz-menu button { min-height: 46px; padding: 0 16px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; }
 .pz-menu button + button { border-top: 1px solid var(--line); }
-.pz-dock { position: sticky; bottom: 0; margin: auto -14px 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+.pz-hint { display: flex; align-items: center; gap: 4px; padding-left: 4px; }
+.pz-arrow { font-size: 18px; font-weight: 700; color: var(--accent, #d9822b); animation: pz-bob 1.2s ease-in-out infinite; }
+.pz-fancy {
+  font-size: 15px; font-weight: 800; letter-spacing: 0.5px;
+  background: linear-gradient(90deg, #e8553a, #f0b232, #3fb37f, #3a7bd5, #e8553a);
+  background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: pz-flow 3s linear infinite;
+}
+@keyframes pz-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes pz-flow { to { background-position: 300% 0; } }
 .pz-note-input { height: auto; min-height: 60px; padding: 10px 14px; resize: none; font-family: inherit; }
 .pz-make { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
 .pz-body > .pz-card-link { flex: none; }
-.pz-body:has(> .pz-dock) { padding-bottom: 0; }
