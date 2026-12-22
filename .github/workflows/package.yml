@@ -4,7 +4,7 @@ name: 打发布包
 
 on:
   push:
-    branches: [main, staging, claude/refactor-a4-1223]
+    branches: [main, staging]
   # 安卓包工作流往 main 提交后不会触发 push，这里接着给那个提交打包
   workflow_run:
     workflows: [Build Android APK]
@@ -64,11 +64,7 @@ jobs:
       - name: 测试
         id: test
         if: ${{ !steps.have.outputs.yes }}
-        run: |
-          shellcheck -f gcc deploy/update.sh deploy/package.sh deploy/smoke-package.sh > sc.txt || true
-          echo "::notice::shellcheck 条数 $(wc -l < sc.txt)"
-          head -8 sc.txt | while read -r l; do echo "::notice::$l"; done
-          exit 1
+        run: npx vitest run
 
       # 部署次数只有服务器知道，先放占位符，服务器解压后换成数字
       - name: 打包网页
