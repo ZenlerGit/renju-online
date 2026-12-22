@@ -1,0 +1,296 @@
+{
+  "id": "ss-9786807c03",
+  "notes": [
+    {
+      "kind": "look",
+      "text": "数黑棋材料：竖线 H6 H8 H10 是特型三，斜线 F10 H8 是跳着的活二，斜线 G7 H6 是活二。J10、G12 是闲子。",
+      "confirmed": true,
+      "shapes": [
+        {
+          "points": [
+            "H6",
+            "H10"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "F10",
+            "H8"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "G7",
+            "H6"
+          ],
+          "color": "green"
+        }
+      ],
+      "circles": [
+        {
+          "at": "J10",
+          "color": "yellow"
+        },
+        {
+          "at": "G12",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "text": "也要数白棋材料：竖线 I9 I10 和斜线 F9 G8 都是活二，两条线在 I6 交叉。白只要在竖线多一颗，I6 就是四三。",
+      "confirmed": true,
+      "shapes": [
+        {
+          "points": [
+            "I9",
+            "I10"
+          ],
+          "color": "red"
+        },
+        {
+          "points": [
+            "F9",
+            "G8"
+          ],
+          "color": "red"
+        }
+      ],
+      "circles": [
+        {
+          "at": "I6",
+          "color": "red",
+          "label": "交点"
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "text": "F8 是两条斜线的交点：和 G7 H6 成活三，又隔着 G9 和 H10 相望。而且白防它的点不在 I7，竖线多不出子。",
+      "confirmed": true,
+      "circles": [
+        {
+          "at": "F8",
+          "color": "green",
+          "label": "交点"
+        },
+        {
+          "at": "E9",
+          "color": "red"
+        },
+        {
+          "at": "I5",
+          "color": "red"
+        }
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F8",
+            "H6"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "F8",
+            "H10"
+          ],
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "先活 F8，白挡 E9 或 I5。黑再下 I11：F8 H10 I11 成跳活三，压住白竖线的头，还连上闲子 J10。",
+      "confirmed": true,
+      "moves": [
+        "F8",
+        "I5",
+        "I11"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F8",
+            "I11"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "J10",
+            "I11"
+          ],
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "白挡两头（E7 或 J12）：黑下 G9，斜线 F8 G9 H10 I11 冲四，另一条 F10 G9 H8 成活三，四三杀。",
+      "confirmed": true,
+      "moves": [
+        "F8",
+        "I5",
+        "I11",
+        "J12",
+        "G9"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F8",
+            "I11"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "F10",
+            "H8"
+          ],
+          "color": "green"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "白挡中间 G9，横线 F9 G9 I9 还反活三。黑冲 H9，正好把反三断掉，白挡 H7，黑往外跳冲 H12，和 I11 J10 成活三，四三杀。",
+      "confirmed": true,
+      "moves": [
+        "F8",
+        "I5",
+        "I11",
+        "G9",
+        "H9",
+        "H7",
+        "H12"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "H8",
+            "H12"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "H12",
+            "J10"
+          ],
+          "color": "green"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "白若先挡 E9，横线 E9 F9 I9 成眠三，多了两个冲四点。冲 G9，黑挡 H9 自己也是冲四，接着 H12 杀。",
+      "confirmed": true,
+      "moves": [
+        "F8",
+        "E9",
+        "I11",
+        "G9",
+        "H9",
+        "H7",
+        "H12"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "E9",
+            "G9"
+          ],
+          "color": "red"
+        },
+        {
+          "points": [
+            "H8",
+            "H12"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "H12",
+            "J10"
+          ],
+          "color": "green"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "冲 H9，黑挡 G9 就成了活四 F8 G9 H10 I11。",
+      "confirmed": true,
+      "moves": [
+        "F8",
+        "E9",
+        "I11",
+        "H9",
+        "G9"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F8",
+            "I11"
+          ],
+          "color": "green"
+        }
+      ]
+    },
+    {
+      "kind": "beware",
+      "text": "先活 I7 不行：白挡 G9，横线 F9 G9 I9 反活三。黑再下 H7 四三，白挡 H9 成活四，被反四。",
+      "confirmed": true,
+      "moves": [
+        "I7",
+        "G9",
+        "H7",
+        "H9"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F9",
+            "I9"
+          ],
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "kind": "beware",
+      "text": "先活 G9 也不行，这是最大的坑：白挡 I7 反跳活三，黑挡 I11 又成活三，看着先手还在。但白跳冲 I6，竖线冲四，斜线 F9 G8 I6 同时成活三，反被四三杀。",
+      "confirmed": true,
+      "moves": [
+        "G9",
+        "I7",
+        "I11",
+        "I6"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "I6",
+            "I10"
+          ],
+          "color": "red"
+        },
+        {
+          "points": [
+            "F9",
+            "I6"
+          ],
+          "color": "red"
+        }
+      ]
+    }
+  ]
+}
