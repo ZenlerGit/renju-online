@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BOARD_SIZE, VcfJudge, getRule, otherStone, parseCoord, toCoord, type Point, type Stone } from '@renju/core';
+import { BOARD_SIZE, VcfJudge, getRule, otherStone, parseCoord, positionKey, toCoord, type Point, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 
 /**
@@ -244,25 +244,6 @@ export function verifyLine(side: Stone, black: string[], white: string[], line: 
     stones.push({ ...q, stone: otherStone(side) });
   }
   return { error: '答案没走完' };
-}
-
-/** 同一局面去重用：8 种旋转/镜像里取最小的写法 */
-export function positionKey(side: Stone, black: string[], white: string[]): string {
-  const pts = (list: string[]) => list.map((c) => parseCoord(c)).filter((p): p is Point => !!p);
-  const b = pts(black);
-  const w = pts(white);
-  const n = BOARD_SIZE - 1;
-  const maps: ((p: Point) => [number, number])[] = [
-    (p) => [p.x, p.y], (p) => [n - p.x, p.y], (p) => [p.x, n - p.y], (p) => [n - p.x, n - p.y],
-    (p) => [p.y, p.x], (p) => [n - p.y, p.x], (p) => [p.y, n - p.x], (p) => [n - p.y, n - p.x],
-  ];
-  let best = '';
-  for (const f of maps) {
-    const enc = (list: Point[]) => list.map((p) => { const [x, y] = f(p); return y * BOARD_SIZE + x; }).sort((a, c) => a - c).join(',');
-    const s = `${enc(b)}/${enc(w)}`;
-    if (!best || s < best) best = s;
-  }
-  return `${side}:${best}`;
 }
 
 export interface EntryResult {

@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleVerdict } from '@renju/core';
+import { authHeaders, ensureAccount, getAvatar, getNickname, syncProfile } from '../identity.ts';
+
+/** 自己出题的接口，和记在本机的「点过赞」「做过」 */
+
+export class PuzzleError extends Error {
+  /** 查重没过时：广场上那道一样的题 */
+  readonly sameId?: string;
+  constructor(message: string, sameId?: string) {
+    super(message);
+    this.sameId = sameId;
+  }
+}
+
+async function call<T>(path: string, data?: unknown): Promise<T> {
+  await ensureAccount();
+  let r: Response;
+  try {
+    r = await fetch(path, {
+      method: data === undefined ? 'GET' : 'POST',
+      headers: { ...authHeaders(), ...(data === undefined ? {} : { 'content-type': 'application/json' }) },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  } catch {
+    throw new PuzzleError('网络不太好，稍后再试');
+  }
+  const body = (await r.json().catch(() => ({}))) as T & { error?: string; sameId?: string };
+  if (!r.ok) throw new PuzzleError(body.error ?? '出错了，稍后再试', body.sameId);
+  return body;
+}
+
+export type SentAnswer = PuzzleAnswer & { puzzle: CustomPuzzle };
+
+export const listPuzzles = (query: Record<string, string>) => call<{ puzzles: CustomPuzzle[]; more: boolean }>(`/api/puzzles?${new URLSearchParams(query)}`);
+export const getPuzzle = (id: string) => call<{ puzzle: CustomPuzzle; answers: PuzzleAnswer[] }>(`/api/puzzles/${id}`);
+export const getAnswer = (id: string) => call<{ puzzle: CustomPuzzle; answer: PuzzleAnswer }>(`/api/puzzles/answers/${id}`);
+export const listAnswers = (id: string, verdict: PuzzleVerdict, offset: number) =>
+  call<{ counts: { pending: number; ok: number; wrong: number }; answers: PuzzleAnswer[]; more: boolean }>(`/api/puzzles/${id}/answers?${new URLSearchParams({ verdict, offset: String(offset) })}`);
+export const myPuzzles = () => call<{ puzzles: CustomPuzzle[] }>('/api/me/puzzles');
+export const sentAnswers = () => call<{ answers: SentAnswer[] }>('/api/me/puzzle-answers');
+export const setPuzzleOpen = (id: string, open: boolean) => call(`/api/puzzles/${id}/status`, { open });
+export const reviewAnswer = (id: number, verdict: 'ok' | 'wrong', line: string) => call(`/api/puzzles/answers/${id}/review`, { verdict, line });
+
+/** 出题和作答前先把名字、头像同步到账号，别人看到的是现在的名字 */
+export async function publishPuzzle(p: { rule: string; side: string; code: string; title: string; note: string }): Promise<{ id: string }> {
+  await ensureAccount();
+  await syncProfile(getNickname(), getAvatar());
+  return call('/api/puzzles', p);
+}
+export async function sendAnswer(id: string, moves: string): Promise<{ id: number }> {
+  await ensureAccount();
+  await syncProfile(getNickname(), getAvatar());
+  return call(`/api/puzzles/${id}/answers`, { moves });
+}
+
+// ---------- 红点 ----------
+
+let badges: PuzzleBadges = { toReview: 0, newResults: 0 };
+const watchers = new Set<(b: PuzzleBadges) => void>();
+
+function setBadges(b: PuzzleBadges): void {
+  badges = b;
+  for (const f of watchers) f(b);
+}
+
+/** 拉一次「待我批改」「新批回」两个数 */
+export async function loadBadges(): Promise<void> {
+  try {
+    setBadges(await call<PuzzleBadges>('/api/me/puzzle-badges'));
+  } catch {
+    /* 拉不到就不亮 */
+  }
+}
+
+export async function markSeen(id: number): Promise<void> {
+  setBadges(await call<PuzzleBadges>(`/api/puzzles/answers/${id}/seen`, {}));
+}
+
+export function useBadges(): PuzzleBadges {
+  const [b, set] = useState(badges);
+  useEffect(() => {
+    set(badges);
+    watchers.add(set);
+    return () => void watchers.delete(set);
+  }, []);
+  return b;
+}
+
+// ---------- 记在本机的 ----------
+
+const KEY = 'renju.customPuzzles';
+interface Local {
+  /** 点过赞的题号 */
+  liked: string[];
+  /** 交过答案的题号 → 批改结果（空是待批改） */
+  done: Record<string, PuzzleVerdict>;
+}
+
+export function getLocal(): Local {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Local>;
+    return { liked: v.liked ?? [], done: v.done ?? {} };
+  } catch {
+    return { liked: [], done: {} };
+  }
+}
+
+function saveLocal(v: Local): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(v));
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}
+
+export function rememberDone(id: string, verdict: PuzzleVerdict): void {
+  const v = getLocal();
+  if (v.done[id] !== verdict) saveLocal({ ...v, done: { ...v.done, [id]: verdict } });
+}
+
+/** 点赞；返回最新的赞数 */
+export async function likePuzzle(id: string): Promise<number> {
+  const { likes } = await call<{ likes: number }>(`/api/puzzles/${id}/like`, {});
+  const v = getLocal();
+  saveLocal({ ...v, liked: [...new Set([...v.liked, id])] });
+  return likes;
+}

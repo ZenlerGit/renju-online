@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BOARD_SIZE, parseCoord, toCoord, type Stone } from '@renju/core';
-import { positionKey } from './vcfPool.ts';
+import { BOARD_SIZE, parseCoord, positionKey, toCoord, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 
 /**

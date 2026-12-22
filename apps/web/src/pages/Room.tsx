@@ -38,6 +38,7 @@ import {
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
 import { getAvatar, getBlocked, getNickname, getUserId, hasChosenNickname, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
+import { track } from '../track.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
@@ -1021,9 +1022,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       case 'bwd': return { disabled: !free?.moves.length, onClick: closeAnd(() => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev })) };
       case 'fwd': return { disabled: !nextFree, onClick: closeAnd(() => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev })) };
       case 'rules': return { onClick: closeAnd(() => (proposeWhy ? flash(proposeWhy) : setSheet('settings'))) };
-      case 'undo': return { label: `悔棋 ${undoLeftMine}`, disabled: !!request || undoLeftMine === 0 || !canUndoNow, onClick: closeAnd(() => send({ t: 'undo' })) };
+      case 'undo': return { label: `悔棋 ${undoLeftMine}`, disabled: !!request || undoLeftMine === 0 || !canUndoNow, onClick: closeAnd(() => (track('undo'), send({ t: 'undo' }))) };
       case 'resign': return { disabled: !!request, onClick: closeAnd(() => setSheet('resign')) };
-      case 'draw': return { disabled: !!request, onClick: closeAnd(() => send({ t: 'draw' })) };
+      case 'draw': return { disabled: !!request, onClick: closeAnd(() => (track('draw_offer'), send({ t: 'draw' }))) };
       case 'ready': return { label: myReady ? '取消准备' : '准备', tone: myReady ? 'cancel' : 'go', onClick: closeAnd(() => send({ t: 'ready', ready: !myReady })) };
       case 'stand': return { onClick: closeAnd(() => send({ t: 'stand' })) };
       case 'join0': {
@@ -1954,7 +1955,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     onClick={() => {
                       setSheet('none');
                       if (willBeAllBotsFull && !room.cyberMode) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
-                      else send({ t: 'addBot', team: botTeam, seat: empty, level: lv });
+                      else (track('add_bot'), send({ t: 'addBot', team: botTeam, seat: empty, level: lv }));
                     }}
                   >
                     AI · {BOT_LEVEL_NAMES[lv]}
@@ -1982,6 +1983,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 type="button"
                 class="cyber-btn-go"
                 onClick={() => {
+                  track('add_bot');
                   send({ t: 'addBot', team: pendingCyberBot.team, seat: pendingCyberBot.seat, level: pendingCyberBot.level });
                   send({ t: 'aiControl', op: 'enterCyber' });
                   setPendingCyberBot(null);
@@ -2129,7 +2131,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 class="btn btn-primary grow"
                 onClick={() => {
                   setExitAsk(false);
-                  if (soloInGame) send({ t: 'resign' });
+                  if (soloInGame) (track('resign'), send({ t: 'resign' }));
                   leaveRoom();
                 }}
               >
@@ -2172,6 +2174,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <button
                 class="btn btn-primary grow"
                 onClick={() => {
+                  track('resign');
                   send({ t: 'resign' });
                   setSheet('none');
                 }}
@@ -2337,6 +2340,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           onClick={() => {
             // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
             if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
+            track('rule_change');
             onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, clock: c.clock });
             onClose();
           }}

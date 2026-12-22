@@ -83,7 +83,8 @@ const TABS: TabItem[] = [
   },
 ];
 
-export function TabBar({ active, onSelect }: { active: HomeTab; onSelect: (tab: HomeTab) => void }) {
+/** dot：「我的」图标上亮红点 */
+export function TabBar({ active, onSelect, dot }: { active: HomeTab; onSelect: (tab: HomeTab) => void; dot: boolean }) {
   return (
     <nav class="home-tabbar" aria-label="主导航">
       {TABS.map((t) => {
@@ -99,7 +100,10 @@ export function TabBar({ active, onSelect }: { active: HomeTab; onSelect: (tab: 
               if (!isActive) onSelect(t.id);
             }}
           >
-            {t.renderIcon(isActive)}
+            <span class="home-tab-icon">
+              {t.renderIcon(isActive)}
+              {dot && t.id === 'me' ? <i class="red-dot" role="img" aria-label="有新动静" /> : null}
+            </span>
             <span class="home-tab-label">{t.label}</span>
           </a>
         );

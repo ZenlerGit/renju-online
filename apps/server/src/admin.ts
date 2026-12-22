@@ -10,6 +10,7 @@ import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
+import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
  * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
@@ -89,11 +90,13 @@ export class Admin {
   private readonly voiceDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
+  private readonly customPuzzles: CustomPuzzleService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, voiceDir = 'voices') {
     this.store = store;
     this.vcf = vcf;
     this.sanshou = sanshou;
+    this.customPuzzles = customPuzzles;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -326,6 +329,16 @@ export class Admin {
       this.save(res, json, raw, ip);
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/puzzles') {
+      json(res, 200, this.customPuzzles.adminList(Math.max(0, Number(url.searchParams.get('offset')) || 0)));
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/puzzles/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = this.customPuzzles.adminHide(body?.id, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这道题' });
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/debug/log') {
       json(res, 200, { lines: await debugLogTail(300), on: currentSite().bots.debugMode });
       return true;
@@ -333,6 +346,31 @@ export class Admin {
     if (m === 'POST' && p === '/api/manage/debug/clear') {
       await debugLogClear();
       json(res, 200, { ok: true });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/events/settings') {
+      json(res, 200, { settings: this.store.getEventSettings() });
+      return true;
+    }
+    if (m === 'PUT' && p === '/api/manage/events/settings') {
+      const body = (await readBody(4096)) as { autoCompact?: unknown; retainDays?: unknown };
+      const retainDays = typeof body.retainDays === 'number' && Number.isInteger(body.retainDays) ? Math.max(1, Math.min(3650, body.retainDays)) : null;
+      if (typeof body.autoCompact !== 'boolean' || retainDays === null) {
+        json(res, 400, { error: '自动清理的开关和保留天数不对' });
+        return true;
+      }
+      this.store.setEventSettings({ autoCompact: body.autoCompact, retainDays });
+      json(res, 200, { settings: this.store.getEventSettings() });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/events/compact') {
+      const body = (await readBody(4096)) as { days?: unknown };
+      if (typeof body.days !== 'number' || !Number.isInteger(body.days) || body.days < 1) {
+        json(res, 400, { error: '要填几天以前的明细（至少 1 天）' });
+        return true;
+      }
+      const removed = this.store.compactUserEvents(Date.now() - body.days * 86_400_000);
+      json(res, 200, { removed });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/feedback') {

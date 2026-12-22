@@ -45,7 +45,10 @@ import {
   parseCoord,
   DEFAULT_ROOM_BAR,
   type BarState,
+  type CustomPuzzle,
 } from '@renju/core';
+import { BoardThumb } from '../components/BoardThumb.tsx';
+import { puzzleStones } from '../custom/parts.tsx';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -92,6 +95,8 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'simple', title: '简易模式', heading: '简易模式', keywords: '简易模式 新手 默认 浮窗 新手指引 页签 1v1 2v2 规则 时间 档位 每方' },
   { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
   { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
+  { section: 'options', title: '自己出题上限与定期清理', heading: '自己出题', keywords: '自己出题 自制 题目广场 上限 每天 标题 描述 次数 清理 下架' },
+  { section: 'vcf', title: '玩家出的题', heading: '玩家出的题', keywords: '自己出题 自制 题目广场 屏蔽 玩家' },
   { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
   { section: 'chat', title: '特效总开关', heading: '特效总开关', keywords: '特效 开关 落子 表情 道具 语音 弹幕 结算 气泡' },
   { section: 'chat', title: '快捷短语与语音', heading: '快捷短语', keywords: '快捷短语 聊天 语音 间隔 排序' },
@@ -672,6 +677,14 @@ interface UserEventStats {
   endgamePlays: number;
   byMode: { mode: string; count: number }[];
   byDay: { day: string; visits: number; rooms: number; games: number }[];
+  byUiMode: { uiMode: string; users: number; rooms: number; games: number }[];
+  switches: { from: string; to: string; where: string; count: number }[];
+  features: { event: string; count: number }[];
+}
+
+interface EventSettings {
+  autoCompact: boolean;
+  retainDays: number;
 }
 
 const EVENT_LABELS: Record<string, string> = {
@@ -717,6 +730,34 @@ function UserEventsList() {
   const [endStr, setEndStr] = useState(() => toDateInput(Date.now()));
   const [data, setData] = useState<{ events: UserEventRow[]; stats: UserEventStats } | null>(null);
   const [err, setErr] = useState('');
+  const [evSettings, setEvSettings] = useState<EventSettings | null>(null);
+  const [compactDays, setCompactDays] = useState(30);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    void call<{ settings: EventSettings }>('GET', '/api/manage/events/settings').then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+    });
+  }, []);
+
+  const saveSettings = (next: EventSettings) => {
+    setEvSettings(next);
+    void call<{ settings: EventSettings }>('PUT', '/api/manage/events/settings', next).then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+      else setMsg(r.data?.error ?? '保存失败');
+    });
+  };
+
+  const compactNow = () => {
+    if (!window.confirm(`把 ${compactDays} 天以前的明细汇总成每天的数字，然后永久删除这些明细。删了就找不回来，确定吗？`)) return;
+    setMsg('');
+    void call<{ removed: number }>('POST', '/api/manage/events/compact', { days: compactDays }).then((r) => {
+      if (r.ok && r.data) {
+        setMsg(`已汇总并删除 ${r.data.removed} 条明细`);
+        load();
+      } else setMsg(r.data?.error ?? '清理失败');
+    });
+  };
 
   const buildQuery = (ev: string, includeLimit = true) => {
     const p = new URLSearchParams();
@@ -821,6 +862,90 @@ function UserEventsList() {
             </table>
           </div>
         ) : null}
+        {stats.byUiMode.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">简易 / 完整模式对比（按界面模式，报表口径）</div>
+            <div class="adm-table-wrap" style={{ marginTop: '6px' }}>
+              <table class="adm-table">
+                <thead><tr><th>模式</th><th>用户</th><th>建房</th><th>开局</th></tr></thead>
+                <tbody>
+                  {stats.byUiMode.map((m) => (
+                    <tr key={m.uiMode}>
+                      <td>{m.uiMode === 'simple' ? '简易' : m.uiMode === 'full' ? '完整' : '未记录'}</td>
+                      <td class="num">{m.users}</td>
+                      <td class="num">{m.rooms}</td>
+                      <td class="num">{m.games}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+        {stats.switches.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">切换模式漏斗</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.switches.map((s) => (
+                <span key={`${s.from}-${s.to}-${s.where}`} class="adm-chip" style={{ cursor: 'default' }}>
+                  {s.from || '?'} → {s.to}（{s.where === 'room' ? '房间内' : '首页'}）：{s.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {stats.features.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">功能使用排行</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.features.map((f) => (
+                <span key={f.event} class="adm-chip" style={{ cursor: 'default' }}>
+                  {EVENT_LABELS[f.event] ?? f.event}：{f.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">明细保留</h2>
+        <p class="adm-hint">超过设定天数的明细会先按天汇总成上面的数字，再删除明细。</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', fontSize: '14px' }}>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={!!evSettings?.autoCompact}
+              disabled={!evSettings}
+              onChange={(e) => evSettings && saveSettings({ ...evSettings, autoCompact: (e.target as HTMLInputElement).checked })}
+            />
+            自动清理（每小时检查一次）
+          </label>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            自动清理保留
+            <input
+              type="number"
+              class="adm-input"
+              style={{ width: '5em' }}
+              min={1}
+              max={3650}
+              value={evSettings?.retainDays ?? 30}
+              disabled={!evSettings}
+              onChange={(e) => {
+                const n = Math.floor(Number((e.target as HTMLInputElement).value));
+                if (evSettings && n >= 1) saveSettings({ ...evSettings, retainDays: n });
+              }}
+            />
+            天以内的明细
+          </label>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginTop: '12px', fontSize: '14px' }}>
+          <span>手动：汇总并删除</span>
+          <input type="number" class="adm-input" style={{ width: '5em' }} min={1} value={compactDays} onInput={(e) => setCompactDays(Math.floor(Number((e.target as HTMLInputElement).value)))} />
+          <span>天以前的明细</span>
+          <button class="adm-btn adm-btn-sm" onClick={compactNow}>汇总并永久删除</button>
+          {msg ? <span class="adm-hint">{msg}</span> : null}
+        </div>
       </section>
 
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -2009,6 +2134,16 @@ function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaul
   );
 }
 
+const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, number][] = [
+  ['perDay', '每人每天最多出几道', 0, 100],
+  ['titleMax', '标题最多几个字', 1, 40],
+  ['noteMax', '描述最多几个字', 1, 200],
+  ['triesPerPuzzle', '每题每人最多答几次', 1, 20],
+  ['maxMoves', '答案和批改最多几手', 1, 100],
+  ['cleanupEveryDays', '每隔几天清理一次（0 不清理）', 0, 365],
+  ['cleanupOlderThanDays', '清理发布超过几天的题（0 不清理）', 0, 3650],
+];
+
 function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const o = c.options;
   return (
@@ -2058,6 +2193,17 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
               onChange={(v) => set((x) => (x.options.roomIdleMinutes = v))}
             />
           </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">自己出题</h2>
+        <p class="small muted">清理只是下架，不删题，出题人能重新发布；两个清理天数都大于 0 才会清理。</p>
+        <div class="adm-form">
+          {CUSTOM_PUZZLE_FIELDS.map(([k, label, lo, hi]) => (
+            <Field key={k} label={label} hint={`${lo}–${hi}`}>
+              <input class="adm-input" type="number" min={lo} max={hi} value={c.customPuzzle[k]} onInput={(e) => set((x) => (x.customPuzzle[k] = Math.min(hi, Math.max(lo, Math.round(Number(e.currentTarget.value) || 0)))))} />
+            </Field>
+          ))}
         </div>
       </section>
       <section class="adm-card adm-pad">
@@ -3198,10 +3344,58 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
-/** 残局题库：VCF 和三手胜分开管，上面切换，各自有上传 */
+/** 玩家自己出的题：看全部，屏蔽不合适的 */
+function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
+  const [list, setList] = useState<CustomPuzzle[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = async (old: CustomPuzzle[]) => {
+    const r = await call<{ puzzles: CustomPuzzle[]; more: boolean }>('GET', `/api/manage/puzzles?offset=${old.length}`);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '读取失败');
+    setList([...old, ...r.data.puzzles]);
+    setMore(r.data.more);
+  };
+  useEffect(() => {
+    void load([]);
+  }, []);
+  const hide = async (p: CustomPuzzle) => {
+    const hidden = p.status !== 'hidden';
+    const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '操作失败');
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+  };
+  const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">玩家出的题</h2>
+      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
+      {list?.map((p) => (
+        <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
+            <b>{p.title}</b>
+            {p.note ? <span class="small">{p.note}</span> : null}
+            <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
+          </span>
+          <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+        </div>
+      ))}
+      {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}
+    </section>
+  );
+}
+
+/** 残局题库：VCF、三手胜、玩家出的题分开管，上面切换 */
+type PoolTab = 'vcf' | 'sanshou' | 'custom';
+
 function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
-  const [tab, setTab] = useState<'vcf' | 'sanshou'>(() => (localStorage.getItem('renju.admin.pool') === 'sanshou' ? 'sanshou' : 'vcf'));
-  const pick = (t: 'vcf' | 'sanshou') => {
+  const [tab, setTab] = useState<PoolTab>(() => {
+    const v = localStorage.getItem('renju.admin.pool');
+    return v === 'sanshou' || v === 'custom' ? v : 'vcf';
+  });
+  const pick = (t: PoolTab) => {
     setTab(t);
     try {
       localStorage.setItem('renju.admin.pool', t);
@@ -3214,8 +3408,9 @@ function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onEr
       <div class="adm-seg" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'vcf'} class={tab === 'vcf' ? 'on' : ''} onClick={() => pick('vcf')}>VCF</button>
         <button type="button" role="tab" aria-selected={tab === 'sanshou'} class={tab === 'sanshou' ? 'on' : ''} onClick={() => pick('sanshou')}>三手胜</button>
+        <button type="button" role="tab" aria-selected={tab === 'custom'} class={tab === 'custom' ? 'on' : ''} onClick={() => pick('custom')}>玩家出的题</button>
       </div>
-      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : <SanshouManager onOk={onOk} onError={onError} onOut={onOut} />}
+      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : tab === 'sanshou' ? <SanshouManager onOk={onOk} onError={onError} onOut={onOut} /> : <CustomPuzzleList onError={onError} onOut={onOut} />}
     </div>
   );
 }

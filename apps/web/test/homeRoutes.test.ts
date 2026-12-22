@@ -16,6 +16,7 @@ describe('home routes', () => {
     expect(parseHomePath('/me/records/')).toEqual({ kind: 'sub', page: 'records', tab: 'me' });
     expect(parseHomePath('/me/games')).toEqual({ kind: 'sub', page: 'games', tab: 'me' });
     expect(parseHomePath('/me/favorites')).toEqual({ kind: 'sub', page: 'favorites', tab: 'me' });
+    expect(parseHomePath('/me/puzzles')).toEqual({ kind: 'sub', page: 'puzzles', tab: 'me' });
   });
 
   it('builds canonical paths', () => {

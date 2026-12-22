@@ -3,6 +3,7 @@ import type { SiteConfig } from '@renju/core';
 import { authHeaders, ensureAccount, getAvatar, getNickname } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
+import { useBadges } from '../../custom/api.ts';
 import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
@@ -38,7 +39,7 @@ export function MeTab({
   useEffect(() => {
     void loadPuzzleProgress().then((p) => setPuzzleLevel(p.bestLevel));
     void getStore().myGames.list().then((l) => setMyGamesCount(l.length));
-    void getStore().favorites.list().then((l) => setFavCount(l.length));
+    void getStore().favorites.list().then((l) => setFavCount(l.filter((x) => x.kind !== 'puzzle').length));
     void ensureAccount().then((key) => {
       if (!key) return;
       fetch('/api/me/stats', { headers: authHeaders() })
@@ -51,6 +52,11 @@ export function MeTab({
         .catch(() => {});
     });
   }, []);
+
+  const { toReview, newResults } = useBadges();
+  const news = [toReview ? `${toReview} 份待批改` : '', newResults ? `${newResults} 份新批回` : ''].filter(Boolean).join(' · ');
+  /** 有动静时直接打开对应的一栏 */
+  const puzzleQuery = toReview ? '?tab=mine' : newResults ? '?tab=sent' : '';
 
   const winRate = stats && stats.total > 0 ? `${Math.round((stats.wins / stats.total) * 100)}%` : '—';
 
@@ -99,7 +105,7 @@ export function MeTab({
           <span class="me-stat-num num">{winRate}</span>
           <span class="tiny muted">胜率</span>
         </a>
-        <a href={`${subPath('records')}?tab=puzzle`} class="me-stat-cell" onClick={(e) => navSub(e, 'records', '?tab=puzzle')}>
+        <a href={subPath('puzzles')} class="me-stat-cell" onClick={(e) => navSub(e, 'puzzles')}>
           <span class="me-stat-num num">{puzzleLevel ? `${puzzleLevel}级` : '—'}</span>
           <span class="tiny muted">残局</span>
         </a>
@@ -128,6 +134,14 @@ export function MeTab({
           </svg>
           <span class="grow">收藏</span>
           {favCount !== null && favCount > 0 ? <span class="tiny muted num">{favCount}</span> : null}
+          <span class="me-list-arrow" aria-hidden="true">›</span>
+        </a>
+        <a href={`${subPath('puzzles')}${puzzleQuery}`} class="me-list-row" onClick={(e) => navSub(e, 'puzzles', puzzleQuery)}>
+          <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+          <span class="grow">残局 {news ? <i class="red-dot" aria-hidden="true" /> : null}</span>
+          {news ? <span class="tiny bold" style={{ color: 'var(--warn)' }}>{news}</span> : null}
           <span class="me-list-arrow" aria-hidden="true">›</span>
         </a>
       </div>
