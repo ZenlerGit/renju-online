@@ -28,17 +28,21 @@ git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) { Run "提交" { git commit -m $Message } }
 Run "推送" { git push origin main }
 $sha = (git rev-parse HEAD).Trim()
-Write-Host "已推送 $($sha.Substring(0,7))，等服务器部署（测试+构建，约一两分钟）..."
+Write-Host "已推送 $($sha.Substring(0,7))，等 GitHub 打包、服务器换上（一般几分钟，最多等 15 分钟）..."
 
-# 2. 服务器上立刻跑一次部署，等它跑完，再只输出英文字段（远端命令里别用双引号，Windows PowerShell 5 传参会吃掉）
+# 2. 服务器上每 20 秒跑一次部署，直到换上这个提交、部署失败或等满 15 分钟，再只输出英文字段（远端命令里别用双引号，Windows PowerShell 5 传参会吃掉）
 $remote = @'
 export LANG=C.UTF-8
-systemctl start renju-update.service
+for i in $(seq 45); do
+systemctl start renju-update.service || break
+[ $(git -c safe.directory=/opt/renju-online -C /opt/renju-online rev-parse HEAD) = __SHA__ ] && break
+sleep 20
+done
 echo RESULT=$(systemctl show -p Result --value renju-update.service)
 echo HEAD=$(git -c safe.directory=/opt/renju-online -C /opt/renju-online rev-parse HEAD)
 echo APP=$(systemctl is-active renju-online)
 '@
-$out = & ssh @sshArgs $Server ($remote -replace "`r", "")
+$out = & ssh @sshArgs $Server ($remote -replace "`r", "" -replace "__SHA__", $sha)
 $sshCode = $LASTEXITCODE
 $f = @{}
 foreach ($line in $out) { if ($line -match '^(RESULT|HEAD|APP)=(.*)$') { $f[$matches[1]] = $matches[2].Trim() } }
