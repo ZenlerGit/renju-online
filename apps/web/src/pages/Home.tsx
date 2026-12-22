@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Fragment } from 'preact';
+import { lazy } from 'preact/compat';
 import {
   groupedRules,
   MAX_TEAM_SIZE,
@@ -31,6 +32,9 @@ import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up } from '../nav.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
+import { loadBadges, useBadges } from '../custom/api.ts';
+
+const PuzzlesPage = lazy(() => import('./home/PuzzlesPage.tsx').then((m) => m.PuzzlesPage));
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -90,6 +94,10 @@ export function Home() {
 
   const site = useSite();
   const mode = useMode(site);
+  const badges = useBadges();
+  useEffect(() => {
+    if (mode !== 'simple') void loadBadges();
+  }, [mode]);
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -174,6 +182,7 @@ export function Home() {
   if (route.kind === 'sub' && mode !== 'simple') {
     const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
+    if (route.page === 'puzzles') return <PuzzlesPage onBack={back} />;
     if (route.page === 'games') return <MyGamesPage onBack={back} />;
     return <FavoritesPage onBack={back} />;
   }
@@ -200,7 +209,7 @@ export function Home() {
         />
       ) : null}
 
-      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} />}
+      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} dot={badges.toReview + badges.newResults > 0} />}
 
       <Presence show={showCreate}>
         {() =>

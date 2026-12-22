@@ -45,7 +45,10 @@ import {
   parseCoord,
   DEFAULT_ROOM_BAR,
   type BarState,
+  type CustomPuzzle,
 } from '@renju/core';
+import { BoardThumb } from '../components/BoardThumb.tsx';
+import { puzzleStones } from '../custom/parts.tsx';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -92,6 +95,8 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'simple', title: '简易模式', heading: '简易模式', keywords: '简易模式 新手 默认 浮窗 新手指引 页签 1v1 2v2 规则 时间 档位 每方' },
   { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
   { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
+  { section: 'options', title: '自己出题上限与定期清理', heading: '自己出题', keywords: '自己出题 自制 题目广场 上限 每天 标题 描述 次数 清理 下架' },
+  { section: 'vcf', title: '玩家出的题', heading: '玩家出的题', keywords: '自己出题 自制 题目广场 屏蔽 玩家' },
   { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
   { section: 'chat', title: '特效总开关', heading: '特效总开关', keywords: '特效 开关 落子 表情 道具 语音 弹幕 结算 气泡' },
   { section: 'chat', title: '快捷短语与语音', heading: '快捷短语', keywords: '快捷短语 聊天 语音 间隔 排序' },
@@ -2009,6 +2014,16 @@ function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaul
   );
 }
 
+const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, number][] = [
+  ['perDay', '每人每天最多出几道', 0, 100],
+  ['titleMax', '标题最多几个字', 1, 40],
+  ['noteMax', '描述最多几个字', 1, 200],
+  ['triesPerPuzzle', '每题每人最多答几次', 1, 20],
+  ['maxMoves', '答案和批改最多几手', 1, 100],
+  ['cleanupEveryDays', '每隔几天清理一次（0 不清理）', 0, 365],
+  ['cleanupOlderThanDays', '清理发布超过几天的题（0 不清理）', 0, 3650],
+];
+
 function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const o = c.options;
   return (
@@ -2058,6 +2073,17 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
               onChange={(v) => set((x) => (x.options.roomIdleMinutes = v))}
             />
           </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">自己出题</h2>
+        <p class="small muted">清理只是下架，不删题，出题人能重新发布；两个清理天数都大于 0 才会清理。</p>
+        <div class="adm-form">
+          {CUSTOM_PUZZLE_FIELDS.map(([k, label, lo, hi]) => (
+            <Field key={k} label={label} hint={`${lo}–${hi}`}>
+              <input class="adm-input" type="number" min={lo} max={hi} value={c.customPuzzle[k]} onInput={(e) => set((x) => (x.customPuzzle[k] = Math.min(hi, Math.max(lo, Math.round(Number(e.currentTarget.value) || 0)))))} />
+            </Field>
+          ))}
         </div>
       </section>
       <section class="adm-card adm-pad">
@@ -3198,10 +3224,58 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
-/** 残局题库：VCF 和三手胜分开管，上面切换，各自有上传 */
+/** 玩家自己出的题：看全部，屏蔽不合适的 */
+function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
+  const [list, setList] = useState<CustomPuzzle[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = async (old: CustomPuzzle[]) => {
+    const r = await call<{ puzzles: CustomPuzzle[]; more: boolean }>('GET', `/api/manage/puzzles?offset=${old.length}`);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '读取失败');
+    setList([...old, ...r.data.puzzles]);
+    setMore(r.data.more);
+  };
+  useEffect(() => {
+    void load([]);
+  }, []);
+  const hide = async (p: CustomPuzzle) => {
+    const hidden = p.status !== 'hidden';
+    const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '操作失败');
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+  };
+  const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">玩家出的题</h2>
+      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
+      {list?.map((p) => (
+        <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
+            <b>{p.title}</b>
+            {p.note ? <span class="small">{p.note}</span> : null}
+            <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
+          </span>
+          <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+        </div>
+      ))}
+      {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}
+    </section>
+  );
+}
+
+/** 残局题库：VCF、三手胜、玩家出的题分开管，上面切换 */
+type PoolTab = 'vcf' | 'sanshou' | 'custom';
+
 function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
-  const [tab, setTab] = useState<'vcf' | 'sanshou'>(() => (localStorage.getItem('renju.admin.pool') === 'sanshou' ? 'sanshou' : 'vcf'));
-  const pick = (t: 'vcf' | 'sanshou') => {
+  const [tab, setTab] = useState<PoolTab>(() => {
+    const v = localStorage.getItem('renju.admin.pool');
+    return v === 'sanshou' || v === 'custom' ? v : 'vcf';
+  });
+  const pick = (t: PoolTab) => {
     setTab(t);
     try {
       localStorage.setItem('renju.admin.pool', t);
@@ -3214,8 +3288,9 @@ function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onEr
       <div class="adm-seg" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'vcf'} class={tab === 'vcf' ? 'on' : ''} onClick={() => pick('vcf')}>VCF</button>
         <button type="button" role="tab" aria-selected={tab === 'sanshou'} class={tab === 'sanshou' ? 'on' : ''} onClick={() => pick('sanshou')}>三手胜</button>
+        <button type="button" role="tab" aria-selected={tab === 'custom'} class={tab === 'custom' ? 'on' : ''} onClick={() => pick('custom')}>玩家出的题</button>
       </div>
-      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : <SanshouManager onOk={onOk} onError={onError} onOut={onOut} />}
+      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : tab === 'sanshou' ? <SanshouManager onOk={onOk} onError={onError} onOut={onOut} /> : <CustomPuzzleList onError={onError} onOut={onOut} />}
     </div>
   );
 }
