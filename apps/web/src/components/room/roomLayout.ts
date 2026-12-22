@@ -212,7 +212,7 @@ export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]
   return out;
 }
 
-/** 简易模式的出厂布局：棋盘中间只有加入游戏、下来观战和准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局 */
+/** 简易模式的出厂布局：规则卡下面座位上的人是下来观战和准备，观众是加入黑方、加入白方；悔棋、求和、认输和历史对局在底栏「⋯」里 */
 export function createDefaultSimpleLayout(): RoomLayoutConfig {
   const out = {} as RoomLayoutConfig;
   const bar: SlotItem[] = [
@@ -232,16 +232,12 @@ export function createDefaultSimpleLayout(): RoomLayoutConfig {
             { id: 'ready', style: 'big', tone: 'go' },
           ]
         : watch
-          ? [{ id: 'join', style: 'big', tone: 'dark', label: '加入游戏' }]
-          : [],
-      under:
-        st === 'play'
           ? [
-              { id: 'undo', style: 'big', tone: 'light', label: '悔棋' },
-              { id: 'resign', style: 'big', tone: 'warn', label: '认输' },
-              { id: 'draw', style: 'big', tone: 'light', label: '求和' },
+              { id: 'join0', style: 'big', tone: 'dark' },
+              { id: 'join1', style: 'big', tone: 'light' },
             ]
           : [],
+      under: [],
       bar: bar.map((x) => ({ ...x })),
     };
   }

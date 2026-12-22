@@ -76,6 +76,7 @@ import {
   type RoomActionId,
 } from '../components/room/roomLayout.ts';
 import { useMode } from '../mode.ts';
+import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
@@ -232,6 +233,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   fxRef.current = fx;
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
+  /** 简易模式点空位旁的「加机器人」：加在这个座位上（null 就是本队第一个空位） */
+  const [botSeat, setBotSeat] = useState<number | null>(null);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
   const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
   const [pendingCyberBot, setPendingCyberBot] = useState<{ team: TeamId; seat: number; level: BotLevel } | null>(null);
@@ -751,9 +754,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 棋盘下的信息栏（像直播弹幕）：大家说的话最多 3 条，房间动态（扔道具、发表情、进出房间…）只留最新 1 条，
   // 一起按时间排，最新的在最上面，越旧越淡
   const latest3 = (() => {
-    const said = visibleChat.filter((m) => m.userId !== null).slice(-3);
+    const said = visibleChat.filter((m) => m.userId !== null).slice(simple ? -2 : -3);
     const event = [...visibleChat].reverse().find((m) => m.userId === null);
-    const all = event ? [...said, event] : said;
+    const all = event && !simple ? [...said, event] : said;
     return all.sort((a, b) => visibleChat.indexOf(b) - visibleChat.indexOf(a));
   })();
   const msgColor = (id: string) => {
@@ -1043,12 +1046,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
       case 'join0': {
         const t = room.config.firstTeam;
         const full = room.seats[t].every(Boolean);
-        return { label: full ? `${teamName(t)}已满` : `加入${teamName(t)}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
+        const nm = simple ? sideOf(t) : teamName(t);
+        return { label: full ? `${nm}已满` : `加入${nm}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
       }
       case 'join1': {
         const t: TeamId = room.config.firstTeam === 0 ? 1 : 0;
         const full = room.seats[t].every(Boolean);
-        return { label: full ? `${teamName(t)}已满` : `加入${teamName(t)}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
+        const nm = simple ? sideOf(t) : teamName(t);
+        return { label: full ? `${nm}已满` : `加入${nm}`, disabled: full, onClick: closeAnd(() => sitIn(t)) };
       }
       case 'join': {
         const seated = (t: TeamId) => room.seats[t].filter(Boolean).length;
@@ -1071,6 +1076,49 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const cardActions = slotActions(slots.card);
   const underActions = slotActions(slots.under);
   const barLayout = computeBarLayout(slots.bar, actionAvail, pageW);
+
+  /** 简易模式的一排座位：t 队，bottom 是下面一排 */
+  const simpleRow = (t: TeamId, bottom: boolean) => {
+    const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
+    const active = playing && turn?.team === t;
+    const stepOn = playing && !!game?.config.clock.moveSeconds;
+    return (
+      <SimpleSeatRow
+        team={t}
+        stone={dark ? 'black' : 'white'}
+        side={sideOf(t)}
+        clock={fmt(playing && game ? bankLeft(t) : room.config.clock.gameSeconds * 1000)}
+        clockActive={!!active}
+        clockLow={playing && bankLeft(t) < 30_000}
+        bottom={bottom}
+        seats={room.seats[t].map((st, i) => {
+          const seatActive = !!active && turn?.seat === i;
+          const off = awayLeft(st, t);
+          const chip: CornerSeat['chip'] = !st
+            ? null
+            : !st.bot && !st.online
+              ? { text: off ? `掉线 ${off.left}` : '掉线', tone: 'off' }
+              : !playing
+                ? st.ready || st.bot ? { text: '已准备', tone: 'ok' } : { text: '未准备', tone: 'wait' }
+                : stepOn
+                  ? { text: `步时 ${fmt(seatActive ? stepLeft : game!.config.clock.moveSeconds * 1000)}`, tone: seatActive ? (stepLeft <= 10_000 ? 'last10' : 'on') : 'step' }
+                  : null;
+          return { seat: st, index: i, mine: st?.userId === me, host: !!st && st.userId === room.hostId, chip, active: seatActive, say: st ? sayOf(st.userId) : undefined, canRemove: !playing && !!st?.bot && canManage(t), canBot: !st && canManage(t) };
+        })}
+        onTap={(i) => tapSeat(t, i)}
+        onRemove={(i) => send({ t: 'removeBot', team: t, seat: i })}
+        onBot={(i, el) => {
+          setBotTeam(t);
+          setBotSeat(i);
+          setBotAnchor(el.getBoundingClientRect());
+          setSheet('addBot');
+        }}
+      />
+    );
+  };
+  /** 简易模式：自己这队在下面；观战时先手队在下面 */
+  const bottomTeam: TeamId = mySeat ? mySeat.team : room.config.firstTeam;
+  const topTeam: TeamId = bottomTeam === 0 ? 1 : 0;
 
   return (
     <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}`} ref={pageRef}>
@@ -1196,8 +1244,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
       {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
-      {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示 */}
-      <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
+      {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示。简易模式是上下两排四角 */}
+      {simple ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
         {([0, 1] as const).map((t) => {
           const active = playing && turn?.team === t;
           const black = playing && game ? game.colors[t] === 'black' : null;
@@ -1264,6 +1312,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   onClick={(e) => {
                     e.stopPropagation();
                     setBotTeam(t);
+                    setBotSeat(null);
                     setBotAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
                     setSheet('addBot');
                   }}
@@ -1274,7 +1323,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
           );
         })}
-      </div>
+      </div>}
 
       {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
       <div
@@ -1698,7 +1747,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : null}
       </div>
 
-      {tip && (where === 'top' || playing) ? <p class="room-tip small muted">{tip}</p> : null}
+      {simple ? simpleRow(bottomTeam, true) : null}
+      {tip && (where === 'top' || playing) && !simple ? <p class="room-tip small muted">{tip}</p> : null}
 
       {/* 最新几条消息（系统消息最多一行，最新的在上面）；点开聊天 */}
       <div class="room-feed">
@@ -1722,7 +1772,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 观战条：悬浮在底栏上方，点开原地展开成观战席 */}
       {specOpen ? <div class="drawer-catch clear" onClick={() => toggleSpec(false)} /> : null}
-      <div class={`spec-float glass${specOpen ? ' open' : ''}`} ref={specRef}>
+      <div class={`spec-float glass${specOpen ? ' open' : ''}${simple && !specOpen ? ' s-hide' : ''}`} ref={specRef}>
         {specOpen ? (
           <div class="spec-float-body" role="region" aria-label="观战席">
             <div class="spec-grid">
@@ -1764,7 +1814,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 底栏：按布局顺序从左往右放，放不下的收进「更多」 */}
       {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={closePanels} /> : null}
-      {barPanel === 'more' ? (
+      {barPanel === 'more' && simple ? (
+        <div class="pop s-more" role="menu" aria-label="更多">
+          {(playing && mySeat ? (['undo', 'draw', 'resign', 'hist'] as const) : (['hist'] as const)).map((k) => {
+            const rt = resolveRuntime(k);
+            return (
+              <button key={k} class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={(e) => rt.onClick(e)}>
+                {rt.label ?? { undo: '悔棋', draw: '求和', resign: '认输', hist: '历史对局' }[k]}
+              </button>
+            );
+          })}
+        </div>
+      ) : barPanel === 'more' ? (
         <div class="bar-panel more" role="menu" aria-label="更多">
           {barLayout.hidden.map((item) => (
             <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} />
@@ -1787,12 +1848,27 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <PhraseGroups phrases={site.chat.phrases} disabled={room.muted.includes(me) || chatSilenced} voiceOn={site.fx.voice && !room.config.noVoice} onPick={sayQuick} />
         </div>
       ) : null}
-      <div class="room-bar glass" ref={barRef}>
-        {barLayout.shown.map((item) => (
-          <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} />
-        ))}
-        {barLayout.hidden.length ? moreBtn('rb-ic') : null}
-      </div>
+      {simple ? (
+        <div class="room-bar s-bar" ref={barRef}>
+          <button class="s-pill" onClick={() => (closePanels(), openChat())} data-guide="chat">
+            {icon(IC.chat)}聊天{unread ? <i class="s-dot" aria-label={`${unread} 条新消息`} /> : null}
+          </button>
+          <button class={`s-pill${specOpen ? ' on' : ''}`} onClick={() => (closePanels(), toggleSpec(!specOpen))} aria-expanded={specOpen}>
+            {icon(IC.eye)}观战 {room.spectators.length}
+          </button>
+          <span class="grow" />
+          <button class={`s-pill s-dots${barPanel === 'more' ? ' on' : ''}`} aria-label="更多" aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
+            {icon(IC.more)}
+          </button>
+        </div>
+      ) : (
+        <div class="room-bar glass" ref={barRef}>
+          {barLayout.shown.map((item) => (
+            <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} />
+          ))}
+          {barLayout.hidden.length ? moreBtn('rb-ic') : null}
+        </div>
+      )}
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (
@@ -1904,7 +1980,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {/* 队伍框右上角 AI：队长管本队，房主两队都能管。在按钮下面弹出难度菜单，加在第一个空位上；移除点头像上的 × */}
       <Presence show={sheet === 'addBot' && canManage(botTeam)}>{() => {
         const row = room.seats[botTeam];
-        const empty = row.findIndex((x) => !x);
+        const empty = botSeat !== null && !row[botSeat] ? botSeat : row.findIndex((x) => !x);
         const willBeAllBotsFull = empty >= 0 && ([0, 1] as const).every((t) =>
           room.seats[t].every((s, idx) => (t === botTeam && idx === empty) || (!!s && s.bot !== undefined)),
         );
