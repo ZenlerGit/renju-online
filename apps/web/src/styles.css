@@ -1286,3 +1286,10 @@ html, body { overflow-x: clip; }
 .pref-mode.on { background: #eaf6ef; }
 .pref-mode b { display: block; font-size: 15px; }
 .pref-mode small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 400; }
+
+/* 列表里的小棋盘 */
+.board-thumb { display: block; width: 100%; aspect-ratio: 1; border-radius: 6px; }
+/* 有新动静的红点：「我的」tab、「残局」一行 */
+.red-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5242b; }
+.home-tab-icon { position: relative; display: inline-flex; }
+.home-tab-icon .red-dot { position: absolute; top: -1px; right: -4px; }
