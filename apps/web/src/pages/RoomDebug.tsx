@@ -24,6 +24,8 @@ import {
   cloneLayout,
   computeBarLayout,
   createDefaultRoomLayout,
+  createDefaultSimpleLayout,
+  simpleRoomLayout,
   defaultOpeningLayout,
   isLocalDebugHost,
   publishedOpeningLayout,
@@ -222,7 +224,7 @@ function RoomPreviewFrame({
 
   const avail = (k: RoomActionId): boolean => {
     if (k === 'ready' || k === 'stand') return !playing && inSeat;
-    if (k === 'join0' || k === 'join1') return !playing && !inSeat;
+    if (k === 'join0' || k === 'join1' || k === 'join') return !playing && !inSeat;
     if (k === 'view') return !playing && !review;
     if (k === 'unreview') return !playing && review;
     if (k === 'bwd' || k === 'fwd' || k === 'reset') return !playing && review && inSeat;
@@ -246,6 +248,7 @@ function RoomPreviewFrame({
       case 'join0':
         return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
       case 'join1':
+      case 'join':
         return { onClick: () => interactive && setState(review ? 'seatReview' : 'seat') };
       case 'view':
         return { onClick: () => interactive && setState(inSeat ? 'seatReview' : 'watchReview') };
@@ -625,13 +628,15 @@ export function RoomDebugPage() {
 
 function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const site = useSite();
+  /** ?mode=simple：编辑简易模式的房间布局（只改按钮，未发布的改动不存这台浏览器） */
+  const [simple] = useState(() => new URLSearchParams(location.search).get('mode') === 'simple');
   /** 出厂布局：「查看/复制改动」按它对比 */
-  const baseLayout = useMemo(() => createDefaultRoomLayout(site.roomBar), [site.roomBar]);
+  const baseLayout = useMemo(() => (simple ? createDefaultSimpleLayout() : createDefaultRoomLayout(site.roomBar)), [site.roomBar, simple]);
   /** 线上已发布的布局（没发布过就是出厂布局） */
   const [published, setPublished] = useState(() => ({
-    layout: publishedRoomLayout(initialSite),
+    layout: simple ? simpleRoomLayout(initialSite.simple.roomLayout?.layout) : publishedRoomLayout(initialSite),
     opening: publishedOpeningLayout(initialSite),
-    on: !!initialSite.roomLayout,
+    on: simple ? !!initialSite.simple.roomLayout : !!initialSite.roomLayout,
   }));
   const [busy, setBusy] = useState(false);
   const [layout, setLayout] = useState<RoomLayoutConfig>(() => cloneLayout(published.layout));
@@ -673,11 +678,11 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   }, [skin]);
 
   useEffect(() => {
-    saveDebugRoomLayout(layout);
+    if (!simple) saveDebugRoomLayout(layout);
   }, [layout]);
 
   useEffect(() => {
-    saveDebugOpeningLayout(openingLayout);
+    if (!simple) saveDebugOpeningLayout(openingLayout);
   }, [openingLayout]);
 
   const showToast = (msg: string) => {
@@ -772,7 +777,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
 
   /** 放弃这台浏览器里没发布的改动，回到线上版本 */
   const resetAll = () => {
-    clearDebugRoomLayout();
+    if (!simple) clearDebugRoomLayout();
     commit(cloneLayout(published.layout));
     setOpeningLayout(JSON.parse(JSON.stringify(published.opening)) as OpeningLayoutConfig);
     showToast('已回到线上版本');
@@ -781,7 +786,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const postLayout = async (body: { layout: RoomLayoutConfig | null; opening?: OpeningLayoutConfig }): Promise<boolean> => {
     setBusy(true);
     try {
-      const r = await fetch('/api/manage/room-layout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch('/api/manage/room-layout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(simple ? { ...body, simple: true } : body) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) {
         showToast(r.status === 401 ? '请先登录后台（/manage）再发布' : j.error || `发布失败（${r.status}）`);
@@ -806,9 +811,9 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
 
   /** 恢复默认：清掉已发布的布局，线上和这里都回到出厂布局 */
   const restoreDefault = async () => {
-    if (!window.confirm('线上房间布局恢复成出厂默认？所有玩家刷新后生效。')) return;
+    if (!window.confirm(`线上${simple ? '简易模式的' : ''}房间布局恢复成出厂默认？所有玩家刷新后生效。`)) return;
     if (!(await postLayout({ layout: null }))) return;
-    clearDebugRoomLayout();
+    if (!simple) clearDebugRoomLayout();
     setPublished({ layout: cloneLayout(baseLayout), opening: defaultOpeningLayout(), on: false });
     commit(cloneLayout(baseLayout));
     setOpeningLayout(defaultOpeningLayout());
@@ -833,7 +838,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
     curSlots.bar,
     (id) => {
       if (id === 'ready' || id === 'stand') return curState === 'seat' || curState === 'seatReview';
-      if (id === 'join0' || id === 'join1') return curState === 'preWatch' || curState === 'watchReview';
+      if (id === 'join0' || id === 'join1' || id === 'join') return curState === 'preWatch' || curState === 'watchReview';
       if (id === 'view') return curState === 'seat' || curState === 'preWatch';
       if (id === 'unreview') return curState === 'seatReview' || curState === 'watchReview';
       if (id === 'bwd' || id === 'fwd' || id === 'reset') return curState === 'seatReview';
@@ -854,7 +859,8 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
     <div class="dbg-wrap">
       <header class="dbg-head glass">
         <a class="btn btn-sm" href="/">‹ 回首页</a>
-        <h1>房间布局调试台</h1>
+        <h1>房间布局调试台{simple ? ' · 简易模式' : ''}</h1>
+        <a class="btn btn-sm" href={simple ? '/debug/room' : '/debug/room?mode=simple'}>{simple ? '改完整模式布局' : '改简易模式布局'}</a>
         <div class="dbg-chips">
           <button type="button" class={`dbg-chip${mode === 'single' ? ' on' : ''}`} onClick={() => setMode('single')}>单屏精调</button>
           <button type="button" class={`dbg-chip${mode === 'grid' ? ' on' : ''}`} onClick={() => setMode('grid')}>6 状态全览</button>
@@ -874,10 +880,14 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
           <option value="sunset">主题：夕阳</option>
           <option value="midnight">主题：子夜</option>
         </select>
-        <label class="row small" style={{ gap: '6px', marginLeft: 'auto', cursor: 'pointer' }}>
-          <input type="checkbox" checked={applyToRoom} onChange={(e) => toggleApplyRoom((e.currentTarget as HTMLInputElement).checked)} />
-          <span>在我这台浏览器的真实房间里先试用</span>
-        </label>
+        {simple ? (
+          <span class="small muted" style={{ marginLeft: 'auto' }}>简易布局发布后才生效</span>
+        ) : (
+          <label class="row small" style={{ gap: '6px', marginLeft: 'auto', cursor: 'pointer' }}>
+            <input type="checkbox" checked={applyToRoom} onChange={(e) => toggleApplyRoom((e.currentTarget as HTMLInputElement).checked)} />
+            <span>在我这台浏览器的真实房间里先试用</span>
+          </label>
+        )}
         <button type="button" class="btn btn-sm" disabled={undoStack.length === 0} onClick={() => {
           const [prev, ...rest] = undoStack;
           if (prev) { setLayout(prev); setUndoStack(rest); }

@@ -313,10 +313,11 @@ export class Admin {
       return true;
     }
     if (m === 'POST' && p === '/api/manage/room-layout') {
-      // 调试台「发布」：{ layout, opening }；「恢复默认」：{ layout: null }
-      const body = (await readBody(128 * 1024)) as { layout?: unknown; opening?: unknown } | null;
+      // 调试台「发布」：{ layout, opening }；「恢复默认」：{ layout: null }；带 simple: true 时存成简易模式的布局
+      const body = (await readBody(128 * 1024)) as { layout?: unknown; opening?: unknown; simple?: boolean } | null;
       const roomLayout = body && body.layout ? { layout: body.layout, opening: body.opening ?? null } : null;
-      this.save(res, json, { ...currentSite(), roomLayout }, ip);
+      const site = currentSite();
+      this.save(res, json, body?.simple ? { ...site, simple: { ...site.simple, roomLayout } } : { ...site, roomLayout }, ip);
       return true;
     }
     if (m === 'PUT' && p === '/api/manage/site') {

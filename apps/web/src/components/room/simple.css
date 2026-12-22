@@ -1,0 +1,17 @@
+/* 简易模式：房间页和更换规则弹窗 */
+.s-sheet { gap: 14px; }
+.s-tabs { display: flex; border: 1.5px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.s-tabs button { flex: 1; min-height: 44px; border: none; background: transparent; font: inherit; font-size: 15px; color: var(--ink); }
+.s-tabs button.on { background: var(--ink); color: var(--card); font-weight: 700; }
+.s-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.s-chips button { flex: 1 1 0; min-width: 72px; min-height: 44px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); font: inherit; font-size: 14px; color: var(--ink); }
+.s-chips button.on { border: 2px solid var(--ink); font-weight: 700; }
+.s-time { font-size: 15px; margin: 2px 0 6px !important; }
+.s-change { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); font: inherit; font-size: 13px; color: var(--ink); }
+.s-invite { min-height: 36px; padding: 0 12px; border-radius: 10px; border: none; background: #c2410c; color: #fff; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.s-hide { display: none !important; }
+.simple-mode .under-actions .rc-btn { height: 44px; font-size: 14px; }
+.simple-mode .rc-btns .rc-btn { min-height: 46px; font-size: 15px; }
+/* 首页对战 tab 顶上的模式条 */
+.mode-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
+.mode-bar.simple { background: #fff4d6; border-color: #e3b24c; color: #3d2b06; }

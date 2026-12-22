@@ -166,6 +166,61 @@ export interface SiteConfig {
    * 内容由网页端 roomLayout.ts 解析和兜底，这里只原样存。发布后底栏也以它为准。
    */
   roomLayout: { layout: unknown; opening: unknown } | null;
+  /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
+  simple: SimpleConfig;
+}
+
+/** 简易模式建房的一个页签：每队几人、默认规则、默认每方几分钟 */
+export interface SimpleTab {
+  teamSize: number;
+  ruleKey: string;
+  minutes: number;
+}
+
+export interface SimpleConfig {
+  /** 新来的人默认用简易模式 */
+  defaultOn: boolean;
+  /** 简易模式显示房间浮窗；关掉时返回就是离开房间 */
+  float: boolean;
+  /** 简易模式显示新手指引 */
+  guide: boolean;
+  /** 建房页签（按显示顺序） */
+  tabs: SimpleTab[];
+  /** 能选的规则 key（按显示顺序） */
+  rules: string[];
+  /** 每方时间档位（分钟，按显示顺序） */
+  minutes: number[];
+  /** 简易模式的房间布局（调试台发布的），null 用出厂布局 */
+  roomLayout: { layout: unknown; opening: unknown } | null;
+}
+
+export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
+  defaultOn: true,
+  float: false,
+  guide: false,
+  tabs: [
+    { teamSize: 1, ruleKey: 'freestyle', minutes: 10 },
+    { teamSize: 2, ruleKey: 'freestyle', minutes: 20 },
+  ],
+  rules: ['freestyle', 'renju'],
+  minutes: [5, 10, 20, 30],
+  roomLayout: null,
+};
+
+/** 补齐简易模式配置：缺的字段用出厂值 */
+export function fixSimpleConfig(raw: unknown): SimpleConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SimpleConfig>;
+  const d = DEFAULT_SIMPLE_CONFIG;
+  const layout = r.roomLayout && typeof r.roomLayout === 'object' ? r.roomLayout : null;
+  return {
+    defaultOn: typeof r.defaultOn === 'boolean' ? r.defaultOn : d.defaultOn,
+    float: typeof r.float === 'boolean' ? r.float : d.float,
+    guide: typeof r.guide === 'boolean' ? r.guide : d.guide,
+    tabs: (Array.isArray(r.tabs) && r.tabs.length ? r.tabs : d.tabs).map((t) => ({ ...t })),
+    rules: [...(Array.isArray(r.rules) && r.rules.length ? r.rules : d.rules)],
+    minutes: [...(Array.isArray(r.minutes) && r.minutes.length ? r.minutes : d.minutes)],
+    roomLayout: layout ? { layout: layout.layout ?? null, opening: layout.opening ?? null } : null,
+  };
 }
 
 /** 棋盘主题 */
@@ -323,6 +378,8 @@ export interface AwayConfig {
   /** 高级托管（更强的机器人）：暂不对外，开了才显示 */
   premium: boolean;
   premiumLevel: BotLevel;
+  /** 步时不限的对局：一队的真人都掉线多少秒判负 */
+  unlimitedLoseSeconds: number;
 }
 
 /** 网页版的功能开关（后台“功能开关”里配置；关掉的入口不显示） */
@@ -420,7 +477,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
-  away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
+  simple: DEFAULT_SIMPLE_CONFIG,
+  away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -471,6 +529,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
+    simple: fixSimpleConfig(r.simple),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;
@@ -492,6 +551,17 @@ export function ruleGroupName(site: SiteConfig, key: string): string {
 /** 有规则的分类（按后台顺序），每类带上它的规则 */
 export function groupedRules(site: SiteConfig, rules: SiteRule[]): { key: string; name: string; rules: SiteRule[] }[] {
   return site.ruleGroups.map((g) => ({ ...g, rules: rules.filter((r) => r.group === g.key) })).filter((g) => g.rules.length > 0);
+}
+
+/** 简易模式能选的规则：按后台顺序，只留能选的（启用的） */
+export function simpleRules(site: SiteConfig): SiteRule[] {
+  const all = selectableRules(site);
+  return site.simple.rules.map((k) => all.find((r) => r.key === k)).filter((r): r is SiteRule => !!r);
+}
+
+/** 步时的说法：0 是不限，其余同 shortDuration */
+export function stepLabel(seconds: number): string {
+  return seconds ? shortDuration(seconds) : '不限';
 }
 
 /** 一个时长（秒）的短写法：90 → 1分30秒、60 → 1分、30 → 30秒 */

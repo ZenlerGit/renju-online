@@ -32,6 +32,8 @@ import {
   type RuleGroupItem,
   ruleGroupName,
   shortDuration,
+  stepLabel,
+  selectableRules,
   COMMON_PHRASE_GROUP,
   BOARD_SKINS,
   type BoardSkinId,
@@ -53,12 +55,13 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'simple' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
   { id: 'openings', name: '开局名称', desc: '26 种标准开局和自定义开局（如妖刀）的名称、棋形和介绍' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
+  { id: 'simple', name: '简易模式', desc: '新人用的简易模式：建房能选什么、房间里显示什么' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
@@ -84,6 +87,7 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'defaults', title: '掉线与托管', heading: '掉线与托管', keywords: '掉线 托管 观战席 倒计时 离开 悔棋 和棋' },
   { section: 'defaults', title: '网页功能开关', heading: '网页功能开关', keywords: '网页 功能开关 复盘 局面代码 截图 历史' },
   { section: 'defaults', title: '微信小游戏', heading: '微信小游戏', keywords: '微信 小游戏 入口 规则 机器人难度' },
+  { section: 'simple', title: '简易模式', heading: '简易模式', keywords: '简易模式 新手 默认 浮窗 新手指引 页签 1v1 2v2 规则 时间 档位 每方' },
   { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
   { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
   { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
@@ -451,6 +455,7 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
+          {section === 'simple' ? <SimpleForm c={draft} set={set} /> : null}
           {section === 'openings' ? <OpeningLabelsForm c={draft} set={set} /> : null}
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
@@ -1722,7 +1727,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <Select label="局时" value={d.minutes} options={withCurrent(c.options.minutes, d.minutes).map((m) => [m, `${m} 分钟`])} onChange={(v) => set((x) => (x.defaults.minutes = v))} />
           </Field>
           <Field label="步时">
-            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, shortDuration(m)])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
+            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, stepLabel(m)])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
           </Field>
           <Field label="每步加秒">
             <Select
@@ -1873,7 +1878,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
       </section>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">掉线与托管</h2>
-        <p class="small muted">掉线的人头像上显示“掉线”和倒计时。托管只在本队有队友时才有；1 对 1 掉线照常超时判负。托管期间的悔棋、和棋由队友回应，机器人不回答。</p>
+        <p class="small muted">掉线的人头像上显示“掉线”和倒计时。托管只在本队有队友时才有；1 对 1 掉线照常超时判负，步时不限的房间按下面的「掉线判负」算。托管期间的悔棋、和棋由队友回应，机器人不回答。</p>
         <div class="adm-form">
           <Field label="没开局时掉线，回到观战席" hint="掉线马上取消准备；到时间还没回来就从座位上下来">
             <Select label="掉线回到观战席" value={c.away.seatSeconds} options={secOpts(c.away.seatSeconds)} onChange={(v) => set((x) => { x.away.seatSeconds = v; x.away.leaveSeconds = Math.max(x.away.leaveSeconds, v); })} />
@@ -1883,6 +1888,9 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="对局中掉线，机器人托管" hint="最多等这么久；轮到他走而步时更短时，快超时就托管">
             <Select label="掉线托管" value={c.away.autoSeconds} options={secOpts(c.away.autoSeconds)} onChange={(v) => set((x) => (x.away.autoSeconds = v))} />
+          </Field>
+          <Field label="步时不限的房间，掉线判负" hint="一队的真人都掉线这么久就判负（1 对 1 就是对手掉线）；有队友在线时照常托管">
+            <Select label="掉线判负" value={c.away.unlimitedLoseSeconds} options={secOpts(c.away.unlimitedLoseSeconds)} onChange={(v) => set((x) => (x.away.unlimitedLoseSeconds = v))} />
           </Field>
           <Field label="掉线托管的难度">
             <Select label="掉线托管难度" value={c.away.autoLevel} options={BOT_LEVELS.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])} onChange={(v) => set((x) => (x.away.autoLevel = v))} />
@@ -1960,12 +1968,13 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
  * 一组数字档位。seconds：存的是秒，显示成“1分”“30秒”，添加时可以选单位（秒 / 分）；
  * 否则存的就是 unit 本身（局时：分钟）。
  */
-function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaultUnit = 'min' }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void; seconds?: boolean; defaultUnit?: 'sec' | 'min' }) {
+/** zero：0 这一档的叫法（步时的「不限」），给了就多一个「加一档 zero」按钮 */
+function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaultUnit = 'min', zero }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void; seconds?: boolean; defaultUnit?: 'sec' | 'min'; zero?: string }) {
   const [text, setText] = useState('');
   const [inUnit, setInUnit] = useState<'sec' | 'min'>(defaultUnit);
   const n = seconds && inUnit === 'min' ? Math.round(Number(text) * 60) : Number(text);
   const valid = text !== '' && Number.isFinite(Number(text)) && Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
-  const show = (v: number) => (seconds ? (v === 0 ? '不加' : shortDuration(v)) : `${v}${unit}`);
+  const show = (v: number) => (seconds ? (v === 0 ? (zero ?? '不加') : shortDuration(v)) : `${v}${unit}`);
   const range = seconds ? `${shortDuration(Math.max(1, lo))}（${lo ? '' : '可以是 0，'}最小）–${shortDuration(hi)}` : `${lo}–${hi} ${unit}`;
   const add = (e: Event) => {
     e.preventDefault();
@@ -1996,6 +2005,11 @@ function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaul
             添加
           </button>
         </form>
+        {zero && !values.includes(0) ? (
+          <button class="adm-btn adm-btn-sm" onClick={() => onChange([0, ...values])}>
+            加「{zero}」
+          </button>
+        ) : null}
       </div>
     </Field>
   );
@@ -2009,7 +2023,7 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
         <h2 class="adm-h2">时间档位</h2>
         <div class="adm-form">
           <NumChips label="局时" unit="分" values={o.minutes} lo={1} hi={999} used={c.defaults.minutes} onChange={(v) => set((x) => (x.options.minutes = v))} />
-          <NumChips label="步时" unit="秒" seconds defaultUnit="min" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
+          <NumChips label="步时" unit="秒" seconds defaultUnit="min" zero="不限" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
           <NumChips label="每步加时" unit="秒" seconds defaultUnit="sec" values={o.incrementSeconds} lo={0} hi={999} used={c.defaults.incrementSeconds} onChange={(v) => set((x) => (x.options.incrementSeconds = v))} />
         </div>
       </section>
@@ -3617,5 +3631,120 @@ function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig
         <input class="adm-input" type="number" min={1} max={10} value={g.keyMoves} onInput={(e) => set((x) => (x.bots.gameAnalysis.keyMoves = num(e, 1, 10)))} />
       </Field>
     </>
+  );
+}
+
+/** 简易模式：三个开关、建房页签（人数和默认值）、能选的规则、每方时间档位；列表都能拖动排序 */
+function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const s = c.simple;
+  const all = selectableRules(c);
+  const picked = s.rules.map((k) => all.find((r) => r.key === k)).filter((r): r is SiteRule => !!r);
+  const rest = all.filter((r) => !s.rules.includes(r.key));
+  const maxSize = Math.min(MAX_TEAM_SIZE, c.options.maxTeamSize);
+  const freeSize = Array.from({ length: maxSize }, (_, i) => i + 1).find((n) => !s.tabs.some((t) => t.teamSize === n));
+  const [addMin, setAddMin] = useState('');
+  const addMinN = Number(addMin);
+  const addMinOk = Number.isInteger(addMinN) && addMinN >= 1 && addMinN <= 999 && !s.minutes.includes(addMinN);
+  const usedRule = (k: string) => s.tabs.some((t) => t.ruleKey === k);
+  const usedMin = (m: number) => s.tabs.some((t) => t.minutes === m);
+  return (
+    <div class="stack" style={{ gap: '16px' }}>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">简易模式</h2>
+        <p class="small muted">简易模式是每个人自己的显示方式（存在本机），房间本身不分。简易模式建的房间：每方时间按下面选的，步时不限、不加时，其余规则和完整模式一样。</p>
+        <div class="adm-form">
+          <Field label="新来的人默认用简易模式" hint="已经在首页切过模式的人按他自己选的">
+            <Toggle on={s.defaultOn} label="默认简易模式" onChange={(v) => set((x) => (x.simple.defaultOn = v))} />
+          </Field>
+          <Field label="简易模式显示房间浮窗" hint="关掉时，房间里点返回就是离开房间">
+            <Toggle on={s.float} label="简易模式浮窗" onChange={(v) => set((x) => (x.simple.float = v))} />
+          </Field>
+          <Field label="简易模式显示新手指引" hint="第一次进房间自动弹出的引导">
+            <Toggle on={s.guide} label="简易模式新手指引" onChange={(v) => set((x) => (x.simple.guide = v))} />
+          </Field>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">建房页签</h2>
+        <p class="small muted">建房弹窗上面的页签，每个是一种人数；按住 ≡ 拖动排序。默认规则和默认时间要在下面的列表里。</p>
+        <div class="adm-groups">
+          {s.tabs.map((t, i) => (
+            <div key={t.teamSize} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.tabs, a, b))} label={`${t.teamSize}v${t.teamSize}`} />
+              <Select label="人数" value={t.teamSize} options={Array.from({ length: maxSize }, (_, k) => k + 1).filter((n) => n === t.teamSize || !s.tabs.some((o) => o.teamSize === n)).map((n) => [n, `${n}v${n}`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.teamSize = v))} />
+              <span class="adm-hint">默认</span>
+              <Select label="默认规则" value={t.ruleKey} options={picked.map((r) => [r.key, r.name])} onChange={(v) => set((x) => (x.simple.tabs[i]!.ruleKey = v))} />
+              <Select label="默认时间" value={t.minutes} options={s.minutes.map((m) => [m, `每方 ${m} 分`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.minutes = v))} />
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={s.tabs.length <= 1} onClick={() => set((x) => x.simple.tabs.splice(i, 1))}>
+                删除
+              </button>
+            </div>
+          ))}
+        </div>
+        <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !picked.length || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ teamSize: freeSize!, ruleKey: picked[0]!.key, minutes: s.minutes[0]! }))}>
+            加一个页签
+          </button>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">能选的规则</h2>
+        <p class="small muted">按住 ≡ 拖动排序。只能选「规则」里启用的；页签正在用作默认的规则不能删。</p>
+        <div class="adm-groups">
+          {picked.map((r, i) => (
+            <div key={r.key} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.rules, a, b))} label={r.name} />
+              <span class="grow">{r.name}</span>
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={usedRule(r.key) || picked.length <= 1} onClick={() => set((x) => (x.simple.rules = x.simple.rules.filter((k) => k !== r.key)))}>
+                删除
+              </button>
+            </div>
+          ))}
+        </div>
+        {rest.length ? (
+          <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+            <Select label="加一条规则" value="" options={[['', '加一条规则…'] as [string, string], ...rest.map((r) => [r.key, r.name] as [string, string])]} onChange={(v) => v && set((x) => x.simple.rules.push(v))} />
+          </div>
+        ) : null}
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">每方时间档位</h2>
+        <p class="small muted">按住 ≡ 拖动排序。页签正在用作默认的时间不能删。</p>
+        <div class="adm-groups">
+          {s.minutes.map((m, i) => (
+            <div key={m} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.minutes, a, b))} label={`${m} 分钟`} />
+              <span class="grow">每方 {m} 分钟</span>
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={usedMin(m) || s.minutes.length <= 1} onClick={() => set((x) => (x.simple.minutes = x.simple.minutes.filter((v) => v !== m)))}>
+                删除
+              </button>
+            </div>
+          ))}
+        </div>
+        <form
+          class="adm-card-foot row"
+          style={{ padding: '10px 0 0', gap: '8px' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!addMinOk) return;
+            set((x) => x.simple.minutes.push(addMinN));
+            setAddMin('');
+          }}
+        >
+          <input class="adm-input adm-input-xs" inputMode="numeric" placeholder="分钟" value={addMin} onInput={(e) => setAddMin((e.target as HTMLInputElement).value.trim())} aria-label="加一档时间（分钟）" />
+          <button class="adm-btn adm-btn-sm" disabled={!addMinOk}>
+            添加
+          </button>
+        </form>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">简易模式的房间布局</h2>
+        <p class="small muted">在房间布局调试台（/debug/room）点「改简易模式布局」，拖好后发布；没发布过用出厂布局（棋盘中间加入游戏或下来观战、准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局）。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
+      </section>
+    </div>
   );
 }

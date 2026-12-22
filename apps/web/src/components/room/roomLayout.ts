@@ -10,6 +10,8 @@ export type RoomActionId =
   | 'stand'
   | 'join0'
   | 'join1'
+  /** 加入游戏：坐到人少一队的空位（简易模式用） */
+  | 'join'
   | 'share'
   | 'settings'
   /** 空位：占一个按钮的位置、不显示，用来把按钮固定在「左 1 / 左 2 / 右 1 / 右 2」这样的格子里；可以放多个 */
@@ -121,6 +123,7 @@ export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
   stand: { name: '下来观战', defaultStyle: 'big', defaultTone: 'light', states: SEAT_PRE },
   join0: { name: '加入黑方', defaultStyle: 'big', defaultTone: 'dark', states: WATCH_PRE },
   join1: { name: '加入白方', defaultStyle: 'big', defaultTone: 'light', states: WATCH_PRE },
+  join: { name: '加入游戏', defaultStyle: 'big', defaultTone: 'dark', states: WATCH_PRE },
   view: { name: '查看棋盘', defaultStyle: 'big', defaultTone: 'light', states: ['seat', 'preWatch'], guide: 'free' },
   unreview: { name: '返回准备规则', defaultStyle: 'big', defaultTone: 'dark', states: ['seatReview', 'watchReview'] },
   bwd: { name: '后退', defaultStyle: 'big', defaultTone: 'light', states: ['seatReview'] },
@@ -207,6 +210,48 @@ export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]
     out[st].bar = siteRoomBar?.[st] ? siteRoomBar[st].filter((id) => !placed.has(id)).map((id) => ({ id })) : defaultTools(st);
   }
   return out;
+}
+
+/** 简易模式的出厂布局：棋盘中间只有加入游戏、下来观战和准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局 */
+export function createDefaultSimpleLayout(): RoomLayoutConfig {
+  const out = {} as RoomLayoutConfig;
+  const bar: SlotItem[] = [
+    { id: 'chat', style: 'icon', tone: 'light' },
+    { id: 'hist', style: 'icon', tone: 'light' },
+  ];
+  for (const st of ROOM_STATE_ORDER) {
+    const seat = st === 'seat' || st === 'seatReview';
+    const watch = st === 'preWatch' || st === 'watchReview';
+    out[st] = {
+      top: [],
+      ruleLeft: [],
+      ruleRight: [],
+      card: seat
+        ? [
+            { id: 'stand', style: 'big', tone: 'light', label: '下来观战' },
+            { id: 'ready', style: 'big', tone: 'go' },
+          ]
+        : watch
+          ? [{ id: 'join', style: 'big', tone: 'dark', label: '加入游戏' }]
+          : [],
+      under:
+        st === 'play'
+          ? [
+              { id: 'undo', style: 'big', tone: 'light', label: '悔棋' },
+              { id: 'resign', style: 'big', tone: 'warn', label: '认输' },
+              { id: 'draw', style: 'big', tone: 'light', label: '求和' },
+            ]
+          : [],
+      bar: bar.map((x) => ({ ...x })),
+    };
+  }
+  return out;
+}
+
+/** 简易模式房间用的布局：后台发布过简易布局就用它，否则用出厂的 */
+export function simpleRoomLayout(published: unknown): RoomLayoutConfig {
+  const base = createDefaultSimpleLayout();
+  return published ? sanitizeRoomLayout(published, base) : base;
 }
 
 export function cloneLayout(cfg: RoomLayoutConfig): RoomLayoutConfig {
