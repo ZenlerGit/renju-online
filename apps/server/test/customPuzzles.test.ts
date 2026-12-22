@@ -124,6 +124,11 @@ describe('自己出题', () => {
     expect(got.counts).toEqual({ pending: 1, ok: 0, wrong: 0 });
     expect(got.answers[0]).toMatchObject({ nickname: '做题人', moves: 'g7f6', mine: false });
 
+    const one = `/api/puzzles/answers/${sent.body.id}`;
+    expect((await call(a, one)).body).toMatchObject({ puzzle: { id, mine: true }, answer: { moves: 'g7f6', mine: false } });
+    expect((await call(b, one)).body.answer.mine).toBe(true);
+    expect((await call(c, one)).status).toBe(404);
+
     const review = `/api/puzzles/answers/${sent.body.id}/review`;
     expect((await call(b, review, { verdict: 'ok', line: '' })).status).toBe(403);
     expect((await call(a, review, { verdict: '?', line: '' })).status).toBe(400);

@@ -105,15 +105,16 @@ export class CustomPuzzleService {
     if (p === '/api/puzzles') {
       const side = q.get('side');
       const rule = q.get('rule');
+      const size = Math.min(PAGE, Math.max(1, Math.floor(Number(q.get('limit'))) || PAGE));
       const rows = this.puzzles.list({
         sort: q.get('sort') === 'hot' ? 'hot' : 'new',
         side: side === 'black' || side === 'white' ? side : undefined,
         rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
         offset,
-        limit: PAGE + 1,
+        limit: size + 1,
       });
       const uid = this.account.authUserId(req);
-      return { puzzles: rows.slice(0, PAGE).map((r) => toPuzzle(r, uid)), more: rows.length > PAGE };
+      return { puzzles: rows.slice(0, size).map((r) => toPuzzle(r, uid)), more: rows.length > size };
     }
     if (p === '/api/me/puzzle-badges') return this.puzzles.badges(this.need(req));
     if (p === '/api/me/puzzles') {
@@ -125,6 +126,14 @@ export class CustomPuzzleService {
       const answers = this.puzzles.listByAccount(uid);
       const puzzles = new Map(answers.map((a) => [a.puzzle_id, this.puzzles.get(a.puzzle_id)]));
       return { answers: answers.map((a) => ({ ...toAnswer(a, uid), puzzle: toPuzzle(puzzles.get(a.puzzle_id)!, uid) })) };
+    }
+    const single = /^\/api\/puzzles\/answers\/(\d{1,12})$/.exec(p);
+    if (single) {
+      const uid = this.need(req);
+      const a = this.puzzles.answer(Number(single[1]));
+      const row = a ? this.puzzles.get(a.puzzle_id) : null;
+      if (!a || !row || (a.account_id !== uid && row.author_id !== uid)) throw new Refuse(404, '没有这份答案');
+      return { puzzle: toPuzzle(row, uid), answer: toAnswer(a, uid) };
     }
     const one = /^\/api\/puzzles\/(\d{8})(\/answers)?$/.exec(p);
     const row = one ? this.puzzles.get(one[1]!) : null;
