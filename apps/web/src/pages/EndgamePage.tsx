@@ -27,6 +27,7 @@ import {
 import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { SanshouView } from '../endgame/SanshouView.tsx';
+import { loadSiteExtra } from '../site.ts';
 import './endgame.css';
 
 type Screen =
@@ -380,10 +381,9 @@ export function EndgamePage() {
     void loadVcfManifest().then((m) => {
       if (m) setManifest(m);
     });
-    void fetch('/api/site')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { vcfPkCounts?: unknown } | null) => {
-        if (Array.isArray(d?.vcfPkCounts)) {
+    void loadSiteExtra()
+      .then((d) => {
+        if (Array.isArray(d.vcfPkCounts)) {
           const list = d.vcfPkCounts.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 50);
           if (list.length > 0) {
             setPkCountOptions(list);
