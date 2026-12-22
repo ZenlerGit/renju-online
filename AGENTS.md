@@ -4,7 +4,7 @@
 
 ## 项目一句话
 
-「五子棋多人混战」：在微信里点链接就能玩的网页五子棋，支持多人组队、连珠禁手和开局规则、机器人补位、观战聊天、复盘推演、残局（VCF）挑战。线上 https://herzking.qd.je 。
+「五子棋多人混战」：在微信里点链接就能玩的网页五子棋，支持多人组队、连珠禁手和开局规则、机器人补位、观战聊天、复盘推演、残局（VCF、三手胜）挑战。线上 https://herzking.qd.je 。
 
 ## 先读哪些文件
 
@@ -24,9 +24,9 @@
 |---|---|
 | `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts` |
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
-| `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts` |
+| `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts` |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components` |
-| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sxg/` 漱星阁开局知识库 |
+| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
 | `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
 | `android-shell` | 安卓套壳 App（直接打开线上网址） |
