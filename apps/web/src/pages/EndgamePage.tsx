@@ -27,6 +27,7 @@ import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, u
 import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { track } from '../track.ts';
 import './endgame.css';
 
 type Screen =
@@ -242,10 +243,12 @@ export function EndgamePage() {
   const markSolved = (id: string) => {
     setSolvedIds((prev) => new Set(prev).add(id));
     persistProgress((cur) => applyPuzzleSolved(cur, id));
+    track('endgame_right', { kind: 'vcf' });
   };
 
   const markWrong = (p: EndgamePuzzle) => {
     persistProgress((cur) => applyPuzzleWrong(cur, bookInfo(p)));
+    track('endgame_wrong', { kind: 'vcf' });
   };
 
   const toggleBook = (p: EndgamePuzzle) => {
