@@ -1786,6 +1786,21 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">机器人</h2>
         <div class="adm-form">
+          <Field label="机器人每步最短时间（毫秒）" hint={`所有机器人都管：和真人下、赛博斗蛐蛐都算。算得再快也等到这个时间才落子，留给人看清（当前 ${(c.bots.minMoveMs / 1000).toFixed(1)} 秒，范围 300–30000）`}>
+            <input
+              type="number"
+              class="adm-input"
+              min={300}
+              max={30000}
+              step={100}
+              aria-label="机器人每步最短时间（毫秒）"
+              value={c.bots.minMoveMs}
+              onInput={(e) => {
+                const raw = Number((e.currentTarget as HTMLInputElement).value);
+                if (Number.isFinite(raw)) set((x) => (x.bots.minMoveMs = Math.max(300, Math.min(30000, Math.round(raw)))));
+              }}
+            />
+          </Field>
           <Field label="可选难度" wide group>
             <div class="adm-chips">
               {BOT_LEVELS.map((lv) => {
@@ -1829,33 +1844,10 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="房间机器人：服务器代算前几手" hint="只在房间里没有任何多线程设备时有效：这一手之前由服务器算，之后交给设备本机算。0 表示不限手数，一直由服务器算">
             <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
           </Field>
-          <Field
-            label="赛博斗蛐蛐每步最小间隔（毫秒）"
-            hint={`纯 AI 对局至少间隔多少毫秒落一子（当前 ${(c.bots.aiVsAiIntervalMs / 1000).toFixed(1)} 秒，范围 300–30000）`}
-          >
-            <input
-              type="number"
-              class="adm-input"
-              min={300}
-              max={30000}
-              step={100}
-              aria-label="赛博斗蛐蛐每步最小间隔（毫秒）"
-              value={c.bots.aiVsAiIntervalMs}
-              onInput={(e) => {
-                const raw = Number((e.currentTarget as HTMLInputElement).value);
-                if (Number.isFinite(raw)) {
-                  set((x) => {
-                    x.bots.aiVsAiIntervalMs = Math.max(300, Math.min(30000, Math.round(raw)));
-                  });
-                }
-              }}
-            />
-          </Field>
           {([4, 5] as const).map((lv) => (
-            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最短 / 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最短时间防止出手太快，最长时间防止老手机卡住（到点用当前最好的一步）' : undefined}>
+            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最长时间防止老手机卡住（到点用当前最好的一步）。最短时间看上面「机器人每步最短时间」' : undefined}>
               <span class="row" style={{ gap: '6px' }}>
                 <input class="adm-input adm-input-xs" type="number" min={0.1} max={10000} step={0.5} aria-label={`${BOT_LEVEL_NAMES[lv]}计算量`} value={c.bots.strength[lv].nodes / 10_000} onInput={(e) => set((x) => (x.bots.strength[lv].nodes = Math.min(100_000_000, Math.max(1_000, Math.round((Number((e.target as HTMLInputElement).value) || 0.1) * 10_000)))))} />
-                <input class="adm-input adm-input-xs" type="number" min={0} max={60} step={0.1} aria-label={`${BOT_LEVEL_NAMES[lv]}最短思考秒数`} value={c.bots.strength[lv].minSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].minSeconds = Math.min(60, Math.max(0, Number((e.target as HTMLInputElement).value) || 0))))} />
                 <input class="adm-input adm-input-xs" type="number" min={1} max={300} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}最长思考秒数`} value={c.bots.strength[lv].maxSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].maxSeconds = Math.min(300, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
               </span>
             </Field>

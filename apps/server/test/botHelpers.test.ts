@@ -45,7 +45,7 @@ describe('机器人的棋由玩家设备算', () => {
     const job = watcher.jobs[0]!;
     expect(job).toMatchObject({ rule: 'freestyle', level: 1, moves: [{ x: 7, y: 7 }, { x: 6, y: 6 }, { x: 3, y: 3 }] });
     room.botResult('watch-bbbb', job.id, 8, 8);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(room.view().game!.moves.map((m) => [m.x, m.y])).toEqual([[7, 7], [6, 6], [3, 3], [8, 8]]);
     rooms.stop();
   });
@@ -56,12 +56,12 @@ describe('机器人的棋由玩家设备算', () => {
     const job = watcher.jobs[0]!;
     room.botResult('host-aaaa', job.id, 6, 6);
     room.botResult('watch-bbbb', job.id, 7, 7);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(room.view().game!.moves).toHaveLength(3);
     // 观众交坏了：只剩对手能算，派给对手
     expect(host.jobs).toHaveLength(1);
     room.botResult('host-aaaa', host.jobs[0]!.id, 8, 8);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(room.view().game!.moves.map((m) => [m.x, m.y])).toEqual([[7, 7], [6, 6], [3, 3], [8, 8]]);
     rooms.stop();
   });
@@ -75,7 +75,7 @@ describe('机器人的棋由玩家设备算', () => {
     await vi.advanceTimersByTimeAsync(job.maxMs + 16_000);
     expect(host.jobs).toHaveLength(1);
     room.botResult('host-aaaa', host.jobs[0]!.id, 8, 7, 0.55, 90_000);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(room.view().game!.moves).toHaveLength(4);
     rooms.stop();
   });

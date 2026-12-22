@@ -362,14 +362,15 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(levels.length >= 1, '至少要开放一个机器人难度');
     need(levels.includes(b.defaultLevel as never), '机器人默认难度必须是开放的难度之一');
     need(typeof b.analysis === 'boolean', '局面分析开关不对');
-    const rawInterval = b.aiVsAiIntervalMs;
-    const aiVsAiIntervalMs =
+    // 后台存过的赛博斗蛐蛐间隔（aiVsAiIntervalMs）也认，没配新字段时用它
+    const rawInterval = b.minMoveMs ?? b.aiVsAiIntervalMs;
+    const minMoveMs =
       rawInterval === undefined
-        ? DEFAULT_SITE_CONFIG.bots.aiVsAiIntervalMs
+        ? DEFAULT_SITE_CONFIG.bots.minMoveMs
         : Number.isInteger(rawInterval) && (rawInterval as number) >= 300 && (rawInterval as number) <= 30000
           ? (rawInterval as number)
           : NaN;
-    need(Number.isFinite(aiVsAiIntervalMs), '赛博斗蛐蛐最小间隔必须是 300–30000 毫秒');
+    need(Number.isFinite(minMoveMs), '机器人每步最短时间必须是 300–30000 毫秒');
     const analysisNodes = b.analysisNodes ?? DEFAULT_SITE_CONFIG.bots.analysisNodes;
     const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
     const analysisNbest = b.analysisNbest ?? DEFAULT_SITE_CONFIG.bots.analysisNbest;
@@ -400,14 +401,13 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       const raw = (isObj(b.strength) && isObj(b.strength[lv]) ? b.strength[lv] : {}) as Record<string, unknown>;
       const d = DEFAULT_SITE_CONFIG.bots.strength[lv];
       const nodes = raw.nodes ?? d.nodes;
-      const minSeconds = raw.minSeconds ?? d.minSeconds;
       const maxSeconds = raw.maxSeconds ?? d.maxSeconds;
       need(isInt(nodes, 1_000, 100_000_000), '机器人计算量要在 1000 到 1 亿步之间');
-      need(typeof minSeconds === 'number' && minSeconds >= 0 && minSeconds <= 60, '机器人最短思考时间要在 0 到 60 秒之间');
-      need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
-      strength[lv] = { nodes, minSeconds, maxSeconds };
+      need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300, '机器人最长思考时间要在 1 到 300 秒之间');
+      strength[lv] = { nodes, maxSeconds };
     }
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
+    const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
+    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

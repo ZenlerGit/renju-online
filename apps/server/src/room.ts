@@ -159,10 +159,6 @@ const SWITCH_TEXT: Record<RoomSwitch, [string, string]> = {
 
 /** 悔棋、和棋、认输请求的等待时间；到时无人回应视为拒绝 */
 export const REQUEST_TIMEOUT_MS = 10_000;
-/** 机器人每步至少“想”这么久，免得瞬间落子显得突兀 */
-const BOT_MIN_THINK_MS = 600;
-/** 赛博斗蛐蛐（纯 AI 对局）每步至少间隔这么久，方便观战跟上局面 */
-const AI_VS_AI_MIN_THINK_MS = 2200;
 /** 机器人开始思考前先等一下，让上一手的消息先发出去 */
 const BOT_YIELD_MS = 20;
 /** 掉线的人轮到走、步时快用完时，提前这么久交给机器人托管（留出思考时间） */
@@ -1268,8 +1264,8 @@ export class Room {
     );
     think
       .then(async (res) => {
-        const minThink = Math.max(this.isAllBotGame() ? (currentSite().bots.aiVsAiIntervalMs ?? AI_VS_AI_MIN_THINK_MS) : BOT_MIN_THINK_MS, level >= 4 ? currentSite().bots.strength[level as 4 | 5].minSeconds * 1000 : 0);
-        const wait = minThink - (Date.now() - started);
+        // 算得再快也等到后台配的最短时间，留给人看清
+        const wait = currentSite().bots.minMoveMs - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (this.botThinking !== key) return;
         if (this.isAllBotGame() && this.aiPaused) {
