@@ -44,6 +44,52 @@ export function debugSend(kind: string, data: unknown): void {
   }
 }
 
+export interface ErrorInfo {
+  message: string;
+  file?: string;
+  line?: number;
+  col?: number;
+  stack?: string;
+  path?: string;
+  version?: string;
+}
+
+/**
+ * 报错去重和限次：同一条（消息+文件+行）10 秒内只发一次，一个页面最多发 20 条。
+ * 只负责决定发不发，发出去的内容由 send 处理；内部出错也不往外抛。
+ */
+export function createErrorReporter(send: (data: ErrorInfo) => void, now: () => number = Date.now, windowMs = 10_000, max = 20): (info: ErrorInfo) => void {
+  const last = new Map<string, number>();
+  let count = 0;
+  return (info) => {
+    try {
+      if (count >= max) return;
+      const key = `${info.message}|${info.file ?? ''}|${info.line ?? ''}`;
+      const t = now();
+      const prev = last.get(key);
+      if (prev !== undefined && t - prev < windowMs) return;
+      last.set(key, t);
+      count++;
+      send({ ...info, message: info.message.slice(0, 300), stack: info.stack?.split('\n').slice(0, 5).join('\n').slice(0, 1000) });
+    } catch {
+      // 报错收集本身出错就算了，不能影响页面
+    }
+  };
+}
+
+/** 装上 window.onerror 和 unhandledrejection，只在调试模式开着时往 /api/debug/log 发 */
+export function installErrorReporter(): void {
+  const report = createErrorReporter((data) => debugSend('error', data));
+  const path = () => location.pathname;
+  const version = () => `${APP_VERSION}·${APP_COMMIT}`;
+  window.addEventListener('error', (e) => report({ message: e.message, file: e.filename, line: e.lineno, col: e.colno, stack: e.error?.stack, path: path(), version: version() }));
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason as unknown;
+    const err = r instanceof Error ? r : null;
+    report({ message: err?.message ?? String(r), stack: err?.stack, path: path(), version: version() });
+  });
+}
+
 export function debugNote(text: string): void {
   if (!ENGINE_DEBUG) return;
   debugSend('note', text);
@@ -107,8 +153,6 @@ export async function debugProbe(): Promise<void> {
   if (!ENGINE_DEBUG) return;
   const head = (b: ArrayBuffer) => [...new Uint8Array(b.slice(0, 4))].map((x) => x.toString(16).padStart(2, '0')).join(' ');
   debugSend('env', { env: debugEnvLine(), ua: navigator.userAgent, isolated: crossOriginIsolated });
-  window.addEventListener('error', (e) => debugSend('error', { message: e.message, file: e.filename, line: e.lineno }));
-  window.addEventListener('unhandledrejection', (e) => debugSend('rejection', String((e.reason as Error)?.message ?? e.reason)));
   const files: unknown[] = [];
   for (const n of ['rapfi.wasm', 'rapfi-multi.wasm']) {
     for (const mode of ['default', 'reload'] as const) {

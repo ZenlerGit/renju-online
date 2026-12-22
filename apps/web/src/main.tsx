@@ -18,7 +18,7 @@ import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
-import { debugLoadTiming, debugProbe, enableDebug } from './engine/debug.ts';
+import { debugLoadTiming, debugProbe, enableDebug, installErrorReporter } from './engine/debug.ts';
 import { EngineDebug } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { Route, Router, Switch } from 'wouter-preact';
@@ -75,6 +75,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   void loadSite().then((s) => {
     if (!s.bots.debugMode) return;
     enableDebug(true);
+    installErrorReporter();
     // 先测这次打开的速度，测完再做会下载文件的引擎检查，免得互相干扰
     void debugLoadTiming(() => !!runningJob()).then(() => debugProbe());
     const dbg = document.createElement('div');
