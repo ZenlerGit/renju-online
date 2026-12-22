@@ -25,7 +25,7 @@ function findPuzzle(id: string): Puzzle {
 
 function readState(): TeachState {
   const queue = readJson<string[]>(queueFile).map(findPuzzle);
-  const live: Live = existsSync(liveFile) ? readJson<Live>(liveFile) : { id: queue[0]!.id, note: null, moves: [] };
+  const live: Live = existsSync(liveFile) ? readJson<Live>(liveFile) : { id: queue[0]!.id, note: null, beat: 0, moves: [] };
   const puzzle = findPuzzle(live.id);
   const lessonFile = resolve(lessonsDir, `${puzzle.id}.json`);
   const lesson: Lesson = existsSync(lessonFile) ? readJson<Lesson>(lessonFile) : { id: puzzle.id, notes: [] };
