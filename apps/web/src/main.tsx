@@ -19,15 +19,17 @@ if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !loca
 initPageFx();
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
 if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
+/** 残局页：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
+const quietPage = /^\/(endgame|vcf)\/?$/.test(location.pathname);
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
-preloadWhenIdle();
+if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
 import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
-import { resumeGameAnalysis } from './engine/gameAnalysis.ts';
-import { debugProbe, enableDebug } from './engine/debug.ts';
+import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
+import { debugLoadTiming, debugProbe, enableDebug } from './engine/debug.ts';
 import { EngineDebug } from './components/EngineDebug.tsx';
 
 /**
@@ -39,7 +41,7 @@ const root = document.getElementById('app')!;
 
 // 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
-  resumeGameAnalysis();
+  if (!quietPage) resumeGameAnalysis();
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
@@ -47,7 +49,8 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   void loadSite().then((s) => {
     if (!s.bots.debugMode) return;
     enableDebug(true);
-    void debugProbe();
+    // 先测这次打开的速度，测完再做会下载文件的引擎检查，免得互相干扰
+    void debugLoadTiming(() => !!runningJob()).then(() => debugProbe());
     const dbg = document.createElement('div');
     document.body.appendChild(dbg);
     render(<EngineDebug />, dbg);

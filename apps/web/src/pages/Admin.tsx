@@ -565,6 +565,7 @@ function DebugLog() {
   const [lines, setLines] = useState<string[] | null>(null);
   const [on, setOn] = useState(false);
   const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
   const load = () =>
     void call<{ lines: string[]; on: boolean }>('GET', '/api/manage/debug/log').then((r) => {
       if (r.ok && r.data) {
@@ -581,6 +582,18 @@ function DebugLog() {
       <div style={{ display: 'flex', gap: '8px', margin: '8px 0' }}>
         <button class="btn btn-sm" onClick={load}>刷新</button>
         <button class="btn btn-sm" onClick={() => void call('POST', '/api/manage/debug/clear').then(load)}>清空</button>
+        <button
+          class="btn btn-sm"
+          disabled={!lines.length}
+          onClick={() =>
+            void navigator.clipboard.writeText(lines.join('\n')).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            })
+          }
+        >
+          {copied ? '已复制' : '复制全部'}
+        </button>
       </div>
       {lines.length ? (
         <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', lineHeight: 1.4 }}>{lines.join('\n\n')}</pre>
