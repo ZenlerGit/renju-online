@@ -2219,7 +2219,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
-            onClose={() => setResultFor(null)}
+            onClose={() => {
+              // 关掉就是留在座位上、不准备
+              if (mySeat && myReady) send({ t: 'ready', ready: false });
+              setResultFor(null);
+            }}
             flash={flash}
           />
         );
