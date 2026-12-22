@@ -64,7 +64,11 @@ jobs:
       - name: 测试
         id: test
         if: ${{ !steps.have.outputs.yes }}
-        run: npx vitest run
+        run: |
+          shellcheck -f gcc deploy/update.sh deploy/package.sh deploy/smoke-package.sh > sc.txt || true
+          echo "::notice::shellcheck 条数 $(wc -l < sc.txt)"
+          head -8 sc.txt | while read -r l; do echo "::notice::$l"; done
+          exit 1
 
       # 部署次数只有服务器知道，先放占位符，服务器解压后换成数字
       - name: 打包网页
