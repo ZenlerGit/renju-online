@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { DEFAULT_SITE_CONFIG, type ChatMode, shortDuration } from '@renju/core';
+import { DEFAULT_SITE_CONFIG, type ChatMode, type SiteConfig, shortDuration } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 
 /** 后台各页共用：分页列表、搜索索引、请求、表单小部件（开关、表单项、下拉、档位） */
@@ -45,6 +45,8 @@ export const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: 
   { section: 'simple', title: '简易模式', heading: '简易模式', keywords: '简易模式 新手 默认 浮窗 新手指引 页签 1v1 2v2 规则 时间 档位 每方' },
   { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
   { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
+  { section: 'options', title: '自己出题上限与定期清理', heading: '自己出题', keywords: '自己出题 自制 题目广场 上限 每天 标题 描述 次数 清理 下架' },
+  { section: 'vcf', title: '玩家出的题', heading: '玩家出的题', keywords: '自己出题 自制 题目广场 屏蔽 玩家' },
   { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
   { section: 'chat', title: '特效总开关', heading: '特效总开关', keywords: '特效 开关 落子 表情 道具 语音 弹幕 结算 气泡' },
   { section: 'chat', title: '快捷短语与语音', heading: '快捷短语', keywords: '快捷短语 聊天 语音 间隔 排序' },
@@ -208,6 +210,16 @@ export function NumChips({ label, unit, values, lo, hi, used, onChange, seconds,
     </Field>
   );
 }
+
+export const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, number][] = [
+  ['perDay', '每人每天最多出几道', 0, 100],
+  ['titleMax', '标题最多几个字', 1, 40],
+  ['noteMax', '描述最多几个字', 1, 200],
+  ['triesPerPuzzle', '每题每人最多答几次', 1, 20],
+  ['maxMoves', '答案和批改最多几手', 1, 100],
+  ['cleanupEveryDays', '每隔几天清理一次（0 不清理）', 0, 365],
+  ['cleanupOlderThanDays', '清理发布超过几天的题（0 不清理）', 0, 3650],
+];
 
 /** 能拖动排序的档位：按住 ≡ 拖；used 里的不能删；zero 可以加「不限」(0) */
 export function OrderedChips({ label, values, used, show, lo, hi, unit, zero, onChange }: { label: string; values: number[]; used: number[]; show: (v: number) => string; lo: number; hi: number; unit: string; zero?: boolean; onChange: (v: number[]) => void }) {

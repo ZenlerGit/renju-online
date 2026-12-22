@@ -1,6 +1,6 @@
 import { BOT_LEVELS, BOT_LEVEL_NAMES, MINIGAME_ENTRIES, WEB_FEATURES, type WebFeature, type MinigameEntry, DEFAULT_SITE_CONFIG, MAX_TEAM_SIZE, MAX_UNDO_LIMIT, type BotLevel, type SiteConfig, ruleGroupName, shortDuration, stepLabel, BOARD_SKINS, type BoardSkinId, VIEW_DEFAULT_SWITCHES, PREF_ITEMS, SIMPLE_TAB_NAME_MAX, simpleTabName } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { CHAT_MODES, ALL_POSTER_THEMES, secOpts, Toggle, Field, Select, range, NumChips, OrderedChips } from './shared.tsx';
+import { CHAT_MODES, ALL_POSTER_THEMES, secOpts, Toggle, Field, Select, range, NumChips, CUSTOM_PUZZLE_FIELDS, OrderedChips } from './shared.tsx';
 
 /** 房间默认值、选项档位、历史分析、简易模式 */
 
@@ -343,6 +343,17 @@ export function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig
               onChange={(v) => set((x) => (x.options.roomIdleMinutes = v))}
             />
           </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">自己出题</h2>
+        <p class="small muted">清理只是下架，不删题，出题人能重新发布；两个清理天数都大于 0 才会清理。</p>
+        <div class="adm-form">
+          {CUSTOM_PUZZLE_FIELDS.map(([k, label, lo, hi]) => (
+            <Field key={k} label={label} hint={`${lo}–${hi}`}>
+              <input class="adm-input" type="number" min={lo} max={hi} value={c.customPuzzle[k]} onInput={(e) => set((x) => (x.customPuzzle[k] = Math.min(hi, Math.max(lo, Math.round(Number(e.currentTarget.value) || 0)))))} />
+            </Field>
+          ))}
         </div>
       </section>
       <section class="adm-card adm-pad">

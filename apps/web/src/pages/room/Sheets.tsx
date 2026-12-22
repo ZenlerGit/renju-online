@@ -1,3 +1,4 @@
+import { track } from '../../track.ts';
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { MAX_TEAM_SIZE, ruleChoiceOf, versusLabel, groupedRules, selectableRules, shortDuration, stepLabel, type ConfigPatch, type GameConfig, type TeamId } from '@renju/core';
@@ -107,6 +108,7 @@ export function SettingsSheet({ config, host, onClose, onSave }: { config: GameC
           onClick={() => {
             // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
             if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
+            track('rule_change');
             onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, clock: c.clock });
             onClose();
           }}

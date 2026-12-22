@@ -1,3 +1,4 @@
+import { track } from '../../track.ts';
 import { BOT_LEVELS, BOT_LEVEL_NAMES, ROOM_NAME_MAX, botLevelsForRule } from '@renju/core';
 import { getAvatar, getNickname } from '../../identity.ts';
 import { HistoryDialog } from '../../components/HistoryDialog.tsx';
@@ -133,7 +134,7 @@ export function RoomDialogs() {
                     onClick={() => {
                       setSheet('none');
                       if (willBeAllBotsFull && !room.cyberMode) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
-                      else send({ t: 'addBot', team: botTeam, seat: empty, level: lv });
+                      else (track('add_bot'), send({ t: 'addBot', team: botTeam, seat: empty, level: lv }));
                     }}
                   >
                     AI · {BOT_LEVEL_NAMES[lv]}
@@ -161,6 +162,7 @@ export function RoomDialogs() {
                 type="button"
                 class="cyber-btn-go"
                 onClick={() => {
+                  track('add_bot');
                   send({ t: 'addBot', team: pendingCyberBot.team, seat: pendingCyberBot.seat, level: pendingCyberBot.level });
                   send({ t: 'aiControl', op: 'enterCyber' });
                   setPendingCyberBot(null);

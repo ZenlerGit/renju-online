@@ -2,14 +2,10 @@ import { useEffect, useState } from 'preact/hooks';
 import {
   beijingDay,
   favoriteGameId,
-  favoritePuzzleId,
-  type PuzzleProgress,
   type RuleId,
 } from '@renju/core';
-import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { authHeaders, ensureAccount } from '../../identity.ts';
 import { getStore, StoreFullError } from '../../store/index.ts';
-import { Link } from 'wouter-preact';
 
 interface PlayerGameRow {
   id: string;
@@ -60,8 +56,6 @@ function ruleShort(rule: RuleId): string {
 }
 
 export function RecordsPage({ onBack }: { onBack: () => void }) {
-  const initialTab = new URLSearchParams(location.search).get('tab') === 'puzzle' ? 'puzzle' : 'battle';
-  const [tab, setTab] = useState<'battle' | 'puzzle'>(initialTab);
   const [games, setGames] = useState<PlayerGameRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -69,26 +63,16 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [favGames, setFavGames] = useState<Set<string>>(new Set());
-  const [favPuzzles, setFavPuzzles] = useState<Set<string>>(new Set());
-  const [puzzle, setPuzzle] = useState<PuzzleProgress | null>(null);
 
   const flash = (msg: string) => {
     setToast(msg);
     if (msg) window.setTimeout(() => setToast(''), 2400);
   };
 
-  const switchTab = (next: 'battle' | 'puzzle') => {
-    setTab(next);
-    const url = next === 'puzzle' ? '/me/records?tab=puzzle' : '/me/records';
-    history.replaceState(null, '', url);
-  };
-
   useEffect(() => {
     void getStore().favorites.list().then((list) => {
       setFavGames(new Set(list.filter((x) => x.kind === 'game').map((x) => x.gameId)));
-      setFavPuzzles(new Set(list.filter((x) => x.kind === 'puzzle').map((x) => x.puzzleId)));
     });
-    void loadPuzzleProgress().then(setPuzzle);
   }, []);
 
   const fetchGames = async (before?: number) => {
@@ -159,37 +143,6 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
     }
   };
 
-  const toggleFavPuzzle = async (puzzleId: string) => {
-    const fid = favoritePuzzleId(puzzleId);
-    const store = getStore().favorites;
-    if (favPuzzles.has(puzzleId)) {
-      await store.remove(fid);
-      setFavPuzzles((prev) => {
-        const next = new Set(prev);
-        next.delete(puzzleId);
-        return next;
-      });
-      flash('已取消收藏');
-      return;
-    }
-    try {
-      const now = Date.now();
-      await store.put({
-        id: fid,
-        kind: 'puzzle',
-        puzzleId,
-        level: puzzle?.level ?? 1,
-        title: `残局题 ${puzzleId}`,
-        savedAt: now,
-        updatedAt: now,
-      });
-      setFavPuzzles((prev) => new Set(prev).add(puzzleId));
-      flash('已收藏残局题');
-    } catch (e) {
-      if (e instanceof StoreFullError) flash(e.message);
-    }
-  };
-
   // 按北京日期分组
   const groupedGames: { day: string; items: PlayerGameRow[] }[] = [];
   for (const g of games) {
@@ -209,159 +162,75 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
       </header>
 
       <div class="stack" style={{ padding: '12px 14px', gap: '12px' }}>
-        <div class="row" style={{ gap: '8px' }}>
-          <button
-            type="button"
-            class={`chip grow${tab === 'battle' ? ' on' : ''}`}
-            style={{ justifyContent: 'center' }}
-            onClick={() => switchTab('battle')}
-          >
-            对战
-          </button>
-          <button
-            type="button"
-            class={`chip grow${tab === 'puzzle' ? ' on' : ''}`}
-            style={{ justifyContent: 'center' }}
-            onClick={() => switchTab('puzzle')}
-          >
-            残局
-          </button>
-        </div>
-
-        {tab === 'battle' ? (
-          loading ? (
-            <div class="small muted" style={{ padding: '32px 0', textAlign: 'center' }}>加载中…</div>
-          ) : error ? (
-            <div class="small muted" style={{ padding: '32px 0', textAlign: 'center' }}>{error}</div>
-          ) : games.length === 0 ? (
-            <div class="card stack" style={{ padding: '28px 16px', alignItems: 'center', gap: '6px' }}>
-              <span class="bold small">还没有对局记录</span>
-              <span class="tiny muted">和朋友下完一局就会记在这里</span>
-            </div>
-          ) : (
-            <>
-              {groupedGames.map((grp) => (
-                <div key={grp.day} class="stack" style={{ gap: '6px' }}>
-                  <span class="tiny muted" style={{ paddingLeft: '4px' }}>{dayHeading(grp.day)}</span>
-                  <div class="card me-list">
-                    {grp.items.map((g) => {
-                      const badge = resultBadge(g);
-                      const oppText = g.opponents.length ? g.opponents.join('、') : '对手';
-                      const mateText = g.teammates.length ? `（与 ${g.teammates.join('、')}）` : '';
-                      const starred = favGames.has(g.id);
-                      return (
-                        <div key={g.id} class="row" style={{ padding: '10px 12px', gap: '10px', borderBottom: '1px solid var(--line)' }}>
-                          <span class="bold" style={{ color: badge.color, width: '24px', textAlign: 'center', flexShrink: 0 }}>
-                            {badge.text}
-                          </span>
-                          <a
-                            href={`/r/${encodeURIComponent(g.roomId)}?g=${encodeURIComponent(g.id)}`}
-                            class="stack grow"
-                            style={{ gap: '2px', color: 'var(--ink)', textDecoration: 'none', minWidth: 0 }}
-                          >
-                            <span class="small bold" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              对 {oppText}{mateText}
-                            </span>
-                            <span class="tiny muted">
-                              {ruleShort(g.rule)} · {g.moves} 手 · {timeLabel(g.startedAt)}
-                              {g.analyzed ? ' · 已分析' : ''}
-                            </span>
-                          </a>
-                          <button
-                            type="button"
-                            class="btn btn-sm"
-                            style={{ minWidth: '34px', padding: '0 8px', background: 'transparent', border: 'none', fontSize: '18px', color: starred ? '#eab308' : 'var(--muted)' }}
-                            aria-label={starred ? '取消收藏' : '收藏这局'}
-                            onClick={() => void toggleFavGame(g)}
-                          >
-                            {starred ? '★' : '☆'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-              {hasMore ? (
-                <button
-                  type="button"
-                  class="btn"
-                  disabled={loadingMore}
-                  onClick={() => {
-                    const last = games[games.length - 1];
-                    if (!last) return;
-                    setLoadingMore(true);
-                    void fetchGames(last.startedAt);
-                  }}
-                >
-                  {loadingMore ? '加载中…' : '加载更多'}
-                </button>
-              ) : null}
-            </>
-          )
+        {loading ? (
+          <div class="small muted" style={{ padding: '32px 0', textAlign: 'center' }}>加载中…</div>
+        ) : error ? (
+          <div class="small muted" style={{ padding: '32px 0', textAlign: 'center' }}>{error}</div>
+        ) : games.length === 0 ? (
+          <div class="card stack" style={{ padding: '28px 16px', alignItems: 'center', gap: '6px' }}>
+            <span class="bold small">还没有对局记录</span>
+            <span class="tiny muted">和朋友下完一局就会记在这里</span>
+          </div>
         ) : (
-          <div class="stack" style={{ gap: '12px' }}>
-            <div class="card me-stats-row">
-              <div class="me-stat-cell">
-                <span class="me-stat-num num">{puzzle ? `${puzzle.bestLevel}` : '—'}</span>
-                <span class="tiny muted">最高等级</span>
-              </div>
-              <div class="me-stat-cell">
-                <span class="me-stat-num num">{puzzle ? puzzle.bestScore : '—'}</span>
-                <span class="tiny muted">最高分</span>
-              </div>
-              <div class="me-stat-cell">
-                <span class="me-stat-num num">
-                  {puzzle ? `${puzzle.todayCorrect}/${puzzle.todayTried}` : '—'}
-                </span>
-                <span class="tiny muted">今日对/做</span>
-              </div>
-              <div class="me-stat-cell">
-                <span class="me-stat-num num">
-                  {puzzle && puzzle.totalTried > 0 ? `${Math.round((puzzle.totalCorrect / puzzle.totalTried) * 100)}%` : '—'}
-                </span>
-                <span class="tiny muted">总正确率</span>
-              </div>
-            </div>
-
-            <div class="stack" style={{ gap: '6px' }}>
-              <div class="row" style={{ padding: '0 4px', justifyContent: 'space-between' }}>
-                <span class="small bold">错题本</span>
-                <span class="tiny muted">做对一次自动移除 · {puzzle?.wrong.length ?? 0} 题</span>
-              </div>
-              {!puzzle || puzzle.wrong.length === 0 ? (
-                <div class="card stack" style={{ padding: '24px 16px', alignItems: 'center', gap: '4px' }}>
-                  <span class="small muted">错题本是空的</span>
-                </div>
-              ) : (
+          <>
+            {groupedGames.map((grp) => (
+              <div key={grp.day} class="stack" style={{ gap: '6px' }}>
+                <span class="tiny muted" style={{ paddingLeft: '4px' }}>{dayHeading(grp.day)}</span>
                 <div class="card me-list">
-                  {puzzle.wrong.map((w) => {
-                    const starred = favPuzzles.has(w.id);
+                  {grp.items.map((g) => {
+                    const badge = resultBadge(g);
+                    const oppText = g.opponents.length ? g.opponents.join('、') : '对手';
+                    const mateText = g.teammates.length ? `（与 ${g.teammates.join('、')}）` : '';
+                    const starred = favGames.has(g.id);
                     return (
-                      <div key={w.id} class="row" style={{ padding: '10px 12px', gap: '8px', borderBottom: '1px solid var(--line)' }}>
-                        <div class="stack grow" style={{ gap: '2px', minWidth: 0 }}>
-                          <span class="small bold">残局题 {w.id}</span>
-                          <span class="tiny muted">{beijingDay(w.at)}</span>
-                        </div>
+                      <div key={g.id} class="row" style={{ padding: '10px 12px', gap: '10px', borderBottom: '1px solid var(--line)' }}>
+                        <span class="bold" style={{ color: badge.color, width: '24px', textAlign: 'center', flexShrink: 0 }}>
+                          {badge.text}
+                        </span>
+                        <a
+                          href={`/r/${encodeURIComponent(g.roomId)}?g=${encodeURIComponent(g.id)}`}
+                          class="stack grow"
+                          style={{ gap: '2px', color: 'var(--ink)', textDecoration: 'none', minWidth: 0 }}
+                        >
+                          <span class="small bold" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            对 {oppText}{mateText}
+                          </span>
+                          <span class="tiny muted">
+                            {ruleShort(g.rule)} · {g.moves} 手 · {timeLabel(g.startedAt)}
+                            {g.analyzed ? ' · 已分析' : ''}
+                          </span>
+                        </a>
                         <button
                           type="button"
                           class="btn btn-sm"
-                          style={{ minWidth: '34px', padding: '0 6px', background: 'transparent', border: 'none', fontSize: '18px', color: starred ? '#eab308' : 'var(--muted)' }}
-                          aria-label={starred ? '取消收藏' : '收藏此题'}
-                          onClick={() => void toggleFavPuzzle(w.id)}
+                          style={{ minWidth: '34px', padding: '0 8px', background: 'transparent', border: 'none', fontSize: '18px', color: starred ? '#eab308' : 'var(--muted)' }}
+                          aria-label={starred ? '取消收藏' : '收藏这局'}
+                          onClick={() => void toggleFavGame(g)}
                         >
                           {starred ? '★' : '☆'}
                         </button>
-                        <Link href={`/endgame?puzzle=${encodeURIComponent(w.id)}`} class="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
-                          重做
-                        </Link>
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
+            ))}
+            {hasMore ? (
+              <button
+                type="button"
+                class="btn"
+                disabled={loadingMore}
+                onClick={() => {
+                  const last = games[games.length - 1];
+                  if (!last) return;
+                  setLoadingMore(true);
+                  void fetchGames(last.startedAt);
+                }}
+              >
+                {loadingMore ? '加载中…' : '加载更多'}
+              </button>
+            ) : null}
+          </>
         )}
 
         {toast ? (

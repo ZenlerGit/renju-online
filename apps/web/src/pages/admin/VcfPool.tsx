@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { call, Select } from './shared.tsx';
+import { type CustomPuzzle } from '@renju/core';
+import { BoardThumb } from '../../components/BoardThumb.tsx';
+import { puzzleStones } from '../../custom/parts.tsx';
+import { call, fmtTime, Select } from './shared.tsx';
 import { preview } from './Phrases.tsx';
 
 /** VCF 残局题库管理 */
@@ -844,3 +847,49 @@ export function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => 
     </div>
   );
 }
+
+/** 玩家自己出的题：看全部，屏蔽不合适的 */
+export function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
+  const [list, setList] = useState<CustomPuzzle[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = async (old: CustomPuzzle[]) => {
+    const r = await call<{ puzzles: CustomPuzzle[]; more: boolean }>('GET', `/api/manage/puzzles?offset=${old.length}`);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '读取失败');
+    setList([...old, ...r.data.puzzles]);
+    setMore(r.data.more);
+  };
+  useEffect(() => {
+    void load([]);
+  }, []);
+  const hide = async (p: CustomPuzzle) => {
+    const hidden = p.status !== 'hidden';
+    const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '操作失败');
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+  };
+  const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">玩家出的题</h2>
+      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
+      {list?.map((p) => (
+        <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
+            <b>{p.title}</b>
+            {p.note ? <span class="small">{p.note}</span> : null}
+            <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
+          </span>
+          <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+        </div>
+      ))}
+      {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}
+    </section>
+  );
+}
+
+/** 残局题库：VCF、三手胜、玩家出的题分开管，上面切换 */
+export type PoolTab = 'vcf' | 'sanshou' | 'custom';

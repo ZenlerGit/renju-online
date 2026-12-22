@@ -1,3 +1,4 @@
+import { track } from '../../track.ts';
 import { BOT_LEVEL_NAMES } from '@renju/core';
 import { Presence } from '../../components/Presence.tsx';
 import { useRoom } from './context.ts';
@@ -43,7 +44,7 @@ export function AskDialogs() {
                 class="btn btn-primary grow"
                 onClick={() => {
                   setExitAsk(false);
-                  if (soloInGame) send({ t: 'resign' });
+                  if (soloInGame) (track('resign'), send({ t: 'resign' }));
                   leaveRoom();
                 }}
               >
@@ -86,6 +87,7 @@ export function AskDialogs() {
               <button
                 class="btn btn-primary grow"
                 onClick={() => {
+                  track('resign');
                   send({ t: 'resign' });
                   setSheet('none');
                 }}

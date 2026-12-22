@@ -16,7 +16,7 @@ export const PROTOCOL_VERSION = 16;
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
   | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean; multi?: boolean; key?: string }
-  | { t: 'join'; roomId: string }
+  | { t: 'join'; roomId: string; uiMode?: 'simple' | 'full' }
   | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
   | { t: 'stand' }

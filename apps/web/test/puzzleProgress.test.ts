@@ -65,20 +65,52 @@ describe('puzzleProgress', () => {
     expect(next.totalCorrect).toBe(15);
   });
 
-  it('records wrong puzzles capped at 300 and auto-removes on first correct solve', async () => {
+  it('records wrong puzzles up to the limit and marks them solved on a correct solve', async () => {
     const { applyPuzzleSolved, applyPuzzleWrong } = await import('../src/endgame/progress.ts');
     let p = emptyPuzzleProgress(1000);
     for (let i = 0; i < WRONG_PUZZLES_LIMIT + 10; i++) {
-      p = applyPuzzleWrong(p, `w-${i}`, 1000 + i);
+      p = applyPuzzleWrong(p, { id: `w-${i}` }, 1000 + i);
     }
     expect(p.wrong).toHaveLength(WRONG_PUZZLES_LIMIT);
     expect(p.wrong[0]?.id).toBe(`w-${WRONG_PUZZLES_LIMIT + 9}`);
 
     const target = p.wrong[0]!.id;
     const after = applyPuzzleSolved(p, target, 9999);
-    expect(after.wrong.some((x) => x.id === target)).toBe(false);
+    expect(after.wrong).toHaveLength(WRONG_PUZZLES_LIMIT);
+    expect(after.wrong.find((x) => x.id === target)?.solved).toBe(true);
+    // 又做错：回到最前面、变回没解开
+    const again = applyPuzzleWrong(after, { id: target }, 10_000);
+    expect(again.wrong[0]).toMatchObject({ id: target, at: 10_000 });
+    expect(again.wrong[0]?.solved).toBeUndefined();
     expect(after.solved).toContain(target);
     expect(after.todayCorrect).toBe(1);
     expect(after.totalCorrect).toBe(1);
+  });
+
+  const fav = (id: string, savedAt: number) => ({ id: `puzzle:${id}`, kind: 'puzzle', puzzleId: id, level: 1, title: `题 ${id}`, savedAt, updatedAt: savedAt });
+
+  it('moves favorite puzzles into the wrong book once and keeps other favorites', async () => {
+    const game = { id: 'game:g1', kind: 'game', gameId: 'g1', roomId: '100001', number: 1, title: '对局', savedAt: 1, updatedAt: 1 };
+    storeMap.set('renju.favorites', JSON.stringify([fav('a', 5), game, fav('b', 9)]));
+    storeMap.set('renju.puzzleProgress', JSON.stringify([{ ...emptyPuzzleProgress(), solved: ['a'], wrong: [{ id: 'b', at: 7 }] }]));
+    const { loadPuzzleProgress } = await import('../src/endgame/progress.ts');
+    const { getStore } = await import('../src/store/index.ts');
+    const p = await loadPuzzleProgress();
+    expect(p.wrong).toEqual([
+      { id: 'b', at: 7, added: true },
+      { id: 'a', at: 5, added: true, title: '题 a', solved: true },
+    ]);
+    expect((await getStore().favorites.list()).map((x) => x.id)).toEqual(['game:g1']);
+    expect((await loadPuzzleProgress()).wrong).toEqual(p.wrong);
+  });
+
+  it('leaves favorites that do not fit in the wrong book where they are', async () => {
+    const wrong = Array.from({ length: WRONG_PUZZLES_LIMIT - 1 }, (_, i) => ({ id: `w${i}`, at: i }));
+    storeMap.set('renju.favorites', JSON.stringify([fav('a', 5), fav('b', 9)]));
+    storeMap.set('renju.puzzleProgress', JSON.stringify([{ ...emptyPuzzleProgress(), wrong }]));
+    const { loadPuzzleProgress } = await import('../src/endgame/progress.ts');
+    const { getStore } = await import('../src/store/index.ts');
+    expect((await loadPuzzleProgress()).wrong).toHaveLength(WRONG_PUZZLES_LIMIT);
+    expect(await getStore().favorites.list()).toHaveLength(1);
   });
 });

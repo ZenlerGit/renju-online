@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { movesFromString, type MyGame, type SiteConfig, type Stone } from '@renju/core';
+import { movesFromString, type CustomPuzzle, type MyGame, type SiteConfig, type Stone } from '@renju/core';
 import { Logo } from '../../components/Logo.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Board } from '../../components/Board.tsx';
 import { myGames, puzzleProgress } from '../../store/index.ts';
 import { beijingDay } from '@renju/core';
+import { listPuzzles } from '../../custom/api.ts';
+import { PlazaCard } from '../../custom/parts.tsx';
 import { subPath } from './routes.ts';
 import { Link } from 'wouter-preact';
 
@@ -17,7 +19,13 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
   const [recentGames, setRecentGames] = useState<MyGame[]>([]);
   const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · 三手胜');
 
+  /** 广场上最新的和点赞最多的各一道（是同一道就只剩一道） */
+  const [plaza, setPlaza] = useState<CustomPuzzle[]>([]);
+
   useEffect(() => {
+    void Promise.all([listPuzzles({ sort: 'new', limit: '2' }), listPuzzles({ sort: 'hot', limit: '1' })])
+      .then(([a, b]) => setPlaza([a.puzzles[0], b.puzzles[0]?.id === a.puzzles[0]?.id ? a.puzzles[1] : b.puzzles[0]].filter((p): p is CustomPuzzle => !!p)))
+      .catch(() => undefined);
     void myGames.list().then((list) => setRecentGames(list.slice(0, 3))).catch(() => undefined);
     void puzzleProgress
       .get('me')
@@ -31,8 +39,6 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
       })
       .catch(() => undefined);
   }, []);
-
-
 
   return (
     <div class="tab-pane stack" style={{ gap: '12px' }}>
@@ -72,6 +78,15 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
           <span class="tile-sub">{puzzleSub}</span>
         </span>
       </Link>
+
+      <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
+        <div class="row" style={{ gap: '14px' }}>
+          <h2 class="grow" style={{ margin: 0, fontSize: '15px' }}>题目广场</h2>
+          <Link href="/p/new" class="small bold" style={{ textDecoration: 'none', color: 'var(--accent)' }}>我要出题</Link>
+          <Link href="/plaza" class="small muted" style={{ textDecoration: 'none' }}>全部 ›</Link>
+        </div>
+        {plaza.map((p) => <PlazaCard key={p.id} p={p} />)}
+      </section>
 
       {recentGames.length > 0 ? (
         <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>

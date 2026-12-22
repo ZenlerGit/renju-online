@@ -50,6 +50,7 @@ import { AnalysisHistoryModal } from '../components/AnalysisHistoryModal.tsx';
 import { myGames, StoreFullError } from '../store/index.ts';
 import { Link } from 'wouter-preact';
 import { goBack } from '../nav.ts';
+import { track } from '../track.ts';
 
 type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
 
@@ -769,6 +770,7 @@ export function StudyPage() {
                   onRetry={() => fileInput.current?.click()}
                   onClose={() => setImage(null)}
                   onImport={(moves, title, noOrder) => {
+                    track('recognize');
                     setSnapshot(null);
                     setReviewOn(false);
                     setLoaded({ tree: createReview(null, moves), rule, title, numbers: !noOrder, source: 'image' });

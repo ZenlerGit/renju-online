@@ -111,6 +111,14 @@ export interface UserEventStats {
   endgamePlays: number;
   byMode: { mode: string; count: number }[];
   byDay: { day: string; visits: number; rooms: number; games: number }[];
+  byUiMode: { uiMode: string; users: number; rooms: number; games: number }[];
+  switches: { from: string; to: string; where: string; count: number }[];
+  features: { event: string; count: number }[];
+}
+
+export interface EventSettings {
+  autoCompact: boolean;
+  retainDays: number;
 }
 
 export const EVENT_LABELS: Record<string, string> = {
@@ -156,6 +164,34 @@ export function UserEventsList() {
   const [endStr, setEndStr] = useState(() => toDateInput(Date.now()));
   const [data, setData] = useState<{ events: UserEventRow[]; stats: UserEventStats } | null>(null);
   const [err, setErr] = useState('');
+  const [evSettings, setEvSettings] = useState<EventSettings | null>(null);
+  const [compactDays, setCompactDays] = useState(30);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    void call<{ settings: EventSettings }>('GET', '/api/manage/events/settings').then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+    });
+  }, []);
+
+  const saveSettings = (next: EventSettings) => {
+    setEvSettings(next);
+    void call<{ settings: EventSettings }>('PUT', '/api/manage/events/settings', next).then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+      else setMsg(r.data?.error ?? '保存失败');
+    });
+  };
+
+  const compactNow = () => {
+    if (!window.confirm(`把 ${compactDays} 天以前的明细汇总成每天的数字，然后永久删除这些明细。删了就找不回来，确定吗？`)) return;
+    setMsg('');
+    void call<{ removed: number }>('POST', '/api/manage/events/compact', { days: compactDays }).then((r) => {
+      if (r.ok && r.data) {
+        setMsg(`已汇总并删除 ${r.data.removed} 条明细`);
+        load();
+      } else setMsg(r.data?.error ?? '清理失败');
+    });
+  };
 
   const buildQuery = (ev: string, includeLimit = true) => {
     const p = new URLSearchParams();
@@ -260,6 +296,90 @@ export function UserEventsList() {
             </table>
           </div>
         ) : null}
+        {stats.byUiMode.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">简易 / 完整模式对比（按界面模式，报表口径）</div>
+            <div class="adm-table-wrap" style={{ marginTop: '6px' }}>
+              <table class="adm-table">
+                <thead><tr><th>模式</th><th>用户</th><th>建房</th><th>开局</th></tr></thead>
+                <tbody>
+                  {stats.byUiMode.map((m) => (
+                    <tr key={m.uiMode}>
+                      <td>{m.uiMode === 'simple' ? '简易' : m.uiMode === 'full' ? '完整' : '未记录'}</td>
+                      <td class="num">{m.users}</td>
+                      <td class="num">{m.rooms}</td>
+                      <td class="num">{m.games}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+        {stats.switches.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">切换模式漏斗</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.switches.map((s) => (
+                <span key={`${s.from}-${s.to}-${s.where}`} class="adm-chip" style={{ cursor: 'default' }}>
+                  {s.from || '?'} → {s.to}（{s.where === 'room' ? '房间内' : '首页'}）：{s.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {stats.features.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">功能使用排行</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.features.map((f) => (
+                <span key={f.event} class="adm-chip" style={{ cursor: 'default' }}>
+                  {EVENT_LABELS[f.event] ?? f.event}：{f.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">明细保留</h2>
+        <p class="adm-hint">超过设定天数的明细会先按天汇总成上面的数字，再删除明细。</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', fontSize: '14px' }}>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={!!evSettings?.autoCompact}
+              disabled={!evSettings}
+              onChange={(e) => evSettings && saveSettings({ ...evSettings, autoCompact: (e.target as HTMLInputElement).checked })}
+            />
+            自动清理（每小时检查一次）
+          </label>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            自动清理保留
+            <input
+              type="number"
+              class="adm-input"
+              style={{ width: '5em' }}
+              min={1}
+              max={3650}
+              value={evSettings?.retainDays ?? 30}
+              disabled={!evSettings}
+              onChange={(e) => {
+                const n = Math.floor(Number((e.target as HTMLInputElement).value));
+                if (evSettings && n >= 1) saveSettings({ ...evSettings, retainDays: n });
+              }}
+            />
+            天以内的明细
+          </label>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginTop: '12px', fontSize: '14px' }}>
+          <span>手动：汇总并删除</span>
+          <input type="number" class="adm-input" style={{ width: '5em' }} min={1} value={compactDays} onInput={(e) => setCompactDays(Math.floor(Number((e.target as HTMLInputElement).value)))} />
+          <span>天以前的明细</span>
+          <button class="adm-btn adm-btn-sm" onClick={compactNow}>汇总并永久删除</button>
+          {msg ? <span class="adm-hint">{msg}</span> : null}
+        </div>
       </section>
 
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>

@@ -1,3 +1,4 @@
+import { track } from '../../track.ts';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { ruleChoiceOf, configSummary, versusLabel, shortDuration, stepLabel, teamLabel, type GameConfig, type SeatView, type TeamId, type VoteView, type BarState } from '@renju/core';
 import { getNickname } from '../../identity.ts';
@@ -408,9 +409,9 @@ export function useRoomView(b: RoomBase) {
       case 'bwd': return { disabled: !free?.moves.length, onClick: closeAnd(() => free && freeLive && free.moves.length > 0 && send({ t: 'free', op: { op: 'back' }, rev: free.rev })) };
       case 'fwd': return { disabled: !nextFree, onClick: closeAnd(() => free && freeLive && nextFree && send({ t: 'free', op: { op: 'play', x: nextFree.x, y: nextFree.y }, rev: free.rev })) };
       case 'rules': return { onClick: closeAnd(() => (proposeWhy ? flash(proposeWhy) : setSheet('settings'))) };
-      case 'undo': return { label: `悔棋 ${undoLeftMine}`, disabled: !!request || undoLeftMine === 0 || !canUndoNow, onClick: closeAnd(() => send({ t: 'undo' })) };
+      case 'undo': return { label: `悔棋 ${undoLeftMine}`, disabled: !!request || undoLeftMine === 0 || !canUndoNow, onClick: closeAnd(() => (track('undo'), send({ t: 'undo' }))) };
       case 'resign': return { disabled: !!request, onClick: closeAnd(() => setSheet('resign')) };
-      case 'draw': return { disabled: !!request, onClick: closeAnd(() => send({ t: 'draw' })) };
+      case 'draw': return { disabled: !!request, onClick: closeAnd(() => (track('draw_offer'), send({ t: 'draw' }))) };
       case 'ready': return { label: myReady ? '取消准备' : '准备', tone: myReady ? 'cancel' : 'go', onClick: closeAnd(() => send({ t: 'ready', ready: !myReady })) };
       case 'stand': return { onClick: closeAnd(() => send({ t: 'stand' })) };
       case 'join0': {
