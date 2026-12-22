@@ -176,7 +176,7 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
       </div>
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
 
-      {!simple && recent.length ? (
+      {recent.length ? (
         <div class="bt-recent">
           <span>最近进过</span>
           {recent.slice(0, 3).map((r) => (
