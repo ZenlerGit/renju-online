@@ -82,7 +82,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
       <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
         <div class="row" style={{ gap: '14px' }}>
           <h2 class="grow" style={{ margin: 0, fontSize: '15px' }}>题目广场</h2>
-          <Link href="/p/new" class="small bold" style={{ textDecoration: 'none', color: 'var(--accent)' }}>我要出题</Link>
+          <span class="small muted">可以自己出题哦 →</span>
           <Link href="/plaza" class="small muted" style={{ textDecoration: 'none' }}>全部 ›</Link>
         </div>
         {plaza.map((p) => <PlazaCard key={p.id} p={p} />)}
