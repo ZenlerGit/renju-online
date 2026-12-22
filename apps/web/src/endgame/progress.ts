@@ -41,7 +41,7 @@ function readIntMap(key: string): Record<string, number> {
 export function normalizePuzzleDay(p: PuzzleProgress, now = Date.now()): PuzzleProgress {
   const today = beijingDay(now);
   if (p.day === today) return p;
-  return { ...p, day: today, todayTried: 0, todayCorrect: 0 };
+  return { ...p, day: today, todayTried: 0, todayCorrect: 0, sanshouSeenToday: [] };
 }
 
 /** 一次性把旧的 eg_* 键迁入 puzzleProgress，并删除旧键 */

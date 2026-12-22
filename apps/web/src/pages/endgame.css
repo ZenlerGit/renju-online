@@ -910,4 +910,3 @@
 .ss-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .ss-bar .btn { padding: 0 4px; font-size: 14px; }
 .ss-explain { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
-.ss-info { line-height: 1.6; }

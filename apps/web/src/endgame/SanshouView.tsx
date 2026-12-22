@@ -40,8 +40,6 @@ interface SanshouSet {
   /** 分类：玩家端按它分组 */
   group: string;
   difficulties: string[];
-  books: string[];
-  authors: string[];
 }
 
 const cache = new Map<string, Promise<unknown>>();
@@ -91,7 +89,7 @@ function Thumb({ stones }: { stones: BoardStone[] }) {
 /** 残局页的「三手胜」tab：题集 → 题目列表 → 做题 */
 /** 三手胜题目总数（残局主页横条上显示） */
 export function loadSanshouTotal(): Promise<number> {
-  return loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => d.sets.reduce((n, x) => n + x.count, 0));
+  return loadJson<SanshouIndex>('index.json').then((d) => d.sets.reduce((n, x) => n + x.count, 0));
 }
 
 /** 三手胜里的三层（题集列表 → 题集 → 做题）记在网址里：?s=sanshou&set=题集&p=第几题 */
@@ -107,7 +105,15 @@ export function sanshouParent(search: string): string | null {
   return q.has('p') ? sanshouUrl(set) : sanshouUrl();
 }
 
-export function SanshouView() {
+interface SanshouIndex {
+  sets: SanshouSet[];
+  /** 每人每天能看几道题的答案 */
+  answersPerDay: number;
+}
+
+/** seen：今天看过答案的题；onSee：记下看了这题的答案 */
+export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: string) => void }) {
+  const [answersPerDay, setAnswersPerDay] = useState(0);
   const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);
   const [list, setList] = useState<SanshouPuzzle[] | null>(null);
@@ -118,7 +124,10 @@ export function SanshouView() {
   const open = sets?.find((x) => x.key === setKey) ?? null;
 
   useEffect(() => {
-    loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => setSets(d.sets), () => setErr(true));
+    loadJson<SanshouIndex>('index.json').then((d) => {
+      setSets(d.sets);
+      setAnswersPerDay(d.answersPerDay);
+    }, () => setErr(true));
   }, []);
   useEffect(() => {
     setList(null);
@@ -133,7 +142,7 @@ export function SanshouView() {
   if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
 
   if (open && list && idx !== null && list[idx]) {
-    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
+    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
   }
   if (open) {
     return (
@@ -157,13 +166,14 @@ export function SanshouView() {
       </div>
     );
   }
-  // 按分类分组：组的先后按组里第一个题集在后台排的位置
+  // 按分类分组：组的先后按组里第一个题集在后台排的位置，超难题总在最后
   const groups: { name: string; sets: SanshouSet[] }[] = [];
   for (const x of sets) {
     const g = groups.find((y) => y.name === x.group);
     if (g) g.sets.push(x);
     else groups.push({ name: x.group, sets: [x] });
   }
+  groups.sort((a, b) => Number(a.name === '超难题') - Number(b.name === '超难题'));
   return (
     <div class="ss-wrap">
       {groups.map((g) => (
@@ -183,7 +193,6 @@ export function SanshouView() {
                 {s.black ? <span class="ss-chip">黑先 {s.black}</span> : null}
                 {s.white ? <span class="ss-chip">白先 {s.white}</span> : null}
               </div>
-              {s.books.length || s.authors.length ? <div class="tiny muted">{[...s.books, ...s.authors].join(' · ')}</div> : null}
             </button>
           ))}
         </section>
@@ -252,7 +261,7 @@ async function defenderMove(stones: BoardStone[], onProgress: (p: AnalyzeProgres
 
 type Result = 'win' | 'lose' | null;
 
-function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; onBack: () => void; onGo: (i: number) => void }) {
+function SanshouPlay({ puzzle, index, total, answersLeft, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
   const me = puzzle.side;
   // 对方的子排在最后：开局时对方的一颗子上带红色三角，一眼看出轮到谁下
   const base = initialStones(puzzle).sort((a, b) => Number(a.stone !== me) - Number(b.stone !== me));
@@ -363,7 +372,6 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
       : result === 'lose'
         ? 'AI 赢了，悔棋或重来'
         : thinking ?? (tip || `${puzzle.side === 'black' ? '黑' : '白'}先${puzzle.goal ? ` · ${puzzle.goal}` : ''}`);
-  const info = [puzzle.source, puzzle.book, puzzle.author, puzzle.tags.join('、')].filter(Boolean);
 
   return (
     <div class="ss-wrap">
@@ -393,10 +401,13 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
         <button type="button" class="btn" disabled={index >= total - 1} onClick={() => onGo(index + 1)}>下一题</button>
       </div>
       {answerStones.length > 0 ? (
-        <button type="button" class="btn" onClick={() => { restart(); setShowAnswer(!showAnswer); }}>{showAnswer ? '收起答案' : '看答案'}</button>
-      ) : null}
+        <button type="button" class="btn" disabled={!showAnswer && !seen && answersLeft === 0} onClick={() => { restart(); setShowAnswer(!showAnswer); onSee(puzzle.id); }}>
+          {showAnswer ? '收起答案' : seen ? '看答案' : answersLeft > 0 ? `看答案（今天还能看 ${answersLeft} 次）` : '今天看答案的次数用完了'}
+        </button>
+      ) : (
+        <button type="button" class="btn" disabled>暂无答案</button>
+      )}
       {showAnswer && puzzle.explain ? <p class="ss-explain">{puzzle.explain}</p> : null}
-      {info.length ? <div class="tiny muted ss-info">{info.join(' · ')}</div> : null}
     </div>
   );
 }

@@ -275,21 +275,25 @@ export function recognize(data: unknown, fileName: string, metaIn?: Partial<SetM
 export interface SetSetting {
   /** 玩家端显示 */
   on: boolean;
-  /** 玩家端按这个分类分组显示；没填按题目要求自动分 */
+  /** 玩家端按这个分类分组显示；没填自动分 */
   group?: string;
 }
 
-/** 没在后台填分类时：题目要求只有一种就按它分，几种混着叫「综合」，都没写叫「名家题集」 */
-export function defaultGroup(goals: string[]): string {
-  if (goals.length === 1) return goals[0]!;
-  return goals.length > 1 ? '综合' : '名家题集';
+/** 没在后台填分类时：难度是超难的归「超难题」，整套都是三手胜 / 五手胜的按它分，其余「综合」 */
+export function defaultGroup(goals: string[], difficulties: string[]): string {
+  if (difficulties.includes('超难')) return '超难题';
+  return goals.length === 1 && ['三手胜', '五手胜'].includes(goals[0]!) ? goals[0]! : '综合';
 }
 
 interface PoolConfig {
   sets: Record<string, SetSetting>;
   /** 题集在玩家端的先后 */
   order: string[];
+  /** 每人每天能看几道题的答案，0 是不能看 */
+  answersPerDay: number;
 }
+
+const DEFAULT_CONFIG: PoolConfig = { sets: {}, order: [], answersPerDay: 10 };
 
 /** 上传的题带的、可以补到已有题上的内容 */
 const hasExtra = (p: SanshouPuzzle) => p.answer.length > 0 || p.explain !== '' || p.tags.length > 0;
@@ -306,7 +310,7 @@ export class SanshouPool {
   /** 上传的题；id 和基础题库相同的是给那道题补的答案 / 讲解 */
   private uploads: SanshouPuzzle[] = [];
   private all: SanshouPuzzle[] = [];
-  private config: PoolConfig = { sets: {}, order: [] };
+  private config: PoolConfig = DEFAULT_CONFIG;
   /** 玩家端的文件：index.json（题集列表）和 set-<key>.json（一个题集的题） */
   private files = new Map<string, string>();
   readonly baseDropped: { set: string; no: number; reason: string }[] = [];
@@ -316,7 +320,7 @@ export class SanshouPool {
     this.uploadsFile = join(dir, 'uploads.json');
     try {
       const raw = store.getMeta(META_KEY);
-      if (raw) this.config = { sets: {}, order: [], ...(JSON.parse(raw) as Partial<PoolConfig>) };
+      if (raw) this.config = { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<PoolConfig>) };
     } catch {
       /* 设置坏了就用默认 */
     }
@@ -351,7 +355,7 @@ export class SanshouPool {
     ];
     const files = new Map<string, string>();
     const sets = this.setNames().filter((s) => this.setting(s).on);
-    files.set('index.json', JSON.stringify({ sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
+    files.set('index.json', JSON.stringify({ answersPerDay: this.config.answersPerDay, sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
     for (const s of sets) files.set(`set-${setKey(s)}.json`, JSON.stringify({ puzzles: this.all.filter((p) => p.set === s) }));
     this.files = files;
   }
@@ -375,7 +379,7 @@ export class SanshouPool {
       black: list.filter((p) => p.side === 'black').length,
       white: list.filter((p) => p.side === 'white').length,
       goals: pick((p) => p.goal),
-      group: this.setting(set).group || defaultGroup(pick((p) => p.goal)),
+      group: this.setting(set).group || defaultGroup(pick((p) => p.goal), pick((p) => p.difficulty)),
       difficulties: pick((p) => p.difficulty),
       sources: pick((p) => p.source),
       books: pick((p) => p.book),
@@ -395,6 +399,7 @@ export class SanshouPool {
     return {
       sets: this.setNames().map((s) => ({ name: s, on: this.setting(s).on, ...this.setSummary(s) })),
       total: this.all.length,
+      answersPerDay: this.config.answersPerDay,
       baseDropped: this.baseDropped,
       formats: FORMAT_LABEL,
     };
@@ -405,7 +410,7 @@ export class SanshouPool {
     return this.all.filter((p) => p.set === set);
   }
 
-  apply(input: { sets?: Record<string, { on?: unknown; group?: unknown }>; order?: unknown }): void {
+  apply(input: { sets?: Record<string, { on?: unknown; group?: unknown }>; order?: unknown; answersPerDay?: unknown }): void {
     const names = this.setNames();
     const sets = { ...this.config.sets };
     for (const [k, v] of Object.entries(input.sets ?? {})) {
@@ -414,7 +419,9 @@ export class SanshouPool {
       sets[k] = { on: v.on !== false, ...(group ? { group } : {}) };
     }
     const order = Array.isArray(input.order) ? input.order.filter((s): s is string => typeof s === 'string' && names.includes(s)) : this.config.order;
-    this.config = { sets, order };
+    const n = input.answersPerDay ?? this.config.answersPerDay;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 999) throw new Error('看答案次数要填 0 到 999 的整数');
+    this.config = { sets, order, answersPerDay: n };
     this.store.setMeta(META_KEY, JSON.stringify(this.config));
     this.rebuild();
   }

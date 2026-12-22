@@ -537,8 +537,8 @@ export class Admin {
     }
     if (m === 'POST' && p === '/api/manage/sanshou/apply') {
       try {
-        const body = (await readBody(64 * 1024)) as { sets?: Record<string, { on?: unknown }>; order?: unknown };
-        this.sanshou.apply({ sets: body?.sets, order: body?.order });
+        const body = (await readBody(64 * 1024)) as { sets?: Record<string, { on?: unknown }>; order?: unknown; answersPerDay?: unknown };
+        this.sanshou.apply({ sets: body?.sets, order: body?.order, answersPerDay: body?.answersPerDay });
         json(res, 200, this.sanshou.stats());
       } catch (e) {
         json(res, 400, { error: e instanceof Error ? e.message : '保存失败' });

@@ -140,12 +140,24 @@ describe('三手胜题库', () => {
     expect(view.puzzles.some((x) => x.set === '三手胜1-入门题')).toBe(false);
   });
 
-  it('题集分类：没填按题目要求自动分，后台填了按填的，只改开关不丢分类', () => {
+  it('每天看答案的次数：默认 10，后台能改，乱填不收', () => {
+    const p = pool();
+    const limit = () => (JSON.parse(p.file('index.json')!) as { answersPerDay: number }).answersPerDay;
+    expect(limit()).toBe(10);
+    p.apply({ answersPerDay: 3 });
+    expect(limit()).toBe(3);
+    p.apply({ order: [] });
+    expect(limit()).toBe(3);
+    expect(() => p.apply({ answersPerDay: -1 })).toThrow();
+  });
+
+  it('题集分类：没填自动分，后台填了按填的，只改开关不丢分类', () => {
     const p = pool();
     const group = (name: string) => (pub(p) as unknown as { sets: { name: string; group: string }[] }).sets.find((s) => s.name === name)!.group;
     expect(group('三手胜1-入门题')).toBe('三手胜');
-    expect(group('坂田吾朗追诘胜-黑先')).toBe('追诘胜');
-    expect(group('棋谱控高级题')).toBe('名家题集');
+    expect(group('入门-五手詰')).toBe('五手胜');
+    expect(group('坂田吾朗追诘胜-黑先')).toBe('综合');
+    expect(group('发阳论')).toBe('超难题');
     p.apply({ sets: { 棋谱控高级题: { on: true, group: '高难题' } } });
     expect(group('棋谱控高级题')).toBe('高难题');
     p.apply({ sets: { 棋谱控高级题: { on: true } } });

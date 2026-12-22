@@ -3255,6 +3255,8 @@ interface SanshouSetRow {
 }
 
 interface SanshouStats {
+  /** 每人每天能看几道题的答案 */
+  answersPerDay: number;
   sets: SanshouSetRow[];
   total: number;
   baseDropped: { set: string; no: number; reason: string }[];
@@ -3306,6 +3308,7 @@ function sanshouStones(p: { black: string[]; white: string[] }): BoardStone[] {
 function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
   const [stats, setStats] = useState<SanshouStats | null>(null);
   const [rows, setRows] = useState<SanshouSetRow[]>([]);
+  const [answersPerDay, setAnswersPerDay] = useState(0);
   const [busy, setBusy] = useState<'save' | 'check' | 'add' | 'remove' | null>(null);
   const [openSet, setOpenSet] = useState<string | null>(null);
   const [setPuzzles, setSetPuzzles] = useState<SanshouPuzzleRow[]>([]);
@@ -3316,6 +3319,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   const take = (s: SanshouStats) => {
     setStats(s);
+    setAnswersPerDay(s.answersPerDay);
     setRows(s.sets.map((x) => ({ ...x })));
   };
   const load = async () => {
@@ -3328,11 +3332,14 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     void load();
   }, []);
 
-  const dirty = !!stats && JSON.stringify(rows.map((r) => [r.name, r.on, r.group])) !== JSON.stringify(stats.sets.map((r) => [r.name, r.on, r.group]));
+  const dirty = !!stats && (answersPerDay !== stats.answersPerDay || JSON.stringify(rows.map((r) => [r.name, r.on, r.group])) !== JSON.stringify(stats.sets.map((r) => [r.name, r.on, r.group])));
 
   const save = async () => {
     setBusy('save');
-    const r = await call<SanshouStats>('POST', '/api/manage/sanshou/apply', { sets: Object.fromEntries(rows.map((x) => [x.name, { on: x.on, group: x.group }])), order: rows.map((x) => x.name) });
+    // 分类只发改过的，没改的继续自动分
+    const old = new Map(stats?.sets.map((x) => [x.name, x.group]));
+    const sets = Object.fromEntries(rows.map((x) => [x.name, { on: x.on, ...(x.group !== old.get(x.name) ? { group: x.group } : {}) }]));
+    const r = await call<SanshouStats>('POST', '/api/manage/sanshou/apply', { sets, order: rows.map((x) => x.name), answersPerDay });
     setBusy(null);
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '保存失败');
@@ -3415,6 +3422,10 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-row-between">
           <div>
             <h2 class="adm-h2">三手胜题集</h2>
+            <label class="adm-row" style={{ gap: '8px', alignItems: 'center' }}>
+              每人每天能看几道题的答案
+              <input type="number" class="adm-input" style={{ width: '5em' }} min={0} max={999} value={answersPerDay} onInput={(e) => setAnswersPerDay(Number((e.target as HTMLInputElement).value))} />
+            </label>
             <p class="adm-hint">共 {stats.total} 题 · {stats.sets.length} 个题集。玩家端按「分类」分组，组内按这里拖动的先后；取消勾选就不在玩家端显示。点题集名看每道题的属性。</p>
           </div>
           <button class="adm-btn adm-btn-primary adm-btn-sm" disabled={!dirty || busy !== null} onClick={() => void save()}>
@@ -3465,7 +3476,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             </tbody>
           </table>
           <datalist id="sanshou-groups">
-            {[...new Set(['三手胜', '追诘胜', 'VCT', '综合', '名家题集', ...rows.map((x) => x.group)])].filter(Boolean).map((g) => <option key={g} value={g} />)}
+            {[...new Set(['三手胜', '五手胜', '综合', '超难题', ...rows.map((x) => x.group)])].filter(Boolean).map((g) => <option key={g} value={g} />)}
           </datalist>
         </div>
         {stats.baseDropped.length > 0 ? <p class="adm-hint" style={{ marginTop: '8px' }}>基础题库里有 {stats.baseDropped.length} 道题没收：{stats.baseDropped.map((d) => `${d.set} 第 ${d.no} 题${d.reason}`).join('；')}</p> : null}

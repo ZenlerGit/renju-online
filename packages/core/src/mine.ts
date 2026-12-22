@@ -42,6 +42,8 @@ export interface PuzzleProgress {
   answerQuota: Record<string, number>;
   answerCorrect: Record<string, number>;
   answerSeen: string[];
+  /** 今天看过答案的三手胜题 */
+  sanshouSeenToday?: string[];
   updatedAt: number;
 }
 

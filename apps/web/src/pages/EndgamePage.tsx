@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { emptyPuzzleProgress, favoritePuzzleId, FORBIDDEN_NAMES, otherStone, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
-import { applyPuzzleSolved, applyPuzzleWrong, loadPuzzleProgress, savePuzzleProgress } from '../endgame/progress.ts';
+import { applyPuzzleSolved, applyPuzzleWrong, loadPuzzleProgress, normalizePuzzleDay, savePuzzleProgress } from '../endgame/progress.ts';
 import { getStore, StoreFullError } from '../store/index.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
@@ -210,6 +210,16 @@ export function EndgamePage() {
     void savePuzzleProgress(next);
   };
 
+  /** 今天看过答案的三手胜题 */
+  const [sanshouSeen, setSanshouSeen] = useState<string[]>([]);
+  const seeSanshouAnswer = (id: string) => {
+    persistProgress((p) => {
+      const cur = normalizePuzzleDay(p);
+      return { ...cur, sanshouSeenToday: [...new Set([...(cur.sanshouSeenToday ?? []), id])] };
+    });
+    setSanshouSeen(progressRef.current.sanshouSeenToday ?? []);
+  };
+
   useEffect(() => {
     void loadPuzzleProgress().then((p) => {
       progressRef.current = p;
@@ -219,6 +229,7 @@ export function EndgamePage() {
       setAnsSeen(new Set(p.answerSeen));
       setBestLevel(Math.max(1, Math.min(CHALLENGE_MAX_LEVEL, p.bestLevel)) as EndgameLevelMeta['level']);
       setBestScore(p.bestScore);
+      setSanshouSeen(p.sanshouSeenToday ?? []);
     });
     void getStore().favorites.list().then((list) => {
       setFavPuzzleIds(new Set(list.filter((x) => x.kind === 'puzzle').map((x) => x.puzzleId)));
@@ -1198,7 +1209,7 @@ export function EndgamePage() {
         </>
       )}
 
-      {screen === 'sanshou' && <SanshouView />}
+      {screen === 'sanshou' && <SanshouView seen={sanshouSeen} onSee={seeSanshouAnswer} />}
 
       {/* 第 2 屏：限时挑战 */}
       {screen === 'challenge' && (

@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { recognize, type SanshouPuzzle, type SetMeta } from '../apps/server/src/sanshouPool.ts';
+import { recognize, winInOf, type SanshouPuzzle, type SetMeta } from '../apps/server/src/sanshouPool.ts';
 
 const KAIBAO = process.argv[2] ?? 'D:/zProject/gomoku-lab/public/puzzles/kaibao';
 const TOOL = process.argv[3] ?? 'D:/zProject/renjutool-puzzles';
@@ -29,7 +29,7 @@ const KAIBAO_SETS: [string, Partial<SetMeta>][] = [
   ['棋谱控超级题.json', { book: '棋谱控', difficulty: '超级' }],
   ['日本段级位测试题.json', { book: '日本段级位测试', difficulty: '段级位' }],
   ['五子棋九段感觉-习题.json', { book: '五子棋九段感觉' }],
-  ['五子棋发阳论残本1.4.json', { book: '五子棋发阳论（残本 1.4）' }],
+  ['五子棋发阳论残本1.4.json', { set: '发阳论', book: '五子棋发阳论（残本 1.4）' }],
   ['白先胜100题_puzzle.json', { set: '白先胜100题' }],
 ];
 
@@ -86,6 +86,29 @@ if (existsSync(OUT)) {
     if (p && old.answer.length) Object.assign(p, { answer: old.answer, answerBy: old.answerBy });
   }
 }
+
+// 题目要求只认题集名上写了的；坂田的追诘胜、白先胜 100 题的 VCT 是原书的要求，留着
+for (const p of out) {
+  if (p.goal !== '三手胜') continue;
+  p.goal = /三手[胜詰]/.test(p.set) ? '三手胜' : /五手[胜詰]/.test(p.set) ? '五手胜' : '';
+  p.winIn = winInOf(p.goal);
+}
+
+// 超难题：下面几套整套算；别的题集里没解出的、答案 25 手以上的（题集名标了三手胜的不看手数），挪到「其他难题」，原来的题号记进 alsoIn
+const HARD_SETS = ['棋谱控高级题', '棋谱控超级题', '五子棋九段感觉-习题', '发阳论'];
+let hardNo = 0;
+for (const p of out) {
+  if (!HARD_SETS.includes(p.set)) {
+    if (p.answer.length > 0 && (p.answer.length < 25 || p.goal === '三手胜')) continue;
+    p.alsoIn.unshift(`${p.set} 第 ${p.no} 题`);
+    p.set = '其他难题';
+    p.no = ++hardNo;
+  }
+  p.difficulty = '超难';
+}
+// 玩家端的先后：三手胜、五手胜、综合、超难题，「其他难题」垫底
+const rank = (p: Puzzle) => (p.set === '其他难题' ? 4 : p.difficulty === '超难' ? 3 : p.goal === '三手胜' ? 0 : p.goal === '五手胜' ? 1 : 2);
+out.sort((a, b) => rank(a) - rank(b));
 writeFileSync(OUT, `{"format":"renju-sanshou","version":1,"puzzles":[\n${out.map((p) => JSON.stringify(p)).join(',\n')}\n]}\n`);
 console.log(report.join('\n'));
 console.log(`共 ${out.length} 题 → ${OUT}`);
