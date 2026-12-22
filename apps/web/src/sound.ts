@@ -51,9 +51,18 @@ export function hasMutePref(): boolean {
   }
 }
 
-/** 后台默认：只在玩家没设过时生效，不写进本机 */
-export function applyDefaultSound(on: boolean): void {
-  if (!hasMutePref()) muted = !on;
+/** 本机存的是不是静音（没存过返回 false） */
+export function isMutedPref(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 按当前模式算出的声音开关（prefs.ts 调），不写进本机 */
+export function applySound(on: boolean): void {
+  muted = !on;
 }
 
 export function isMuted(): boolean {

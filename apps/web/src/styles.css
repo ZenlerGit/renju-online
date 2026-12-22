@@ -1294,3 +1294,7 @@ html, body { overflow-x: clip; }
 .eng-debug b { color: #fde047; }
 .eng-note { color: #fca5a5; }
 .eng-info { color: #86efac; font-family: monospace; }
+.pref-mode { padding-top: 10px; padding-bottom: 10px; border-radius: 10px; }
+.pref-mode.on { background: #eaf6ef; }
+.pref-mode b { display: block; font-size: 15px; }
+.pref-mode small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 400; }

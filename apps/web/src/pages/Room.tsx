@@ -39,7 +39,7 @@ import {
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getForbiddenHints, getNickname, getUserId, getViewPref, hasChosenNickname, hasForbiddenHintsPref, rememberRoom, setBlocked, setForbiddenHints, setViewPref, type BlockedUser } from '../identity.ts';
+import { getAvatar, getBlocked, getNickname, getUserId, hasChosenNickname, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
@@ -56,9 +56,10 @@ import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { applyDefaultSound, playCountdownTick, playVoice, isMuted, playStone, playTurn, setMuted, unlockAudio } from '../sound.ts';
+import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
-import { GearIcon, SettingsMenu, loadFxPrefs, type FxPrefs } from '../components/Settings.tsx';
+import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
+import { usePrefs } from '../prefs.ts';
 import { ChatPanel, PhraseGroups } from '../components/Chat.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
@@ -210,12 +211,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [named, setNamed] = useState(hasChosenNickname());
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
-  // 手数、坐标、声音：本机记住；没改过的用后台默认
-  const siteDefaults = site.defaults;
-  const [showNumbers, setShowNumbersS] = useState(() => getViewPref('numbers') ?? siteDefaults.showNumbers);
-  const [showCoords, setShowCoordsS] = useState(() => getViewPref('coords') ?? siteDefaults.showCoords);
-  // 特效和语音开关（本机）：有人觉得乱，可以关掉；没改过的按后台默认值
-  const [fx, setFxS] = useState<FxPrefs>(() => loadFxPrefs(siteDefaults.view));
+  // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
+  const prefs = usePrefs(site);
+  const showNumbers = prefs.get('numbers');
+  const showCoords = prefs.get('coords');
+  const hintsOn = prefs.get('hints');
+  const oneTap = prefs.get('oneTap');
+  const fx = { fxMove: prefs.get('fxMove'), fxEmote: prefs.get('fxEmote'), fxProp: prefs.get('fxProp'), voice: prefs.get('voice'), danmaku: prefs.get('danmaku'), result: prefs.get('result'), bubble: prefs.get('bubble'), hideSpecChat: prefs.get('hideSpecChat') };
   // 屏蔽的人（本机）：看不到他说的话、表情、道具，也听不到他的语音
   const [blocked, setBlockedS] = useState<BlockedUser[]>(getBlocked);
   const blockedIds = useMemo(() => new Set(blocked.map((b) => b.userId)), [blocked]);
@@ -228,33 +230,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hideRef = useRef<(id: string | null) => boolean>(() => false);
   const fxRef = useRef(fx);
   fxRef.current = fx;
-  const setFx = (k: keyof typeof fx, on: boolean) => {
-    setFxS((o) => ({ ...o, [k]: on }));
-    setViewPref(k, on);
-  };
-  const setShowNumbers = (on: boolean) => {
-    setShowNumbersS(on);
-    setViewPref('numbers', on);
-  };
-  // 单机落子：点一下直接落子，不用再点一次确认（本机记住）
-  const [oneTap, setOneTapS] = useState(() => getViewPref('oneTap') ?? siteDefaults.view.oneTap);
-  const setOneTap = (on: boolean) => {
-    setOneTapS(on);
-    setViewPref('oneTap', on);
-  };
-  const setShowCoords = (on: boolean) => {
-    setShowCoordsS(on);
-    setViewPref('coords', on);
-  };
-  useEffect(() => {
-    if (getViewPref('numbers') === null) setShowNumbersS(siteDefaults.showNumbers);
-    if (getViewPref('coords') === null) setShowCoordsS(siteDefaults.showCoords);
-    if (!hasForbiddenHintsPref()) setHintsOn(siteDefaults.forbiddenHints);
-    if (getViewPref('oneTap') === null) setOneTapS(siteDefaults.view.oneTap);
-    setFxS(loadFxPrefs(siteDefaults.view));
-    applyDefaultSound(siteDefaults.sound);
-    setMutedState(isMuted());
-  }, [siteDefaults.showNumbers, siteDefaults.showCoords, siteDefaults.sound, siteDefaults.forbiddenHints, JSON.stringify(siteDefaults.view)]);
   const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
   const [botTeam, setBotTeam] = useState<TeamId>(0);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
@@ -286,8 +261,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const guideAuto = useRef(false);
   // 第一次轮到自己下时的落子提示
   const [tapTip, setTapTip] = useState(() => !guideSeen('tap'));
-  const [hintsOn, setHintsOn] = useState(getForbiddenHints());
-  const [muted, setMutedState] = useState(isMuted());
   const [leaveAsk, setLeaveAsk] = useState(false);
   /** 简易模式对局中点返回：先确认退出会判负 */
   const [exitAsk, setExitAsk] = useState(false);
@@ -1189,18 +1162,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <SettingsMenu
         anchor={prefsAnchor}
         onClose={() => setPrefsAnchor(null)}
-        numbers={showNumbers}
-        setNumbers={setShowNumbers}
-        coords={showCoords}
-        setCoords={setShowCoords}
-        hints={hintsOn}
-        setHints={(on) => (setHintsOn(on), setForbiddenHints(on))}
-        muted={muted}
-        setMutedState={setMutedState}
-        oneTap={oneTap}
-        setOneTap={setOneTap}
-        fx={fx}
-        setFx={setFx}
         blocked={blocked}
         onUnblock={toggleBlock}
         room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }) }}

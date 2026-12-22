@@ -1,19 +1,11 @@
 import { render } from 'preact';
 import './styles.css';
-import { loadSite } from './site.ts';
+import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
 
-const boardSkins = new Set(['pine', 'jade', 'sunset', 'midnight']);
-const applyBoardSkin = (value: string | null) => {
-  document.documentElement.dataset.skin = boardSkins.has(value ?? '') ? value! : 'pine';
-};
-applyBoardSkin(localStorage.getItem('renju.board-skin'));
-window.addEventListener('storage', (event) => {
-  if (event.key === 'renju.board-skin') applyBoardSkin(event.newValue);
-});
-// 自己没选过主题：用后台定的默认主题（取到站点配置后换上）
-if (!localStorage.getItem('renju.board-skin')) void loadSite().then((s) => !localStorage.getItem('renju.board-skin') && applyBoardSkin(s.defaults.view.skin));
+// 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
+document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
 
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
 if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
@@ -32,6 +24,7 @@ import { EngineDebug } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { Route, Router, Switch, useLocation } from 'wouter-preact';
 import { useNavLocation } from './nav.ts';
+import { usePrefSync } from './prefs.ts';
 
 /**
  * 全站一个路由（wouter-preact），站内换页不刷新，跳转和返回都走 nav.ts。
@@ -50,6 +43,7 @@ function Float() {
 }
 
 function App() {
+  usePrefSync(useSite());
   return (
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
