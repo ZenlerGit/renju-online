@@ -88,6 +88,11 @@ function Thumb({ stones }: { stones: BoardStone[] }) {
 }
 
 /** 残局页的「三手胜」tab：题集 → 题目列表 → 做题 */
+/** 三手胜题目总数（残局主页横条上显示） */
+export function loadSanshouTotal(): Promise<number> {
+  return loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => d.sets.reduce((n, x) => n + x.count, 0));
+}
+
 export function SanshouView() {
   const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);

@@ -26,14 +26,14 @@ import {
 
 import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
-import { SanshouView } from '../endgame/SanshouView.tsx';
+import { loadSanshouTotal, SanshouView } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
+import { go, goBack, up, useSearch } from '../nav.ts';
 import './endgame.css';
 
 type Screen =
   | 'home'
   | 'vcf_practice'
-  | 'vcf_daily'
   | 'sanshou'
   | 'challenge'
   | 'result'
@@ -86,27 +86,77 @@ function BackIcon() {
   );
 }
 
-/** 残局主页下面的分区：VCF 练习、VCF 限时挑战、三手胜练习 */
-const SUB_PAGES = ['vcf_practice', 'vcf_daily', 'sanshou'] as const;
+/** 练习题横条左边的小棋盘图标 */
+function MiniBoard({ kind }: { kind: 'vcf' | 'sanshou' }) {
+  const stones: [number, number, 'b' | 'w'][] =
+    kind === 'vcf'
+      ? [[1, 4, 'b'], [2, 3, 'b'], [3, 2, 'b'], [4, 1, 'w'], [2, 2, 'w'], [3, 4, 'w']]
+      : [[2, 2, 'b'], [3, 2, 'b'], [2, 3, 'w'], [1, 3, 'b'], [3, 3, 'w']];
+  return (
+    <svg class="eg-row-icon" viewBox="0 0 60 60" aria-hidden="true">
+      <rect x="1" y="1" width="58" height="58" rx="12" class="eg-mb-bg" />
+      {[1, 2, 3, 4].map((i) => (
+        <g key={i}>
+          <line x1={i * 12} y1="8" x2={i * 12} y2="52" class="eg-mb-line" />
+          <line x1="8" y1={i * 12} x2="52" y2={i * 12} class="eg-mb-line" />
+        </g>
+      ))}
+      {stones.map(([x, y, c]) => (
+        <circle key={`${x}-${y}`} cx={x * 12} cy={y * 12} r="5" class={c === 'b' ? 'eg-mb-b' : 'eg-mb-w'} />
+      ))}
+    </svg>
+  );
+}
+
+/** 每一屏的上一层：顶栏返回回这里 */
+const PARENT: Record<Screen, Screen | null> = {
+  home: null,
+  vcf_practice: 'home',
+  sanshou: 'home',
+  select: 'vcf_practice',
+  practice: 'select',
+  challenge: 'home',
+  result: 'home',
+  pk_lobby: 'home',
+  pk_room: 'pk_lobby',
+  pk_play: 'pk_room',
+  pk_result: 'pk_lobby',
+};
+/** 要内存里的状态才能显示的屏，刷新或直接打开时回到上一层 */
+const NEEDS_STATE: Screen[] = ['select', 'practice', 'challenge', 'result', 'pk_play', 'pk_result'];
+
+function screenOf(search: string): Screen {
+  const q = new URLSearchParams(search);
+  const sub = q.get('s');
+  if (sub && sub in PARENT) return sub as Screen;
+  if (/^\d{6}$/.test(q.get('pk') ?? '')) return 'pk_room';
+  if (q.get('tab') === 'pk') return 'pk_lobby';
+  return 'home';
+}
+
+function screenUrl(to: Screen, pk: string): string {
+  if (to === 'home') return '/endgame';
+  return `/endgame?s=${to}${pk && to.startsWith('pk_') && to !== 'pk_lobby' ? `&pk=${pk}` : ''}`;
+}
 
 /** 残局页（10 屏交互预览）：VCF 限时挑战 / 分级练习 / 试下 / 好友 PK */
 export function EndgamePage() {
-  const [screen, setScreen] = useState<Screen>(() => {
-    const q = new URLSearchParams(window.location.search);
-    const pk = q.get('pk');
-    if (pk && /^\d{6}$/.test(pk)) return 'pk_room';
-    if (q.get('tab') === 'pk') return 'pk_lobby';
-    const sub = q.get('s');
-    return sub && (SUB_PAGES as readonly string[]).includes(sub) ? (sub as Screen) : 'home';
-  });
-  // 主页和三个分区记在网址 ?s= 里，刷新还在原处
+  // 当前屏记在网址 ?s= 里，跳屏走浏览器历史：往里走压一条，回上一层退一条，同层换屏原地替换
+  const screen = screenOf(useSearch());
+  const pkCodeRef = useRef('');
+  const setScreen = (to: Screen, pk = pkCodeRef.current) => {
+    if (to === screen) return;
+    const url = screenUrl(to, pk);
+    if (PARENT[to] === screen) go(url);
+    else if (PARENT[screen] === to) up(url);
+    else go(url, true);
+  };
   useEffect(() => {
-    if (screen !== 'home' && !(SUB_PAGES as readonly string[]).includes(screen)) return;
-    const u = new URL(location.href);
-    if (screen === 'home') u.searchParams.delete('s');
-    else u.searchParams.set('s', screen);
-    history.replaceState(history.state, '', u);
-  }, [screen]);
+    if (!NEEDS_STATE.includes(screen)) return;
+    let to = PARENT[screen]!;
+    while (NEEDS_STATE.includes(to)) to = PARENT[to]!;
+    go(screenUrl(to, ''), true);
+  }, []);
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
   useEffect(() => {
@@ -250,6 +300,11 @@ export function EndgamePage() {
     const pk = new URLSearchParams(window.location.search).get('pk');
     return pk && /^\d{6}$/.test(pk) ? pk : '';
   });
+  pkCodeRef.current = pkActiveCode;
+  const [sanshouTotal, setSanshouTotal] = useState<number | null>(null);
+  useEffect(() => {
+    loadSanshouTotal().then(setSanshouTotal, () => {});
+  }, []);
   const [pkLobbyTip, setPkLobbyTip] = useState('');
   const [pkIdx, setPkIdx] = useState(0);
   const [pkResults, setPkResults] = useState<boolean[]>([]);
@@ -320,7 +375,7 @@ export function EndgamePage() {
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', code);
   };
 
   const joinPersistentPkRoom = (r: PersistentPkRoom, watch = false) => {
@@ -333,7 +388,7 @@ export function EndgamePage() {
     setPkSeats(r.maxSeats);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', r.code);
   };
 
   const joinPkRoom = () => {
@@ -353,7 +408,7 @@ export function EndgamePage() {
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', code);
   };
 
   // 静态分片题库状态（按需加载与缓存）
@@ -445,6 +500,27 @@ export function EndgamePage() {
     clearReplyTimer();
     setScreen(to);
   };
+  // 用手机返回手势离开时也要做的收尾
+  const prevScreenRef = useRef(screen);
+  useEffect(() => {
+    const prev = prevScreenRef.current;
+    prevScreenRef.current = screen;
+    if (prev === screen) return;
+    if (prev === 'challenge' || prev === 'practice' || prev === 'pk_play') {
+      runRef.current++;
+      clearTimer();
+      clearReplyTimer();
+    }
+    if (prev === 'pk_room' && screen === 'pk_lobby') {
+      const code = pkActiveCode;
+      const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === code);
+      if (code && !isMock) {
+        setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: `/endgame?pk=${code}`, updatedAt: Date.now() });
+      } else {
+        clearActiveRoom(code || undefined);
+      }
+    }
+  }, [screen]);
 
   const showBoardTip = (text: string) => {
     if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
@@ -975,27 +1051,17 @@ export function EndgamePage() {
 
   // ---------------- 顶栏标题与返回逻辑 ----------------
   const headerMap: Record<Screen, { title: string; back: () => void }> = {
-    home: { title: '残局', back: () => (window.location.href = '/') },
+    home: { title: '残局', back: () => goBack('/practice') },
     vcf_practice: { title: 'VCF 练习', back: () => setScreen('home') },
-    vcf_daily: { title: 'VCF 限时挑战', back: () => setScreen('home') },
     sanshou: { title: '三手胜练习', back: () => setScreen('home') },
-    challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('vcf_daily') },
-    result: { title: '挑战结算', back: () => setScreen('vcf_daily') },
+    challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
+    result: { title: '挑战结算', back: () => setScreen('home') },
     select: { title: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`, back: () => setScreen('vcf_practice') },
     practice: { title: `残局闯关 · 等级${curPuzzle.level}`, back: () => leave('select') },
     pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
     pk_room: {
       title: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
-      back: () => {
-        const code = pkActiveCode;
-        const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === code);
-        if (code && !isMock) {
-          setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: `/endgame?pk=${code}`, updatedAt: Date.now() });
-        } else {
-          clearActiveRoom(code || undefined);
-        }
-        setScreen('pk_lobby');
-      },
+      back: () => setScreen('pk_lobby'),
     },
     pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => leave('pk_room') },
     pk_result: { title: 'PK 排名', back: () => setScreen('pk_lobby') },
@@ -1013,59 +1079,6 @@ export function EndgamePage() {
       <div class="eg-view" key={screen}>
       {/* 第 1 屏：残局主页 */}
       {screen === 'home' && (
-        <div class="eg-home">
-          <section class="eg-block">
-            <div class="eg-block-head">
-              <span class="eg-block-title">练习题</span>
-              <span class="tiny muted">不限时，慢慢做</span>
-            </div>
-            <div class="eg-block-row">
-              <button class="eg-entry" type="button" onClick={() => setScreen('vcf_practice')}>
-                <span class="eg-entry-name">VCF</span>
-                <span class="tiny muted">{manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length} 题 · 按手数分级</span>
-              </button>
-              <button class="eg-entry" type="button" onClick={() => setScreen('sanshou')}>
-                <span class="eg-entry-name">三手胜</span>
-                <span class="tiny muted">按题集分类</span>
-              </button>
-            </div>
-          </section>
-          <section class="eg-block">
-            <div class="eg-block-head">
-              <span class="eg-block-title">每日挑战</span>
-              <span class="tiny muted">限时闯关</span>
-            </div>
-            <div class="eg-block-row">
-              <button class="eg-entry" type="button" onClick={() => setScreen('vcf_daily')}>
-                <span class="eg-entry-name">VCF 限时挑战</span>
-                <span class="tiny muted">最高 {bestLevel} 级 · 历史 {bestScore} 分</span>
-              </button>
-              <button class="eg-entry" type="button" disabled>
-                <span class="eg-entry-name">三手胜每日题</span>
-                <span class="tiny muted">即将开放</span>
-              </button>
-            </div>
-          </section>
-          <section class="eg-block">
-            <div class="eg-block-head">
-              <span class="eg-block-title">PK 房</span>
-              <span class="tiny muted">好友同题竞速</span>
-            </div>
-            <div class="eg-block-row">
-              <button class="eg-entry" type="button" onClick={() => setScreen('pk_lobby')}>
-                <span class="eg-entry-name">VCF PK</span>
-                <span class="tiny muted">2–8 人 · {PERSISTENT_PK_ROOMS.length} 房等待中</span>
-              </button>
-              <button class="eg-entry" type="button" disabled>
-                <span class="eg-entry-name">三手胜 PK</span>
-                <span class="tiny muted">即将开放</span>
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {screen === 'vcf_daily' && (
         <>
           <section class="eg-hero">
             <div class="eg-hero-top">
@@ -1113,6 +1126,38 @@ export function EndgamePage() {
                 : `开始挑战（烧心3次就嘎 · ${manifest ? `${manifest.challengeCount}题` : `${SAMPLE_PUZZLES.length}题`}）`}
             </button>
           </section>
+
+          <button class="eg-pk-entry" type="button" onClick={() => setScreen('pk_lobby')}>
+            <span class="eg-pk-icon" aria-hidden="true">⚔</span>
+            <span class="grow">
+              <span class="eg-pk-name">VCF 多人 PK</span>
+              <span class="eg-pk-sub">同题竞速，2–8 人房间 · {PERSISTENT_PK_ROOMS.length} 房等待中</span>
+            </span>
+            <span class="eg-pk-go">进入</span>
+          </button>
+
+          <div class="eg-sec-head">
+            <span class="eg-sec-title">练习题</span>
+            <span class="tiny muted">不限时，慢慢做</span>
+          </div>
+          <div class="eg-rows">
+            <button class="eg-row eg-row-vcf" type="button" onClick={() => setScreen('vcf_practice')}>
+              <MiniBoard kind="vcf" />
+              <span class="grow">
+                <span class="eg-row-name">VCF 练习</span>
+                <span class="eg-row-sub">连续冲四取胜 · 按手数分 {displayLevels.length} 级</span>
+              </span>
+              <span class="eg-row-count num">{manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length}<small>题</small></span>
+            </button>
+            <button class="eg-row eg-row-ss" type="button" onClick={() => setScreen('sanshou')}>
+              <MiniBoard kind="sanshou" />
+              <span class="grow">
+                <span class="eg-row-name">三手胜</span>
+                <span class="eg-row-sub">活三、四三抢先手 · 按题集分类</span>
+              </span>
+              {sanshouTotal ? <span class="eg-row-count num">{sanshouTotal}<small>题</small></span> : null}
+            </button>
+          </div>
         </>
       )}
 
