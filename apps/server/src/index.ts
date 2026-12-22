@@ -37,6 +37,7 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
+import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -64,8 +65,11 @@ const sanshouPool = new SanshouPool(
   process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
   process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
 );
-const admin = new Admin(store, vcfPool, sanshouPool, VOICE_DIR);
 const account = new AccountService(store);
+const customPuzzles = new CustomPuzzleService(store, account);
+customPuzzles.cleanup();
+setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -104,6 +108,12 @@ class BadBody extends Error {}
 
 const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
 const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
+const CLIENT_EVENTS = new Set([
+  'endgame_challenge', 'endgame_practice', 'endgame_pk',
+  'mode_switch', 'share', 'answer_view', 'review', 'rule_change', 'add_bot',
+  'undo', 'draw_offer', 'resign', 'recognize', 'endgame_right', 'endgame_wrong',
+]);
+const uiModeOf = (v: unknown): string | null => (v === 'simple' || v === 'full' ? v : null);
 
 /** 按文件头认图片：只收 webp / jpg / png */
 function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
@@ -155,9 +165,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
+    if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown; uiMode?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
       const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
@@ -168,6 +179,7 @@ const server = createServer(async (req, res) => {
         nickname: null,
         roomId: room.id,
         mode: room.config.rule,
+        uiMode: uiModeOf(body.uiMode),
         detail: JSON.stringify({
           client: body.client === 'minigame' ? 'minigame' : 'web',
           teamSizes: room.config.teamSizes,
@@ -185,7 +197,7 @@ const server = createServer(async (req, res) => {
     // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
     if (req.method === 'POST' && url.pathname === '/api/rooms/visit') {
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
       const path = typeof body.path === 'string' ? body.path.slice(0, 120) : '/';
       const client = body.client === 'android' || body.client === 'pwa' || body.client === 'wechat' ? body.client : 'web';
@@ -195,6 +207,7 @@ const server = createServer(async (req, res) => {
         nickname: sanitizeNickname(body.nickname) ?? null,
         roomId: null,
         mode: null,
+        uiMode: uiModeOf(body.uiMode),
         detail: JSON.stringify({ path, client }),
         ip: clientIp(req),
         ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
@@ -205,9 +218,8 @@ const server = createServer(async (req, res) => {
     // 残局等前端模式事件上报（后台「用户日志」报表统计）
     if (req.method === 'POST' && url.pathname === '/api/rooms/event') {
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; detail?: unknown };
-      const allowed = new Set(['endgame_challenge', 'endgame_practice', 'endgame_pk']);
-      const ev = typeof body.event === 'string' && allowed.has(body.event) ? body.event : null;
+      const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };
+      const ev = typeof body.event === 'string' && CLIENT_EVENTS.has(body.event) ? body.event : null;
       if (!ev) return json(res, 400, { error: 'bad-request' });
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
       const mode = typeof body.mode === 'string' ? body.mode.slice(0, 60) : null;
@@ -218,6 +230,7 @@ const server = createServer(async (req, res) => {
         nickname: sanitizeNickname(body.nickname) ?? null,
         roomId: null,
         mode,
+        uiMode: uiModeOf(body.uiMode),
         detail,
         ip: clientIp(req),
         ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
@@ -516,6 +529,7 @@ wss.on('connection', (ws: WebSocket) => {
         nickname,
         roomId: room.id,
         mode: room.config.rule,
+        uiMode: uiModeOf(msg.uiMode),
         detail: JSON.stringify({ status: room.status, teamSizes: room.config.teamSizes }),
         ip: null,
         ua: null,
@@ -662,6 +676,11 @@ wss.on('connection', (ws: WebSocket) => {
     }
   });
 });
+
+setInterval(() => {
+  const s = store.getEventSettings();
+  if (s.autoCompact) store.compactUserEvents(Date.now() - s.retainDays * 86_400_000);
+}, 60 * 60_000);
 
 server.listen(PORT, HOST, () => {
   console.log(`五子棋多人混战服务已启动：http://${HOST}:${PORT}`);

@@ -3,14 +3,15 @@ import './styles.css';
 import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
+import { trackedMode } from './track.ts';
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
 
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
 if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
-/** 残局页：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
-const quietPage = /^\/(endgame|vcf)\/?$/.test(location.pathname);
+/** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
+const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
 if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
@@ -33,6 +34,7 @@ import { usePrefSync } from './prefs.ts';
 const AdminPage = lazy(() => import('./pages/Admin.tsx').then((m) => m.AdminPage));
 const StudyPage = lazy(() => import('./pages/StudyPage.tsx').then((m) => m.StudyPage));
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
+const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
 
 function App() {
@@ -48,6 +50,8 @@ function App() {
           {/* 残局：VCF、三手胜、PK */}
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
+          {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
+          <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx） */}
@@ -104,7 +108,7 @@ if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {
       void fetch('/api/rooms/visit', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined, nickname: nickname ?? undefined, path: location.pathname, client }),
+        body: JSON.stringify({ userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined, nickname: nickname ?? undefined, path: location.pathname, client, uiMode: trackedMode() ?? undefined }),
         keepalive: true,
       }).catch(() => {});
     }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Point, Stone } from '@renju/core';
+import type { Point, PuzzlePosition, Stone } from '@renju/core';
 import type { StoneRead } from '../recognize/index.ts';
 
 interface Cell {
@@ -35,11 +35,14 @@ export function ImageImportDialog({
   onRetry,
   onClose,
   onImport,
+  onPosition,
 }: {
   file: File;
   onRetry: () => void;
   onClose: () => void;
-  onImport: (moves: Point[], title: string, fakeOrder?: boolean) => void;
+  onImport?: (moves: Point[], title: string, fakeOrder?: boolean) => void;
+  /** 只要黑白子、不要手序（出题用）：给了就只显示一个「导入」 */
+  onPosition?: (pos: PuzzlePosition) => void;
 }) {
   const [url, setUrl] = useState('');
   const [first, setFirst] = useState<StoneRead | null>(null);
@@ -347,10 +350,10 @@ export function ImageImportDialog({
             {!reading ? (
               <div class="ir-status">
                 <span class="ir-only">只看：</span>
-                <button class={`ir-count${show.black ? ' on' : ''}${!numbered ? (fake ? ' good' : ' warn') : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
+                <button class={`ir-count${show.black ? ' on' : ''}${!numbered ? (fake || onPosition ? ' good' : ' warn') : ''}`} aria-pressed={show.black} onClick={() => setShow({ ...show, black: !show.black })}>
                   {show.black ? '☑' : '☐'} 黑 {cells.filter((c) => c.stone === 'black').length}
                 </button>
-                <button class={`ir-count${show.white ? ' on' : ''}${!numbered ? (fake ? ' good' : ' warn') : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
+                <button class={`ir-count${show.white ? ' on' : ''}${!numbered ? (fake || onPosition ? ' good' : ' warn') : ''}`} aria-pressed={show.white} onClick={() => setShow({ ...show, white: !show.white })}>
                   {show.white ? '☑' : '☐'} 白 {cells.filter((c) => c.stone === 'white').length}
                 </button>
                 {numbered ? (
@@ -364,13 +367,24 @@ export function ImageImportDialog({
               </div>
             ) : null}
 
-            {!reading ? (
+            {onPosition ? (
+              <button
+                class="btn btn-primary ir-main"
+                disabled={!cells.length}
+                onClick={() => {
+                  const of = (stone: Stone) => cells.filter((c) => c.stone === stone).map((c) => ({ x: c.x, y: c.y }));
+                  onPosition({ black: of('black'), white: of('white') });
+                }}
+              >
+                导入
+              </button>
+            ) : !reading ? (
               <div class="row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                 {canOrder ? (
                   <button
                     class="btn btn-primary ir-main"
                     onClick={() =>
-                      onImport(
+                      onImport?.(
                         [...cells].sort((a, b) => a.n! - b.n!).map((c) => ({ x: c.x, y: c.y })),
                         `图片识谱 · ${total} 手`,
                       )
@@ -387,7 +401,7 @@ export function ImageImportDialog({
                     <button
                       class={`btn ir-imp ${fake ? 'ok' : 'bad'}`}
                       disabled={!fake}
-                      onClick={() => fake && onImport(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}
+                      onClick={() => fake && onImport?.(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}
                     >
                       {fake ? (
                         <>

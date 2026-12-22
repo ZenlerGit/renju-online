@@ -31,6 +31,7 @@ import {
 import { Board } from './Board.tsx';
 import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
+import { track } from '../track.ts';
 import { Presence } from './Presence.tsx';
 import { analyzeHere, getEngineModeLabel, type AnalyzeProgress } from '../engine/analyze.ts';
 import { canonicalPositionKey, transformAnalysisPoints } from '../engine/symmetry.ts';
@@ -186,6 +187,7 @@ export function StudyBoard({
   const [playing, setPlaying] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const main = hasGame ? '实战' : '主线';
+  useEffect(() => track('review'), []);
 
   const moves = useMemo(() => reviewMoves(tree), [tree]);
   const depth = reviewDepth(tree);
@@ -777,10 +779,10 @@ export function StudyBoard({
 }
 
 /**
- * 局面代码弹窗：显示当前局面的代码（从第 1 手到现在这一手），可以改；
+ * 局面代码弹窗：显示当前局面的代码，可以改（复盘推演、出题共用）；
  * 全选、复制、粘贴、撤回（撤销上一次修改），确定后按代码刷新局面。
  */
-function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void; onOk: (text: string) => Promise<string | void> }) {
+export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 h8i9j10。', placeholder = 'h8i9j10…', onClose, onOk }: { code: string; hint?: string; placeholder?: string; onClose: () => void; onOk: (text: string) => Promise<string | void> }) {
   const [text, setText] = useState(code);
   const [history, setHistory] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -842,8 +844,8 @@ function CodeDialog({ code, onClose, onOk }: { code: string; onClose: () => void
           <span class="bold grow">局面代码</span>
           <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
-        <span class="tiny muted">按落子顺序写的坐标，比如 h8i9j10。改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
-        <textarea ref={area} class="input" rows={4} value={text} placeholder="h8i9j10…" style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
+        <span class="tiny muted">{hint}改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
+        <textarea ref={area} class="input" rows={4} value={text} placeholder={placeholder} style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
         {msg ? <span class="small" style={{ color: msg.bad ? '#b42318' : 'var(--ok)' }} aria-live="polite">{msg.text}</span> : null}
         <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
           <button class="btn btn-sm" onClick={selectAll}>全选</button>

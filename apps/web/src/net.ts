@@ -2,6 +2,7 @@ import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, ty
 import { computeBotMove } from './engine/bot.ts';
 import { engineUsable, multiLikely } from './engine/analyze.ts';
 import { ensureAccount, getDeviceKey } from './identity.ts';
+import { trackedMode } from './track.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -84,7 +85,7 @@ export class RoomClient {
         rapfi: engineUsable('renju'),
         multi: multiLikely(),
       });
-      this.raw({ t: 'join', roomId: this.roomId });
+      this.raw({ t: 'join', roomId: this.roomId, uiMode: trackedMode() ?? undefined });
       this.arm(JOIN_TIMEOUT_MS);
     };
     ws.onmessage = (e) => {
