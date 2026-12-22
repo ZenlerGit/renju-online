@@ -10,10 +10,11 @@
     "dev": "npm run dev --workspace @renju/server & npm run dev --workspace @renju/web",
     "dev:server": "npm run dev --workspace @renju/server",
     "dev:web": "npm run dev --workspace @renju/web",
+    "teach": "vite --config tools/teach/vite.config.ts",
     "build": "npm run build --workspace @renju/web",
     "start": "npm run start --workspace @renju/server",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web"
+    "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web && tsc -p tools/teach"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

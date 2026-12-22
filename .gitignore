@@ -12,6 +12,9 @@ dist/
 .claude/
 apps/server/data/
 
+# 讲题面板当前的局面（tools/teach）
+tools/teach/live.json
+
 # 本机一键上线脚本（含服务器地址）
 ship.ps1
 
