@@ -26,9 +26,9 @@ import {
 
 import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
-import { loadSanshouTotal, SanshouView, sanshouUp } from '../endgame/SanshouView.tsx';
+import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
-import { go, goBack, up, useSearch } from '../nav.ts';
+import { go, up, useSearch } from '../nav.ts';
 import './endgame.css';
 
 type Screen =
@@ -132,6 +132,17 @@ function screenOf(search: string): Screen {
   if (/^\d{6}$/.test(q.get('pk') ?? '')) return 'pk_room';
   if (q.get('tab') === 'pk') return 'pk_lobby';
   return 'home';
+}
+
+/** 当前网址的上一层；残局主页返回 null（离开残局，默认回练习 tab） */
+function parentUrl(pk: string): string | null {
+  const cur = screenOf(location.search);
+  if (cur === 'sanshou') {
+    const p = sanshouParent(location.search);
+    if (p) return p;
+  }
+  const to = PARENT[cur];
+  return to ? screenUrl(to, pk) : null;
 }
 
 function screenUrl(to: Screen, pk: string): string {
@@ -1049,31 +1060,28 @@ export function EndgamePage() {
     [],
   );
 
-  // ---------------- 顶栏标题与返回逻辑 ----------------
-  const headerMap: Record<Screen, { title: string; back: () => void }> = {
-    home: { title: '残局', back: () => goBack('/practice') },
-    vcf_practice: { title: 'VCF 练习', back: () => setScreen('home') },
-    sanshou: { title: '三手胜练习', back: () => sanshouUp() || setScreen('home') },
-    challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
-    result: { title: '挑战结算', back: () => setScreen('home') },
-    select: { title: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`, back: () => setScreen('vcf_practice') },
-    practice: { title: `残局闯关 · 等级${curPuzzle.level}`, back: () => leave('select') },
-    pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
-    pk_room: {
-      title: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
-      back: () => setScreen('pk_lobby'),
-    },
-    pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => leave('pk_room') },
-    pk_result: { title: 'PK 排名', back: () => setScreen('pk_lobby') },
+  // ---------------- 顶栏标题 ----------------
+  const titles: Record<Screen, string> = {
+    home: '残局',
+    vcf_practice: 'VCF 练习',
+    sanshou: '三手胜练习',
+    challenge: `残局闯关 · 等级${challengeLevel}`,
+    result: '挑战结算',
+    select: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`,
+    practice: `残局闯关 · 等级${curPuzzle.level}`,
+    pk_lobby: 'VCF 多人PK',
+    pk_room: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
+    pk_play: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`,
+    pk_result: 'PK 排名',
   };
 
   return (
     <div class="eg-page">
       <div class="topbar">
-        <button class="icon-btn" type="button" onClick={headerMap[screen].back} aria-label="返回">
+        <button class="icon-btn" type="button" onClick={() => up(() => parentUrl(pkCodeRef.current), '/practice')} aria-label="返回">
           <BackIcon />
         </button>
-        <div class="grow bold" style={{ fontSize: '16px' }}>{headerMap[screen].title}</div>
+        <div class="grow bold" style={{ fontSize: '16px' }}>{titles[screen]}</div>
       </div>
 
       <div class="eg-view" key={screen}>

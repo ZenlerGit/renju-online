@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { isHomeTabPath } from '../pages/home/routes.ts';
+import { usePathname } from 'wouter-preact/use-browser-location';
+import { go, useSearch } from '../nav.ts';
 
 export interface ActiveRoomRef {
   kind: 'room' | 'pk';
@@ -67,29 +69,25 @@ export function clearActiveRoom(roomId?: string): void {
 export function ActiveRoomFloat() {
   const [room, setRoom] = useState<ActiveRoomRef | null>(() => getActiveRoom());
   const [confirmExit, setConfirmExit] = useState(false);
-  const [pathname, setPathname] = useState(() => location.pathname);
 
   useEffect(() => {
     const sync = () => setRoom(getActiveRoom());
-    const syncPath = () => setPathname(location.pathname);
     window.addEventListener(EVENT_NAME, sync);
     window.addEventListener('storage', sync);
-    window.addEventListener('popstate', syncPath);
-    window.addEventListener('renju:route-change', syncPath);
     return () => {
       window.removeEventListener(EVENT_NAME, sync);
       window.removeEventListener('storage', sync);
-      window.removeEventListener('popstate', syncPath);
-      window.removeEventListener('renju:route-change', syncPath);
     };
   }, []);
 
+  const pathname = usePathname();
+  const search = useSearch();
   if (!room) return null;
 
   // 已经在目标房间页时不显示
-  if (room.kind === 'room' && location.pathname === `/r/${room.roomId}`) return null;
-  if (room.kind === 'pk' && location.pathname === '/endgame') {
-    const q = new URLSearchParams(location.search);
+  if (room.kind === 'room' && pathname === `/r/${room.roomId}`) return null;
+  if (room.kind === 'pk' && pathname === '/endgame') {
+    const q = new URLSearchParams(search);
     if (q.get('pk') === room.roomId || q.get('tab') === 'pk') return null;
   }
 
@@ -111,7 +109,16 @@ export function ActiveRoomFloat() {
   return (
     <>
       <div class={`active-room-float glass${isHomeTabPath(pathname) ? ' has-tabbar' : ''}`} role="region" aria-label="返回房间悬浮窗">
-        <a class="arf-main" href={room.href}>
+        <a
+          class="arf-main"
+          href={room.href}
+          onClick={(e) => {
+            // 房间整页打开（微信转发要房间链接）；残局 PK 在站内换页
+            if (room.kind !== 'pk') return;
+            e.preventDefault();
+            go(room.href);
+          }}
+        >
           <span class="arf-dot" aria-hidden="true" />
           <span class="arf-text">
             <b>{room.kind === 'pk' ? 'PK房' : '房间'} · {room.title}</b>

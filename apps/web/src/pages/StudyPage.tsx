@@ -48,6 +48,8 @@ import {
 import { canonicalPositionKey } from '../engine/symmetry.ts';
 import { AnalysisHistoryModal } from '../components/AnalysisHistoryModal.tsx';
 import { myGames, StoreFullError } from '../store/index.ts';
+import { Link } from 'wouter-preact';
+import { goBack } from '../nav.ts';
 
 type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
 
@@ -268,15 +270,6 @@ export function StudyPage() {
   }, [cur, rule]);
 
   const titleEl = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem('renju.studyArrive')) {
-        sessionStorage.removeItem('renju.studyArrive');
-        const page = titleEl.current?.closest('.page') ?? document.querySelector('main') ?? document.body.firstElementChild;
-        popIn(page, { dy: 0, scale: 1, ms: 320 });
-      }
-    } catch {}
-  }, []);
 
   const [note, setNote] = useState('');
   const say = (t: string) => {
@@ -472,7 +465,7 @@ export function StudyPage() {
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <a class="gp-brand bold" href="/practice">‹ 练习</a>
+        <button type="button" class="gp-brand bold" onClick={() => goBack('/practice')}>‹ 返回</button>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <div class="gp-topbar-actions">
           <HomeSettings />
@@ -486,7 +479,7 @@ export function StudyPage() {
       {!f.study ? (
         <div class="gp-empty stack">
           <span class="bold">复盘推演暂未开放</span>
-          <a class="btn btn-primary" href="/practice">回到练习</a>
+          <Link class="btn btn-primary" href="/practice">回到练习</Link>
         </div>
       ) : (
         <div class="gp-controls">

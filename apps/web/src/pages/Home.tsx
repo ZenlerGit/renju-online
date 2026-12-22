@@ -15,7 +15,6 @@ import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
-import { leaveTo } from '../pageFx.ts';
 import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { Pick } from '../components/Pick.tsx';
@@ -27,7 +26,8 @@ import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
-import { backTo, go } from '../nav.ts';
+import { go, up } from '../nav.ts';
+import { usePathname } from 'wouter-preact/use-browser-location';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -45,21 +45,16 @@ function markAnnounceSeen(v: number): void {
 
 /** byId：输入房间号进的。房间已解散时，输入房间号不显示历史对局（只有点链接才显示） */
 function goRoom(id: string, byId = false) {
-  leaveTo(`/r/${id}${byId ? '?via=id' : ''}`, document.activeElement); // 整页跳转，保证转发的是房间链接
+  location.href = `/r/${id}${byId ? '?via=id' : ''}`; // 整页跳转，保证转发的是房间链接
 }
 
 export function Home() {
-  const [route, setRoute] = useState<HomeRoute>(() => parseHomePath(location.pathname));
+  const route: HomeRoute = parseHomePath(usePathname());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
 
-  const navigate = (path: string, replace = false) => {
-    go(path, replace);
-    setRoute(parseHomePath(location.pathname));
-    window.dispatchEvent(new Event('renju:route-change'));
-    scrollTo(0, 0);
-  };
+  const navigate = (path: string, replace = false) => go(path, replace);
 
   const goTab = (tab: HomeTab) => navigate(tabPath(tab));
   const goSub = (page: MeSubPage, query = '') => navigate(`${subPath(page)}${query}`);
@@ -68,14 +63,8 @@ export function Home() {
     document.title = '五子棋多人混战';
     // 旧的 /?lobby=1 直接显示对战 tab
     if (location.pathname === '/' && new URLSearchParams(location.search).get('lobby') === '1') {
-      history.replaceState(null, '', '/');
+      go('/', true);
     }
-    const onPop = () => {
-      setRoute(parseHomePath(location.pathname));
-      window.dispatchEvent(new Event('renju:route-change'));
-    };
-    addEventListener('popstate', onPop);
-    return () => removeEventListener('popstate', onPop);
   }, []);
 
   const create = async (config: ConfigPatch) => {
@@ -177,7 +166,7 @@ export function Home() {
   ];
 
   if (route.kind === 'sub') {
-    const back = () => backTo(tabPath('me')) || navigate(tabPath('me'), true);
+    const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
     if (route.page === 'games') return <MyGamesPage onBack={back} />;
     return <FavoritesPage onBack={back} />;

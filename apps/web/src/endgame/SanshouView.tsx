@@ -99,13 +99,12 @@ function sanshouUrl(set?: string | null, p?: number | null): string {
   return `/endgame?s=sanshou${set ? `&set=${set}` : ''}${set && p != null ? `&p=${p}` : ''}`;
 }
 
-/** 顶栏返回：在题集或做题里就回上一层，返回 true；已经在题集列表返回 false */
-export function sanshouUp(): boolean {
-  const q = new URLSearchParams(location.search);
+/** 三手胜里的上一层：做题 → 题集 → 题集列表；已经在题集列表返回 null */
+export function sanshouParent(search: string): string | null {
+  const q = new URLSearchParams(search);
   const set = q.get('set');
-  if (!set) return false;
-  up(q.has('p') ? sanshouUrl(set) : sanshouUrl());
-  return true;
+  if (!set) return null;
+  return q.has('p') ? sanshouUrl(set) : sanshouUrl();
 }
 
 export function SanshouView() {

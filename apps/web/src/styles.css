@@ -422,24 +422,15 @@ a { color: inherit; text-decoration: none; }
 .sv-emoji { font-size: 21px; line-height: 1; }
 .sv-circle .sv-emoji ~ .sv-ready { background: rgba(26, 100, 64, 0.5); }
 
-/* 页面转场（pageFx.ts）：离开 = 各块散开 + 模糊 + 淡出，化成暖色光晕；进入 = 各块依次从模糊、偏移归位 */
-.fx-veil { position: fixed; inset: 0; z-index: 9999; pointer-events: none; opacity: 0; background: radial-gradient(120% 90% at 50% 42%, #fffaf2 0%, #f8e6cf 48%, #f0d2b0 100%); }
-html.fx-leaving .fx-veil { animation: fx-veil-in 0.3s ease-in 0.08s forwards; }
-html.fx-holding .fx-veil { opacity: 1; }
-html.fx-arriving .fx-veil { opacity: 1; animation: fx-veil-out 0.45s ease-out forwards; }
-html.fx-leaving { pointer-events: none; }
-html.fx-leaving, html.fx-arriving, html.fx-leaving body, html.fx-arriving body { overflow-x: hidden; overflow-x: clip; }
-.fx-out { animation: fx-scatter 0.36s cubic-bezier(0.5, 0, 0.75, 0.3) var(--fx-d, 0ms) forwards; }
-.fx-out-plain { animation: fx-fade-out 0.2s ease-in forwards; }
-.fx-in { animation: fx-gather 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) var(--fx-d, 0ms) both; }
-.fx-in-up { animation: fx-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both; }
-@keyframes fx-veil-in { to { opacity: 1; } }
-@keyframes fx-veil-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes fx-fade-out { to { opacity: 0; } }
-@keyframes fx-scatter { to { transform: translate(var(--fx-x, 0), var(--fx-y, 0)) scale(var(--fx-s, 0.94)); filter: blur(8px); opacity: 0; } }
-@keyframes fx-gather { from { transform: translateY(14px) scale(1.03); filter: blur(10px); opacity: 0; } }
-@keyframes fx-rise { from { transform: translateY(100%); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .fx-out, .fx-in, .fx-in-up, .fx-out-plain, .fx-veil { animation: none !important; } }
+/* 换页（nav.ts，浏览器原生视图过渡）：往里走新页从右边滑进，返回从左边滑回 */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.24s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-nav="in"]::view-transition-new(root) { animation-name: nav-in-right; }
+html[data-nav="in"]::view-transition-old(root) { animation-name: nav-fade-out; }
+html[data-nav="out"]::view-transition-new(root) { animation-name: nav-in-left; }
+html[data-nav="out"]::view-transition-old(root) { animation-name: nav-fade-out; }
+@keyframes nav-in-right { from { transform: translateX(36px); opacity: 0; } }
+@keyframes nav-in-left { from { transform: translateX(-36px); opacity: 0; } }
+@keyframes nav-fade-out { to { opacity: 0; } }
 
 /* 所有按钮、可点的卡片：按下快速缩小，松手带一点回弹（弹簧曲线 --spring） */
 button, a.btn, a.card, .chip { transition: transform 0.5s var(--spring), background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, box-shadow 0.2s ease; -webkit-tap-highlight-color: transparent; }

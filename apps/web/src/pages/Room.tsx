@@ -49,7 +49,6 @@ import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
-import { leaveTo } from '../pageFx.ts';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
@@ -2041,7 +2040,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   send({ t: 'leave' });
                   window.setTimeout(() => {
                     client.current?.stop();
-                    leaveTo('/');
+                    location.href = '/';
                   }, 150);
                 }}
               >

@@ -9,6 +9,7 @@ import {
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { authHeaders, ensureAccount } from '../../identity.ts';
 import { getStore, StoreFullError } from '../../store/index.ts';
+import { Link } from 'wouter-preact';
 
 interface PlayerGameRow {
   id: string;
@@ -351,9 +352,9 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
                         >
                           {starred ? '★' : '☆'}
                         </button>
-                        <a href={`/endgame?puzzle=${encodeURIComponent(w.id)}`} class="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
+                        <Link href={`/endgame?puzzle=${encodeURIComponent(w.id)}`} class="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
                           重做
-                        </a>
+                        </Link>
                       </div>
                     );
                   })}
