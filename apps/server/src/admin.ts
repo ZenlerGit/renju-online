@@ -9,6 +9,7 @@ import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, valid
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
+import type { SanshouPool } from './sanshouPool.ts';
 
 /**
  * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
@@ -87,10 +88,12 @@ export class Admin {
 
   private readonly voiceDir: string;
   private readonly vcf: VcfPool;
+  private readonly sanshou: SanshouPool;
 
-  constructor(store: Store, vcf: VcfPool, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, voiceDir = 'voices') {
     this.store = store;
     this.vcf = vcf;
+    this.sanshou = sanshou;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -520,6 +523,52 @@ export class Admin {
         json(res, 200, { pkCountOptions: cleaned });
       } catch (e) {
         json(res, 400, { error: e instanceof Error ? e.message : '保存题数选项失败' });
+      }
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/sanshou') {
+      json(res, 200, this.sanshou.stats());
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/sanshou/set') {
+      const set = url.searchParams.get('name') ?? '';
+      json(res, 200, { puzzles: this.sanshou.setPuzzles(set) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/sanshou/apply') {
+      try {
+        const body = (await readBody(64 * 1024)) as { sets?: Record<string, { on?: unknown }>; order?: unknown };
+        this.sanshou.apply({ sets: body?.sets, order: body?.order });
+        json(res, 200, this.sanshou.stats());
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '保存失败' });
+      }
+      return true;
+    }
+    // 上传题集：先 check 识别预览（可改题集属性），再 add
+    if (m === 'POST' && (p === '/api/manage/sanshou/upload/check' || p === '/api/manage/sanshou/upload/add')) {
+      try {
+        const body = (await readBody(4 * 1024 * 1024)) as { data?: unknown; fileName?: unknown; meta?: unknown };
+        const fileName = typeof body?.fileName === 'string' && body.fileName.trim() ? body.fileName.trim().slice(0, 80) : '上传';
+        const meta = body?.meta && typeof body.meta === 'object' ? (body.meta as Record<string, string>) : undefined;
+        if (p.endsWith('/check')) {
+          const r = this.sanshou.check(body?.data, fileName, meta);
+          json(res, 'error' in r ? 400 : 200, r);
+        } else {
+          json(res, 200, { ...(await this.sanshou.add(body?.data, fileName, meta)), ...this.sanshou.stats() });
+        }
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '上传处理失败' });
+      }
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/sanshou/remove') {
+      try {
+        const body = (await readBody(4096)) as { set?: unknown };
+        const r = await this.sanshou.removeSet(typeof body?.set === 'string' ? body.set : '');
+        json(res, 200, { ...r, ...this.sanshou.stats() });
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : '删除失败' });
       }
       return true;
     }

@@ -1,0 +1,102 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { SanshouPool, recognize } from '../src/sanshouPool.ts';
+import type { Store } from '../src/db.ts';
+
+const BASE = resolve(import.meta.dirname, '../../../data/sanshou/kaibao.json');
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function fakeStore(): Store {
+  const meta = new Map<string, string>();
+  return { getMeta: (k: string) => meta.get(k) ?? null, setMeta: (k: string, v: string) => void meta.set(k, v) } as unknown as Store;
+}
+
+function pool() {
+  const dir = mkdtempSync(join(tmpdir(), 'sanshou-'));
+  dirs.push(dir);
+  return new SanshouPool(fakeStore(), dir, BASE);
+}
+
+const KAIBAO = [
+  ['H8,1', 'H9,2', 'I8,1', 'J8,2'],
+  ['★★', 'H8,1', 'I9,2', 'J10,1'],
+  [],
+];
+
+describe('三手胜题库', () => {
+  it('识别开宝题集：先手看子数，星级从 ★ 读，难度和题目要求从文件名猜', () => {
+    const r = recognize(KAIBAO, '三手胜9-高级题.json');
+    if ('error' in r) throw new Error(r.error);
+    expect(r.format).toBe('kaibao');
+    expect(r.meta).toMatchObject({ set: '三手胜9-高级题', goal: '三手胜', winIn: 3, difficulty: '高级' });
+    expect(r.items[0]!.puzzle).toMatchObject({ side: 'black', black: ['H8', 'I8'], white: ['H9', 'J8'], stars: null });
+    expect(r.items[1]!.puzzle).toMatchObject({ side: 'white', stars: 2 });
+    expect(r.items[2]!.error).toBe('空题');
+    const edited = recognize(KAIBAO, 'x.json', { goal: '五手胜', winIn: null } as never);
+    if ('error' in edited) throw new Error(edited.error);
+    expect(edited.items[0]!.puzzle).toMatchObject({ goal: '五手胜', winIn: 5 });
+  });
+
+  it('识别 lfz084 题集：stones 黑白交替，mode 67 是三手胜、64 是 VCT', () => {
+    const r = recognize({ link: 'https://x', defaultSettings: { title: '白先胜测试' }, puzzles: [{ side: 2, mode: 67, stones: 'H8H9I8' }, { side: 2, mode: 64, stones: 'H8H9I8J8K8' }] }, 'a.json');
+    if ('error' in r) throw new Error(r.error);
+    expect(r.format).toBe('lfz084');
+    expect(r.meta.set).toBe('白先胜测试');
+    expect(r.items[0]!.puzzle).toMatchObject({ side: 'white', black: ['H8', 'I8'], white: ['H9'], goal: '三手胜', winIn: 3, link: 'https://x' });
+    expect(r.items[1]!.puzzle).toMatchObject({ goal: 'VCT', winIn: null });
+  });
+
+  it('认不出的文件、坏坐标、已有五连都不收', () => {
+    expect(recognize({ foo: 1 }, 'x.json')).toHaveProperty('error');
+    const r = recognize([['Z99,1'], ['H8,1', 'H8,2'], ['A1,1', 'B1,1', 'C1,1', 'D1,1', 'E1,1', 'A2,2', 'B2,2', 'C2,2', 'D2,2', 'E3,2']], 'x.json');
+    if ('error' in r) throw new Error(r.error);
+    expect(r.items.map((i) => i.error)).toEqual(['有认不出的内容', '坐标不对或有重复的点', '盘面上已经有五连']);
+  });
+
+  it('基础题库全部读进来，没有坏题', () => {
+    const s = pool().stats();
+    expect(s.baseDropped).toEqual([]);
+    expect(s.total).toBeGreaterThan(700);
+    expect(s.sets[0]).toMatchObject({ name: '三手胜1-入门题', count: 30, on: true, goals: ['三手胜'], difficulties: ['入门'] });
+  });
+
+  it('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {
+    const p = pool();
+    const first = p.setPuzzles('三手胜1-入门题')[0]!;
+    const flip = (c: string) => 'ABCDEFGHIJKLMNO'[14 - 'ABCDEFGHIJKLMNO'.indexOf(c[0]!)]! + c.slice(1);
+    const data = {
+      set: '我的题',
+      puzzles: [
+        { black: ['H8', 'I8'], white: ['H9', 'J8'] },
+        { black: first.black, white: first.white, answer: ['H10', 'H11', 'H12'], explain: '先活三' },
+        { black: first.black.map(flip), white: first.white.map(flip), answer: ['H10'] },
+      ],
+    };
+    const c = p.check(data, 'mine.json');
+    if ('error' in c) throw new Error(c.error);
+    expect(c.items.map((i) => i.status)).toEqual(['ok', 'update', 'dup']);
+    const rot = p.check([{ black: first.black.map(flip), white: first.white.map(flip), answer: ['H10'] }], 'rot.json');
+    if ('error' in rot) throw new Error(rot.error);
+    expect(rot.items[0]).toMatchObject({ status: 'dup' });
+    expect(rot.items[0]!.reason).toContain('旋转');
+    expect(await p.add(data, 'mine.json')).toEqual({ added: 1, updated: 1, skipped: 1 });
+    const pub = JSON.parse(p.file()) as { sets: { name: string }[]; puzzles: { id: string; set: string; answer: string[]; explain: string }[] };
+    expect(pub.sets.map((s) => s.name)).toContain('我的题');
+    expect(pub.puzzles.find((x) => x.id === first.id)).toMatchObject({ set: '三手胜1-入门题', answer: ['H10', 'H11', 'H12'], explain: '先活三' });
+    expect(await p.removeSet('我的题')).toEqual({ removed: 1 });
+    expect(p.stats().sets.map((s) => s.name)).not.toContain('我的题');
+    expect(p.setPuzzles('三手胜1-入门题')[0]!.explain).toBe('先活三');
+  });
+
+  it('后台关掉的题集玩家端看不到，顺序按后台排', () => {
+    const p = pool();
+    p.apply({ sets: { '三手胜1-入门题': { on: false } }, order: ['三手胜2-初级题', '三手胜3-中级题'] });
+    const pub = JSON.parse(p.file()) as { sets: { name: string }[]; puzzles: { set: string }[] };
+    expect(pub.sets[0]!.name).toBe('三手胜2-初级题');
+    expect(pub.sets.map((s) => s.name)).not.toContain('三手胜1-入门题');
+    expect(pub.puzzles.some((x) => x.set === '三手胜1-入门题')).toBe(false);
+  });
+});

@@ -26,6 +26,7 @@ import {
 
 import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
+import { SanshouView } from '../endgame/SanshouView.tsx';
 import './endgame.css';
 
 type Screen =
@@ -91,6 +92,15 @@ export function EndgamePage() {
     return 'home';
   });
   const [puzzleIdx, setPuzzleIdx] = useState(0);
+  /** 残局主页的 VCF / 三手胜 tab，记在网址 ?t=sanshou 里 */
+  const [homeTab, setHomeTab] = useState<'vcf' | 'sanshou'>(() => (new URLSearchParams(location.search).get('t') === 'sanshou' ? 'sanshou' : 'vcf'));
+  const switchHomeTab = (t: 'vcf' | 'sanshou') => {
+    setHomeTab(t);
+    const u = new URL(location.href);
+    if (t === 'sanshou') u.searchParams.set('t', 'sanshou');
+    else u.searchParams.delete('t');
+    history.replaceState(history.state, '', u);
+  };
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
   useEffect(() => {
     const ev =
@@ -996,14 +1006,12 @@ export function EndgamePage() {
       {screen === 'home' && (
         <>
           <div class="eg-tabs">
-            <button class="eg-tab on" type="button">VCF</button>
-            <button class="eg-tab" type="button" disabled>
-              VCT <span class="eg-tab-soon">将开放</span>
-            </button>
-            <button class="eg-tab" type="button" disabled>
-              三手胜 <span class="eg-tab-soon">将开放</span>
-            </button>
+            <button class={`eg-tab${homeTab === 'vcf' ? ' on' : ''}`} type="button" onClick={() => switchHomeTab('vcf')}>VCF</button>
+            <button class={`eg-tab${homeTab === 'sanshou' ? ' on' : ''}`} type="button" onClick={() => switchHomeTab('sanshou')}>三手胜</button>
           </div>
+          {homeTab === 'sanshou' ? <SanshouView /> : null}
+          {homeTab === 'vcf' ? (
+          <>
 
           <section class="eg-hero">
             <div class="eg-hero-top">
@@ -1082,6 +1090,8 @@ export function EndgamePage() {
               );
             })}
           </div>
+          </>
+          ) : null}
         </>
       )}
 

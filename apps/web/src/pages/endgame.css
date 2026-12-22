@@ -827,3 +827,30 @@
   0% { opacity: 0; transform: translateY(14px) scale(0.9); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* 三手胜 */
+.ss-wrap { padding: 10px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.ss-set { text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 6px; font: inherit; color: inherit; }
+.ss-set:active { transform: scale(0.985); }
+.ss-set-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ss-set-name { font-size: 15px; font-weight: 700; }
+.ss-set-count { font-size: 13px; color: var(--muted); }
+.ss-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.ss-chip.strong { font-weight: 700; color: #fff; background: var(--ink); }
+.ss-chip.strong.white { background: #fff; color: var(--ink); border: 1px solid var(--line-strong); }
+.ss-back { align-self: flex-start; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink); }
+.ss-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ss-cell { position: relative; padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+.ss-thumb { pointer-events: none; border-radius: 6px; overflow: hidden; }
+.ss-cell-no { position: absolute; left: 6px; top: 4px; font-size: 11px; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, 0.85); border-radius: 6px; padding: 0 4px; }
+.ss-side { position: absolute; right: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #333; background: #111; }
+.ss-side.white { background: #fff; }
+.ss-play-head { display: flex; justify-content: space-between; align-items: center; }
+.ss-board { width: 100%; }
+.ss-turn { text-align: center; color: var(--muted); min-height: 16px; }
+.ss-bar { display: grid; grid-template-columns: 44px 44px 44px 1fr 44px; gap: 8px; }
+.ss-bar .btn { padding: 0 6px; font-size: 18px; }
+.ss-bar .btn:nth-child(4) { font-size: 14px; }
+.ss-explain { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.ss-info { line-height: 1.6; }

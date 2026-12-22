@@ -16,7 +16,7 @@ function shortDate(ts: number): string {
 export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGames?: () => void }) {
   const busy = useRef(false);
   const [recentGames, setRecentGames] = useState<MyGame[]>([]);
-  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK');
+  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · 三手胜');
 
   useEffect(() => {
     void myGames.list().then((list) => setRecentGames(list.slice(0, 3))).catch(() => undefined);

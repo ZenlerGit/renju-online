@@ -34,6 +34,7 @@ import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
 import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
+import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
 
@@ -56,7 +57,13 @@ const vcfPool = new VcfPool(
   process.env.VCF_DIR ?? join(dirname(DB_FILE), 'vcf'),
   process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
 );
-const admin = new Admin(store, vcfPool, VOICE_DIR);
+/** 三手胜题库：同上 */
+const sanshouPool = new SanshouPool(
+  store,
+  process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
+  process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/kaibao.json'),
+);
+const admin = new Admin(store, vcfPool, sanshouPool, VOICE_DIR);
 const account = new AccountService(store);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
@@ -325,6 +332,10 @@ const server = createServer(async (req, res) => {
       if (body === null) return json(res, 404, { error: 'not-found' });
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(body);
+    }
+    if (req.method === 'GET' && url.pathname === '/sanshou/all.json') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
+      return void res.end(sanshouPool.file());
     }
     if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
       const sa = currentSite().bots.serverAssist;
