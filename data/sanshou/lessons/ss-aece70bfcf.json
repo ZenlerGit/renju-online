@@ -1,0 +1,61 @@
+{
+  "id": "ss-aece70bfcf",
+  "notes": [
+    {
+      "kind": "look",
+      "text": "先数黑棋的材料：两个眠三，竖线 H7 H8 H9，横线 G7 H7 I7。",
+      "confirmed": true,
+      "shapes": [{ "points": ["H7", "H9"], "color": "yellow" }, { "points": ["G7", "I7"], "color": "blue" }]
+    },
+    {
+      "kind": "look",
+      "text": "再看旁边的 J10：竖线冲四正好下在 H10，和 J10 同一条横线，中间的 I10 能把它们连起来。",
+      "confirmed": true,
+      "circles": [{ "at": "J10", "color": "green" }, { "at": "H10", "color": "red", "label": "冲四" }, { "at": "I10", "color": "red", "label": "连接" }]
+    },
+    {
+      "kind": "why",
+      "text": "先冲 H10，白只能挡 H11。再下 I10，H10 I10 J10 成活三。",
+      "confirmed": true,
+      "moves": ["H10", "H11", "I10"],
+      "shapes": [{ "points": ["H10", "J10"], "color": "green" }]
+    },
+    {
+      "kind": "why",
+      "text": "I10 一子两用：它和 H9 又成了斜线活二，这条斜线往下经过 G8、F7，往上到 J11。F7 正好也是横线眠三的冲四点。",
+      "confirmed": true,
+      "moves": ["H10", "H11", "I10"],
+      "shapes": [{ "points": ["I10", "H9"], "color": "green" }],
+      "circles": [{ "at": "J11", "color": "green" }, { "at": "G8", "color": "green" }, { "at": "F7", "color": "red", "label": "四三" }]
+    },
+    {
+      "kind": "why",
+      "text": "白挡了活三，黑下 F7：横线冲四，斜线同时成三，四三杀。",
+      "confirmed": true,
+      "moves": ["H10", "H11", "I10", "G10", "F7"],
+      "shapes": [{ "points": ["F7", "I7"], "color": "blue" }, { "points": ["F7", "I10"], "color": "green" }]
+    },
+    {
+      "kind": "beware",
+      "text": "陷阱：想省一步，直接下 I10 做双杀，H10 和 F7 两个点都是四三，看着白只能防一个。",
+      "confirmed": true,
+      "moves": ["I10"],
+      "circles": [{ "at": "H10", "color": "red", "label": "四三" }, { "at": "F7", "color": "red", "label": "四三" }]
+    },
+    {
+      "kind": "beware",
+      "text": "白防在 H10，一子两用：挡住竖线，又和 G9、F8 连成斜线三。",
+      "confirmed": true,
+      "moves": ["I10", "H10"],
+      "shapes": [{ "points": ["F8", "H10"], "color": "red" }]
+    },
+    {
+      "kind": "beware",
+      "text": "黑再下 F7 四三，白挡 E7，斜线 E7 F8 G9 H10 成了活四，黑被反四，输。所以要先冲掉 H10，占住白这条斜线。",
+      "confirmed": true,
+      "moves": ["I10", "H10", "F7", "E7"],
+      "shapes": [{ "points": ["E7", "H10"], "color": "red" }],
+      "circles": [{ "at": "D6", "color": "red" }, { "at": "I11", "color": "red" }]
+    }
+  ]
+}
