@@ -189,7 +189,7 @@ export function Home() {
   }
 
   return (
-    <div class={`page home-page-shell${tab === 'battle' ? ' bt-shell' : ''}${mode === 'simple' ? ' no-tabs' : ''}`}>
+    <div class={`page home-page-shell${tab === 'battle' ? ' bt-shell' : ''}${mode === 'simple' ? ' bt-dark' : ''}`}>
       {tab === 'battle' ? (
         <BattleTab
           site={site}
