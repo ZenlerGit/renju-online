@@ -43,7 +43,7 @@ import { getAvatar, getBlocked, getNickname, getUserId, hasChosenNickname, remem
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
-import { matchOpeningLabel } from '@renju/core';
+import { botLevelOf, matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { clearActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
@@ -58,6 +58,7 @@ import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
 import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
+import { GameEnd } from '../components/room/GameEnd.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
 import { ChatPanel, PhraseGroups } from '../components/Chat.tsx';
@@ -67,7 +68,6 @@ import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideSte
 import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
-import { shareGame, shareToast } from '../shareGame.ts';
 import {
   computeBarLayout,
   getEffectiveOpeningLayout,
@@ -2238,51 +2238,37 @@ export function RoomPage({ roomId }: { roomId: string }) {
         />
       ) : null}
 
-      <Presence show={!!(resultFor && !fxFor && game?.id === resultFor && game.result)}>{() => game && (
-        <div class="overlay" onClick={() => setResultFor(null)}>
-          <div class="dialog" onClick={(e) => e.stopPropagation()}>
-            <span class="bold" style={{ fontSize: '22px' }}>
-              {endMood === 'win' ? '🎉 我方获胜' : endMood === 'lose' ? '我方惜败' : game.result?.kind === 'win' ? `${gameTeamName(game.result.winner)}获胜` : '和棋'}
-            </span>
-            <span class="small muted">{resultText(game).sub}</span>
-            <span class="small">下一局自动交换先后手，{mySeat ? (simple ? '点「再来一局」接着下' : '点“准备”就能再来一局') : simple ? '想参加就点「加入游戏」' : '想参加就点空位坐下'}。</span>
-            {simple ? (
-              <div class="row">
-                <button class="btn grow" onClick={() => setResultFor(null)}>
-                  关闭
-                </button>
-                {mySeat ? (
-                  <button
-                    class="btn btn-primary grow"
-                    onClick={() => {
-                      if (!myReady) send({ t: 'ready', ready: true });
-                      setResultFor(null);
-                    }}
-                  >
-                    再来一局
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-            <div class="row">
-              <button
-                class="btn grow"
-                onClick={async () => {
-                  const out = await shareGame(roomId, game.id, `五子棋对局 · ${resultText(game, gameTeamName).title} · 共 ${game.moves.length} 手`);
-                  if (out === 'guide') openHistory(game.id);
-                  else if (shareToast[out]) flash(shareToast[out]);
-                }}
-              >
-                分享这盘
-              </button>
-              <button class="btn btn-primary grow" onClick={() => setResultFor(null)}>
-                好的
-              </button>
-            </div>
-            )}
-          </div>
-        </div>
-      )}</Presence>
+      <Presence show={!!(resultFor && !fxFor && game?.id === resultFor && game.result)}>{() => {
+        if (!game?.result) return null;
+        const r = game.result;
+        const at = new Date(game.startedAt);
+        const player = (id: string) => {
+          const st = allSeats.find((x) => x?.userId === id);
+          const bot = botLevelOf(id) !== null;
+          return { name: bot ? (game.nicknames[id] ?? st?.nickname ?? '机器人').replace(/^机器人[·・]?/, '') : nameOf(id), avatar: st?.avatar ?? room.spectators.find((m) => m.userId === id)?.avatar, bot, me: id === me };
+        };
+        return (
+          <GameEnd
+            game={game}
+            roomId={roomId}
+            teams={[game.roster[0].map(player), game.roster[1].map(player)]}
+            title={r.kind === 'win' ? `${game.colors[r.winner] === 'black' ? '黑方' : '白方'}胜` : '和棋'}
+            info={`${ruleName(game.config)} · ${resultText(game).sub} · ${at.getMonth() + 1}月${at.getDate()}日 ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`}
+            winLine={winLineOf(game)}
+            onAgain={
+              mySeat
+                ? () => {
+                    if (!myReady) send({ t: 'ready', ready: true });
+                    setResultFor(null);
+                  }
+                : undefined
+            }
+            onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
+            onClose={() => setResultFor(null)}
+            flash={flash}
+          />
+        );
+      }}</Presence>
 
       {toast ? <div class="toast">{toast}</div> : null}
     </div>
