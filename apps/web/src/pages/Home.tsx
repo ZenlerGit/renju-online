@@ -27,6 +27,7 @@ import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
+import { backTo, go } from '../nav.ts';
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -54,10 +55,7 @@ export function Home() {
   const [showCreate, setShowCreate] = useState(false);
 
   const navigate = (path: string, replace = false) => {
-    if (location.pathname + location.search !== path) {
-      if (replace) history.replaceState(null, '', path);
-      else history.pushState(null, '', path);
-    }
+    go(path, replace);
     setRoute(parseHomePath(location.pathname));
     window.dispatchEvent(new Event('renju:route-change'));
     scrollTo(0, 0);
@@ -179,9 +177,10 @@ export function Home() {
   ];
 
   if (route.kind === 'sub') {
-    if (route.page === 'records') return <RecordsPage onBack={() => goTab('me')} />;
-    if (route.page === 'games') return <MyGamesPage onBack={() => goTab('me')} />;
-    return <FavoritesPage onBack={() => goTab('me')} />;
+    const back = () => backTo(tabPath('me')) || navigate(tabPath('me'), true);
+    if (route.page === 'records') return <RecordsPage onBack={back} />;
+    if (route.page === 'games') return <MyGamesPage onBack={back} />;
+    return <FavoritesPage onBack={back} />;
   }
 
   return (
