@@ -1,0 +1,284 @@
+{
+  "id": "ss-2ff7793d5f",
+  "notes": [
+    {
+      "kind": "look",
+      "text": "数白棋材料：横线 F9 G9 H9 是眠三，旁边还有 K9，冲四点是 I9 和 J9。斜线 D9 G12 隔着两格，也能用。G6 是闲子。",
+      "confirmed": true,
+      "shapes": [
+        {
+          "points": [
+            "F9",
+            "H9"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "D9",
+            "G12"
+          ],
+          "color": "green"
+        }
+      ],
+      "circles": [
+        {
+          "at": "I9",
+          "color": "blue"
+        },
+        {
+          "at": "J9",
+          "color": "blue"
+        },
+        {
+          "at": "G6",
+          "color": "yellow"
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "text": "两个冲四点选哪个：J9 和闲子 G6 在同一条斜线上，中间是 H7、I8。冲 I9 的话黑挡 J9，黑 H11 I10 J9 反而成了眠三。所以冲四要留给 J9。",
+      "confirmed": true,
+      "shapes": [
+        {
+          "points": [
+            "G6",
+            "J9"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "H11",
+            "J9"
+          ],
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "text": "另一个好点是 E10：D9 E10 G12 成跳活三，同时 E10 和 F9 又是另一条斜线，这条斜线往下经过 G8、H7。H7 正好也在 G6 J9 那条线上。",
+      "confirmed": true,
+      "moves": [
+        "E10"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "D9",
+            "G12"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "E10",
+            "H7"
+          ],
+          "color": "blue"
+        }
+      ],
+      "circles": [
+        {
+          "at": "H7",
+          "color": "red",
+          "label": "交点"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "先下 H7：下一步 J9 就是四三，横线冲四，斜线 G6 H7 J9 成活三。黑必须先防这个。",
+      "confirmed": true,
+      "moves": [
+        "H7"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "G6",
+            "J9"
+          ],
+          "color": "green"
+        }
+      ],
+      "circles": [
+        {
+          "at": "J9",
+          "color": "red",
+          "label": "四三"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "黑能防的点我数出来是 J9、I9、I8、K10、F5。这五个点都碰不到 E10 那两条斜线。",
+      "confirmed": true,
+      "moves": [
+        "H7"
+      ],
+      "circles": [
+        {
+          "at": "J9",
+          "color": "red"
+        },
+        {
+          "at": "I9",
+          "color": "red"
+        },
+        {
+          "at": "I8",
+          "color": "red"
+        },
+        {
+          "at": "K10",
+          "color": "red"
+        },
+        {
+          "at": "F5",
+          "color": "red"
+        },
+        {
+          "at": "E10",
+          "color": "green"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "再下 E10：D9 E10 G12 和 E10 F9 H7 两个活三。白棋没有禁手，可以三三，黑只能挡一个。",
+      "confirmed": true,
+      "moves": [
+        "H7",
+        "J9",
+        "E10"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "D9",
+            "G12"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "E10",
+            "H7"
+          ],
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "五个防点里 J9 和 K10 最强，都是边防边给自己做棋。J9 占住四三点，H11 I10 J9 连成眠三。",
+      "confirmed": true,
+      "moves": [
+        "H7",
+        "J9"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "H11",
+            "J9"
+          ],
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "K10 没占四三点，但白再冲 J9 时，斜线只剩一头，活三变成眠三，也算防住。同时 G10 I10 K10 成了特型三，打击面很广。不过它破坏不了 E10 的三三，白照样赢。",
+      "confirmed": true,
+      "moves": [
+        "H7",
+        "K10"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "G6",
+            "J9"
+          ],
+          "color": "green"
+        },
+        {
+          "points": [
+            "G10",
+            "K10"
+          ],
+          "color": "red"
+        }
+      ],
+      "circles": [
+        {
+          "at": "E10",
+          "color": "green",
+          "label": "三三"
+        }
+      ]
+    },
+    {
+      "kind": "why",
+      "text": "E10 之后黑可以防 F11：挡掉一条，自己 F11 G11 H11 成活三。但白下 G8 已经是活四，快一步。黑手里的冲四只有 K8、L7，碰不到白的活四。",
+      "confirmed": true,
+      "moves": [
+        "H7",
+        "J9",
+        "E10",
+        "F11",
+        "G8"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "E10",
+            "H7"
+          ],
+          "color": "blue"
+        },
+        {
+          "points": [
+            "F11",
+            "H11"
+          ],
+          "color": "red"
+        }
+      ],
+      "circles": [
+        {
+          "at": "D11",
+          "color": "green",
+          "label": "五"
+        },
+        {
+          "at": "I6",
+          "color": "green",
+          "label": "五"
+        }
+      ]
+    },
+    {
+      "kind": "beware",
+      "text": "先活 E10 看着最顺，但黑防 F11 就反活三。白这时没有连续冲四，得回头挡，丢先手。所以要先 H7，后 E10。",
+      "confirmed": true,
+      "moves": [
+        "E10",
+        "F11"
+      ],
+      "shapes": [
+        {
+          "points": [
+            "F11",
+            "H11"
+          ],
+          "color": "red"
+        }
+      ]
+    }
+  ]
+}
