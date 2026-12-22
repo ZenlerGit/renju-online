@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { SiteConfig } from '@renju/core';
+import { setTrackedMode, track, trackedMode } from './track.ts';
 
 /** 这台设备用简易模式还是完整模式（存在本机；房间本身不分） */
 export type Mode = 'simple' | 'full';
@@ -9,6 +10,12 @@ const EVENT = 'renju:mode-change';
 
 /** 存过就按存的，没存过按后台「新来的人默认简易」 */
 export function getMode(site: SiteConfig): Mode {
+  const m = readMode(site);
+  setTrackedMode(m);
+  return m;
+}
+
+function readMode(site: SiteConfig): Mode {
   try {
     const v = localStorage.getItem(KEY);
     if (v === 'simple' || v === 'full') return v;
@@ -17,9 +24,12 @@ export function getMode(site: SiteConfig): Mode {
 }
 
 export function setMode(mode: Mode): void {
+  const from = trackedMode();
   try {
     localStorage.setItem(KEY, mode);
   } catch {}
+  setTrackedMode(mode);
+  track('mode_switch', { from, to: mode, where: location.pathname.startsWith('/r/') ? 'room' : 'home' });
   dispatchEvent(new Event(EVENT));
 }
 

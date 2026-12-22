@@ -31,6 +31,7 @@ import {
 import { Board } from './Board.tsx';
 import { OpeningBadge } from './OpeningBadge.tsx';
 import { useSite } from '../site.ts';
+import { track } from '../track.ts';
 import { Presence } from './Presence.tsx';
 import { analyzeHere, getEngineModeLabel, type AnalyzeProgress } from '../engine/analyze.ts';
 import { canonicalPositionKey, transformAnalysisPoints } from '../engine/symmetry.ts';
@@ -186,6 +187,7 @@ export function StudyBoard({
   const [playing, setPlaying] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const main = hasGame ? '实战' : '主线';
+  useEffect(() => track('review'), []);
 
   const moves = useMemo(() => reviewMoves(tree), [tree]);
   const depth = reviewDepth(tree);

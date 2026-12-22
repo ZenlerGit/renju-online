@@ -3,6 +3,7 @@ import './styles.css';
 import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
+import { trackedMode } from './track.ts';
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
@@ -106,7 +107,7 @@ if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {
       void fetch('/api/rooms/visit', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined, nickname: nickname ?? undefined, path: location.pathname, client }),
+        body: JSON.stringify({ userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined, nickname: nickname ?? undefined, path: location.pathname, client, uiMode: trackedMode() ?? undefined }),
         keepalive: true,
       }).catch(() => {});
     }

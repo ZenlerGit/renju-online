@@ -7,6 +7,7 @@ import { BoardThumb } from '../components/BoardThumb.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
 import { loadSite } from '../site.ts';
 import { playBlocked, playResult, playStone } from '../sound.ts';
+import { track } from '../track.ts';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
 export interface SanshouPuzzle {
@@ -396,7 +397,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, renju, onRenju, seen, 
         <button type="button" class="btn" disabled={index >= total - 1} onClick={() => onGo(index + 1)}>下一题</button>
       </div>
       {answerStones.length > 0 ? (
-        <button type="button" class="btn" disabled={!showAnswer && !seen && answersLeft === 0} onClick={() => { restart(); setShowAnswer(!showAnswer); onSee(puzzle.id); }}>
+        <button type="button" class="btn" disabled={!showAnswer && !seen && answersLeft === 0} onClick={() => { restart(); setShowAnswer(!showAnswer); if (!showAnswer) track('answer_view'); onSee(puzzle.id); }}>
           {showAnswer ? '收起答案' : seen ? '看答案' : answersLeft > 0 ? `看答案（今天还能看 ${answersLeft} 次）` : '今天看答案的次数用完了'}
         </button>
       ) : (

@@ -348,6 +348,31 @@ export class Admin {
       json(res, 200, { ok: true });
       return true;
     }
+    if (m === 'GET' && p === '/api/manage/events/settings') {
+      json(res, 200, { settings: this.store.getEventSettings() });
+      return true;
+    }
+    if (m === 'PUT' && p === '/api/manage/events/settings') {
+      const body = (await readBody(4096)) as { autoCompact?: unknown; retainDays?: unknown };
+      const retainDays = typeof body.retainDays === 'number' && Number.isInteger(body.retainDays) ? Math.max(1, Math.min(3650, body.retainDays)) : null;
+      if (typeof body.autoCompact !== 'boolean' || retainDays === null) {
+        json(res, 400, { error: '自动清理的开关和保留天数不对' });
+        return true;
+      }
+      this.store.setEventSettings({ autoCompact: body.autoCompact, retainDays });
+      json(res, 200, { settings: this.store.getEventSettings() });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/events/compact') {
+      const body = (await readBody(4096)) as { days?: unknown };
+      if (typeof body.days !== 'number' || !Number.isInteger(body.days) || body.days < 1) {
+        json(res, 400, { error: '要填几天以前的明细（至少 1 天）' });
+        return true;
+      }
+      const removed = this.store.compactUserEvents(Date.now() - body.days * 86_400_000);
+      json(res, 200, { removed });
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/feedback') {
       json(res, 200, { feedback: this.store.listFeedback(200) });
       return true;

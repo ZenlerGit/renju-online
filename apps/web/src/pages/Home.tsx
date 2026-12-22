@@ -12,6 +12,7 @@ import {
   type SiteConfig,
 } from '@renju/core';
 import { getUserId, hasChosenNickname } from '../identity.ts';
+import { trackedMode } from '../track.ts';
 import { NAMED_EVENT } from '../components/NicknameGate.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
@@ -81,7 +82,7 @@ export function Home() {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: getUserId(), config }),
+        body: JSON.stringify({ userId: getUserId(), config, uiMode: trackedMode() ?? undefined }),
       });
       const data = (await res.json()) as { roomId?: string; error?: string };
       if (!res.ok || !data.roomId) throw new Error(data.error === 'rate-limit' ? '创建太频繁，请稍后再试' : '创建失败，请重试');

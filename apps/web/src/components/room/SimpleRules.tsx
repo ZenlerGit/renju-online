@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { versusLabel, type ConfigPatch, type GameConfig, type TeamId } from '@renju/core';
 import { useSite } from '../../site.ts';
+import { track } from '../../track.ts';
 import { SimpleRuleFields, firstTeamFor, type SimpleRuleValue } from './SimpleRuleFields.tsx';
 import './simple.css';
 
@@ -16,6 +17,7 @@ export function SimpleRulesSheet({ config, host, hostTeam, onClose, onSave }: { 
   const sameClock = JSON.stringify(clock) === JSON.stringify(config.clock) && config.rule === 'freestyle' && config.opening === 'none';
   const submit = () => {
     const rule = { rule: 'freestyle', opening: 'none', clock } as const;
+    track('rule_change');
     onSave(host ? { ...rule, teamSizes: [size, size], hostColor: v.hostColor, firstTeam: firstTeamFor(v.hostColor, hostTeam) } : rule);
     onClose();
   };
