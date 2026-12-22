@@ -47,6 +47,7 @@ import { botLevelOf, matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
 import { clearActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
+import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
@@ -1881,7 +1882,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
-      <Presence show={historyOpen}>{() => <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />}</Presence>
+      <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
       {!named && !historyOpen ? (
         <NickDialog
           inRoom={roomId}

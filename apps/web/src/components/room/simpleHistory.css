@@ -1,0 +1,20 @@
+/* 简易模式历史对局 */
+.sheet.sh { background: #fbfaf6; gap: 10px; position: relative; padding-top: 46px; }
+.sh-x { position: absolute; right: 10px; top: 8px; }
+.sh-empty { text-align: center; color: #6b665c; padding: 30px 0; }
+.sh-nav, .sh-steps { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.sh-nav b { font-size: 19px; font-weight: 800; min-width: 9em; text-align: center; }
+.sh-steps b { font-size: 16px; min-width: 5em; text-align: center; }
+.sh-nav button, .sh-steps button { width: 40px; height: 40px; border-radius: 20px; border: 1px solid #d6cfc0; background: #fff; color: #2b2419; display: flex; align-items: center; justify-content: center; }
+.sh-nav button:disabled, .sh-steps button:disabled { opacity: .35; }
+.sh-info { text-align: center; font-size: 12px; color: #6b665c; }
+.sh-teams { display: flex; flex-direction: column; gap: 6px; }
+.sh-team { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: 12px; background: #f1ece1; font-size: 14px; }
+.sh-team.win { background: #dcf0e4; }
+.sh-team + .sh-team { margin-left: 18px; }
+.sh-p { display: inline-flex; align-items: center; gap: 5px; }
+.sh-team .ge-stone { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #9a8a6c; }
+.sh-team .ge-stone.black { background: #1c1b19; }
+.sh-team .ge-stone.white { background: #fff; }
+.sh-board .board { width: 100%; height: auto; display: block; }
+.sh-note { text-align: center; font-size: 13px; color: #1a6440; }
