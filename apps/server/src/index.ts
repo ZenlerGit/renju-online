@@ -88,6 +88,9 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
 };
 
+/** 首页房间列表的缓存（GET /api/rooms/open） */
+let openCache: { at: number; body: string; etag: string } | null = null;
+
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   sendBody(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }, JSON.stringify(body));
 }
@@ -233,7 +236,17 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
-      return json(res, 200, { rooms: rooms.openList() });
+      // 首页每人每 10 秒取一次：整份列表缓存 2 秒，内容没变回 304
+      const now = Date.now();
+      if (!openCache || now - openCache.at > 2000) {
+        const body = JSON.stringify({ rooms: rooms.openList() });
+        openCache = { at: now, body, etag: openCache?.body === body ? openCache.etag : `"${now.toString(36)}"` };
+      }
+      if (req.headers['if-none-match'] === openCache.etag) {
+        res.writeHead(304, { etag: openCache.etag, 'cache-control': 'no-cache' });
+        return void res.end();
+      }
+      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', etag: openCache.etag }, openCache.body, 'rooms-open');
     }
     // 本房间历史对局列表（复盘用）
     const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);

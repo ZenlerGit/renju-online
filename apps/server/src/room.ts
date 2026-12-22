@@ -70,6 +70,7 @@ import {
   type VoteView,
   VOTE_COOLDOWN_MS,
   cleanRoomName,
+  encodeBoard,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，简易模式建的房间看简易模式的；0 = 立即） */
@@ -1837,8 +1838,17 @@ export class Room {
     return { kind: r.kind, by: r.by, team: r.team, answerers: r.answerers, approved: [...r.approved], expiresAt: r.expiresAt };
   }
 
-  summary(): OpenRoomSummary {
+  /** 首页房间列表的一行；withBoard 时带上当前这一局（等待中是上一局终局）的棋盘 */
+  summary(withBoard = false): OpenRoomSummary {
     const seated = (t: TeamId) => this.seats[t].filter(Boolean).length;
+    const moves = this.game ? this.game.moves : this.lastGame?.moves ?? [];
+    const players = [...this.seats[0], ...this.seats[1]].flatMap((id) => {
+      if (!id) return [];
+      const level = botLevelOf(id);
+      if (level !== null) return [{ nickname: botNickname(level) }];
+      const m = this.members.get(id);
+      return [{ nickname: m?.nickname ?? this.nick(id), ...(m?.avatar ? { avatar: m.avatar } : {}) }];
+    });
     const seatedIds = new Set([...this.seats[0], ...this.seats[1]].filter(Boolean));
     let spectators = 0;
     for (const m of this.members.values()) if (m.conn && !seatedIds.has(m.userId)) spectators++;
@@ -1852,6 +1862,9 @@ export class Room {
       rule: this.config.rule,
       opening: this.config.opening,
       spectators,
+      players,
+      moveCount: moves.length,
+      ...(withBoard ? { board: encodeBoard(moves) } : {}),
     };
   }
 
