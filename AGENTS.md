@@ -51,8 +51,8 @@ npm run teach        # 本地讲题面板，端口 5190（看着三手胜题标�
 
 ## 上线
 
-- 推到 `main` 就是上线。服务器上 `renju-update.timer` 每分钟拉一次 `main`，有新提交就在旁边的目录跑 `npm ci` → `npm test` → `npm run build`，线上不动；构建好了等到没有进行中的对局（有真人在线的对局，房间里准备中不算）再换上、重启，所以推上去不一定马上生效。测试或构建失败就丢掉、线上照旧，这个提交不再重试（`deploy/update.sh`）。成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。
-- 注意：服务器只跑测试不跑类型检查，所以类型报错也会上线，推送前自己跑 `npm run typecheck`。
+- 推到 `main` 就是上线。GitHub Actions（`.github/workflows/package.yml`）跑类型检查、测试、打包，做成发布包；服务器上 `renju-update.timer` 每分钟看一次 `main`，有新提交就下载它的包（`deploy/update.sh`），等到没有进行中的对局（有真人在线的对局，房间里准备中不算）再换上、重启，所以推上去不一定马上生效。GitHub 上没通过就没有包、线上照旧；重跑通过后会自动换上。成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。细节见 [docs/部署-构建挪出服务器.md](docs/部署-构建挪出服务器.md)。
+- 类型报错或测试不过都不会上线，推送前自己先跑 `npm run typecheck` 和 `npm test`。提交说明里不要写 `[skip ci]`，写了就不会打包。
 - 本机一键上线用 `ship.ps1`（含服务器地址，已在 .gitignore，不提交），模板在 `deploy/ship-template.ps1`。
 - 服务器上的安装和配置写进 `deploy/` 的脚本，不在服务器上手改。
 
