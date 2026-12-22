@@ -286,6 +286,11 @@ interface PoolConfig {
 /** 上传的题带的、可以补到已有题上的内容 */
 const hasExtra = (p: SanshouPuzzle) => p.answer.length > 0 || p.explain !== '' || p.tags.length > 0;
 
+/** 题集在网址里的代号 */
+export function setKey(set: string): string {
+  return createHash('sha1').update(set).digest('hex').slice(0, 8);
+}
+
 export class SanshouPool {
   private readonly store: Store;
   private readonly uploadsFile: string;
@@ -294,7 +299,8 @@ export class SanshouPool {
   private uploads: SanshouPuzzle[] = [];
   private all: SanshouPuzzle[] = [];
   private config: PoolConfig = { sets: {}, order: [] };
-  private publicFile = '';
+  /** 玩家端的文件：index.json（题集列表）和 set-<key>.json（一个题集的题） */
+  private files = new Map<string, string>();
   readonly baseDropped: { set: string; no: number; reason: string }[] = [];
 
   constructor(store: Store, dir: string, baseFile: string) {
@@ -335,11 +341,11 @@ export class SanshouPool {
       }),
       ...this.uploads.filter((p) => !baseIds.has(p.id)),
     ];
-    const sets = this.setNames();
-    this.publicFile = JSON.stringify({
-      sets: sets.filter((s) => this.setting(s).on).map((s) => ({ name: s, ...this.setSummary(s) })),
-      puzzles: this.all.filter((p) => this.setting(p.set).on),
-    });
+    const files = new Map<string, string>();
+    const sets = this.setNames().filter((s) => this.setting(s).on);
+    files.set('index.json', JSON.stringify({ sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
+    for (const s of sets) files.set(`set-${setKey(s)}.json`, JSON.stringify({ puzzles: this.all.filter((p) => p.set === s) }));
+    this.files = files;
   }
 
   private setting(set: string): SetSetting {
@@ -371,9 +377,9 @@ export class SanshouPool {
     };
   }
 
-  /** /sanshou/all.json：玩家端要的全部（只含开着的题集） */
-  file(): string {
-    return this.publicFile;
+  /** /sanshou/<name> 的内容（只含开着的题集），没有返回 null */
+  file(name: string): string | null {
+    return this.files.get(name) ?? null;
   }
 
   stats() {

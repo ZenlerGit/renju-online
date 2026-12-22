@@ -333,9 +333,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(body);
     }
-    if (req.method === 'GET' && url.pathname === '/sanshou/all.json') {
+    const sanshouPath = /^\/sanshou\/(index|set-[0-9a-f]{8})\.json$/.exec(url.pathname);
+    if (req.method === 'GET' && sanshouPath) {
+      const body = sanshouPool.file(`${sanshouPath[1]}.json`);
+      if (body === null) return json(res, 404, { error: 'not-found' });
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
-      return void res.end(sanshouPool.file());
+      return void res.end(body);
     }
     if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
       const sa = currentSite().bots.serverAssist;

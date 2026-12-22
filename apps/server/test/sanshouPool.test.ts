@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SanshouPool, recognize } from '../src/sanshouPool.ts';
+import { SanshouPool, recognize, setKey } from '../src/sanshouPool.ts';
 import type { Store } from '../src/db.ts';
 
 const BASE = resolve(import.meta.dirname, '../../../data/sanshou/kaibao.json');
@@ -12,6 +12,12 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 function fakeStore(): Store {
   const meta = new Map<string, string>();
   return { getMeta: (k: string) => meta.get(k) ?? null, setMeta: (k: string, v: string) => void meta.set(k, v) } as unknown as Store;
+}
+
+/** 玩家端看到的：题集列表 + 每个题集的题 */
+function pub(p: SanshouPool) {
+  const sets = (JSON.parse(p.file('index.json')!) as { sets: { name: string; key: string }[] }).sets;
+  return { sets, puzzles: sets.flatMap((s) => (JSON.parse(p.file(`set-${setKey(s.name)}.json`)!) as { puzzles: unknown[] }).puzzles) };
 }
 
 function pool() {
@@ -83,9 +89,9 @@ describe('三手胜题库', () => {
     expect(rot.items[0]).toMatchObject({ status: 'dup' });
     expect(rot.items[0]!.reason).toContain('旋转');
     expect(await p.add(data, 'mine.json')).toEqual({ added: 1, updated: 1, skipped: 1 });
-    const pub = JSON.parse(p.file()) as { sets: { name: string }[]; puzzles: { id: string; set: string; answer: string[]; explain: string }[] };
-    expect(pub.sets.map((s) => s.name)).toContain('我的题');
-    expect(pub.puzzles.find((x) => x.id === first.id)).toMatchObject({ set: '三手胜1-入门题', answer: ['H10', 'H11', 'H12'], explain: '先活三' });
+    const view = pub(p) as { sets: { name: string }[]; puzzles: { id: string; set: string; answer: string[]; explain: string }[] };
+    expect(view.sets.map((s) => s.name)).toContain('我的题');
+    expect(view.puzzles.find((x) => x.id === first.id)).toMatchObject({ set: '三手胜1-入门题', answer: ['H10', 'H11', 'H12'], explain: '先活三' });
     expect(await p.removeSet('我的题')).toEqual({ removed: 1 });
     expect(p.stats().sets.map((s) => s.name)).not.toContain('我的题');
     expect(p.setPuzzles('三手胜1-入门题')[0]!.explain).toBe('先活三');
@@ -94,9 +100,9 @@ describe('三手胜题库', () => {
   it('后台关掉的题集玩家端看不到，顺序按后台排', () => {
     const p = pool();
     p.apply({ sets: { '三手胜1-入门题': { on: false } }, order: ['三手胜2-初级题', '三手胜3-中级题'] });
-    const pub = JSON.parse(p.file()) as { sets: { name: string }[]; puzzles: { set: string }[] };
-    expect(pub.sets[0]!.name).toBe('三手胜2-初级题');
-    expect(pub.sets.map((s) => s.name)).not.toContain('三手胜1-入门题');
-    expect(pub.puzzles.some((x) => x.set === '三手胜1-入门题')).toBe(false);
+    const view = pub(p) as { sets: { name: string }[]; puzzles: { set: string }[] };
+    expect(view.sets[0]!.name).toBe('三手胜2-初级题');
+    expect(view.sets.map((s) => s.name)).not.toContain('三手胜1-入门题');
+    expect(view.puzzles.some((x) => x.set === '三手胜1-入门题')).toBe(false);
   });
 });

@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'preact/hooks';
-import { Board as RuleBoard, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Board as RuleBoard, BOARD_SIZE, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
+import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
-import { playStone } from '../sound.ts';
+import { engineCandidates, engineUsable, type AnalyzeProgress } from '../engine/analyze.ts';
+import { loadSite } from '../site.ts';
+import { playResult, playStone } from '../sound.ts';
 
-/** 三手胜题（/sanshou/all.json 里的一道，字段同服务端 SanshouPuzzle） */
+/** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
 export interface SanshouPuzzle {
   id: string;
   set: string;
@@ -28,25 +31,29 @@ export interface SanshouPuzzle {
 
 interface SanshouSet {
   name: string;
+  key: string;
   count: number;
   black: number;
   white: number;
   goals: string[];
   difficulties: string[];
-  sources: string[];
   books: string[];
   authors: string[];
-  withAnswer: number;
 }
 
-let cache: Promise<{ sets: SanshouSet[]; puzzles: SanshouPuzzle[] }> | null = null;
-function loadAll() {
-  cache ??= fetch('/sanshou/all.json', { cache: 'no-cache' }).then((r) => {
-    if (!r.ok) throw new Error(String(r.status));
-    return r.json() as Promise<{ sets: SanshouSet[]; puzzles: SanshouPuzzle[] }>;
-  });
-  cache.catch(() => (cache = null));
-  return cache;
+const cache = new Map<string, Promise<unknown>>();
+/** 读 /sanshou/ 下的文件，同一个只读一次，失败了下次重读 */
+function loadJson<T>(name: string): Promise<T> {
+  let p = cache.get(name) as Promise<T> | undefined;
+  if (!p) {
+    p = fetch(`/sanshou/${name}`, { cache: 'no-cache' }).then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json() as Promise<T>;
+    });
+    p.catch(() => cache.delete(name));
+    cache.set(name, p);
+  }
+  return p;
 }
 
 function initialStones(p: SanshouPuzzle): BoardStone[] {
@@ -62,45 +69,73 @@ function initialStones(p: SanshouPuzzle): BoardStone[] {
 
 const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
 
+/** 列表里的小棋盘：只画线和子，几十个一起画也不卡 */
+function Thumb({ stones }: { stones: BoardStone[] }) {
+  const n = BOARD_SIZE - 1;
+  let grid = '';
+  for (let i = 0; i <= n; i++) grid += `M0 ${i}H${n}M${i} 0V${n}`;
+  return (
+    <svg class="ss-thumb" viewBox="-0.8 -0.8 15.6 15.6" aria-hidden="true">
+      <rect x="-0.8" y="-0.8" width="15.6" height="15.6" fill="var(--board-hi, #f1d29c)" />
+      <path d={grid} stroke="rgba(60,40,20,0.45)" stroke-width="0.05" fill="none" />
+      {stones.map((s) => (
+        <circle key={`${s.x},${s.y}`} cx={s.x} cy={s.y} r="0.46" fill={s.stone === 'black' ? '#1d1d1d' : '#fbfbf8'} stroke={s.stone === 'black' ? 'none' : '#555'} stroke-width="0.06" />
+      ))}
+    </svg>
+  );
+}
+
 /** 残局页的「三手胜」tab：题集 → 题目列表 → 做题 */
 export function SanshouView() {
-  const [data, setData] = useState<{ sets: SanshouSet[]; puzzles: SanshouPuzzle[] } | null>(null);
+  const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);
-  const [setName, setSetName] = useState<string | null>(null);
+  const [open, setOpen] = useState<SanshouSet | null>(null);
+  const [list, setList] = useState<SanshouPuzzle[] | null>(null);
   const [idx, setIdx] = useState<number | null>(null);
 
   useEffect(() => {
-    loadAll().then(setData, () => setErr(true));
+    loadJson<{ sets: SanshouSet[] }>('index.json').then((d) => setSets(d.sets), () => setErr(true));
   }, []);
 
-  if (err) return <p class="muted center" style={{ padding: '40px 16px' }}>题库读不到，稍后再试</p>;
-  if (!data) return <p class="muted center" style={{ padding: '40px 16px' }}>题库加载中…</p>;
-  if (data.sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
+  const openSet = (s: SanshouSet) => {
+    setOpen(s);
+    setList(null);
+    loadJson<{ puzzles: SanshouPuzzle[] }>(`set-${s.key}.json`).then((d) => setList(d.puzzles), () => setErr(true));
+  };
 
-  const list = setName ? data.puzzles.filter((p) => p.set === setName) : [];
-  if (setName && idx !== null && list[idx]) {
+  if (err) return <p class="muted center" style={{ padding: '40px 16px' }}>题库读不到，稍后再试</p>;
+  if (!sets) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
+  if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
+
+  if (open && list && idx !== null && list[idx]) {
     return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} onBack={() => setIdx(null)} onGo={setIdx} />;
   }
-  if (setName) {
+  if (open) {
     return (
       <div class="ss-wrap">
-        <button type="button" class="ss-back" onClick={() => setSetName(null)}>‹ {setName}</button>
-        <div class="ss-grid">
-          {list.map((p, i) => (
-            <button type="button" class="ss-cell" key={p.id} onClick={() => setIdx(i)}>
-              <div class="ss-thumb"><Board stones={initialStones(p)} showCoords={false} hideLastMark /></div>
-              <span class="ss-cell-no num">{p.no}</span>
-              <span class={`ss-side ${p.side}`} aria-label={sideName(p.side)} />
-            </button>
-          ))}
-        </div>
+        <button type="button" class="ss-back" onClick={() => setOpen(null)}>‹ {open.name}</button>
+        {!list ? (
+          <p class="muted center" style={{ padding: '30px 0' }}>加载中…</p>
+        ) : (
+          <div class="ss-grid">
+            {list.map((p, i) => (
+              <button type="button" class="ss-cell" key={p.id} onClick={() => setIdx(i)}>
+                <Thumb stones={initialStones(p)} />
+                <span class="ss-cell-foot">
+                  <span class="num bold">{p.no}</span>
+                  <span class="tiny muted">{sideName(p.side)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
   return (
     <div class="ss-wrap">
-      {data.sets.map((s) => (
-        <button type="button" class="ss-set" key={s.name} onClick={() => setSetName(s.name)}>
+      {sets.map((s) => (
+        <button type="button" class="ss-set" key={s.key} onClick={() => openSet(s)}>
           <div class="ss-set-top">
             <span class="ss-set-name">{s.name}</span>
             <span class="ss-set-count num">{s.count} 题</span>
@@ -117,44 +152,138 @@ export function SanshouView() {
   );
 }
 
+/** 盘面上的子排成一串着法（黑白交替），给引擎用；子数不是正常对局的返回 null */
+function asMoves(stones: BoardStone[]): Point[] | null {
+  const b = stones.filter((s) => s.stone === 'black');
+  const w = stones.filter((s) => s.stone === 'white');
+  if (b.length !== w.length && b.length !== w.length + 1) return null;
+  const out: Point[] = [];
+  for (let i = 0; i < b.length; i++) {
+    out.push({ x: b[i]!.x, y: b[i]!.y });
+    if (w[i]) out.push({ x: w[i]!.x, y: w[i]!.y });
+  }
+  return out;
+}
+
+function ruleBoard(stones: BoardStone[]): RuleBoard {
+  const b = new RuleBoard();
+  for (const s of stones) b.place(s.x, s.y, s.stone);
+  return b;
+}
+
+/** AI（防守方）走一步：能用 Rapfi 就按后台「大师」的计算量找最佳点，不能用就用简易算法 */
+async function defenderMove(stones: BoardStone[], onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
+  const moves = asMoves(stones);
+  if (!moves) return null;
+  if (engineUsable('renju')) {
+    const master = (await loadSite()).bots.strength[5];
+    const cands = await engineCandidates('renju', moves, { nodes: master.nodes, maxSeconds: master.maxSeconds, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    if (cands[0]) return cands[0].move;
+  }
+  const toMove: Stone = moves.length % 2 === 0 ? 'black' : 'white';
+  return localMove({ rule: 'renju', stones: stones.map((s) => ({ ...s })), toMove }, 3);
+}
+
+type Result = 'win' | 'lose' | null;
+
 function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; onBack: () => void; onGo: (i: number) => void }) {
   const base = initialStones(puzzle);
+  const me = puzzle.side;
   const [moves, setMoves] = useState<BoardStone[]>([]);
+  const [thinking, setThinking] = useState<string | null>(null);
+  const [result, setResult] = useState<Result>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [tip, setTip] = useState('');
-  const toMove: Stone = moves.length % 2 === 0 ? puzzle.side : otherStone(puzzle.side);
+  /** 悔棋、重来、换题时加一，正在算的那步作废 */
+  const runRef = useRef(0);
+  useEffect(() => () => void runRef.current++, []);
 
-  const pick = (p: Point) => {
-    if (showAnswer) return;
-    const all = [...base, ...moves];
-    if (all.some((s) => s.x === p.x && s.y === p.y)) return;
-    if (toMove === 'black') {
-      const b = new RuleBoard();
-      for (const s of all) b.place(s.x, s.y, s.stone);
-      const f = getRule('renju').forbidden(b, p.x, p.y, 'black');
-      if (f) {
-        setTip('黑棋禁手');
-        return;
-      }
+  const myMoves = moves.filter((m) => m.stone === me).length;
+
+  const pick = async (p: Point) => {
+    if (showAnswer || thinking || result) return;
+    const before = [...base, ...moves];
+    if (before.some((s) => s.x === p.x && s.y === p.y)) return;
+    const board = ruleBoard(before);
+    const rule = getRule('renju');
+    if (me === 'black' && rule.forbidden(board, p.x, p.y, 'black')) {
+      setTip('黑棋禁手，不能下');
+      return;
     }
     setTip('');
     playStone();
-    setMoves([...moves, { ...p, stone: toMove }]);
+    const mine: BoardStone = { ...p, stone: me };
+    const next = [...moves, mine];
+    setMoves(next);
+    board.place(p.x, p.y, me);
+    if (rule.isWin(board, p.x, p.y, me)) {
+      setResult('win');
+      playResult('win');
+      return;
+    }
+    const run = ++runRef.current;
+    setThinking('AI 思考中…');
+    try {
+      const reply = await defenderMove([...base, ...next], (pr) => {
+        if (run !== runRef.current) return;
+        if (pr.kind === 'download') setThinking(`AI 准备中 ${pr.total ? Math.round((pr.loaded / pr.total) * 100) : 0}%`);
+        else if (pr.kind === 'init') setThinking('AI 准备中…');
+        else setThinking('AI 思考中…');
+      });
+      if (run !== runRef.current) return;
+      setThinking(null);
+      if (!reply) {
+        setTip('这道题 AI 应对不了，自己摆两边吧');
+        return;
+      }
+      const ai = otherStone(me);
+      const theirs: BoardStone = { ...reply, stone: ai };
+      board.place(reply.x, reply.y, ai);
+      playStone();
+      setMoves([...next, theirs]);
+      if (rule.isWin(board, reply.x, reply.y, ai)) {
+        setResult('lose');
+        playResult('lose');
+      }
+    } catch {
+      if (run !== runRef.current) return;
+      setThinking(null);
+      setTip('AI 出错了，悔棋再试一次');
+    }
+  };
+
+  const undo = () => {
+    runRef.current++;
+    setThinking(null);
+    setResult(null);
+    setTip('');
+    // 退到自己上一手之前
+    const i = moves.map((m) => m.stone).lastIndexOf(me);
+    setMoves(i < 0 ? [] : moves.slice(0, i));
+  };
+  const restart = () => {
+    runRef.current++;
+    setThinking(null);
+    setResult(null);
+    setTip('');
+    setMoves([]);
   };
 
   const answerStones: BoardStone[] = puzzle.answer
     .map((c, i) => {
       const pt = parseCoord(c);
-      return pt ? { ...pt, stone: i % 2 === 0 ? puzzle.side : otherStone(puzzle.side) } : null;
+      return pt ? { ...pt, stone: i % 2 === 0 ? me : otherStone(me) } : null;
     })
     .filter((s): s is BoardStone => !!s);
   const shown = showAnswer ? [...base, ...answerStones] : [...base, ...moves];
-  const info = [
-    puzzle.source && `出处：${puzzle.source}`,
-    puzzle.book && `原书：${puzzle.book}`,
-    puzzle.author && `作者：${puzzle.author}`,
-    puzzle.tags.length > 0 && `题型：${puzzle.tags.join('、')}`,
-  ].filter(Boolean);
+  const status = showAnswer
+    ? '答案'
+    : result === 'win'
+      ? `成功！用了 ${myMoves} 手`
+      : result === 'lose'
+        ? 'AI 赢了，悔棋或重来'
+        : thinking ?? (tip || (puzzle.winIn ? `第 ${myMoves + 1} 手（${puzzle.goal}）` : `第 ${myMoves + 1} 手`));
+  const info = [puzzle.source, puzzle.book, puzzle.author, puzzle.tags.join('、')].filter(Boolean);
 
   return (
     <div class="ss-wrap">
@@ -162,27 +291,25 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
         <button type="button" class="ss-back" onClick={onBack}>‹ {puzzle.set}</button>
         <span class="tiny muted num">{index + 1} / {total}</span>
       </div>
-      <div class="ss-chips" style={{ margin: '0 0 8px' }}>
-        <span class={`ss-chip strong ${puzzle.side}`}>{sideName(puzzle.side)}{puzzle.goal || '胜'}</span>
+      <div class="ss-chips">
+        <span class={`ss-chip strong ${me}`}>{sideName(me)}{puzzle.goal || '胜'}</span>
         {puzzle.difficulty ? <span class="ss-chip">{puzzle.difficulty}</span> : null}
         {puzzle.stars ? <span class="ss-chip">{'★'.repeat(puzzle.stars)}</span> : null}
         <span class="ss-chip">第 {puzzle.no} 题</span>
       </div>
       <div class="ss-board">
-        <Board stones={shown} onPick={pick} showNumbers numberFrom={base.length} hideLastMark={shown.length === base.length} />
+        <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} hideLastMark={shown.length === base.length} />
       </div>
-      <div class="ss-turn tiny">
-        {showAnswer ? '答案' : tip || `轮到${toMove === 'black' ? '黑' : '白'}`}
-      </div>
+      <div class={`ss-turn${result ? ` ${result}` : ''}`}>{status}</div>
       <div class="ss-bar">
-        <button type="button" class="btn" disabled={index === 0} onClick={() => onGo(index - 1)} aria-label="上一题">‹</button>
-        <button type="button" class="btn" disabled={showAnswer || moves.length === 0} onClick={() => setMoves(moves.slice(0, -1))} aria-label="悔棋">↶</button>
-        <button type="button" class="btn" disabled={showAnswer || moves.length === 0} onClick={() => setMoves([])} aria-label="重来">⟲</button>
-        <button type="button" class="btn" disabled={answerStones.length === 0} onClick={() => setShowAnswer(!showAnswer)}>
-          {answerStones.length === 0 ? '答案待补' : showAnswer ? '收起答案' : '答案'}
-        </button>
-        <button type="button" class="btn" disabled={index >= total - 1} onClick={() => onGo(index + 1)} aria-label="下一题">›</button>
+        <button type="button" class="btn" disabled={index === 0} onClick={() => onGo(index - 1)}>上一题</button>
+        <button type="button" class="btn" disabled={showAnswer || moves.length === 0} onClick={undo}>悔棋</button>
+        <button type="button" class="btn" disabled={showAnswer || moves.length === 0} onClick={restart}>重来</button>
+        <button type="button" class="btn" disabled={index >= total - 1} onClick={() => onGo(index + 1)}>下一题</button>
       </div>
+      {answerStones.length > 0 ? (
+        <button type="button" class="btn" onClick={() => { restart(); setShowAnswer(!showAnswer); }}>{showAnswer ? '收起答案' : '看答案'}</button>
+      ) : null}
       {showAnswer && puzzle.explain ? <p class="ss-explain">{puzzle.explain}</p> : null}
       {info.length ? <div class="tiny muted ss-info">{info.join(' · ')}</div> : null}
     </div>
