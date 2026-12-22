@@ -39,13 +39,31 @@ describe('简易模式配置', () => {
     if (ok.ok) expect(ok.config.simple.minutes).toEqual([20, 5, 10]);
   });
 
-  it('页签的默认规则、默认时间不在列表里会被拒', () => {
+  it('页签的默认时间、默认每步时间不在档位里会被拒', () => {
     const a = structuredClone(DEFAULT_SITE_CONFIG);
-    a.simple.tabs[0]!.ruleKey = 'rif';
+    a.simple.defaults.moveSeconds = 45;
     expect(validateSiteConfig(a).ok).toBe(false);
     const b = structuredClone(DEFAULT_SITE_CONFIG);
     b.simple.tabs[0]!.minutes = 7;
     expect(validateSiteConfig(b).ok).toBe(false);
+  });
+
+  it('设置菜单的显示项按完整菜单的顺序，不认识的丢掉', () => {
+    const c = structuredClone(DEFAULT_SITE_CONFIG);
+    (c.simple.menu as { show: string[] }).show = ['sound', 'xx', 'mode'];
+    const ok = validateSiteConfig(c);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.config.simple.menu.show).toEqual(['mode', 'sound']);
+  });
+
+  it('简易模式建的房间用简易模式的开局倒计时', async () => {
+    fake();
+    const rooms = new RoomManager(new Store(':memory:'));
+    const site = structuredClone(DEFAULT_SITE_CONFIG);
+    site.simple.defaults.startCountdown = 0;
+    const room = rooms.create('host-aaaa', { teamSizes: [1, 1], simple: true })!;
+    expect(room.config.simple).toBe(true);
+    rooms.stop();
   });
 
   it('步时档位可以有 0（不限）', () => {

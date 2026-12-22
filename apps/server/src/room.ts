@@ -72,9 +72,10 @@ import {
   cleanRoomName,
 } from '@renju/core';
 
-/** 全员准备后倒计时多久开局（后台“准备后倒计时”，0 = 立即） */
-export function startCountdownMs(): number {
-  return currentSite().defaults.startCountdown * 1000;
+/** 全员准备后倒计时多久开局（后台“准备后倒计时”，简易模式建的房间看简易模式的；0 = 立即） */
+export function startCountdownMs(config: GameConfig): number {
+  const site = currentSite();
+  return (config.simple ? site.simple.defaults.startCountdown : site.defaults.startCountdown) * 1000;
 }
 
 /** 局后自由棋盘：上一局的终局留在棋盘上，座位上的人接着摆。只在内存里，不存数据库。 */
@@ -689,7 +690,7 @@ export class Room {
     if (typeof next === 'string') return next;
     if (VOTABLE_KEYS.every((k) => JSON.stringify(next[k]) === JSON.stringify(this.config[k]))) return 'no-change';
     const voters = [...this.seats[0], ...this.seats[1]].filter((id): id is string => !!id && !isBotId(id));
-    this.vote = { by: userId, config: next, voters, approved: new Set([userId]), rejected: new Set(), expiresAt: Date.now() + currentSite().defaults.voteSeconds * 1000 };
+    this.vote = { by: userId, config: next, voters, approved: new Set([userId]), rejected: new Set(), expiresAt: Date.now() + (this.config.simple ? currentSite().simple.defaults.voteSeconds : currentSite().defaults.voteSeconds) * 1000 };
     this.system(`${this.nick(userId)} 提议改为 ${this.rulesText(next)}，等大家同意`);
     this.checkVote();
     if (this.vote) {
@@ -794,7 +795,7 @@ export class Room {
   private updateCountdown(): void {
     if (!this.canAutoBegin()) return this.clearCountdown();
     if (this.startTimer) return;
-    const ms = startCountdownMs();
+    const ms = startCountdownMs(this.config);
     if (ms <= 0) { this.begin(); return; }
     this.startAt = Date.now() + ms;
     this.startTimer = setTimeout(() => {

@@ -170,11 +170,31 @@ export interface SiteConfig {
   simple: SimpleConfig;
 }
 
-/** 简易模式建房的一个页签：每队几人、默认规则、默认每方几分钟 */
+/** 简易模式建房的一个页签：每队几人、默认每方几分钟（规则一律无禁手） */
 export interface SimpleTab {
   teamSize: number;
-  ruleKey: string;
   minutes: number;
+}
+
+/** 简易模式建房和房间里的默认值（规则固定无禁手） */
+export interface SimpleDefaults {
+  /** 每步时间（秒），0 = 不限 */
+  moveSeconds: number;
+  /** 房主执子 */
+  hostColor: HostColor;
+  /** 每局每队悔棋次数，0 = 不能悔棋 */
+  undoLimit: number;
+  /** 全员准备后几秒开局 */
+  startCountdown: number;
+  /** 改规则投票时限（秒） */
+  voteSeconds: number;
+  chatMode: ChatMode;
+}
+
+/** 简易模式房间设置菜单：显示哪些项（按完整模式菜单的顺序），各项的默认值 */
+export interface SimpleMenu {
+  show: PrefKey[];
+  values: PrefValues;
 }
 
 export interface SimpleConfig {
@@ -186,10 +206,12 @@ export interface SimpleConfig {
   guide: boolean;
   /** 建房页签（按显示顺序） */
   tabs: SimpleTab[];
-  /** 能选的规则 key（按显示顺序） */
-  rules: string[];
   /** 每方时间档位（分钟，按显示顺序） */
   minutes: number[];
+  /** 每步时间档位（秒，0 = 不限，按显示顺序） */
+  moveSeconds: number[];
+  defaults: SimpleDefaults;
+  menu: SimpleMenu;
   /** 简易模式的房间布局（调试台发布的），null 用出厂布局 */
   roomLayout: { layout: unknown; opening: unknown } | null;
 }
@@ -199,11 +221,16 @@ export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
   float: false,
   guide: false,
   tabs: [
-    { teamSize: 1, ruleKey: 'freestyle', minutes: 10 },
-    { teamSize: 2, ruleKey: 'freestyle', minutes: 20 },
+    { teamSize: 1, minutes: 10 },
+    { teamSize: 2, minutes: 10 },
   ],
-  rules: ['freestyle', 'renju'],
   minutes: [5, 10, 20, 30],
+  moveSeconds: [0, 30, 60, 120],
+  defaults: { moveSeconds: 0, hostColor: 'random', undoLimit: 3, startCountdown: 3, voteSeconds: 10, chatMode: 'single' },
+  menu: {
+    show: ['mode', 'numbers', 'oneTap', 'sound', 'blocked'],
+    values: { skin: 'pine', numbers: false, coords: false, hints: false, oneTap: false, sound: true, fxMove: true, fxEmote: true, fxProp: true, voice: true, danmaku: true, result: true, bubble: true, hideSpecChat: false },
+  },
   roomLayout: null,
 };
 
@@ -212,15 +239,64 @@ export function fixSimpleConfig(raw: unknown): SimpleConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SimpleConfig>;
   const d = DEFAULT_SIMPLE_CONFIG;
   const layout = r.roomLayout && typeof r.roomLayout === 'object' ? r.roomLayout : null;
+  const list = <T,>(v: unknown, def: T[]): T[] => [...(Array.isArray(v) && v.length ? (v as T[]) : def)];
+  const menu = (r.menu && typeof r.menu === 'object' ? r.menu : {}) as Partial<SimpleMenu>;
   return {
     defaultOn: typeof r.defaultOn === 'boolean' ? r.defaultOn : d.defaultOn,
     float: typeof r.float === 'boolean' ? r.float : d.float,
     guide: typeof r.guide === 'boolean' ? r.guide : d.guide,
-    tabs: (Array.isArray(r.tabs) && r.tabs.length ? r.tabs : d.tabs).map((t) => ({ ...t })),
-    rules: [...(Array.isArray(r.rules) && r.rules.length ? r.rules : d.rules)],
-    minutes: [...(Array.isArray(r.minutes) && r.minutes.length ? r.minutes : d.minutes)],
+    tabs: list<SimpleTab>(r.tabs, d.tabs).map((t) => ({ teamSize: t.teamSize, minutes: t.minutes })),
+    minutes: list(r.minutes, d.minutes),
+    moveSeconds: list(r.moveSeconds, d.moveSeconds),
+    defaults: { ...d.defaults, ...(r.defaults && typeof r.defaults === 'object' ? r.defaults : {}) },
+    menu: {
+      show: Array.isArray(menu.show) ? PREF_ITEMS.map((x) => x.key).filter((k) => (menu.show as string[]).includes(k)) : [...d.menu.show],
+      values: fixPrefValues(menu.values, d.menu.values),
+    },
     roomLayout: layout ? { layout: layout.layout ?? null, opening: layout.opening ?? null } : null,
   };
+}
+
+/**
+ * 个人设置菜单（齿轮）里的项，按菜单里的顺序。group：main 一级菜单，board「棋盘与界面」，fx「特效与聊天」。
+ * 简易模式显示哪些、默认值是什么在后台配（SimpleConfig.menu）；完整模式全显示，默认值看 site.defaults。
+ */
+export const PREF_ITEMS = [
+  { key: 'mode', name: '切换模式', group: 'main' },
+  { key: 'skin', name: '棋盘主题', group: 'board' },
+  { key: 'numbers', name: '显示棋子序号', group: 'board' },
+  { key: 'coords', name: '显示棋盘坐标', group: 'board' },
+  { key: 'hints', name: '显示禁手点', group: 'board' },
+  { key: 'oneTap', name: '单机落子（点一下直接落子）', group: 'board' },
+  { key: 'fxMove', name: '落子特效', group: 'fx' },
+  { key: 'fxEmote', name: '表情特效', group: 'fx' },
+  { key: 'fxProp', name: '道具特效', group: 'fx' },
+  { key: 'voice', name: '快捷语语音', group: 'fx' },
+  { key: 'danmaku', name: '观众弹幕', group: 'fx' },
+  { key: 'result', name: '结算动画', group: 'fx' },
+  { key: 'bubble', name: '聊天气泡', group: 'fx' },
+  { key: 'hideSpecChat', name: '对局中屏蔽观众聊天', group: 'fx' },
+  { key: 'sound', name: '声音', group: 'main' },
+  { key: 'blocked', name: '屏蔽的人', group: 'main' },
+] as const;
+export type PrefKey = (typeof PREF_ITEMS)[number]['key'];
+/** 有值的设置项（切换模式、屏蔽的人只是入口，没有值） */
+export type PrefSwitch = Exclude<PrefKey, 'mode' | 'blocked' | 'skin'>;
+export type PrefValues = { skin: BoardSkinId } & Record<PrefSwitch, boolean>;
+export const PREF_SWITCHES = PREF_ITEMS.map((x) => x.key).filter((k): k is PrefSwitch => k !== 'mode' && k !== 'blocked' && k !== 'skin');
+
+function fixPrefValues(raw: unknown, def: PrefValues): PrefValues {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: PrefValues = { ...def };
+  if (typeof r.skin === 'string' && r.skin in BOARD_SKINS) out.skin = r.skin as BoardSkinId;
+  for (const k of PREF_SWITCHES) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  return out;
+}
+
+/** 完整模式的个人设置默认值（来自 site.defaults） */
+export function fullPrefValues(site: SiteConfig): PrefValues {
+  const d = site.defaults;
+  return { ...d.view, numbers: d.showNumbers, coords: d.showCoords, hints: d.forbiddenHints, sound: d.sound };
 }
 
 /** 棋盘主题 */
@@ -553,11 +629,6 @@ export function groupedRules(site: SiteConfig, rules: SiteRule[]): { key: string
   return site.ruleGroups.map((g) => ({ ...g, rules: rules.filter((r) => r.group === g.key) })).filter((g) => g.rules.length > 0);
 }
 
-/** 简易模式能选的规则：按后台顺序，只留能选的（启用的） */
-export function simpleRules(site: SiteConfig): SiteRule[] {
-  const all = selectableRules(site);
-  return site.simple.rules.map((k) => all.find((r) => r.key === k)).filter((r): r is SiteRule => !!r);
-}
 
 /** 步时的说法：0 是不限，其余同 shortDuration */
 export function stepLabel(seconds: number): string {

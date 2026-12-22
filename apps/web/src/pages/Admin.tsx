@@ -33,11 +33,11 @@ import {
   ruleGroupName,
   shortDuration,
   stepLabel,
-  selectableRules,
   COMMON_PHRASE_GROUP,
   BOARD_SKINS,
   type BoardSkinId,
   VIEW_DEFAULT_SWITCHES,
+  PREF_ITEMS,
   BAR_STATES,
   BAR_ITEMS,
   parseCoord,
@@ -3637,21 +3637,15 @@ function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig
 /** 简易模式：三个开关、建房页签（人数和默认值）、能选的规则、每方时间档位；列表都能拖动排序 */
 function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const s = c.simple;
-  const all = selectableRules(c);
-  const picked = s.rules.map((k) => all.find((r) => r.key === k)).filter((r): r is SiteRule => !!r);
-  const rest = all.filter((r) => !s.rules.includes(r.key));
+  const d = s.defaults;
   const maxSize = Math.min(MAX_TEAM_SIZE, c.options.maxTeamSize);
   const freeSize = Array.from({ length: maxSize }, (_, i) => i + 1).find((n) => !s.tabs.some((t) => t.teamSize === n));
-  const [addMin, setAddMin] = useState('');
-  const addMinN = Number(addMin);
-  const addMinOk = Number.isInteger(addMinN) && addMinN >= 1 && addMinN <= 999 && !s.minutes.includes(addMinN);
-  const usedRule = (k: string) => s.tabs.some((t) => t.ruleKey === k);
-  const usedMin = (m: number) => s.tabs.some((t) => t.minutes === m);
+  const usedMin = s.tabs.map((t) => t.minutes);
   return (
     <div class="stack" style={{ gap: '16px' }}>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">简易模式</h2>
-        <p class="small muted">简易模式是每个人自己的显示方式（存在本机），房间本身不分。简易模式建的房间：每方时间按下面选的，步时不限、不加时，其余规则和完整模式一样。</p>
+        <p class="small muted">简易模式是每个人自己的显示方式（存在本机），房间本身不分。简易模式建的房间一律无禁手、不加时；开局倒计时和投票时限按下面「房间默认值」。</p>
         <div class="adm-form">
           <Field label="新来的人默认用简易模式" hint="已经在首页切过模式的人按他自己选的">
             <Toggle on={s.defaultOn} label="默认简易模式" onChange={(v) => set((x) => (x.simple.defaultOn = v))} />
@@ -3667,14 +3661,13 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
 
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">建房页签</h2>
-        <p class="small muted">建房弹窗上面的页签，每个是一种人数；按住 ≡ 拖动排序。默认规则和默认时间要在下面的列表里。</p>
+        <p class="small muted">建房和换规则上面的页签，每个是一种人数；按住 ≡ 拖动排序。默认时间要在下面的档位里。</p>
         <div class="adm-groups">
           {s.tabs.map((t, i) => (
             <div key={t.teamSize} class="adm-group-row" data-sort-row>
               <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.tabs, a, b))} label={`${t.teamSize}v${t.teamSize}`} />
               <Select label="人数" value={t.teamSize} options={Array.from({ length: maxSize }, (_, k) => k + 1).filter((n) => n === t.teamSize || !s.tabs.some((o) => o.teamSize === n)).map((n) => [n, `${n}v${n}`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.teamSize = v))} />
               <span class="adm-hint">默认</span>
-              <Select label="默认规则" value={t.ruleKey} options={picked.map((r) => [r.key, r.name])} onChange={(v) => set((x) => (x.simple.tabs[i]!.ruleKey = v))} />
               <Select label="默认时间" value={t.minutes} options={s.minutes.map((m) => [m, `每方 ${m} 分`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.minutes = v))} />
               <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={s.tabs.length <= 1} onClick={() => set((x) => x.simple.tabs.splice(i, 1))}>
                 删除
@@ -3683,68 +3676,119 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
           ))}
         </div>
         <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
-          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !picked.length || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ teamSize: freeSize!, ruleKey: picked[0]!.key, minutes: s.minutes[0]! }))}>
+          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ teamSize: freeSize!, minutes: s.minutes[0]! }))}>
             加一个页签
           </button>
         </div>
       </section>
 
       <section class="adm-card adm-pad">
-        <h2 class="adm-h2">能选的规则</h2>
-        <p class="small muted">按住 ≡ 拖动排序。只能选「规则」里启用的；页签正在用作默认的规则不能删。</p>
-        <div class="adm-groups">
-          {picked.map((r, i) => (
-            <div key={r.key} class="adm-group-row" data-sort-row>
-              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.rules, a, b))} label={r.name} />
-              <span class="grow">{r.name}</span>
-              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={usedRule(r.key) || picked.length <= 1} onClick={() => set((x) => (x.simple.rules = x.simple.rules.filter((k) => k !== r.key)))}>
-                删除
-              </button>
-            </div>
-          ))}
-        </div>
-        {rest.length ? (
-          <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
-            <Select label="加一条规则" value="" options={[['', '加一条规则…'] as [string, string], ...rest.map((r) => [r.key, r.name] as [string, string])]} onChange={(v) => v && set((x) => x.simple.rules.push(v))} />
-          </div>
-        ) : null}
+        <h2 class="adm-h2">时间档位</h2>
+        <p class="small muted">建房、换规则里能选的档位，按住 ≡ 拖动排序；正在用作默认的不能删。</p>
+        <OrderedChips label="每方局时" values={s.minutes} used={usedMin} show={(m) => `${m} 分钟`} lo={1} hi={999} unit="分钟" onChange={(v) => set((x) => (x.simple.minutes = v))} />
+        <OrderedChips label="每步时间" values={s.moveSeconds} used={[d.moveSeconds]} show={stepLabel} lo={5} hi={999} unit="秒" zero onChange={(v) => set((x) => (x.simple.moveSeconds = v))} />
       </section>
 
       <section class="adm-card adm-pad">
-        <h2 class="adm-h2">每方时间档位</h2>
-        <p class="small muted">按住 ≡ 拖动排序。页签正在用作默认的时间不能删。</p>
-        <div class="adm-groups">
-          {s.minutes.map((m, i) => (
-            <div key={m} class="adm-group-row" data-sort-row>
-              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.minutes, a, b))} label={`${m} 分钟`} />
-              <span class="grow">每方 {m} 分钟</span>
-              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={usedMin(m) || s.minutes.length <= 1} onClick={() => set((x) => (x.simple.minutes = x.simple.minutes.filter((v) => v !== m)))}>
-                删除
-              </button>
-            </div>
-          ))}
+        <h2 class="adm-h2">房间默认值</h2>
+        <p class="small muted">简易模式建房时用这些；完整模式的默认设置不受影响。</p>
+        <div class="adm-form">
+          <Field label="每步时间">
+            <Select label="默认每步时间" value={d.moveSeconds} options={s.moveSeconds.map((m) => [m, stepLabel(m)])} onChange={(v) => set((x) => (x.simple.defaults.moveSeconds = v))} />
+          </Field>
+          <Field label="房主执子">
+            <Select label="默认房主执子" value={d.hostColor} options={[['random', '随机'], ['black', '执黑'], ['white', '执白']]} onChange={(v) => set((x) => (x.simple.defaults.hostColor = v))} />
+          </Field>
+          <Field label="悔棋次数" hint="每局每队，0 = 不能悔棋">
+            <Select label="默认悔棋次数" value={d.undoLimit} options={range(0, 9).map((n) => [n, `${n} 次`])} onChange={(v) => set((x) => (x.simple.defaults.undoLimit = v))} />
+          </Field>
+          <Field label="全员准备后几秒开局">
+            <Select label="开局倒计时" value={d.startCountdown} options={range(0, 10).map((n) => [n, n ? `${n} 秒` : '立即'])} onChange={(v) => set((x) => (x.simple.defaults.startCountdown = v))} />
+          </Field>
+          <Field label="改规则投票时限">
+            <Select label="投票时限" value={d.voteSeconds} options={[5, 10, 15, 20, 30, 60].map((n) => [n, `${n} 秒`])} onChange={(v) => set((x) => (x.simple.defaults.voteSeconds = v))} />
+          </Field>
+          <Field label="聊天模式">
+            <Select label="默认聊天模式" value={d.chatMode} options={CHAT_MODES} onChange={(v) => set((x) => (x.simple.defaults.chatMode = v))} />
+          </Field>
         </div>
-        <form
-          class="adm-card-foot row"
-          style={{ padding: '10px 0 0', gap: '8px' }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!addMinOk) return;
-            set((x) => x.simple.minutes.push(addMinN));
-            setAddMin('');
-          }}
-        >
-          <input class="adm-input adm-input-xs" inputMode="numeric" placeholder="分钟" value={addMin} onInput={(e) => setAddMin((e.target as HTMLInputElement).value.trim())} aria-label="加一档时间（分钟）" />
-          <button class="adm-btn adm-btn-sm" disabled={!addMinOk}>
-            添加
-          </button>
-        </form>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">设置菜单</h2>
+        <p class="small muted">简易模式下右上角齿轮里显示哪些项（顺序和完整模式一样），以及每项的默认值。显示出来的，玩家改过就按玩家的；没显示的一律用这里的默认值。完整模式全部显示，默认值在「默认设置」。</p>
+        <table class="adm-table">
+          <thead>
+            <tr><th>项</th><th>简易模式显示</th><th>默认值</th></tr>
+          </thead>
+          <tbody>
+            {PREF_ITEMS.map((it) => {
+              const shown = s.menu.show.includes(it.key);
+              const k = it.key;
+              return (
+                <tr key={k}>
+                  <td>{it.group === 'board' ? '棋盘与界面 › ' : it.group === 'fx' ? '特效与聊天 › ' : ''}{it.name}</td>
+                  <td>
+                    <Toggle on={shown} label={`简易模式显示${it.name}`} onChange={(v) => set((x) => (x.simple.menu.show = PREF_ITEMS.map((p) => p.key).filter((key) => (key === k ? v : x.simple.menu.show.includes(key)))))} />
+                  </td>
+                  <td>
+                    {k === 'skin' ? (
+                      <Select label="默认主题" value={s.menu.values.skin} options={(Object.keys(BOARD_SKINS) as BoardSkinId[]).map((id) => [id, BOARD_SKINS[id]])} onChange={(v) => set((x) => (x.simple.menu.values.skin = v))} />
+                    ) : k === 'mode' || k === 'blocked' ? (
+                      <span class="muted small">—</span>
+                    ) : (
+                      <Toggle on={s.menu.values[k]} label={`默认${it.name}`} onChange={(v) => set((x) => (x.simple.menu.values[k] = v))} />
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </section>
 
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">简易模式的房间布局</h2>
-        <p class="small muted">在房间布局调试台（/debug/room）点「改简易模式布局」，拖好后发布；没发布过用出厂布局（棋盘中间加入游戏或下来观战、准备，对局中悔棋、认输、求和，底栏只有聊天和历史对局）。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
+        <p class="small muted">在房间布局调试台（/debug/room）点「改简易模式布局」，拖好后发布；没发布过用出厂布局。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
       </section>
     </div>
+  );
+}
+
+/** 能拖动排序的档位：按住 ≡ 拖；used 里的不能删；zero 可以加「不限」(0) */
+function OrderedChips({ label, values, used, show, lo, hi, unit, zero, onChange }: { label: string; values: number[]; used: number[]; show: (v: number) => string; lo: number; hi: number; unit: string; zero?: boolean; onChange: (v: number[]) => void }) {
+  const [text, setText] = useState('');
+  const n = Number(text);
+  const ok = Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
+  return (
+    <Field label={label} hint={`${lo}–${hi} ${unit}`} wide group>
+      <div class="adm-groups">
+        {values.map((v, i) => (
+          <div key={v} class="adm-group-row" data-sort-row>
+            <DragHandle index={i} onMove={(a, b) => { const next = [...values]; moveItem(next, a, b); onChange(next); }} label={show(v)} />
+            <span class="grow">{show(v)}</span>
+            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={used.includes(v) || values.length <= 1} onClick={() => onChange(values.filter((x) => x !== v))}>
+              删除
+            </button>
+          </div>
+        ))}
+      </div>
+      <form
+        class="row"
+        style={{ gap: '8px', paddingTop: '8px' }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ok) return;
+          onChange([...values, n]);
+          setText('');
+        }}
+      >
+        <input class="adm-input adm-input-xs" inputMode="numeric" placeholder={unit} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value.trim())} aria-label={`${label}加一档（${unit}）`} />
+        <button class="adm-btn adm-btn-sm" disabled={!ok}>添加</button>
+        {zero && !values.includes(0) ? (
+          <button type="button" class="adm-btn adm-btn-sm" onClick={() => onChange([0, ...values])}>加「不限」</button>
+        ) : null}
+      </form>
+    </Field>
   );
 }

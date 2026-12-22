@@ -1894,6 +1894,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <SimpleRulesSheet
             config={room.config}
             host={isHost}
+            hostTeam={room.seats[1].some((st) => st?.userId === room.hostId) ? 1 : 0}
             onClose={() => setSheet('none')}
             onSave={(patch) => send(isHost ? { t: 'config', patch } : { t: 'propose', patch })}
           />

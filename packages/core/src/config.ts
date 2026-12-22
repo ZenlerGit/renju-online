@@ -59,6 +59,10 @@ export interface GameConfig {
   noProps?: boolean;
   noEmotes?: boolean;
   noVoice?: boolean;
+  /** 房主执子（简易模式换规则时选的）：只用来记住选过什么；真正的先后手看 firstTeam */
+  hostColor?: 'random' | 'black' | 'white';
+  /** 简易模式建的房间：开局倒计时、改规则投票时限用后台简易模式的默认值 */
+  simple?: boolean;
 }
 
 /** 房主随时能改、不用重新准备的开关 */
@@ -128,6 +132,8 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
   if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
+  if (typeof patch.simple === 'boolean') next.simple = patch.simple;
+  if (patch.hostColor === 'random' || patch.hostColor === 'black' || patch.hostColor === 'white') next.hostColor = patch.hostColor;
   for (const k of ROOM_SWITCHES) if (typeof patch[k] === 'boolean') next[k] = patch[k];
   if (patch.undoLimit !== undefined) next.undoLimit = clampInt(patch.undoLimit, 0, MAX_UNDO_LIMIT, base.undoLimit);
   if (patch.clock) {

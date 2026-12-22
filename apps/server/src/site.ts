@@ -203,21 +203,16 @@ function checkRoomLayout(v: unknown): SiteConfig['roomLayout'] {
   return { layout: v.layout ?? null, opening: v.opening ?? null };
 }
 
-/** 简易模式：开关、建房页签、能选的规则、每方时间档位（顺序按后台拖的，不重排）；没传就用出厂值 */
-function checkSimple(v: unknown, rules: SiteConfig['rules']): SiteConfig['simple'] {
+/** 简易模式：开关、建房页签、时间档位、默认值、设置菜单（顺序按后台拖的，不重排）；没传就用出厂值 */
+function checkSimple(v: unknown): SiteConfig['simple'] {
   if (v === undefined || v === null) return fixSimpleConfig(null);
   need(isObj(v), '简易模式格式不对');
   const s = fixSimpleConfig(v);
   need(typeof s.defaultOn === 'boolean' && typeof s.float === 'boolean' && typeof s.guide === 'boolean', '简易模式开关不对');
-  need(s.rules.length <= 12 && s.rules.every((k) => typeof k === 'string'), '简易模式最多 12 条规则');
-  const ruleKeys = [...new Set(s.rules)];
-  for (const k of ruleKeys) {
-    const r = rules.find((x) => x.key === k);
-    need(r, `简易模式的规则“${k}”不存在`);
-    need(r.enabled, `简易模式的规则“${r.name}”没有启用`);
-  }
   need(s.minutes.length <= 10 && s.minutes.every((m) => isInt(m, 1, MAX_CLOCK_VALUE)), `简易模式的时间只能是 1–${MAX_CLOCK_VALUE} 分钟，最多 10 档`);
   const minutes = [...new Set(s.minutes)];
+  need(s.moveSeconds.length <= 8 && s.moveSeconds.every((m) => m === 0 || isInt(m, 5, MAX_CLOCK_VALUE)), `简易模式的每步时间只能是不限或 5–${MAX_CLOCK_VALUE} 秒，最多 8 档`);
+  const moveSeconds = [...new Set(s.moveSeconds)];
   need(s.tabs.length <= MAX_TEAM_SIZE, `简易模式最多 ${MAX_TEAM_SIZE} 个页签`);
   const sizes = new Set<number>();
   const tabs = s.tabs.map((t, i) => {
@@ -225,11 +220,18 @@ function checkSimple(v: unknown, rules: SiteConfig['rules']): SiteConfig['simple
     need(isObj(t) && isInt(t.teamSize, 1, MAX_TEAM_SIZE), `${at}的人数只能是 1–${MAX_TEAM_SIZE}`);
     need(!sizes.has(t.teamSize), `简易模式有两个 ${t.teamSize}v${t.teamSize} 页签`);
     sizes.add(t.teamSize);
-    need(ruleKeys.includes(t.ruleKey), `${at}的默认规则要在简易模式能选的规则里`);
     need(minutes.includes(t.minutes), `${at}的默认时间要在简易模式的时间档位里`);
-    return { teamSize: t.teamSize, ruleKey: t.ruleKey, minutes: t.minutes };
+    return { teamSize: t.teamSize, minutes: t.minutes };
   });
-  return { defaultOn: s.defaultOn, float: s.float, guide: s.guide, tabs, rules: ruleKeys, minutes, roomLayout: checkRoomLayout(s.roomLayout) };
+  const d = s.defaults;
+  need(moveSeconds.includes(d.moveSeconds), '简易模式默认的每步时间要在档位里');
+  need(d.hostColor === 'random' || d.hostColor === 'black' || d.hostColor === 'white', '简易模式房主执子只能是随机、执黑、执白');
+  need(isInt(d.undoLimit, 0, MAX_UNDO_LIMIT), `简易模式悔棋次数只能是 0–${MAX_UNDO_LIMIT}`);
+  need(isInt(d.startCountdown, 0, 30), '简易模式准备后倒计时只能是 0–30 秒');
+  need(isInt(d.voteSeconds, 5, 60), '简易模式改规则投票时限只能是 5–60 秒');
+  need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '简易模式聊天模式不对');
+  const defaults = { moveSeconds: d.moveSeconds, hostColor: d.hostColor, undoLimit: d.undoLimit, startCountdown: d.startCountdown, voteSeconds: d.voteSeconds, chatMode: d.chatMode };
+  return { defaultOn: s.defaultOn, float: s.float, guide: s.guide, tabs, minutes, moveSeconds, defaults, menu: s.menu, roomLayout: checkRoomLayout(s.roomLayout) };
 }
 
 export function validateSiteConfig(raw: unknown): SiteCheck {
@@ -485,7 +487,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple, rules) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
