@@ -41,9 +41,14 @@ function veil(): HTMLElement {
   return v;
 }
 
+/** 页面容器：有 .page 用它，没有就用 #app 下第一个元素（残局页等） */
+function pageEl(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('#app .page') ?? (document.getElementById('app')?.firstElementChild as HTMLElement | null);
+}
+
 /** 参与动画的各块：页面容器的直接子元素（不可见的跳过） */
 function blocks(): HTMLElement[] {
-  const page = document.querySelector<HTMLElement>('#app .page') ?? (document.getElementById('app')?.firstElementChild as HTMLElement | null);
+  const page = pageEl();
   if (!page) return [];
   return Array.from(page.children).filter((el): el is HTMLElement => {
     if (!(el instanceof HTMLElement)) return false;
@@ -102,7 +107,7 @@ function arrive(): void {
 
 /** 内容渲染好了没有：页面容器出现并且有几块内容（房间页要等连上服务器） */
 function ready(): boolean {
-  const page = document.querySelector('#app .page');
+  const page = pageEl();
   if (!page) return false;
   if (/^\/r\//.test(location.pathname)) return !!document.querySelector('.room-page') || !!page.querySelector('h1');
   return page.childElementCount >= 2;
