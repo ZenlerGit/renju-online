@@ -62,7 +62,7 @@ const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
-  { id: 'vcf', name: '残局题库', desc: 'VCF：每组题放进几级、多少进挑战；三手胜：题集开关、排序、看属性；两边都能上传' },
+  { id: 'vcf', name: '残局题库', desc: '上面切换 VCF / 三手胜。VCF：每组题放进几级、多少进挑战；三手胜：题集分类、开关、排序、看属性；两边都能上传' },
   { id: 'events', name: '用户日志', desc: '玩家进站、建房、进房和模式统计，只读，按时间倒序' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'debug', name: '调试日志', desc: '打开「默认设置」里的调试模式后，玩家页面发来的引擎调试信息和报错；只读，最新的在前' },
@@ -3190,37 +3190,24 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
-/** 残局题库：VCF 和三手胜两块，各自可折叠 */
+/** 残局题库：VCF 和三手胜分开管，上面切换，各自有上传 */
 function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
-  const [open, setOpen] = useState<Record<'vcf' | 'sanshou', boolean>>(() => {
+  const [tab, setTab] = useState<'vcf' | 'sanshou'>(() => (localStorage.getItem('renju.admin.pool') === 'sanshou' ? 'sanshou' : 'vcf'));
+  const pick = (t: 'vcf' | 'sanshou') => {
+    setTab(t);
     try {
-      return { vcf: false, sanshou: false, ...(JSON.parse(localStorage.getItem('renju.admin.pools') ?? '{}') as object) };
-    } catch {
-      return { vcf: false, sanshou: false };
-    }
-  });
-  const toggle = (k: 'vcf' | 'sanshou') => {
-    const next = { ...open, [k]: !open[k] };
-    setOpen(next);
-    try {
-      localStorage.setItem('renju.admin.pools', JSON.stringify(next));
+      localStorage.setItem('renju.admin.pool', t);
     } catch {
       /* 隐私模式忽略 */
     }
   };
-  const head = (k: 'vcf' | 'sanshou', title: string, sub: string) => (
-    <button type="button" class="adm-pool-head" aria-expanded={open[k]} onClick={() => toggle(k)}>
-      <span class="adm-pool-caret">{open[k] ? '▾' : '▸'}</span>
-      <span class="adm-h2" style={{ margin: 0 }}>{title}</span>
-      <span class="adm-hint">{sub}</span>
-    </button>
-  );
   return (
     <div class="adm-stack">
-      {head('vcf', 'VCF', '连续冲四取胜：分级、挑战、PK')}
-      {open.vcf ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : null}
-      {head('sanshou', '三手胜', '活三冲四组合取胜：题集、属性、上传')}
-      {open.sanshou ? <SanshouManager onOk={onOk} onError={onError} onOut={onOut} /> : null}
+      <div class="adm-seg" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'vcf'} class={tab === 'vcf' ? 'on' : ''} onClick={() => pick('vcf')}>VCF</button>
+        <button type="button" role="tab" aria-selected={tab === 'sanshou'} class={tab === 'sanshou' ? 'on' : ''} onClick={() => pick('sanshou')}>三手胜</button>
+      </div>
+      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : <SanshouManager onOk={onOk} onError={onError} onOut={onOut} />}
     </div>
   );
 }
@@ -3252,6 +3239,8 @@ interface SanshouPuzzleRow {
 interface SanshouSetRow {
   name: string;
   on: boolean;
+  /** 玩家端分组 */
+  group: string;
   count: number;
   black: number;
   white: number;
@@ -3339,11 +3328,11 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     void load();
   }, []);
 
-  const dirty = !!stats && JSON.stringify(rows.map((r) => [r.name, r.on])) !== JSON.stringify(stats.sets.map((r) => [r.name, r.on]));
+  const dirty = !!stats && JSON.stringify(rows.map((r) => [r.name, r.on, r.group])) !== JSON.stringify(stats.sets.map((r) => [r.name, r.on, r.group]));
 
   const save = async () => {
     setBusy('save');
-    const r = await call<SanshouStats>('POST', '/api/manage/sanshou/apply', { sets: Object.fromEntries(rows.map((x) => [x.name, { on: x.on }])), order: rows.map((x) => x.name) });
+    const r = await call<SanshouStats>('POST', '/api/manage/sanshou/apply', { sets: Object.fromEntries(rows.map((x) => [x.name, { on: x.on, group: x.group }])), order: rows.map((x) => x.name) });
     setBusy(null);
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '保存失败');
@@ -3426,7 +3415,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-row-between">
           <div>
             <h2 class="adm-h2">三手胜题集</h2>
-            <p class="adm-hint">共 {stats.total} 题 · {stats.sets.length} 个题集。拖动排玩家端的先后，取消勾选就不在玩家端显示。点题集名看每道题的属性。</p>
+            <p class="adm-hint">共 {stats.total} 题 · {stats.sets.length} 个题集。玩家端按「分类」分组，组内按这里拖动的先后；取消勾选就不在玩家端显示。点题集名看每道题的属性。</p>
           </div>
           <button class="adm-btn adm-btn-primary adm-btn-sm" disabled={!dirty || busy !== null} onClick={() => void save()}>
             {busy === 'save' ? '保存中…' : '保存'}
@@ -3435,7 +3424,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-table-wrap">
           <table class="adm-table">
             <thead>
-              <tr><th></th><th>显示</th><th>题集</th><th>题数</th><th>题目要求</th><th>难度</th><th>出处 / 原书 / 作者</th><th>答案 / 讲解</th><th></th></tr>
+              <tr><th></th><th>显示</th><th>题集</th><th>分类</th><th>题数</th><th>题目要求</th><th>难度</th><th>出处 / 原书 / 作者</th><th>答案 / 讲解</th><th></th></tr>
             </thead>
             <tbody>
               {rows.map((s, i) => [
@@ -3445,6 +3434,16 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
                   <td>
                     <button type="button" class="adm-link" onClick={() => void toggleSet(s.name)}>{openSet === s.name ? '▾' : '▸'} {s.name}</button>
                     {s.uploaded ? <span class="adm-hint"> · 上传</span> : null}
+                  </td>
+                  <td>
+                    <input
+                      class="adm-input"
+                      style={{ width: '7em' }}
+                      list="sanshou-groups"
+                      value={s.group}
+                      aria-label={`${s.name} 的分类`}
+                      onInput={(e) => setRows(rows.map((x) => (x.name === s.name ? { ...x, group: (e.target as HTMLInputElement).value } : x)))}
+                    />
                   </td>
                   <td>{s.count}<span class="adm-hint">（黑先 {s.black} · 白先 {s.white}）</span></td>
                   <td>{joinOr(s.goals)}</td>
@@ -3459,12 +3458,15 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
                 </tr>,
                 openSet === s.name ? (
                   <tr key={`${s.name}-open`}>
-                    <td colSpan={9} style={{ padding: 0 }}><SanshouSetTable puzzles={setPuzzles} /></td>
+                    <td colSpan={10} style={{ padding: 0 }}><SanshouSetTable puzzles={setPuzzles} /></td>
                   </tr>
                 ) : null,
               ])}
             </tbody>
           </table>
+          <datalist id="sanshou-groups">
+            {[...new Set(['三手胜', '追诘胜', 'VCT', '综合', '名家题集', ...rows.map((x) => x.group)])].filter(Boolean).map((g) => <option key={g} value={g} />)}
+          </datalist>
         </div>
         {stats.baseDropped.length > 0 ? <p class="adm-hint" style={{ marginTop: '8px' }}>基础题库里有 {stats.baseDropped.length} 道题没收：{stats.baseDropped.map((d) => `${d.set} 第 ${d.no} 题${d.reason}`).join('；')}</p> : null}
       </section>

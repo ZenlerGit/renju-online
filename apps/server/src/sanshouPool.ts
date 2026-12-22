@@ -275,6 +275,14 @@ export function recognize(data: unknown, fileName: string, metaIn?: Partial<SetM
 export interface SetSetting {
   /** 玩家端显示 */
   on: boolean;
+  /** 玩家端按这个分类分组显示；没填按题目要求自动分 */
+  group?: string;
+}
+
+/** 没在后台填分类时：题目要求只有一种就按它分，几种混着叫「综合」，都没写叫「名家题集」 */
+export function defaultGroup(goals: string[]): string {
+  if (goals.length === 1) return goals[0]!;
+  return goals.length > 1 ? '综合' : '名家题集';
 }
 
 interface PoolConfig {
@@ -367,6 +375,7 @@ export class SanshouPool {
       black: list.filter((p) => p.side === 'black').length,
       white: list.filter((p) => p.side === 'white').length,
       goals: pick((p) => p.goal),
+      group: this.setting(set).group || defaultGroup(pick((p) => p.goal)),
       difficulties: pick((p) => p.difficulty),
       sources: pick((p) => p.source),
       books: pick((p) => p.book),
@@ -396,12 +405,13 @@ export class SanshouPool {
     return this.all.filter((p) => p.set === set);
   }
 
-  apply(input: { sets?: Record<string, { on?: unknown }>; order?: unknown }): void {
+  apply(input: { sets?: Record<string, { on?: unknown; group?: unknown }>; order?: unknown }): void {
     const names = this.setNames();
     const sets = { ...this.config.sets };
     for (const [k, v] of Object.entries(input.sets ?? {})) {
       if (!names.includes(k)) throw new Error(`没有这个题集：${k}`);
-      sets[k] = { on: v.on !== false };
+      const group = typeof v.group === 'string' ? v.group.trim().slice(0, 20) : (sets[k]?.group ?? '');
+      sets[k] = { on: v.on !== false, ...(group ? { group } : {}) };
     }
     const order = Array.isArray(input.order) ? input.order.filter((s): s is string => typeof s === 'string' && names.includes(s)) : this.config.order;
     this.config = { sets, order };

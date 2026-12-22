@@ -105,4 +105,16 @@ describe('三手胜题库', () => {
     expect(view.sets.map((s) => s.name)).not.toContain('三手胜1-入门题');
     expect(view.puzzles.some((x) => x.set === '三手胜1-入门题')).toBe(false);
   });
+
+  it('题集分类：没填按题目要求自动分，后台填了按填的，只改开关不丢分类', () => {
+    const p = pool();
+    const group = (name: string) => (pub(p) as unknown as { sets: { name: string; group: string }[] }).sets.find((s) => s.name === name)!.group;
+    expect(group('三手胜1-入门题')).toBe('三手胜');
+    expect(group('坂田吾朗追诘胜-黑先')).toBe('追诘胜');
+    expect(group('棋谱控高级题')).toBe('名家题集');
+    p.apply({ sets: { 棋谱控高级题: { on: true, group: '高难题' } } });
+    expect(group('棋谱控高级题')).toBe('高难题');
+    p.apply({ sets: { 棋谱控高级题: { on: true } } });
+    expect(group('棋谱控高级题')).toBe('高难题');
+  });
 });
