@@ -460,6 +460,24 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
     need(isInt(away.unlimitedLoseSeconds, 10, 3600), '步时不限时掉线判负的时间只能是 10–3600 秒');
 
+    const cp = { ...DEFAULT_SITE_CONFIG.customPuzzle };
+    const rawCp = isObj(raw.customPuzzle) ? raw.customPuzzle : {};
+    const cpLimits: Record<keyof SiteConfig['customPuzzle'], [string, number, number]> = {
+      perDay: ['每人每天出题数', 0, 100],
+      titleMax: ['标题字数', 1, 40],
+      noteMax: ['描述字数', 1, 200],
+      triesPerPuzzle: ['每题作答次数', 1, 20],
+      maxMoves: ['答案和批改手数', 1, 100],
+      cleanupEveryDays: ['清理间隔天数', 0, 365],
+      cleanupOlderThanDays: ['清理多久以前的题', 0, 3650],
+    };
+    for (const k of Object.keys(cpLimits) as (keyof typeof cpLimits)[]) {
+      const v = rawCp[k] ?? cp[k];
+      const [name, lo, hi] = cpLimits[k];
+      need(isInt(v, lo, hi), `自己出题的${name}只能是 ${lo}–${hi}`);
+      cp[k] = v as number;
+    }
+
     const ch = isObj(raw.chat) ? raw.chat : {};
     const rawPhrases = ch.phrases ?? DEFAULT_SITE_CONFIG.chat.phrases;
     need(Array.isArray(rawPhrases) && rawPhrases.length <= MAX_QUICK_PHRASES, `快捷短语最多 ${MAX_QUICK_PHRASES} 句`);
@@ -487,7 +505,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -520,6 +538,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.minigame, after.minigame)) parts.push('小游戏');
   if (!same(before.web, after.web)) parts.push('网页功能开关');
   if (!same(before.away, after.away)) parts.push('掉线与托管');
+  if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');

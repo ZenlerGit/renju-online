@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
+import { PuzzleStore } from './puzzleStore.ts';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -18,6 +19,8 @@ export interface RoomRow {
 
 export class Store {
   private db: DatabaseSync;
+  /** 玩家自己出的题和答案 */
+  readonly puzzles: PuzzleStore;
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -130,6 +133,7 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS game_players_account ON game_players(account_id, game_id);
     `);
+    this.puzzles = new PuzzleStore(this.db);
     this.backfillGamePlayers();
   }
 

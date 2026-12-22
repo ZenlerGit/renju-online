@@ -10,6 +10,7 @@ import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
+import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
  * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
@@ -89,11 +90,13 @@ export class Admin {
   private readonly voiceDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
+  private readonly customPuzzles: CustomPuzzleService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, voiceDir = 'voices') {
     this.store = store;
     this.vcf = vcf;
     this.sanshou = sanshou;
+    this.customPuzzles = customPuzzles;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -324,6 +327,16 @@ export class Admin {
       const body = await readBody(512 * 1024);
       const raw = body && typeof body === 'object' && 'config' in body ? (body as { config: unknown }).config : body;
       this.save(res, json, raw, ip);
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/puzzles') {
+      json(res, 200, this.customPuzzles.adminList(Math.max(0, Number(url.searchParams.get('offset')) || 0)));
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/puzzles/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = this.customPuzzles.adminHide(body?.id, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这道题' });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/debug/log') {

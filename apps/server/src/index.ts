@@ -37,6 +37,7 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
+import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -64,8 +65,11 @@ const sanshouPool = new SanshouPool(
   process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
   process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
 );
-const admin = new Admin(store, vcfPool, sanshouPool, VOICE_DIR);
 const account = new AccountService(store);
+const customPuzzles = new CustomPuzzleService(store, account);
+customPuzzles.cleanup();
+setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -155,6 +159,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
+    if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown };
