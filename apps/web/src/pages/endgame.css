@@ -897,6 +897,7 @@
 .ss-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
 .ss-chip.strong { font-weight: 700; color: #fff; background: var(--ink); }
 .ss-chip.strong.white { background: #fff; color: var(--ink); border: 1px solid var(--line-strong); }
+.ss-rule { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 0 2px 12px; font-size: 13px; }
 .ss-back { align-self: flex-start; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink); }
 .ss-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ss-cell { padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 3px; font: inherit; color: inherit; }
