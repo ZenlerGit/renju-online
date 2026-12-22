@@ -289,3 +289,20 @@ describe('快捷短语语音', () => {
     expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });
+
+describe('自己出题', () => {
+  it('上限和定期清理能在后台改，超范围拒绝；看题和屏蔽要登录', async () => {
+    expect((await api(BASE, 'GET', '/api/manage/puzzles')).status).toBe(401);
+    expect((await api(BASE, 'POST', '/api/manage/puzzles/hide', { body: { id: '12345678', hidden: true } })).status).toBe(401);
+    const cookie = await login();
+    expect((await api(BASE, 'GET', '/api/manage/puzzles', { cookie })).body).toEqual({ puzzles: [], more: false });
+    expect((await api(BASE, 'POST', '/api/manage/puzzles/hide', { body: { id: '12345678', hidden: true }, cookie })).status).toBe(404);
+    const c = clone(await getSite());
+    c.customPuzzle = { ...c.customPuzzle, perDay: 5, cleanupEveryDays: 7, cleanupOlderThanDays: 90 };
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(200);
+    expect((await getSite()).customPuzzle).toMatchObject({ perDay: 5, cleanupEveryDays: 7, cleanupOlderThanDays: 90 });
+    c.customPuzzle.triesPerPuzzle = 0;
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(400);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
+  });
+});

@@ -1,4 +1,5 @@
 import { copyText, inWeChat } from './components/Invite.tsx';
+import { track } from './track.ts';
 
 /**
  * 分享一盘棋：链接是 /r/<房间号>?g=<对局id>，打开就是那个房间、直接弹出这局的历史对局。
@@ -27,6 +28,7 @@ export function takeShareGuide(gameId: string): boolean {
 export type ShareOutcome = 'navigated' | 'guide' | 'shared' | 'copied' | 'failed';
 
 export async function shareGame(roomId: string, gameId: string, title: string): Promise<ShareOutcome> {
+  track('share');
   const path = gamePath(roomId, gameId);
   if (inWeChat()) {
     try {
