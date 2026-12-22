@@ -24,20 +24,17 @@ import {
   type GameView,
   type RequestKind,
   type Point,
-  type RoomView,
   type SeatView,
   type TeamId,
   isBotId,
-  EMOTE_KINDS,
-  type EmoteKind,
   type VoteView,
   BAR_ITEMS,
   type BarItem,
   type BarState,
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
-import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getNickname, getUserId, hasChosenNickname, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
+import type { RoomClient } from '../net.ts';
+import { getAvatar, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
@@ -49,12 +46,11 @@ import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { AvatarCircle } from '../components/Profile.tsx';
-import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
-import { EMOTE_MS, playEmote } from '../props/emote.ts';
+import { PROP_KINDS } from '../props/play.ts';
 import { playMoveFx } from '../props/move.ts';
-import { propSound, unlockPropSound } from '../props/sound.ts';
+import { unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
+import { playCountdownTick, playStone, playTurn, unlockAudio } from '../sound.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
@@ -63,7 +59,7 @@ import { ChatPanel } from '../components/Chat.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
-import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
+import { type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import {
@@ -79,11 +75,10 @@ import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.t
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { RoomActionButton, SeatAvatar, actionIcon, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
+import { SAY_MS, connectRoom, createRoomStore, flashIn, openChatIn, setterOf } from './room/store.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
-/** 聊天气泡、弹幕停留多久 */
-const SAY_MS = 6000;
 
 const REQUEST_NAMES: Record<RequestKind, string> = { undo: '悔棋', draw: '和棋', resign: '认输' };
 
@@ -189,13 +184,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const siteRef = useRef(site);
   siteRef.current = site;
   const me = getUserId();
-  const [room, setRoom] = useState<RoomView | null>(null);
-  const roomRef = useRef<RoomView | null>(null);
-  roomRef.current = room;
-  const [conn, setConn] = useState<ConnState>('connecting');
-  const [fatal, setFatal] = useState<string | null>(null);
-  // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
-  const [showHistory, setShowHistory] = useState(false);
   // 记下是不是输入房间号进的，然后把地址栏里的 ?via=id 去掉（微信里转发的是地址栏链接）
   const byId = useMemo(() => new URLSearchParams(location.search).get('via') === 'id', []);
   // 怎么进的房间（看网址）：?g=对局号 是点别人分享的某一局进来的，按观众进、直接打开那一局；
@@ -207,10 +195,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
+  // 这个房间页的全部状态
+  const s = useMemo(() => createRoomStore(entry.game), []);
+  const room = s.room.value;
+  const conn = s.conn.value;
+  const fatal = s.fatal.value;
+  const showHistory = s.showHistory.value;
   // 没起过名字：先进房间看到页面，再在上面弹起名框；起好名字才自动入座
-  const [named, setNamed] = useState(hasChosenNickname());
-  const [toast, setToast] = useState('');
-  const [preview, setPreview] = useState<Point | null>(null);
+  const named = s.named.value;
+  const setNamed = setterOf(s.named);
+  const toast = s.toast.value;
+  const preview = s.preview.value;
+  const setPreview = setterOf(s.preview);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
   const prefs = usePrefs(site);
   const showNumbers = prefs.get('numbers');
@@ -219,7 +215,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const oneTap = prefs.get('oneTap');
   const fx = { fxMove: prefs.get('fxMove'), fxEmote: prefs.get('fxEmote'), fxProp: prefs.get('fxProp'), voice: prefs.get('voice'), danmaku: prefs.get('danmaku'), result: prefs.get('result'), bubble: prefs.get('bubble'), hideSpecChat: prefs.get('hideSpecChat') };
   // 屏蔽的人（本机）：看不到他说的话、表情、道具，也听不到他的语音
-  const [blocked, setBlockedS] = useState<BlockedUser[]>(getBlocked);
+  const blocked = s.blocked.value;
+  const setBlockedS = setterOf(s.blocked);
   const blockedIds = useMemo(() => new Set(blocked.map((b) => b.userId)), [blocked]);
   const toggleBlock = (u: BlockedUser) => {
     const next = blockedIds.has(u.userId) ? blocked.filter((b) => b.userId !== u.userId) : [...blocked, u];
@@ -230,17 +227,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hideRef = useRef<(id: string | null) => boolean>(() => false);
   const fxRef = useRef(fx);
   fxRef.current = fx;
-  const [sheet, setSheet] = useState<'none' | 'settings' | 'invite' | 'rename' | 'member' | 'resign' | 'addBot' | 'auto'>('none');
-  const [botTeam, setBotTeam] = useState<TeamId>(0);
+  const sheet = s.sheet.value;
+  const setSheet = setterOf(s.sheet);
+  const botTeam = s.botTeam.value;
+  const setBotTeam = setterOf(s.botTeam);
   /** 简易模式点空位旁的「加机器人」：加在这个座位上（null 就是本队第一个空位） */
-  const [botSeat, setBotSeat] = useState<number | null>(null);
+  const botSeat = s.botSeat.value;
+  const setBotSeat = setterOf(s.botSeat);
   /** 加 AI 菜单在点的「AI」按钮下面弹出 */
-  const [botAnchor, setBotAnchor] = useState<DOMRect | null>(null);
-  const [pendingCyberBot, setPendingCyberBot] = useState<{ team: TeamId; seat: number; level: BotLevel } | null>(null);
-  const [confirmStopAi, setConfirmStopAi] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(!!entry.game);
+  const botAnchor = s.botAnchor.value;
+  const setBotAnchor = setterOf(s.botAnchor);
+  const pendingCyberBot = s.pendingCyberBot.value;
+  const setPendingCyberBot = setterOf(s.pendingCyberBot);
+  const confirmStopAi = s.confirmStopAi.value;
+  const setConfirmStopAi = setterOf(s.confirmStopAi);
+  const historyOpen = s.historyOpen.value;
+  const setHistoryOpen = setterOf(s.historyOpen);
   /** 历史对局弹层打开时直接看哪一局（点分享链接进来、房间解散后点列表） */
-  const [historyGame, setHistoryGame] = useState<string | null>(entry.game);
+  const historyGame = s.historyGame.value;
+  const setHistoryGame = setterOf(s.historyGame);
   const openHistory = (gameId: string | null = null) => (setHistoryGame(gameId), setHistoryOpen(true));
   // 右上角“第 X 局分析好了”点进来：直接打开那盘
   useEffect(() => {
@@ -248,114 +253,49 @@ export function RoomPage({ roomId }: { roomId: string }) {
     window.addEventListener(OPEN_GAME_EVENT, on);
     return () => window.removeEventListener(OPEN_GAME_EVENT, on);
   }, []);
-  const [memberTarget, setMemberTarget] = useState<{ userId: string; nickname: string } | null>(null);
+  const memberTarget = s.memberTarget.value;
+  const setMemberTarget = setterOf(s.memberTarget);
   /** 点开成员菜单时那个头像（或名字）的位置：弹框贴着它显示 */
-  const [memberAnchor, setMemberAnchor] = useState<DOMRect | null>(null);
-  const [propsOpen, setPropsOpen] = useState(false);
-  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const memberAnchor = s.memberAnchor.value;
+  const setMemberAnchor = setterOf(s.memberAnchor);
+  const propsOpen = s.propsOpen.value;
+  const setPropsOpen = setterOf(s.propsOpen);
+  const chat = s.chat.value;
+  const setChat = setterOf(s.chat);
   // 聊天收成顶栏图标：关着的时候数未读，新消息在说话人头上冒气泡，不在座位上的人发的就飘弹幕
-  const [chatOpen, setChatOpen] = useState(false);
-  const chatOpenRef = useRef(false);
-  const [unread, setUnread] = useState(0);
-  const [recent, setRecent] = useState<ChatMessage[]>([]);
+  const chatOpen = s.chatOpen.value;
+  const setChatOpen = setterOf(s.chatOpen);
+  const unread = s.unread.value;
+  const recent = s.recent.value;
+  const setRecent = setterOf(s.recent);
   // 新手引导：第一次进房间（准备阶段）自动出现一次；右下角 ? 可以重看
-  const [guideOn, setGuideOn] = useState(false);
+  const guideOn = s.guideOn.value;
+  const setGuideOn = setterOf(s.guideOn);
   const guideAuto = useRef(false);
   // 第一次轮到自己下时的落子提示
-  const [tapTip, setTapTip] = useState(() => !guideSeen('tap'));
-  const [leaveAsk, setLeaveAsk] = useState(false);
+  const tapTip = s.tapTip.value;
+  const setTapTip = setterOf(s.tapTip);
+  const leaveAsk = s.leaveAsk.value;
+  const setLeaveAsk = setterOf(s.leaveAsk);
   /** 简易模式对局中点返回：先确认退出会判负 */
-  const [exitAsk, setExitAsk] = useState(false);
+  const exitAsk = s.exitAsk.value;
+  const setExitAsk = setterOf(s.exitAsk);
   /** 顶栏齿轮：打开的设置弹框贴着齿轮显示 */
-  const [prefsAnchor, setPrefsAnchor] = useState<DOMRect | null>(null);
+  const prefsAnchor = s.prefsAnchor.value;
+  const setPrefsAnchor = setterOf(s.prefsAnchor);
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
   const wasMyTurn = useRef(false);
-  const [resultFor, setResultFor] = useState<string | null>(null);
+  const resultFor = s.resultFor.value;
+  const setResultFor = setterOf(s.resultFor);
   /** 结算动画正在播的那局；播完才弹结果框 */
-  const [fxFor, setFxFor] = useState<string | null>(null);
-  const client = useRef<RoomClient | null>(null);
-  const toastTimer = useRef<number>();
-  const lastStatus = useRef<RoomView['status'] | null>(null);
-  /** 本机时钟与服务端的差（本机 - 服务端） */
-  const skew = useRef(0);
+  const fxFor = s.fxFor.value;
+  const setFxFor = setterOf(s.fxFor);
 
-  const flash = (text: string) => {
-    setToast(text);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 2500);
-  };
+  const flash = (text: string) => flashIn(s, text);
 
-  useEffect(() => {
-    rememberRoom(roomId);
-    const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname(), avatar: getAvatar() }), {
-      onRoom: (r) => {
-        // 对局刚结束：弹出结果
-        if (lastStatus.current === 'playing' && r.status === 'waiting' && r.game?.result) {
-          setResultFor(r.game.id);
-          if (fxRef.current.result && siteRef.current.fx.result) setFxFor(r.game.id);
-        }
-        lastStatus.current = r.status;
-        skew.current = Date.now() - r.now;
-        setRoom(r);
-      },
-      onState: setConn,
-      onError: (m) => flash(m),
-      onEmote: (from, kind) => {
-        if (!fxRef.current.fxEmote || hideRef.current(from) || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
-        const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
-        const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
-        // 观众没有座位：先在底栏上方把他拎出来，再变脸
-        const el = seat ?? (sp ? ghostAvatar(sp, 'solo', EMOTE_MS + 200) : null);
-        if (!el) return;
-        window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
-      },
-      onProp: (from, to, kind) => {
-        if (!fxRef.current.fxProp || hideRef.current(from)) return;
-        const seatEl = (id: string) => document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(id)}"]`);
-        // 观众没有座位：在底栏上方临时冒出他的头像
-        const ghost = (id: string, slot: 'target' | 'thrower') => {
-          const sp = roomRef.current?.spectators.find((s) => s.userId === id);
-          return sp ? ghostAvatar(sp, slot, 3600) : document.querySelector<HTMLElement>('[data-spec-btn]');
-        };
-        const toEl = seatEl(to) ?? ghost(to, 'target');
-        const fromEl = seatEl(from) ?? ghost(from, 'thrower');
-        // 临时头像先弹出来，再开始扔
-        const fresh = !seatEl(to) || !seatEl(from);
-        window.setTimeout(() => playProp(kind, fromEl, toEl), fresh ? 260 : 0);
-        if (!isMuted()) propSound(kind);
-      },
-      onChat: (msgs, reset) => {
-        setChat((old) => (reset ? msgs : [...old, ...msgs].slice(-CHAT_HISTORY * 2)));
-        // 历史记录（进房、重连）不冒泡
-        const said = reset ? [] : msgs.filter((m) => m.userId !== null);
-        if (!said.length) return;
-        if (!chatOpenRef.current) setUnread((n) => n + said.filter((m) => m.userId !== me && !hideRef.current(m.userId)).length);
-        setRecent((old) => [...old, ...said].slice(-8));
-        // 快捷语配了语音：放最后一句（后台“快捷短语”里上传）
-        const voices = new Map(siteRef.current.chat.phrases.filter((p) => p.voice).map((p) => [p.text, p.voice!]));
-        const voiced = said.filter((m) => voices.has(m.text) && !hideRef.current(m.userId)).pop();
-        if (voiced && fxRef.current.voice && siteRef.current.fx.voice && !roomRef.current?.config.noVoice) playVoice(voiceUrl(voices.get(voiced.text)!), voiced.userId!, siteRef.current.chat.voiceGapSeconds);
-        const ids = new Set(said.map((m) => m.id));
-        window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
-      },
-      onFatal: (reason) => {
-        if ((reason === 'no-room' || reason === 'closed') && !byId) setShowHistory(true);
-        setFatal(
-          {
-            'no-room': '房间不存在或已解散',
-            closed: '房间长时间没人操作，已经解散了',
-            kicked: '你被房主请出了房间',
-            replaced: '你在另一个页面打开了这个房间，这里已断开',
-            version: '页面版本过旧，请刷新',
-          }[reason],
-        );
-      },
-    });
-    client.current = c;
-    return () => c.stop();
-  }, [roomId]);
+  useEffect(() => connectRoom(s, roomId, { me, byId, fx: () => fxRef.current, site: () => siteRef.current, hide: (id) => hideRef.current(id) }), [roomId]);
 
-  const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
+  const send = (msg: Parameters<RoomClient['send']>[0]) => s.client?.send(msg);
   // 最近进过的房间记下房间名（首页「最近进过」里显示）；没起名字的记「某某的房间」
   const hostNick = room ? [...room.seats.flat(), ...room.spectators].find((p) => p?.userId === room.hostId)?.nickname : undefined;
   const roomName = room?.config.name || (hostNick ? `${hostNick}的房间` : '');
@@ -368,15 +308,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     guideAuto.current = true;
     setGuideOn(true);
   }, [room?.status]);
-  const openChat = () => {
-    chatOpenRef.current = true;
-    setChatOpen(true);
-    setUnread(0);
-  };
-  const closeChat = () => {
-    chatOpenRef.current = false;
-    setChatOpen(false);
-  };
+  const openChat = () => openChatIn(s);
+  const closeChat = () => setChatOpen(false);
 
   const game = room?.game ?? null;
   const playing = room?.status === 'playing';
@@ -388,7 +321,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const clientNow = useTicker(playing || !!request || !!room?.startAt || !!room?.vote || hasOfflineSeat);
   // 开局阶段的输入（摆子、选颜色、打点、选点）
   const opening = useOpeningInput(game, turn, myTurn, send, (id) => game?.nicknames[id] ?? '?', getEffectiveOpeningLayout(site), oneTap);
-  const serverNow = clientNow - skew.current;
+  const serverNow = clientNow - s.skew;
 
   const mySeat = useMemo(() => {
     if (!room) return null;
@@ -448,7 +381,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 局后摆棋：别人刚动过棋盘的半秒内，自己的点击不算（免得看到变化的同时手已经点下去，叠成两步）
   const freeKey = room?.free ? `${room.free.gameId}:${room.free.rev}` : '';
   const freeBy = room?.free?.by ?? null;
-  const [freeLock, setFreeLock] = useState(false);
+  const freeLock = s.freeLock.value;
+  const setFreeLock = setterOf(s.freeLock);
   useEffect(() => {
     if (!freeKey || !freeBy || freeBy === me) return;
     setFreeLock(true);
@@ -457,7 +391,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [freeKey]);
 
   // 轮到我时提示音；多人队伍里状态条一直脉动，点棋盘（或状态条）后停
-  const [turnAck, setTurnAck] = useState(false);
+  const turnAck = s.turnAck.value;
+  const setTurnAck = setterOf(s.turnAck);
   useEffect(() => {
     if (myTurn && !wasMyTurn.current) {
       playTurn();
@@ -477,8 +412,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [myTurn]);
 
   // 复盘（局后摆棋）：本机切换，座位上的人进复盘自动取消准备；开局时自动退出
-  const [review, setReview] = useState(false);
-  const [ruleDragX, setRuleDragX] = useState<number | null>(null);
+  const review = s.review.value;
+  const setReview = setterOf(s.review);
+  const ruleDragX = s.ruleDragX.value;
+  const setRuleDragX = setterOf(s.ruleDragX);
   const ruleSwipe = useRef<{ x: number; y: number; active: boolean; fromReview: boolean; id: number } | null>(null);
   useEffect(() => {
     if (playing) {
@@ -488,13 +425,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
     }
   }, [playing]);
   /** 顶栏规则胶囊点开的详情 */
-  const [ruleTip, setRuleTip] = useState(false);
+  const ruleTip = s.ruleTip.value;
+  const setRuleTip = setterOf(s.ruleTip);
   /** 简易模式底栏「⋯」的菜单 */
-  const [barPanel, setBarPanel] = useState<'none' | 'more'>('none');
+  const barPanel = s.barPanel.value;
+  const setBarPanel = setterOf(s.barPanel);
   /** 复盘“前进”用：退回去的那几手 */
   const trail = useRef<{ x: number; y: number }[]>([]);
   /** 房主不在座时的投票横幅：点过 × 的那次投票不再显示 */
-  const [bannerOff, setBannerOff] = useState('');
+  const bannerOff = s.bannerOff.value;
+  const setBannerOff = setterOf(s.bannerOff);
 
   // 后台预下载 AI 权重时，先下这个房间规则要用的（机器人和复盘分析在这台设备上算）
   const roomRule = room?.config.rule;
@@ -509,7 +449,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 最近一次投票（通过后要标出谁同意了）：投票结束后 2 秒内还算数 */
   const lastVote = useRef<{ vote: VoteView; at: number } | null>(null);
   if (room?.vote) lastVote.current = { vote: room.vote, at: Date.now() };
-  const [ruleFlash, setRuleFlash] = useState<{ from: GameConfig; vote: VoteView | null } | null>(null);
+  const ruleFlash = s.ruleFlash.value;
+  const setRuleFlash = setterOf(s.ruleFlash);
   useEffect(() => {
     const prev = prevRuleKey.current;
     const from = prevConfig.current;
@@ -572,7 +513,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     fitBoard();
   });
   // 页面宽度：算两队座位能不能放进一行
-  const [pageW, setPageW] = useState(() => Math.min(480, window.innerWidth));
+  const pageW = s.pageW.value;
+  const setPageW = setterOf(s.pageW);
   useEffect(() => {
     const f = () => {
       setPageW(pageRef.current?.clientWidth || Math.min(480, window.innerWidth));
@@ -583,7 +525,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return () => window.removeEventListener('resize', f);
   }, []);
   // 观战条：点开从原地展开
-  const [specOpen, setSpecOpen] = useState(false);
+  const specOpen = s.specOpen.value;
+  const setSpecOpen = setterOf(s.specOpen);
   const specRef = useRef<HTMLDivElement | null>(null);
   const specRect = useRef<DOMRect | null>(null);
   const toggleSpec = (open: boolean) => {
@@ -595,7 +538,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (specRect.current) flipFrom(specRef.current, specRect.current, 360, 1);
     specRect.current = null;
   }, [specOpen]);
-  const [renameText, setRenameText] = useState('');
+  const renameText = s.renameText.value;
+  const setRenameText = setterOf(s.renameText);
   // 投票、悔棋求和的回应框：在棋盘中间弹出来
   const voteBoxKey = room?.vote ? room.vote.by + room.vote.expiresAt : '';
   const reqBoxKey = room?.request ? room.request.kind + room.request.expiresAt : '';
@@ -885,7 +829,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const leaveRoom = () => {
     send({ t: 'leave' });
     window.setTimeout(() => {
-      client.current?.stop();
+      s.client?.stop();
       location.href = '/';
     }, 150);
   };

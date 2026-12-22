@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@preact/signals": "^2.12.0",
     "@renju/core": "*",
     "@renju/engine": "*",
     "motion": "^15.0.3",
