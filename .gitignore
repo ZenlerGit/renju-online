@@ -17,3 +17,6 @@ ship.ps1
 
 # 图片识谱的 onnxruntime 运行库，dev / build 时从 node_modules 拷过来（apps/web/scripts/copy-ort.mjs）
 apps/web/public/recognize/ort-*/
+
+# 三手胜求解的中间结果（每个进程一份）
+data/sanshou/solve/part-*.json
