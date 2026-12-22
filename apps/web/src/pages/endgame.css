@@ -903,7 +903,7 @@
 .ss-thumb { display: block; width: 100%; aspect-ratio: 1; border-radius: 6px; }
 .ss-cell-foot { display: flex; justify-content: space-between; align-items: baseline; padding: 0 3px; font-size: 13px; }
 .ss-play-head { display: flex; justify-content: space-between; align-items: center; }
-.ss-board { width: 100%; }
+.ss-board { width: 100%; position: relative; }
 .ss-turn { text-align: center; color: var(--muted); min-height: 20px; font-size: 14px; }
 .ss-turn.win { color: #2e7d4f; font-weight: 700; }
 .ss-turn.lose { color: #c0392b; font-weight: 700; }

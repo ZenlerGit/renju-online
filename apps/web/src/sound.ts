@@ -220,6 +220,20 @@ function tone(a: AudioContext, freq: number, at: number, dur: number, type: Osci
   o.stop(at + dur + 0.05);
 }
 
+/** 这里不能下（禁手、不是冲四）：两声短促低音，手机再震一下 */
+export function playBlocked(): void {
+  try {
+    navigator.vibrate?.(80);
+  } catch {
+    /* 不支持震动 */
+  }
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + 0.02;
+  tone(a, 220, t, 0.12, 'square', 0.07);
+  tone(a, 196, t + 0.13, 0.16, 'square', 0.07);
+}
+
 /** 结算：win 上行琶音，lose 下行两声，draw 平稳两声 */
 export function playResult(kind: 'win' | 'lose' | 'draw'): void {
   const a = audio();

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { go, up, useSearch } from '../nav.ts';
-import { Board as RuleBoard, BOARD_SIZE, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
+import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
 import { loadSite } from '../site.ts';
-import { playResult, playStone } from '../sound.ts';
+import { playBlocked, playResult, playStone } from '../sound.ts';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
 export interface SanshouPuzzle {
@@ -253,13 +253,24 @@ async function defenderMove(stones: BoardStone[], onProgress: (p: AnalyzeProgres
 type Result = 'win' | 'lose' | null;
 
 function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; onBack: () => void; onGo: (i: number) => void }) {
-  const base = initialStones(puzzle);
   const me = puzzle.side;
+  // 对方的子排在最后：开局时对方的一颗子上带红色三角，一眼看出轮到谁下
+  const base = initialStones(puzzle).sort((a, b) => Number(a.stone !== me) - Number(b.stone !== me));
   const [moves, setMoves] = useState<BoardStone[]>([]);
   const [thinking, setThinking] = useState<string | null>(null);
   const [result, setResult] = useState<Result>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [tip, setTip] = useState('');
+  /** 棋盘正中闪一下的提示（和 VCF 一样） */
+  const [boardTip, setBoardTip] = useState<{ text: string; key: number } | null>(null);
+  const tipTimer = useRef<number | null>(null);
+  const flashTip = (text: string) => {
+    if (tipTimer.current !== null) window.clearTimeout(tipTimer.current);
+    setBoardTip((t) => ({ text, key: (t?.key ?? 0) + 1 }));
+    tipTimer.current = window.setTimeout(() => setBoardTip(null), 1150);
+    playBlocked();
+  };
+  useEffect(() => () => void (tipTimer.current !== null && window.clearTimeout(tipTimer.current)), []);
   /** 悔棋、重来、换题时加一，正在算的那步作废 */
   const runRef = useRef(0);
   useEffect(() => () => void runRef.current++, []);
@@ -272,8 +283,11 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
     if (before.some((s) => s.x === p.x && s.y === p.y)) return;
     const board = ruleBoard(before);
     const rule = getRule('renju');
-    if (me === 'black' && rule.forbidden(board, p.x, p.y, 'black')) {
-      setTip('黑棋禁手，不能下');
+    const fb = me === 'black' ? rule.forbidden(board, p.x, p.y, 'black') : null;
+    if (fb) {
+      const text = FORBIDDEN_NAMES[fb] ? `${FORBIDDEN_NAMES[fb]}禁手` : '禁手';
+      setTip(`${text}，不能下`);
+      flashTip(text);
       return;
     }
     setTip('');
@@ -364,7 +378,12 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
         <span class="ss-chip">第 {puzzle.no} 题</span>
       </div>
       <div class="ss-board">
-        <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} hideLastMark={shown.length === base.length} />
+        <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} />
+        {boardTip && (
+          <div class="eg-overlay-tip" key={boardTip.key}>
+            <span>{boardTip.text}</span>
+          </div>
+        )}
       </div>
       <div class={`ss-turn${result ? ` ${result}` : ''}`}>{status}</div>
       <div class="ss-bar">

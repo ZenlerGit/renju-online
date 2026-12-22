@@ -24,7 +24,7 @@ import {
   type VcfManifest,
 } from '../endgame/puzzles.ts';
 
-import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
+import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
@@ -878,11 +878,13 @@ export function EndgamePage() {
       const fbText = FORBIDDEN_NAMES[fb] ? `${FORBIDDEN_NAMES[fb]}禁手` : '该点为禁手';
       showBoardTip(fbText);
       setFlash({ kind: 'warn', text: fbText });
+      playBlocked();
       return;
     }
     if (!vcf.isFourMove(pt, curPuzzle.side)) {
       showBoardTip('请形成四');
       setFlash({ kind: 'warn', text: '请形成四' });
+      playBlocked();
       return;
     }
 
