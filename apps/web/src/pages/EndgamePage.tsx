@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { emptyPuzzleProgress, favoritePuzzleId, FORBIDDEN_NAMES, otherStone, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
-import { applyPuzzleSolved, applyPuzzleWrong, loadPuzzleProgress, normalizePuzzleDay, savePuzzleProgress } from '../endgame/progress.ts';
-import { getStore, StoreFullError } from '../store/index.ts';
+import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
+import { applyPuzzleSolved, applyPuzzleWrong, dropFromWrongBook, loadPuzzleProgress, normalizePuzzleDay, putInWrongBook, savePuzzleProgress, type PuzzleInfo } from '../endgame/progress.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
@@ -107,6 +106,11 @@ function MiniBoard({ kind }: { kind: 'vcf' | 'sanshou' }) {
   );
 }
 
+/** 进错题本时记下的题目信息 */
+function bookInfo(p: EndgamePuzzle): PuzzleInfo {
+  return { id: p.id, title: p.title, side: p.side, code: positionCode({ black: p.stones.filter((s) => s.stone === 'black'), white: p.stones.filter((s) => s.stone === 'white') }) };
+}
+
 /** 每一屏的上一层：顶栏返回回这里 */
 const PARENT: Record<Screen, Screen | null> = {
   home: null,
@@ -200,12 +204,14 @@ export function EndgamePage() {
   const [filter, setFilter] = useState<PracticeFilter>('all');
   const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
   const progressRef = useRef<PuzzleProgress>(emptyPuzzleProgress());
-  const [favPuzzleIds, setFavPuzzleIds] = useState<Set<string>>(new Set());
+  /** 在错题本里的题 */
+  const [bookIds, setBookIds] = useState<Set<string>>(new Set());
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
 
   const persistProgress = (updater: (cur: PuzzleProgress) => PuzzleProgress) => {
     const next = updater(progressRef.current);
     progressRef.current = next;
+    setBookIds(new Set(next.wrong.map((x) => x.id)));
     void savePuzzleProgress(next);
   };
 
@@ -223,15 +229,13 @@ export function EndgamePage() {
     void loadPuzzleProgress().then((p) => {
       progressRef.current = p;
       setSolvedIds(new Set(p.solved));
+      setBookIds(new Set(p.wrong.map((x) => x.id)));
       setAnsQuotaByLvl(p.answerQuota);
       setAnsCorrectByLvl(p.answerCorrect);
       setAnsSeen(new Set(p.answerSeen));
       setBestLevel(Math.max(1, Math.min(CHALLENGE_MAX_LEVEL, p.bestLevel)) as EndgameLevelMeta['level']);
       setBestScore(p.bestScore);
       setSanshouSeen(p.sanshouSeenToday ?? []);
-    });
-    void getStore().favorites.list().then((list) => {
-      setFavPuzzleIds(new Set(list.filter((x) => x.kind === 'puzzle').map((x) => x.puzzleId)));
     });
   }, []);
 
@@ -240,33 +244,14 @@ export function EndgamePage() {
     persistProgress((cur) => applyPuzzleSolved(cur, id));
   };
 
-  const markWrong = (id: string) => {
-    persistProgress((cur) => applyPuzzleWrong(cur, id));
+  const markWrong = (p: EndgamePuzzle) => {
+    persistProgress((cur) => applyPuzzleWrong(cur, bookInfo(p)));
   };
 
-  const toggleFavPuzzle = async (p: EndgamePuzzle) => {
-    const fid = favoritePuzzleId(p.id);
-    const favStore = getStore().favorites;
-    if (favPuzzleIds.has(p.id)) {
-      await favStore.remove(fid);
-      setFavPuzzleIds((prev) => {
-        const next = new Set(prev);
-        next.delete(p.id);
-        return next;
-      });
-      setFlash({ kind: 'info', text: '已取消收藏' });
-      return;
-    }
-    try {
-      const now = Date.now();
-      await favStore.put({ id: fid, kind: 'puzzle', puzzleId: p.id, level: p.level, title: p.title, savedAt: now, updatedAt: now });
-      setFavPuzzleIds((prev) => new Set(prev).add(p.id));
-      setFlash({ kind: 'ok', text: '已收藏到「我的 → 收藏」' });
-    } catch (e) {
-      if (e instanceof StoreFullError) {
-        setFlash({ kind: 'warn', text: e.message });
-      }
-    }
+  const toggleBook = (p: EndgamePuzzle) => {
+    const has = bookIds.has(p.id);
+    persistProgress((cur) => (has ? dropFromWrongBook(cur, p.id) : putInWrongBook(cur, bookInfo(p), { added: true })));
+    setFlash(has ? { kind: 'info', text: '已从错题本移出' } : { kind: 'ok', text: '已加入「我的 → 残局 → 错题本」' });
   };
 
   // 棋盘与解题状态
@@ -790,7 +775,7 @@ export function EndgamePage() {
     window.setTimeout(() => setBurnIdx((cur) => (cur === lostIdx ? null : cur)), 780);
     setBoardResult('lose');
     clearTimer();
-    markWrong(p.id);
+    markWrong(p);
     setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec, note: reason }]);
     setFlash({ kind: 'err', text: `${reason}，烧掉 1 颗心。` });
     replyTimerRef.current = window.setTimeout(
@@ -944,11 +929,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake(`被对方在 ${coordText(blockPt)} 成五反杀`);
           } else if (screen === 'pk_play') {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: `被反杀，自动跳过进入下一题…` });
             advancePkQuestion(false, '被反杀');
           } else {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: `对方在 ${coordText(blockPt)} 成五反杀，本题失败，点「重来」再试。` });
           }
           return;
@@ -963,11 +948,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake('已无冲四可走');
           } else if (screen === 'pk_play') {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: '已无冲四可走，自动跳过进入下一题…' });
             advancePkQuestion(false, '无冲四');
           } else {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: '被挡后已无冲四可走，点「重来」再试。' });
           }
         } else {
@@ -1357,12 +1342,12 @@ export function EndgamePage() {
             </div>
             <button
               type="button"
-              class={`chip${favPuzzleIds.has(curPuzzle.id) ? ' on' : ''}`}
+              class={`chip${bookIds.has(curPuzzle.id) ? ' on' : ''}`}
               style={{ minHeight: '32px', padding: '0 10px', fontSize: '13px', flexShrink: 0 }}
-              onClick={() => void toggleFavPuzzle(curPuzzle)}
-              aria-label={favPuzzleIds.has(curPuzzle.id) ? '取消收藏此题' : '收藏此题'}
+              onClick={() => toggleBook(curPuzzle)}
+              aria-label={bookIds.has(curPuzzle.id) ? '从错题本移出' : '加入错题本'}
             >
-              {favPuzzleIds.has(curPuzzle.id) ? '★ 已收藏' : '☆ 收藏'}
+              {bookIds.has(curPuzzle.id) ? '✓ 错题本' : '＋ 错题本'}
             </button>
           </div>
           {flashRow()}
