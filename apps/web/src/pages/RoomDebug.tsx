@@ -73,7 +73,7 @@ interface SimFlags {
   reqOverlay: boolean;
   autoBar: boolean;
   specOpen: boolean;
-  barPanel: 'none' | 'more' | 'emote' | 'voice';
+  barPanel: 'none' | 'more';
   showAllActions: boolean;
   reviewMoveCount: number;
 }
@@ -256,10 +256,6 @@ function RoomPreviewFrame({
         return { onClick: () => interactive && setState(inSeat ? 'seat' : 'preWatch') };
       case 'undo':
         return { onClick: note('点击：请求悔棋') };
-      case 'emote':
-        return { active: sim.barPanel === 'emote', onClick: () => interactive && setSim({ barPanel: sim.barPanel === 'emote' ? 'none' : 'emote' }) };
-      case 'voice':
-        return { active: sim.barPanel === 'voice', onClick: () => interactive && setSim({ barPanel: sim.barPanel === 'voice' ? 'none' : 'voice' }) };
       case 'chat':
         return { unread: 2, onClick: note('点击：打开聊天面板') };
       default:
@@ -591,11 +587,6 @@ function RoomPreviewFrame({
           onToggleMore={() => interactive && setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}
           onClosePanels={() => interactive && setSim({ barPanel: 'none' })}
           resolveRuntime={resolveRuntime}
-          muted={false}
-          chatSilenced={false}
-          site={site}
-          onEmote={(k) => interactive && (onToast(`发送表情：${k}`), setSim({ barPanel: 'none' }))}
-          onQuickPhrase={(txt) => interactive && (onToast(`发送快捷语：${txt}`), setSim({ barPanel: 'none' }))}
           dndIndexOf={canDnd ? (item) => slots.bar.indexOf(item) : undefined}
         />
       </div>
@@ -977,7 +968,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
               </div>
               <div class="dbg-chips">
                 <span class="tiny muted" style={{ alignSelf: 'center' }}>底栏浮层：</span>
-                {([['none', '关'], ['more', '更多'], ['emote', '表情'], ['voice', '语音']] as const).map(([k, lbl]) => (
+                {([['none', '关'], ['more', '更多']] as const).map(([k, lbl]) => (
                   <button key={k} type="button" class={`dbg-chip${sim.barPanel === k ? ' on' : ''}`} onClick={() => setSim({ barPanel: k })}>{lbl}</button>
                 ))}
               </div>

@@ -1,8 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import type { RefObject } from 'preact';
-import { EMOTES, EMOTE_KINDS, avatarImage, type EmoteKind, type SeatView, type SiteConfig, type TeamId } from '@renju/core';
+import { avatarImage, type SeatView, type TeamId } from '@renju/core';
 import { AvatarCircle } from '../Profile.tsx';
-import { PhraseGroups } from '../Chat.tsx';
 import { GearIcon } from '../Settings.tsx';
 import {
   ROOM_ACTIONS,
@@ -17,8 +16,6 @@ import {
 export const ROOM_ICONS = {
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-  emo: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1.2 2 6.8 2 8 0M9 9.5v.5M15 9.5v.5"/>',
-  voice: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
@@ -46,8 +43,6 @@ export function actionIcon(id: RoomActionId): ComponentChildren {
   const map: Partial<Record<RoomActionId, string>> = {
     chat: ROOM_ICONS.chat,
     hist: ROOM_ICONS.hist,
-    emote: ROOM_ICONS.emo,
-    voice: ROOM_ICONS.voice,
     auto: ROOM_ICONS.bot,
     reset: ROOM_ICONS.hist,
     share: ROOM_ICONS.share,
@@ -219,27 +214,15 @@ export function RoomBottomBar({
   onToggleMore,
   onClosePanels,
   resolveRuntime,
-  muted,
-  chatSilenced,
-  site,
-  noVoice,
-  onEmote,
-  onQuickPhrase,
   dndIndexOf,
 }: {
   barRef?: RefObject<HTMLDivElement>;
   shown: SlotItem[];
   hidden: SlotItem[];
-  barPanel: 'none' | 'more' | 'emote' | 'voice';
+  barPanel: 'none' | 'more';
   onToggleMore: () => void;
   onClosePanels: () => void;
   resolveRuntime: (id: RoomActionId) => ActionRuntime;
-  muted: boolean;
-  chatSilenced: boolean;
-  site: SiteConfig;
-  noVoice?: boolean;
-  onEmote: (k: EmoteKind) => void;
-  onQuickPhrase: (text: string) => void;
   /** 只在 /debug/room 里传：底栏按钮在布局列表里的位置，用来拖放 */
   dndIndexOf?: (item: SlotItem) => number;
 }) {
@@ -252,22 +235,6 @@ export function RoomBottomBar({
           {hidden.map((item) => (
             <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} dnd={dnd(item)} />
           ))}
-        </div>
-      ) : barPanel === 'emote' ? (
-        <div class="bar-panel" role="group" aria-label="发表情">
-          <div class="emote-grid">
-            {EMOTE_KINDS.map((k) => (
-              <button key={k} type="button" class="emote-pick" disabled={muted} onClick={() => onEmote(k)}>
-                <span class="emote-pick-icon">{EMOTES[k].icon}</span>
-                {EMOTES[k].name}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : barPanel === 'voice' ? (
-        <div class="bar-panel" role="group" aria-label="语音包">
-          <span class="tiny muted">点一句发到聊天{site.fx.voice && !noVoice ? '，带 🔊 的会放语音' : ''}</span>
-          <PhraseGroups phrases={site.chat.phrases} disabled={muted || chatSilenced} voiceOn={site.fx.voice && !noVoice} onPick={onQuickPhrase} />
         </div>
       ) : null}
       <div class="room-bar glass" ref={barRef} data-dnd-drop={dndIndexOf ? 'bar' : undefined}>

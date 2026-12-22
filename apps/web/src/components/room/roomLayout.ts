@@ -136,8 +136,6 @@ export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
   auto: { name: '托管', defaultStyle: 'icon', defaultTone: 'light', states: ['play'] },
   chat: { name: '聊天', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'chat' },
   hist: { name: '历史对局', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'history' },
-  emote: { name: '表情', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
-  voice: { name: '语音包', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
   guide: { name: '新手指引', defaultStyle: 'icon', defaultTone: 'light', states: ['seat', 'seatReview', 'preWatch', 'watchReview'] },
   share: { name: '分享', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'share' },
   settings: { name: '设置', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'settings' },
@@ -150,12 +148,9 @@ function defaultTools(st: BarState): SlotItem[] {
   const base: SlotItem[] = [
     { id: 'chat', style: 'icon', tone: 'light' },
     { id: 'hist', style: 'icon', tone: 'light' },
-    { id: 'emote', style: 'icon', tone: 'light' },
-    { id: 'voice', style: 'icon', tone: 'light' },
   ];
   if (st === 'play') base.push({ id: 'auto', style: 'icon', tone: 'light' });
   if (st === 'seatReview') base.push({ id: 'reset', style: 'icon', tone: 'light' });
-  if (st !== 'play' && st !== 'watch') base.push({ id: 'guide', style: 'icon', tone: 'light' });
   return base;
 }
 

@@ -64,7 +64,7 @@
 
 /* 简易模式底栏：聊天、观战 N、⋯ */
 .room-bar.s-bar { background: transparent; box-shadow: none; border: 0; justify-content: flex-start; gap: 8px; padding: 5px 4px; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.s-pill { position: relative; height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #e2d8c3; background: #fbf8f1; color: #3b3022; font: inherit; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(60,40,10,.12); }
+.s-pill { flex: none; white-space: nowrap; position: relative; height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #e2d8c3; background: #fbf8f1; color: #3b3022; font: inherit; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(60,40,10,.12); }
 .s-pill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .s-pill.on { background: #2f5d4a; border-color: #2f5d4a; color: #fff; }
 .s-pill.s-dots { width: 44px; padding: 0; justify-content: center; }
@@ -76,3 +76,4 @@ html:has(.room-page.simple-mode) body { background: #ece3d1; }
 .pop.s-more .pop-item { font-size: 16px; min-height: 46px; }
 .pop.s-more .pop-item.danger { color: #d12f2f; font-weight: 700; }
 .pop.s-more .pop-item:disabled { opacity: .4; }
+.room-bar.s-bar { overflow-x: auto; scrollbar-width: none; }

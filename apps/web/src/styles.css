@@ -1062,7 +1062,7 @@ html, body { overflow-x: clip; }
 .review-arrow-btn { width: 48px; height: 38px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); color: var(--ink); display: grid; place-items: center; box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12); cursor: pointer; flex: none; }
 .review-arrow-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .review-arrow-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.review-return-pill { flex: 0 1 auto; min-width: 112px; height: 38px; padding: 0 18px; border: 1px solid transparent; border-radius: 999px; background: #2f9e66; color: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 6px 16px rgba(47, 158, 102, 0.28); cursor: pointer; white-space: nowrap; }
+.review-return-top { position: absolute; z-index: 6; top: 2px; left: 50%; transform: translateX(-50%); height: 34px; padding: 0 20px; border: 0; border-radius: 999px; background: #2f9e66; color: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 6px 16px rgba(47, 158, 102, 0.35); white-space: nowrap; }
 .of-swap-row { position: absolute; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 14px; pointer-events: auto; }
 .of-swap-btn { min-width: 96px; height: 42px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 900; border: none; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28); cursor: pointer; white-space: nowrap; }
 .of-swap-btn.swap { background: #1a314b; color: #fff; }

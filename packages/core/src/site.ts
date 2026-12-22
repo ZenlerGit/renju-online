@@ -356,8 +356,6 @@ export type BarState = keyof typeof BAR_STATES;
 export const BAR_ITEMS = {
   chat: { name: '聊天', big: false },
   hist: { name: '历史对局', big: false },
-  emote: { name: '表情', big: false },
-  voice: { name: '语音包', big: false },
   guide: { name: '新手指引', big: false },
   auto: { name: '托管', big: false },
   reset: { name: '回到终局', big: false },
@@ -373,12 +371,12 @@ export const BAR_ITEMS = {
 export type BarItem = keyof typeof BAR_ITEMS;
 
 export const DEFAULT_ROOM_BAR: Record<BarState, BarItem[]> = {
-  seat: ['chat', 'view', 'rules', 'hist', 'emote', 'voice', 'guide'],
-  seatReview: ['chat', 'unreview', 'bwd', 'fwd', 'reset', 'hist', 'emote', 'voice', 'guide'],
-  preWatch: ['chat', 'view', 'hist', 'emote', 'voice', 'guide'],
-  watchReview: ['chat', 'unreview', 'hist', 'emote', 'voice', 'guide'],
-  play: ['chat', 'undo', 'resign', 'draw', 'emote', 'voice', 'hist', 'auto'],
-  watch: ['chat', 'hist', 'emote', 'voice'],
+  seat: ['chat', 'rules', 'hist'],
+  seatReview: ['chat', 'unreview', 'bwd', 'fwd', 'reset', 'hist'],
+  preWatch: ['chat', 'hist'],
+  watchReview: ['chat', 'unreview', 'hist'],
+  play: ['chat', 'undo', 'resign', 'draw', 'hist', 'auto'],
+  watch: ['chat', 'hist'],
 };
 
 /** 补齐、清理底栏顺序：每种状态只留它能用的按钮，去重，漏掉的按出厂顺序补在后面 */

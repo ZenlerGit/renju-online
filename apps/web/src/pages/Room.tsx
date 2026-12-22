@@ -31,8 +31,6 @@ import {
   EMOTE_KINDS,
   type EmoteKind,
   type VoteView,
-  EMOTES,
-  writableChannels,
   BAR_ITEMS,
   type BarItem,
   type BarState,
@@ -62,7 +60,7 @@ import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
-import { ChatPanel, PhraseGroups } from '../components/Chat.tsx';
+import { ChatPanel } from '../components/Chat.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
@@ -70,7 +68,8 @@ import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import {
-  computeBarLayout,
+  ROOM_ACTIONS,
+  itemLabelOf,
   getEffectiveOpeningLayout,
   getEffectiveRoomLayout,
   simpleRoomLayout,
@@ -79,7 +78,7 @@ import {
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
-import { RoomActionButton, SeatAvatar, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { RoomActionButton, SeatAvatar, actionIcon, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -490,8 +489,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [playing]);
   /** 顶栏规则胶囊点开的详情 */
   const [ruleTip, setRuleTip] = useState(false);
-  /** 底栏上方的小面板：更多、表情、语音包 */
-  const [barPanel, setBarPanel] = useState<'none' | 'more' | 'emote' | 'voice'>('none');
+  /** 简易模式底栏「⋯」的菜单 */
+  const [barPanel, setBarPanel] = useState<'none' | 'more'>('none');
   /** 复盘“前进”用：退回去的那几手 */
   const trail = useRef<{ x: number; y: number }[]>([]);
   /** 房主不在座时的投票横幅：点过 × 的那次投票不再显示 */
@@ -856,11 +855,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     </div>
   );
   const voteSummary = (c: GameConfig) => `局时 ${gameMin(c)} 分 · 步时 ${stepLabel(c.clock.moveSeconds)} · 加时 ${c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}`;
-  const myChannel = writableChannels(chatMode, chatRole, playing)[0] ?? 'public';
-  const sayQuick = (text: string) => {
-    send({ t: 'chat', channel: myChannel, text });
-    setBarPanel('none');
-  };
   const enterReview = () => {
     if (myReady) send({ t: 'ready', ready: false });
     setReview(true);
@@ -947,19 +941,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const IC = {
     chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>',
     hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-    emo: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1.2 2 6.8 2 8 0M9 9.5v.5M15 9.5v.5"/>',
-    voice: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
     more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
     bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14v.2M15 14v.2"/>',
   };
-  const moreBtn = (cls: string) => (
-    <button key="more" data-k="more" class={`${cls}${barPanel === 'more' ? ' on' : ''}`} aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
-      {icon(IC.more)}
-      <span>更多</span>
-    </button>
-  );
   /** 规则卡（棋盘中间）：本局规则 / 刚改的规则 / 正在投票的提议 */
   const ruleCard = (
     <div class={`rcard${where === 'flash' ? ' flash' : ''}`} ref={(el) => void (where !== 'top' && (ruleEl.current = el))} data-guide="status">
@@ -1008,7 +994,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   /** 这个按钮现在能不能出现 */
   const actionAvail = (k: RoomActionId): boolean => {
-    if (k === 'emote') return emotesOn;
     if (k === 'auto') return canAuto && (away.manual || away.premium);
     if (k === 'reset') return barState === 'seatReview' && !!free?.gameId;
     if (k === 'rules') return canPropose;
@@ -1029,8 +1014,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     switch (k) {
       case 'chat': return { unread, onClick: closeAnd(openChat) };
       case 'hist': return { onClick: closeAnd(() => openHistory()) };
-      case 'emote': return { active: barPanel === 'emote', onClick: () => setBarPanel(barPanel === 'emote' ? 'none' : 'emote') };
-      case 'voice': return { active: barPanel === 'voice', onClick: () => setBarPanel(barPanel === 'voice' ? 'none' : 'voice') };
       case 'guide': return { onClick: closeAnd(() => setGuideOn(true)) };
       case 'auto': return { disabled: !!myAuto, onClick: closeAnd(() => (away.premium ? setSheet('auto') : send({ t: 'auto', on: true }))) };
       case 'reset': return { disabled: freeAtEnd, onClick: closeAnd(() => free && freeLive && send({ t: 'free', op: { op: 'reset' }, rev: free.rev })) };
@@ -1076,7 +1059,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const ruleRightActions = slotActions(slots.ruleRight);
   const cardActions = slotActions(slots.card);
   const underActions = slotActions(slots.under);
-  const barLayout = computeBarLayout(slots.bar, actionAvail, pageW);
 
   /** 简易模式的一排座位：t 队，bottom 是下面一排 */
   const simpleRow = (t: TeamId, bottom: boolean) => {
@@ -1373,6 +1355,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
           setRuleDragX(null);
         }}
       >
+        {/* 局后摆棋：「返回准备」放在棋盘上方坐标那一行中间 */}
+        {!playing && review ? (
+          <button type="button" class="review-return-top" onClick={() => setReview(false)}>
+            返回准备
+          </button>
+        ) : null}
         {playing ? (
           <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
             {game ? (
@@ -1690,13 +1678,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
             </button>
-            <button
-              type="button"
-              class="review-return-pill"
-              onClick={() => setReview(false)}
-            >
-              返回准备
-            </button>
+            <span class="grow" />
             <button
               type="button"
               class="review-arrow-btn"
@@ -1773,7 +1755,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 观战条：悬浮在底栏上方，点开原地展开成观战席 */}
       {specOpen ? <div class="drawer-catch clear" onClick={() => toggleSpec(false)} /> : null}
-      <div class={`spec-float glass${specOpen ? ' open' : ''}${simple && !specOpen ? ' s-hide' : ''}`} ref={specRef}>
+      <div class={`spec-float glass${specOpen ? ' open' : ''}${specOpen ? '' : ' s-hide'}`} ref={specRef}>
         {specOpen ? (
           <div class="spec-float-body" role="region" aria-label="观战席">
             <div class="spec-grid">
@@ -1826,50 +1808,39 @@ export function RoomPage({ roomId }: { roomId: string }) {
             );
           })}
         </div>
-      ) : barPanel === 'more' ? (
-        <div class="bar-panel more" role="menu" aria-label="更多">
-          {barLayout.hidden.map((item) => (
-            <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} />
-          ))}
-        </div>
-      ) : barPanel === 'emote' ? (
-        <div class="bar-panel" role="group" aria-label="发表情">
-          <div class="emote-grid">
-            {EMOTE_KINDS.map((k) => (
-              <button key={k} type="button" class="emote-pick" disabled={room.muted.includes(me)} onClick={() => (send({ t: 'emote', kind: k }), closePanels())}>
-                <span class="emote-pick-icon">{EMOTES[k].icon}</span>
-                {EMOTES[k].name}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : barPanel === 'voice' ? (
-        <div class="bar-panel" role="group" aria-label="语音包">
-          <span class="tiny muted">点一句发到聊天{site.fx.voice && !room.config.noVoice ? '，带 🔊 的会放语音' : ''}</span>
-          <PhraseGroups phrases={site.chat.phrases} disabled={room.muted.includes(me) || chatSilenced} voiceOn={site.fx.voice && !room.config.noVoice} onPick={sayQuick} />
-        </div>
       ) : null}
-      {simple ? (
-        <div class="room-bar s-bar" ref={barRef}>
+      {/* 底栏：几个悬浮按钮。简易模式是聊天、观战 N 和「⋯」；完整模式按后台布局（默认聊天、历史对局），最后是观战 N */}
+      <div class="room-bar s-bar" ref={barRef}>
+        {simple ? (
           <button class="s-pill" onClick={() => (closePanels(), openChat())} data-guide="chat">
             {icon(IC.chat)}聊天{unread ? <i class="s-dot" aria-label={`${unread} 条新消息`} /> : null}
           </button>
-          <button class={`s-pill${specOpen ? ' on' : ''}`} onClick={() => (closePanels(), toggleSpec(!specOpen))} aria-expanded={specOpen}>
-            {icon(IC.eye)}观战 {room.spectators.length}
-          </button>
-          <span class="grow" />
-          <button class={`s-pill s-dots${barPanel === 'more' ? ' on' : ''}`} aria-label="更多" aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
-            {icon(IC.more)}
-          </button>
-        </div>
-      ) : (
-        <div class="room-bar glass" ref={barRef}>
-          {barLayout.shown.map((item) => (
-            <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} />
-          ))}
-          {barLayout.hidden.length ? moreBtn('rb-ic') : null}
-        </div>
-      )}
+        ) : (
+          slots.bar
+            .filter((item) => item.id !== 'gap' && actionAvail(item.id))
+            .map((item) => {
+              const rt = resolveRuntime(item.id);
+              return (
+                <button key={item.id} class={`s-pill${rt.active ? ' on' : ''}`} disabled={rt.disabled} onClick={(e) => rt.onClick(e)} data-guide={ROOM_ACTIONS[item.id].guide ?? (item.id === 'hist' ? 'history' : item.id)}>
+                  {actionIcon(item.id)}
+                  {rt.label ?? itemLabelOf(item)}
+                  {rt.unread ? <i class="s-dot" aria-label={`${rt.unread} 条新消息`} /> : null}
+                </button>
+              );
+            })
+        )}
+        <button class={`s-pill${specOpen ? ' on' : ''}`} onClick={() => (closePanels(), toggleSpec(!specOpen))} aria-expanded={specOpen}>
+          {icon(IC.eye)}观战 {room.spectators.length}
+        </button>
+        {simple ? (
+          <>
+            <span class="grow" />
+            <button class={`s-pill s-dots${barPanel === 'more' ? ' on' : ''}`} aria-label="更多" aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
+              {icon(IC.more)}
+            </button>
+          </>
+        ) : null}
+      </div>
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (

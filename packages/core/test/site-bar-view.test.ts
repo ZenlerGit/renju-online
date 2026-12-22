@@ -7,7 +7,7 @@ describe('房间底栏顺序', () => {
   });
   it('只调顺序：不认识的、这个状态用不了的、重复的去掉，漏掉的补在后面', () => {
     const r = fixRoomBar({ play: ['draw', 'chat', 'draw', 'view', 'nope'], watch: 'x' });
-    expect(r.play).toEqual(['draw', 'chat', 'undo', 'resign', 'emote', 'voice', 'hist', 'auto']);
+    expect(r.play).toEqual(['draw', 'chat', 'undo', 'resign', 'hist', 'auto']);
     expect(r.watch).toEqual(DEFAULT_ROOM_BAR.watch);
     for (const st of Object.keys(BAR_STATES) as (keyof typeof BAR_STATES)[]) expect([...r[st]].sort()).toEqual([...DEFAULT_ROOM_BAR[st]].sort());
   });
