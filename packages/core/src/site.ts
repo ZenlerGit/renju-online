@@ -207,8 +207,6 @@ export interface SimpleMenu {
 export interface SimpleConfig {
   /** 新来的人默认用简易模式 */
   defaultOn: boolean;
-  /** 简易模式显示房间浮窗；关掉时返回就是离开房间 */
-  float: boolean;
   /** 简易模式显示新手指引 */
   guide: boolean;
   /** 建房页签（按显示顺序） */
@@ -225,7 +223,6 @@ export interface SimpleConfig {
 
 export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
   defaultOn: true,
-  float: false,
   guide: false,
   tabs: [
     { name: '经典模式', teamSize: 1, minutes: 10 },
@@ -250,7 +247,6 @@ export function fixSimpleConfig(raw: unknown): SimpleConfig {
   const menu = (r.menu && typeof r.menu === 'object' ? r.menu : {}) as Partial<SimpleMenu>;
   return {
     defaultOn: typeof r.defaultOn === 'boolean' ? r.defaultOn : d.defaultOn,
-    float: typeof r.float === 'boolean' ? r.float : d.float,
     guide: typeof r.guide === 'boolean' ? r.guide : d.guide,
     tabs: list<SimpleTab>(r.tabs, d.tabs).map((t) => ({ name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, SIMPLE_TAB_NAME_MAX) : simpleTabName(t.teamSize), teamSize: t.teamSize, minutes: t.minutes })),
     minutes: list(r.minutes, d.minutes),

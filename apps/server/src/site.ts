@@ -208,7 +208,7 @@ function checkSimple(v: unknown): SiteConfig['simple'] {
   if (v === undefined || v === null) return fixSimpleConfig(null);
   need(isObj(v), '简易模式格式不对');
   const s = fixSimpleConfig(v);
-  need(typeof s.defaultOn === 'boolean' && typeof s.float === 'boolean' && typeof s.guide === 'boolean', '简易模式开关不对');
+  need(typeof s.defaultOn === 'boolean' && typeof s.guide === 'boolean', '简易模式开关不对');
   need(s.minutes.length <= 10 && s.minutes.every((m) => isInt(m, 1, MAX_CLOCK_VALUE)), `简易模式的时间只能是 1–${MAX_CLOCK_VALUE} 分钟，最多 10 档`);
   const minutes = [...new Set(s.minutes)];
   need(s.moveSeconds.length <= 8 && s.moveSeconds.every((m) => m === 0 || isInt(m, 5, MAX_CLOCK_VALUE)), `简易模式的每步时间只能是不限或 5–${MAX_CLOCK_VALUE} 秒，最多 8 档`);
@@ -231,7 +231,7 @@ function checkSimple(v: unknown): SiteConfig['simple'] {
   need(isInt(d.voteSeconds, 5, 60), '简易模式改规则投票时限只能是 5–60 秒');
   need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '简易模式聊天模式不对');
   const defaults = { moveSeconds: d.moveSeconds, hostColor: d.hostColor, undoLimit: d.undoLimit, startCountdown: d.startCountdown, voteSeconds: d.voteSeconds, chatMode: d.chatMode };
-  return { defaultOn: s.defaultOn, float: s.float, guide: s.guide, tabs, minutes, moveSeconds, defaults, menu: s.menu, roomLayout: checkRoomLayout(s.roomLayout) };
+  return { defaultOn: s.defaultOn, guide: s.guide, tabs, minutes, moveSeconds, defaults, menu: s.menu, roomLayout: checkRoomLayout(s.roomLayout) };
 }
 
 export function validateSiteConfig(raw: unknown): SiteCheck {

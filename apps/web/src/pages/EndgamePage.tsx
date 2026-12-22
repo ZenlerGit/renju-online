@@ -25,7 +25,6 @@ import {
 } from '../endgame/puzzles.ts';
 
 import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
-import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
@@ -331,17 +330,6 @@ export function EndgamePage() {
   const [pkIdx, setPkIdx] = useState(0);
   const [pkResults, setPkResults] = useState<boolean[]>([]);
 
-  // 清理旧版本遗留的假 PK 房悬浮窗；进入 PK 房/做题时也不重复挂悬浮窗
-  useEffect(() => {
-    const active = getActiveRoom();
-    if (!active || active.kind !== 'pk') return;
-    const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === active.roomId);
-    const isLegacyHref = active.href === '/endgame?tab=pk';
-    if (isMock || isLegacyHref || screen === 'pk_room' || screen === 'pk_play') {
-      clearActiveRoom(active.roomId);
-    }
-  }, [screen]);
-
   const launchPkMatch = async () => {
     setPkCountdown(null);
     setPkIdx(0);
@@ -532,15 +520,6 @@ export function EndgamePage() {
       runRef.current++;
       clearTimer();
       clearReplyTimer();
-    }
-    if (prev === 'pk_room' && screen === 'pk_lobby') {
-      const code = pkActiveCode;
-      const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === code);
-      if (code && !isMock) {
-        setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: `/endgame?pk=${code}`, updatedAt: Date.now() });
-      } else {
-        clearActiveRoom(code || undefined);
-      }
     }
   }, [screen]);
 

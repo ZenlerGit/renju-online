@@ -1081,10 +1081,6 @@ html, body { overflow-x: clip; }
 .of-ct { min-width: 22px; height: 22px; padding: 0 4px; border: none; border-radius: 999px; background: transparent; color: #1f2a37; font-size: 11px; font-weight: 800; cursor: pointer; }
 .of-ct.on { background: var(--accent, #1a314b); color: #fff; }
 
-/* ---------- 全局返回房间悬浮窗 ---------- */
-.active-room-float { position: fixed; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 35; display: flex; align-items: center; gap: 4px; max-width: min(260px, calc(100vw - 24px)); padding: 4px 4px 4px 10px; border-radius: 999px; box-shadow: 0 8px 24px rgba(20, 28, 40, 0.2); }
-.active-room-float.has-tabbar { bottom: calc(74px + 56px + env(safe-area-inset-bottom)); }
-
 /* ---------- 首页底部三个 tab 与「我的」 ---------- */
 .home-page-shell { padding: 14px 16px calc(56px + 18px + env(safe-area-inset-bottom)); gap: 12px; }
 .tab-pane { animation: tab-fade-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -1126,12 +1122,6 @@ html, body { overflow-x: clip; }
 .me-list-row + .me-list-row { border-top: 1px solid var(--line); }
 .me-list-icon { color: var(--muted); flex: none; }
 .me-list-arrow { color: var(--faint); font-size: 20px; line-height: 1; }
-.arf-main { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink); text-decoration: none; }
-.arf-dot { width: 8px; height: 8px; border-radius: 50%; background: #2f9e66; flex: none; }
-.arf-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.arf-text b { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.arf-sub { font-size: 10px; color: var(--muted); white-space: nowrap; }
-.arf-close { width: 26px; height: 26px; border: none; border-radius: 50%; background: var(--chip); color: var(--ink); font-size: 16px; line-height: 1; display: grid; place-items: center; cursor: pointer; flex: none; }
 
 /* ---------- /debug/room 房间布局可视化调试台 ---------- */
 .dbg-wrap { min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 24px; background: var(--bg, #f4f1ea); color: var(--ink); box-sizing: border-box; }

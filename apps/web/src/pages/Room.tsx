@@ -43,7 +43,6 @@ import { Board } from '../components/Board.tsx';
 import { OpeningBadge } from '../components/OpeningBadge.tsx';
 import { botLevelOf, matchOpeningLabel } from '@renju/core';
 import { useOpeningInput } from '../components/Opening.tsx';
-import { clearActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
@@ -883,7 +882,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
   /** 离开房间回首页 */
   const leaveRoom = () => {
-    clearActiveRoom(room.id);
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
@@ -1112,26 +1110,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           href="/?lobby=1"
           aria-label="返回房间列表"
           onClick={(e) => {
-            // 简易模式不要浮窗：返回就是离开房间
-            if (simple && !simpleCfg.float) {
-              e.preventDefault();
-              if (playing && mySeat) setExitAsk(true);
-              else if (isHost && [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me)) setLeaveAsk(true);
-              else leaveRoom();
-              return;
-            }
-            // 返回大厅时生成悬浮窗，点击快速回到房间；点悬浮窗上的 × 才真正触发退出提醒/离开
-            const others = [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me && p.online);
-            setActiveRoom({
-              kind: 'room',
-              roomId: room.id,
-              title: roomTitle,
-              href: `/r/${room.id}`,
-              isHost,
-              hasOthers: others,
-              inGame: !!(playing && mySeat),
-              updatedAt: Date.now(),
-            });
+            // 返回就是离开房间
+            e.preventDefault();
+            if (playing && mySeat) setExitAsk(true);
+            else if (isHost && [...room.seats.flat(), ...room.spectators].some((p) => p && !('bot' in p && p.bot) && p.userId !== me)) setLeaveAsk(true);
+            else leaveRoom();
           }}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>

@@ -16,13 +16,12 @@ if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
-import { ActiveRoomFloat } from './components/ActiveRoomFloat.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
 import { debugLoadTiming, debugProbe, enableDebug } from './engine/debug.ts';
 import { EngineDebug } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
-import { Route, Router, Switch, useLocation } from 'wouter-preact';
+import { Route, Router, Switch } from 'wouter-preact';
 import { useNavLocation } from './nav.ts';
 import { usePrefSync } from './prefs.ts';
 
@@ -35,12 +34,6 @@ const AdminPage = lazy(() => import('./pages/Admin.tsx').then((m) => m.AdminPage
 const StudyPage = lazy(() => import('./pages/StudyPage.tsx').then((m) => m.StudyPage));
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
-
-/** 返回房间的悬浮窗：后台、调试台、房间页不显示 */
-function Float() {
-  const [path] = useLocation();
-  return /^\/(manage|debug|r\/)/.test(path) ? null : <ActiveRoomFloat />;
-}
 
 function App() {
   usePrefSync(useSite());
@@ -66,7 +59,6 @@ function App() {
           </Route>
         </Switch>
       </Suspense>
-      <Float />
     </Router>
   );
 }

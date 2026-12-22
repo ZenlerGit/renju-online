@@ -3652,9 +3652,6 @@ function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => voi
           <Field label="新来的人默认用简易模式" hint="已经在首页切过模式的人按他自己选的">
             <Toggle on={s.defaultOn} label="默认简易模式" onChange={(v) => set((x) => (x.simple.defaultOn = v))} />
           </Field>
-          <Field label="简易模式显示房间浮窗" hint="关掉时，房间里点返回就是离开房间">
-            <Toggle on={s.float} label="简易模式浮窗" onChange={(v) => set((x) => (x.simple.float = v))} />
-          </Field>
           <Field label="简易模式显示新手指引" hint="第一次进房间自动弹出的引导">
             <Toggle on={s.guide} label="简易模式新手指引" onChange={(v) => set((x) => (x.simple.guide = v))} />
           </Field>
