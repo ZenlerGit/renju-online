@@ -80,7 +80,7 @@ npm run teach        # 本地讲题面板，端口 5190（看着三手胜题标�
 1. 一件改动一个提交。提交说明用中文写清楚加了什么、删了什么（比如「删掉房间投票的旧弹窗」），以后好从 git 里搜到。
 2. 只 `git add` 自己改的具体文件，不用 `git add -A` / `git add .`。
 3. 推送前 `git pull --rebase`。
-4. 共用热点文件：`apps/server/src/room.ts`、`apps/server/src/index.ts`、`packages/core/src/protocol.ts`、`packages/core/src/game.ts`、`apps/web/src/pages/Room.tsx`。改 `protocol.ts` 的版本号前先拉最新代码。
+4. 共用热点文件：`apps/server/src/room.ts`、`apps/server/src/index.ts`、`packages/core/src/protocol.ts`、`packages/core/src/game.ts`、`apps/web/src/pages/room/`（房间页，尤其 `useRoomBase.tsx`、`useRoomView.tsx`、`store.ts`）。改 `protocol.ts` 的版本号前先拉最新代码。
 5. 用户自己也会用别的 AI 改代码直接推 `main`，所以开工前先拉最新代码，别假设本地是最新的。
 
 ## 收尾规矩（每做完一件事都要做）
