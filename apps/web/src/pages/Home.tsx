@@ -323,6 +323,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [minutes, setMinutes] = useState(d.minutes);
   const [step, setStep] = useState(d.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
+  const [undo, setUndo] = useState(d.undoLimit);
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
   const [name, setName] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -335,6 +336,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
     setStep(d.moveSeconds);
     setInc(d.incrementSeconds);
     setSizes(d.teamSizes);
+    setUndo(d.undoLimit);
   }, [d]);
   const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0];
@@ -352,7 +354,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
       firstTeam,
       clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc },
       autoStart: d.autoStartInvite,
-      undoLimit: d.undoLimit,
+      undoLimit: undo,
       chatMode: d.chatMode,
     });
   };
@@ -403,6 +405,10 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             <div class="cs-row">
               <span class="cs-label">{choice.opening === 'none' ? '房主执色' : '房主先后手'}</span>
               <Pick label="房主执色" value={color} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} onChange={setColor} wide />
+            </div>
+            <div class="cs-row">
+              <span class="cs-label">悔棋次数</span>
+              <Pick label="悔棋次数" value={undo} options={Array.from({ length: o.maxUndo + 1 }, (_, n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'] as [number, string])} onChange={setUndo} wide />
             </div>
             <div class="cs-row">
               <span class="cs-label">房间名</span>

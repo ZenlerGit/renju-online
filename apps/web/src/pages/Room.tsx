@@ -356,8 +356,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
-  // 最近进过的房间记下房间名（首页「加入房间」里显示）
-  const roomName = room?.config.name ?? '';
+  // 最近进过的房间记下房间名（首页「最近进过」里显示）；没起名字的记「某某的房间」
+  const hostNick = room ? [...room.seats.flat(), ...room.spectators].find((p) => p?.userId === room.hostId)?.nickname : undefined;
+  const roomName = room?.config.name || (hostNick ? `${hostNick}的房间` : '');
   useEffect(() => {
     if (room) rememberRoom(roomId, roomName || undefined);
   }, [roomName, !!room]);
@@ -2315,6 +2316,12 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           </button>
         ) : null}
         {host && adv ? (
+          <div class="cs-row">
+            <span class="cs-label">悔棋次数</span>
+            <Pick label="悔棋次数" value={c.undoLimit} options={withCur(Array.from({ length: o.maxUndo + 1 }, (_, n) => n), c.undoLimit).map((n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'])} onChange={(n) => set({ undoLimit: n })} wide />
+          </div>
+        ) : null}
+        {host && adv ? (
           <label class="adv-row">
             <span class="grow stack" style={{ gap: '2px' }}>
               <span class="bold" style={{ fontSize: '14px' }}>对局中棋手禁言</span>
@@ -2330,7 +2337,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           onClick={() => {
             // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
             if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
-            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock } : { rule: c.rule, opening: c.opening, clock: c.clock });
+            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, clock: c.clock });
             onClose();
           }}
         >
