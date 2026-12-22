@@ -14,9 +14,11 @@
     "build": "npm run build --workspace @renju/web",
     "start": "npm run start --workspace @renju/server",
     "test": "vitest run",
+    "e2e": "playwright test",
     "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web && tsc -p tools/teach"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
