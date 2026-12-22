@@ -228,6 +228,12 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** 提前下载并启动引擎（不算棋），用的时候就不用等；用不了 Rapfi 或启动失败都不管 */
+export function warmEngine(rule: RuleId): void {
+  if (!engineUsable(rule)) return;
+  engineFor(rule, () => undefined).ready.catch(() => undefined);
+}
+
 /** 这个规则这台手机能不能用 Rapfi */
 export function engineUsable(rule: RuleId): boolean {
   return getRule(rule).strongEngine && !!engineFiles(rule) && simdSupported();

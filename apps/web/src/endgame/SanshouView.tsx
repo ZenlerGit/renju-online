@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Board as RuleBoard, BOARD_SIZE, getRule, otherStone, parseCoord, type Point, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
-import { engineCandidates, engineUsable, type AnalyzeProgress } from '../engine/analyze.ts';
+import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
 import { loadSite } from '../site.ts';
 import { playResult, playStone } from '../sound.ts';
 
@@ -171,16 +171,42 @@ function ruleBoard(stones: BoardStone[]): RuleBoard {
   return b;
 }
 
-/** AI（防守方）走一步：能用 Rapfi 就按后台「大师」的计算量找最佳点，不能用就用简易算法 */
+/** 一步就能连五的点 */
+function fivePoints(stones: BoardStone[], stone: Stone): Point[] {
+  const board = ruleBoard(stones);
+  const rule = getRule('renju');
+  const out: Point[] = [];
+  for (let y = 0; y < BOARD_SIZE; y++) {
+    for (let x = 0; x < BOARD_SIZE; x++) {
+      if (!board.isEmpty(x, y)) continue;
+      board.place(x, y, stone);
+      if (rule.isWin(board, x, y, stone)) out.push({ x, y });
+      board.remove(x, y);
+    }
+  }
+  return out;
+}
+
+/** 防守方每步最多算几秒：杀棋引擎找到就停，这里管的是玩家走错、没有杀的局面 */
+const DEFEND_MAX_SECONDS = 8;
+
+/**
+ * AI（防守方）走一步。自己能连五就连；对方冲四只有一个挡点就直接挡（黑棋挡点是禁手时交给引擎）；
+ * 其余用 Rapfi 按后台「大师」的计算量找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
+ */
 async function defenderMove(stones: BoardStone[], onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
+  const toMove: Stone = stones.filter((s) => s.stone === 'black').length > stones.filter((s) => s.stone === 'white').length ? 'white' : 'black';
+  const win = fivePoints(stones, toMove);
+  if (win[0]) return win[0];
+  const block = fivePoints(stones, otherStone(toMove));
+  if (block.length === 1 && !(toMove === 'black' && getRule('renju').forbidden(ruleBoard(stones), block[0]!.x, block[0]!.y, 'black'))) return block[0]!;
   const moves = asMoves(stones);
   if (!moves) return null;
   if (engineUsable('renju')) {
     const master = (await loadSite()).bots.strength[5];
-    const cands = await engineCandidates('renju', moves, { nodes: master.nodes, maxSeconds: master.maxSeconds, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    const cands = await engineCandidates('renju', moves, { nodes: master.nodes, maxSeconds: Math.min(master.maxSeconds, DEFEND_MAX_SECONDS), nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
     if (cands[0]) return cands[0].move;
   }
-  const toMove: Stone = moves.length % 2 === 0 ? 'black' : 'white';
   return localMove({ rule: 'renju', stones: stones.map((s) => ({ ...s })), toMove }, 3);
 }
 
@@ -197,6 +223,8 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
   /** 悔棋、重来、换题时加一，正在算的那步作废 */
   const runRef = useRef(0);
   useEffect(() => () => void runRef.current++, []);
+  // 玩家看题的时候就把引擎下好、启动好
+  useEffect(() => warmEngine('renju'), []);
 
   const pick = async (p: Point) => {
     if (showAnswer || thinking || result) return;
