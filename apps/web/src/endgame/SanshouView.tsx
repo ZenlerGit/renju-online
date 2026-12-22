@@ -198,8 +198,6 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
   const runRef = useRef(0);
   useEffect(() => () => void runRef.current++, []);
 
-  const myMoves = moves.filter((m) => m.stone === me).length;
-
   const pick = async (p: Point) => {
     if (showAnswer || thinking || result) return;
     const before = [...base, ...moves];
@@ -279,10 +277,10 @@ function SanshouPlay({ puzzle, index, total, onBack, onGo }: { puzzle: SanshouPu
   const status = showAnswer
     ? '答案'
     : result === 'win'
-      ? `成功！用了 ${myMoves} 手`
+      ? '成功！'
       : result === 'lose'
         ? 'AI 赢了，悔棋或重来'
-        : thinking ?? (tip || (puzzle.winIn ? `第 ${myMoves + 1} 手（${puzzle.goal}）` : `第 ${myMoves + 1} 手`));
+        : thinking ?? (tip || `${puzzle.side === 'black' ? '黑' : '白'}先${puzzle.goal ? ` · ${puzzle.goal}` : ''}`);
   const info = [puzzle.source, puzzle.book, puzzle.author, puzzle.tags.join('、')].filter(Boolean);
 
   return (
