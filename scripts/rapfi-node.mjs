@@ -1,44 +1,65 @@
-// 在 Node 里加载 gomoku-lab 的 Rapfi 网页版（单线程 wasm），按 Gomocup 协议问一个局面。
-import fs from 'node:fs';
-import path from 'node:path';
+/** 在 Node 里跑网页端同一份 Rapfi（apps/web/public/rapfi，单线程，连珠规则），问一个局面怎么下。 */
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// dir 里要有 rapfi-single.cjs（从 gomoku-lab/public/rapfi/full 复制并改后缀，gomoku-lab 是 ESM 包，.js 不能 require）、rapfi-single.wasm、rapfi.data
-export async function createRapfi(dir) {
-  const js = path.join(dir, 'rapfi-single.cjs');
-  const factory = require(js);
-  const dataBuf = fs.readFileSync(path.join(dir, 'rapfi.data'));
+const DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/web/public/rapfi/250615');
+const WEIGHTS = ['mix9svqrenju_bs15_black.bin.lz4', 'mix9svqrenju_bs15_white.bin.lz4'];
+const CONFIG = `[general]
+default_thread_num = 1
+message_mode = "normal"
+coord_conversion_mode = "none"
+default_candidate_range = "square3_line4"
+default_tt_size_kb = 262144
+
+[model]
+binary_file = "model210901.bin"
+
+[model.evaluator]
+type = "mix9svq"
+[[model.evaluator.weights]]
+weight_file_black = "${WEIGHTS[0]}"
+weight_file_white = "${WEIGHTS[1]}"
+
+[search]
+aspiration_window = true
+num_iteration_after_mate = 2
+num_iteration_after_singular_root = 24
+max_search_depth = 99
+`;
+
+export async function createRapfi() {
+  const file = resolve(DIR, 'rapfi.js');
+  const factory = new Function('require', '__filename', '__dirname', `${readFileSync(file, 'utf8')}\nreturn Rapfi;`)(createRequire(import.meta.url), file, DIR);
   let lines = [];
-  const push = (t) => { t = String(t ?? '').trim(); if (t && !t.startsWith('MESSAGE REALTIME')) lines.push(t); };
-  const mod = await factory({
-    wasmBinary: fs.readFileSync(path.join(dir, 'rapfi-single.wasm')),
-    getPreloadedPackage: () => dataBuf.buffer.slice(dataBuf.byteOffset, dataBuf.byteOffset + dataBuf.byteLength),
-    locateFile: (f) => path.join(dir, f),
-    print: push, printErr: () => {}, receiveStdout: push, receiveStderr: () => {},
+  const engine = await factory({
+    locateFile: (f) => resolve(DIR, f),
+    preRun: [
+      (m) => {
+        for (const f of ['model210901.bin', ...WEIGHTS]) m.FS.writeFile(`/${f}`, new Uint8Array(readFileSync(resolve(DIR, f))));
+        m.FS.writeFile('/config.toml', CONFIG);
+      },
+    ],
+    onReceiveStdout: (l) => lines.push(l),
+    onReceiveStderr: () => {},
+    onExit: () => {},
   });
-  const send = mod.sendCommand || mod.cwrap('gomocup_loop_command', null, ['string']);
-  // 裸坐标那一行引擎直接写 stdout，不走 print 回调：发命令期间截住 stdout
-  const cmd = (c) => {
-    lines = [];
-    const write = process.stdout.write;
-    process.stdout.write = (chunk, ...rest) => { String(chunk).split(/\r?\n/).forEach(push); const cb = rest.find((x) => typeof x === 'function'); if (cb) cb(); return true; };
-    try { send(c); } finally { process.stdout.write = write; }
-    return lines.slice();
-  };
+  for (const c of ['INFO rule 4', 'START 15', `INFO max_memory ${256 * 1024 * 1024}`, 'INFO timeout_match 100000000', 'INFO time_left 2147483647', 'INFO show_detail 2', 'INFO pondering 0']) engine.sendCommand(c);
   return {
-    // stones: [{row,col,p}]，toMove: 1/2；返回 {move:{row,col}, lines}
-    best(stones, toMove, timeMs = 3000, rule = 2) {
-      // 规则编号沿用 gomoku-lab：0 无禁手 1 标准 2 连珠。坐标 y 自下往上。
-      // YXBOARD 按落子流解释（黑先交替），题目局面按要走的一方重排：黑走=全部黑再全部白，白走=1 黑+全部白+其余黑
-      cmd('START 15'); cmd(`INFO RULE ${rule}`); cmd('INFO TIMEOUT_MATCH 0'); cmd('INFO TIME_LEFT 999999999');
-      cmd(`INFO TIMEOUT_TURN ${timeMs}`); cmd('INFO SHOW_DETAIL 2');
-      const B = stones.filter((s) => s.p === 1), W = stones.filter((s) => s.p === 2);
-      const seq = toMove === 1 ? [...B, ...W] : [...B.slice(0, 1), ...W, ...B.slice(1)];
-      const ent = seq.map((s) => `${s.col},${14 - s.row},${s.p}`);
-      const out = cmd(`YXBOARD ${ent.join(' ')} DONE`).concat(cmd('YXNBEST 1'));
-      const mv = out.map((l) => l.match(/^(\d+),(\d+)$/)).filter(Boolean).pop();
-      return { move: mv ? { col: +mv[1], row: 14 - +mv[2] } : null, lines: out };
+    /** stones：[{ row, col, p }]，row 从上往下，p 1 黑 2 白；win = 引擎确认要走的一方必胜 */
+    best(stones, toMove, timeMs) {
+      const black = stones.filter((s) => s.p === 1);
+      const white = stones.filter((s) => s.p === 2);
+      // 引擎按落子先后读局面，黑白要交替
+      const seq = black.flatMap((s, i) => (white[i] ? [s, white[i]] : [s]));
+      lines = [];
+      engine.sendCommand(`INFO timeout_turn ${timeMs}`);
+      engine.sendCommand(['YXBOARD', ...seq.map((s) => `${s.col},${s.row},${s.p === toMove ? 1 : 2}`), 'DONE'].join('\n'));
+      engine.sendCommand('YXNBEST 1');
+      const at = lines.map((l) => /^(\d+),(\d+)$/.exec(l.trim())).filter(Boolean).pop();
+      const depth = lines.filter((l) => l.startsWith('MESSAGE Depth')).pop() ?? '';
+      return { move: at ? { col: Number(at[1]), row: Number(at[2]) } : null, win: /Eval \+M/.test(depth) };
     },
   };
 }

@@ -14,7 +14,7 @@ const queueFile = resolve(here, 'queue.json');
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
 
 const puzzles = new Map(
-  readJson<{ puzzles: Puzzle[] }>(resolve(repo, 'data/sanshou/kaibao.json')).puzzles.map((p) => [p.id, p]),
+  readJson<{ puzzles: Puzzle[] }>(resolve(repo, 'data/sanshou/puzzles.json')).puzzles.map((p) => [p.id, p]),
 );
 
 function findPuzzle(id: string): Puzzle {

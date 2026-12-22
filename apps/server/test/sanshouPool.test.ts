@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { Board, getRule, parseCoord, otherStone } from '@renju/core';
 import { SanshouPool, recognize, setKey } from '../src/sanshouPool.ts';
 import type { Store } from '../src/db.ts';
 
-const BASE = resolve(import.meta.dirname, '../../../data/sanshou/kaibao.json');
+const BASE = resolve(import.meta.dirname, '../../../data/sanshou/puzzles.json');
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -65,8 +66,41 @@ describe('三手胜题库', () => {
   it('基础题库全部读进来，没有坏题', () => {
     const s = pool().stats();
     expect(s.baseDropped).toEqual([]);
-    expect(s.total).toBeGreaterThan(700);
+    expect(s.total).toBeGreaterThan(2600);
     expect(s.sets[0]).toMatchObject({ name: '三手胜1-入门题', count: 30, on: true, goals: ['三手胜'], difficulties: ['入门'] });
+  });
+
+  it('基础题库的答案每手都合法，最后进攻方连五，或者冲四后黑棋只剩禁手点能挡', () => {
+    const rule = getRule('renju');
+    const bad: string[] = [];
+    for (const p of pub(pool()).puzzles as { id: string; side: 'black' | 'white'; black: string[]; white: string[]; answer: string[] }[]) {
+      if (!p.answer.length) continue;
+      const board = new Board();
+      for (const c of p.black) board.place(parseCoord(c)!.x, parseCoord(c)!.y, 'black');
+      for (const c of p.white) board.place(parseCoord(c)!.x, parseCoord(c)!.y, 'white');
+      let won = false;
+      const legal = p.answer.every((c, i) => {
+        const { x, y } = parseCoord(c)!;
+        const stone = i % 2 === 0 ? p.side : otherStone(p.side);
+        if (won || !board.isEmpty(x, y) || rule.forbidden(board, x, y, stone)) return false;
+        board.place(x, y, stone);
+        won = rule.isWin(board, x, y, stone);
+        return !won || stone === p.side;
+      });
+      const fives: boolean[] = [];
+      for (let y = 0; !won && y < 15; y++) {
+        for (let x = 0; x < 15; x++) {
+          if (!board.isEmpty(x, y)) continue;
+          board.place(x, y, 'white');
+          const five = rule.isWin(board, x, y, 'white');
+          board.remove(x, y);
+          if (five) fives.push(rule.forbidden(board, x, y, 'black') !== null);
+        }
+      }
+      const blocked = p.side === 'white' && p.answer.length % 2 === 1 && fives.length > 0 && fives.every(Boolean);
+      if (!legal || !(won || blocked)) bad.push(p.id);
+    }
+    expect(bad).toEqual([]);
   });
 
   it('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {

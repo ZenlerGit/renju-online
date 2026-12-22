@@ -15,7 +15,7 @@ process.argv.length = 2;
 const S = await import(pathToFileURL(resolve(repo, 'scripts/vct-explain.mjs')).href);
 const at = (c) => (15 - Number(c.slice(1))) * 15 + c.charCodeAt(0) - 65;
 
-const p = JSON.parse(readFileSync(resolve(repo, 'data/sanshou/kaibao.json'), 'utf8')).puzzles.find((x) => x.id === id);
+const p = JSON.parse(readFileSync(resolve(repo, 'data/sanshou/puzzles.json'), 'utf8')).puzzles.find((x) => x.id === id);
 if (!p) throw new Error(`题库里没有 ${id}`);
 const b = new S.Board(15);
 for (const c of p.black) b.put(at(c), S.BLACK);

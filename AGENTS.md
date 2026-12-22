@@ -29,7 +29,7 @@
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components` |
 | `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
-| `tools/teach` | 本地讲题面板：读 `data/sanshou/kaibao.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
+| `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
 | `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
 | `android-shell` | 安卓套壳 App（直接打开线上网址） |
 | `docs` | 文档 |

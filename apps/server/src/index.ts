@@ -62,7 +62,7 @@ const vcfPool = new VcfPool(
 const sanshouPool = new SanshouPool(
   store,
   process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
-  process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/kaibao.json'),
+  process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
 );
 const admin = new Admin(store, vcfPool, sanshouPool, VOICE_DIR);
 const account = new AccountService(store);

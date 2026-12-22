@@ -40,9 +40,8 @@ const VCF_MS = Number(arg('--vcf-ms', '400')) || 400;
 const VCF_NODES = Number(arg('--vcf-nodes', '60000')) || 60000;
 let vcfCalls = 0, vcfBudget = 0, vcfMs = 0, hintCalls = 0;
 // Rapfi 只用来排“攻方先试哪一手”，证明仍由下面的穷举完成，它算错也不会让错答案通过。
-const RAPFI_DIR = arg('--rapfi', '');
 const RAPFI_MS = Number(arg('--rapfi-ms', '250')) || 250;
-const rapfi = RAPFI_DIR ? await createRapfi(RAPFI_DIR) : null;
+const rapfi = args.includes('--rapfi') ? await createRapfi() : null;
 const hintCache = new Map();
 function hint(b, A) {
   if (!rapfi) return null;

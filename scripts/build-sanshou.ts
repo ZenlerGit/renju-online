@@ -1,20 +1,22 @@
 /**
- * 把开宝五子棋 App 里的非 VCF 题集整理成三手胜基础题库（标准格式）。
+ * 把开宝五子棋 App 的非 VCF 题集和五子棋小工具（renjutool.top）的三手胜题整理成三手胜基础题库（标准格式）。
  *
- *   node --experimental-strip-types scripts/build-sanshou.ts [题集目录]
+ *   node --experimental-strip-types scripts/build-sanshou.ts [开宝题集目录] [小工具题集目录]
  *
- * 题集目录默认 D:/zProject/gomoku-lab/public/puzzles/kaibao，输出 data/sanshou/kaibao.json。
- * 同一局面（含旋转/镜像）只留第一次出现的，后面的记进 alsoIn。
+ * 输出 data/sanshou/puzzles.json。同一局面（含旋转/镜像）只留第一次出现的，后面的记进 alsoIn；已有的答案照旧保留。
  */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { recognize, type SanshouPuzzle, type SetMeta } from '../apps/server/src/sanshouPool.ts';
 
-const SRC = process.argv[2] ?? 'D:/zProject/gomoku-lab/public/puzzles/kaibao';
-const OUT = resolve(import.meta.dirname, '../data/sanshou/kaibao.json');
-const SOURCE = '开宝五子棋 1.5.1（用户提供 APK）';
+const KAIBAO = process.argv[2] ?? 'D:/zProject/gomoku-lab/public/puzzles/kaibao';
+const TOOL = process.argv[3] ?? 'D:/zProject/renjutool-puzzles';
+const OUT = resolve(import.meta.dirname, '../data/sanshou/puzzles.json');
 
-const SETS: [string, Partial<SetMeta>][] = [
+/** answerBy：engine 是引擎下赢的，proof 是对手每种防法都证明过的（见 scripts/solve-sanshou.mjs） */
+type Puzzle = SanshouPuzzle & { answerBy?: 'engine' | 'proof' };
+
+const KAIBAO_SETS: [string, Partial<SetMeta>][] = [
   ['三手胜1-入门题.json', { goal: '三手胜', difficulty: '入门' }],
   ['三手胜2-初级题.json', { goal: '三手胜', difficulty: '初级' }],
   ['三手胜3-中级题.json', { goal: '三手胜', difficulty: '中级' }],
@@ -31,11 +33,14 @@ const SETS: [string, Partial<SetMeta>][] = [
   ['白先胜100题_puzzle.json', { set: '白先胜100题' }],
 ];
 
-const out: SanshouPuzzle[] = [];
-const byId = new Map<string, SanshouPuzzle>();
+const out: Puzzle[] = [];
+const byId = new Map<string, Puzzle>();
 const report: string[] = [];
-for (const [file, meta] of SETS) {
-  const r = recognize(JSON.parse(readFileSync(join(SRC, file), 'utf8')), file, { source: SOURCE, ...meta });
+
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
+
+function addSet(data: unknown, file: string, meta: Partial<SetMeta>) {
+  const r = recognize(data, file, meta);
   if ('error' in r) throw new Error(`${file}：${r.error}`);
   let kept = 0;
   let dup = 0;
@@ -62,7 +67,25 @@ for (const [file, meta] of SETS) {
   }
   report.push(`${r.meta.set}：${r.items.length} 条，收 ${kept}，和前面重复 ${dup}${bad.length ? `，跳过 ${bad.join('、')}` : ''}`);
 }
-mkdirSync(resolve(OUT, '..'), { recursive: true });
+
+for (const [file, meta] of KAIBAO_SETS) addSet(readJson(join(KAIBAO, file)), file, { source: '开宝五子棋 1.5.1（用户提供 APK）', ...meta });
+for (const file of readdirSync(TOOL).sort()) {
+  // 网站教操作用的演示，不是题
+  if (file === '例题演示.json') continue;
+  const data = readJson(join(TOOL, file)) as { puzzles?: { mode?: number }[] };
+  // mode 67 是三手胜；题号是在这个题集的三手胜题里第几道
+  const puzzles = data.puzzles?.filter((p) => p.mode === 67) ?? [];
+  if (!puzzles.length) continue;
+  const set = file.replace(/(_puzzle)?\.json$/, '');
+  addSet({ ...data, puzzles }, file, { set, source: '五子棋小工具（renjutool.top）', difficulty: set.startsWith('入门') ? '入门' : '' });
+}
+
+if (existsSync(OUT)) {
+  for (const old of (readJson(OUT) as { puzzles: Puzzle[] }).puzzles) {
+    const p = byId.get(old.id);
+    if (p && old.answer.length) Object.assign(p, { answer: old.answer, answerBy: old.answerBy });
+  }
+}
 writeFileSync(OUT, `{"format":"renju-sanshou","version":1,"puzzles":[\n${out.map((p) => JSON.stringify(p)).join(',\n')}\n]}\n`);
 console.log(report.join('\n'));
 console.log(`共 ${out.length} 题 → ${OUT}`);
