@@ -36,6 +36,8 @@ interface SanshouSet {
   black: number;
   white: number;
   goals: string[];
+  /** 分类：玩家端按它分组 */
+  group: string;
   difficulties: string[];
   books: string[];
   authors: string[];
@@ -132,21 +134,36 @@ export function SanshouView() {
       </div>
     );
   }
+  // 按分类分组：组的先后按组里第一个题集在后台排的位置
+  const groups: { name: string; sets: SanshouSet[] }[] = [];
+  for (const x of sets) {
+    const g = groups.find((y) => y.name === x.group);
+    if (g) g.sets.push(x);
+    else groups.push({ name: x.group, sets: [x] });
+  }
   return (
     <div class="ss-wrap">
-      {sets.map((s) => (
-        <button type="button" class="ss-set" key={s.key} onClick={() => openSet(s)}>
-          <div class="ss-set-top">
-            <span class="ss-set-name">{s.name}</span>
-            <span class="ss-set-count num">{s.count} 题</span>
+      {groups.map((g) => (
+        <section class="ss-group" key={g.name}>
+          <div class="ss-group-head">
+            <span class="ss-group-name">{g.name}</span>
+            <span class="tiny muted">{g.sets.length} 个题集 · {g.sets.reduce((n, x) => n + x.count, 0)} 题</span>
           </div>
-          <div class="ss-chips">
-            {[...s.goals, ...s.difficulties].map((t) => <span class="ss-chip" key={t}>{t}</span>)}
-            {s.black ? <span class="ss-chip">黑先 {s.black}</span> : null}
-            {s.white ? <span class="ss-chip">白先 {s.white}</span> : null}
-          </div>
-          {s.books.length || s.authors.length ? <div class="tiny muted">{[...s.books, ...s.authors].join(' · ')}</div> : null}
-        </button>
+          {g.sets.map((s) => (
+            <button type="button" class="ss-set" key={s.key} onClick={() => openSet(s)}>
+              <div class="ss-set-top">
+                <span class="ss-set-name">{s.name}</span>
+                <span class="ss-set-count num">{s.count} 题</span>
+              </div>
+              <div class="ss-chips">
+                {[...s.goals, ...s.difficulties].map((t) => <span class="ss-chip" key={t}>{t}</span>)}
+                {s.black ? <span class="ss-chip">黑先 {s.black}</span> : null}
+                {s.white ? <span class="ss-chip">白先 {s.white}</span> : null}
+              </div>
+              {s.books.length || s.authors.length ? <div class="tiny muted">{[...s.books, ...s.authors].join(' · ')}</div> : null}
+            </button>
+          ))}
+        </section>
       ))}
     </div>
   );
