@@ -45,7 +45,7 @@ export const ClientMessageSchema = v.variant('t', [
     multi: v.optional(v.boolean()),
     key: v.optional(v.string()),
   }),
-  v.object({ t: v.literal('join'), roomId: v.string() }),
+  v.object({ t: v.literal('join'), roomId: v.string(), uiMode: v.optional(v.picklist(['simple', 'full'])) }),
   v.object({ t: v.literal('rename'), nickname: v.string(), avatar: v.optional(v.string()) }),
   v.object({ t: v.literal('sit'), team, seat: v.number() }),
   v.object({ t: v.literal('stand') }),
