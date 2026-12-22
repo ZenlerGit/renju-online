@@ -13,62 +13,8 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  */
 export const PROTOCOL_VERSION = 16;
 
-export type ClientMessage =
-  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
-  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean; multi?: boolean; key?: string }
-  | { t: 'join'; roomId: string }
-  | { t: 'rename'; nickname: string; avatar?: string }
-  | { t: 'sit'; team: TeamId; seat: number }
-  | { t: 'stand' }
-  | { t: 'ready'; ready: boolean }
-  | { t: 'config'; patch: ConfigPatch }
-  /** 座位上的非房主：提议改规则（不能改人数），发起投票 */
-  | { t: 'propose'; patch: ConfigPatch }
-  /** 回应改规则投票：座位上的真人投票；房主不论在不在座，同意直接通过、拒绝直接否决 */
-  | { t: 'vote'; accept: boolean }
-  | { t: 'start' }
-  | { t: 'move'; x: number; y: number }
-  /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
-  | { t: 'resign' }
-  /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
-  | { t: 'auto'; on: boolean; premium?: boolean }
-  /** 请求悔棋 / 提和：任意回合都行（悔棋撤回到本队最近一手），对方任意一人同意即可 */
-  | { t: 'undo' }
-  | { t: 'draw' }
-  /** 回应当前的请求 */
-  | { t: 'answer'; accept: boolean }
-  /** 开局阶段的操作（摆子、选颜色、Swap2 选择、打点、选点），由轮到的队员发出 */
-  | { t: 'opening'; action: OpeningAction }
-  /**
-   * 局后摆棋（只在没有对局时，只有座位上的人）：见 FreeOp。
-   * rev 是自己看到的自由棋盘版本号；和服务器当前版本不一样说明别人先动了，这次操作丢掉（错误码 stale）。
-   */
-  | { t: 'free'; op: FreeOp; rev: number }
-  /** 房主或该队队长（1 号位）：在空座位上添加机器人（只能在对局开始前） */
-  | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
-  /** 房主或该队队长：移除座位上的机器人 */
-  | { t: 'removeBot'; team: TeamId; seat: number }
-  | { t: 'kick'; userId: string }
-  /** 房主或该队队长：把座位上的真人请回观战席（只在没有对局时） */
-  | { t: 'unseat'; userId: string }
-  /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
-  | { t: 'substitute'; userId: string; by: string }
-  | { t: 'chat'; channel: ChatChannel; text: string }
-  /** 互动道具：扔给房间里的某个人（座位上的人、机器人或观众） */
-  | { t: 'prop'; to: string; kind: PropKind }
-  /** 发表情：自己的头像变成表情动画 */
-  | { t: 'emote'; kind: EmoteKind }
-  /** 房主：禁言 / 解除禁言 */
-  | { t: 'mute'; userId: string; muted: boolean }
-  | { t: 'transferHost'; userId: string }
-  | { t: 'leave' }
-  /** 房主：纯 AI 对局（赛博斗蛐蛐）控制：暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时摆子 */
-  | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber'; x?: number; y?: number }
-  /** 点“我还在”：房间闲置解散预告时续期 */
-  | { t: 'alive' }
-  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步 */
-  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number }
-  | { t: 'ping' };
+/** 客户端消息类型：由 clientMessage.ts 里的 valibot schema 推出（字段定义以那里为准） */
+export type { ClientMessage } from './clientMessage.ts';
 
 export type ErrorCode =
   | 'bad-request'

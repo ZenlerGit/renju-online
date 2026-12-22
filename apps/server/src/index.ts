@@ -19,7 +19,7 @@ import {
   sanitizeNickname,
   sanitizeAvatar,
   sanitizeChat,
-  type ClientMessage,
+  parseClientMessage,
   type ConfigPatch,
   type ErrorCode,
   type ServerMessage,
@@ -482,12 +482,14 @@ wss.on('connection', (ws: WebSocket) => {
 
   const handle = (data: unknown) => {
     if (!msgLimiter.hit('m')) return fail('rate-limit');
-    let msg: ClientMessage;
+    let raw: unknown;
     try {
-      msg = JSON.parse(String(data)) as ClientMessage;
+      raw = JSON.parse(String(data));
     } catch {
       return fail('bad-request');
     }
+    const msg = parseClientMessage(raw);
+    if (!msg) return fail('bad-request');
     if (msg.t === 'ping') return conn.send({ t: 'pong' });
     if (msg.t === 'hello') {
       if (msg.v !== PROTOCOL_VERSION) return fail('version');
