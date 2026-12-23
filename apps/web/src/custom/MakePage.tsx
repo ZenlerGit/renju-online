@@ -12,15 +12,19 @@ import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
 import { PageHead } from './parts.tsx';
 
-const posOf = (stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
+type Tool = 'alt' | Stone | 'erase';
+const TOOL_NAME: Record<Tool, string> = { alt: '', black: '黑', white: '白', erase: '擦除' };
+
+const posOf =(stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
 
 /** 出题：摆局面、选先手和规则，发布到广场 */
 export function MakePage() {
   const limits = useSite().customPuzzle;
   /** 摆子的每一步都留着，at 是现在停在哪一步 */
   const [hist, setHist] = useState<{ steps: BoardStone[][]; at: number }>({ steps: [[]], at: 0 });
-  /** 擦除换色：开了以后点子是换色（黑→白→擦掉），关着就是黑白交替落子 */
-  const [recolor, setRecolor] = useState(false);
+  /** alt：黑白交替落子；黑/白：连续下这个颜色；擦除：点子就拿掉 */
+  const [tool, setTool] = useState<Tool>('alt');
+  const [toolOpen, setToolOpen] = useState(false);
   const [side, setSide] = useState<Stone>('black');
   const [rule, setRule] = useState<PuzzleRule>('renju');
   const [title, setTitle] = useState('');
@@ -71,16 +75,19 @@ export function MakePage() {
   };
   const pick = (p: Point) => {
     const old = stones.find((s) => s.x === p.x && s.y === p.y);
-    if (recolor) {
-      if (!old) return;
-      const rest = stones.filter((s) => s !== old);
-      put(old.stone === 'black' ? [...rest, { ...p, stone: 'white' }] : rest);
+    if (tool === 'erase') {
+      if (old) put(stones.filter((s) => s !== old));
+      return;
+    }
+    if (tool === 'alt') {
+      if (old) return;
+      const last = stones[stones.length - 1];
+      const next: Stone = !last || last.stone === 'white' ? 'black' : 'white';
+      put([...stones, { ...p, stone: next }]);
       return;
     }
     if (old) return;
-    const last = stones[stones.length - 1];
-    const next: Stone = !last || last.stone === 'white' ? 'black' : 'white';
-    put([...stones, { ...p, stone: next }]);
+    put([...stones, { ...p, stone: tool }]);
   };
 
   const publish = async () => {
@@ -122,7 +129,16 @@ export function MakePage() {
           />
         </div>
         <div class="pz-row">
-          <button type="button" class={`chip${recolor ? ' on' : ''}`} aria-pressed={recolor} onClick={() => setRecolor((v) => !v)}>擦除换色</button>
+          <button type="button" class={`chip${tool !== 'alt' ? ' on' : ''}`} aria-expanded={toolOpen} onClick={() => setToolOpen((v) => !v)}>
+            擦除/改色{tool !== 'alt' ? `：${TOOL_NAME[tool]}` : ''}
+          </button>
+          {toolOpen
+            ? (['black', 'white', 'erase'] as const).map((t) => (
+                <button key={t} type="button" class={`chip${tool === t ? ' on' : ''}`} aria-pressed={tool === t} onClick={() => setTool(tool === t ? 'alt' : t)}>
+                  {t === 'black' ? '● 黑' : t === 'white' ? '○ 白' : '擦除'}
+                </button>
+              ))
+            : null}
         </div>
         <Board stones={stones} onPick={pick} hideLastMark />
         <div class="pz-row">
