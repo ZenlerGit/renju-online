@@ -13,7 +13,8 @@ button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--
 button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.4;cursor:default}
 .seg{display:flex;gap:6px;margin-bottom:8px}
-.seg button{flex:1;padding:0 4px}
+.seg button{flex:1;padding:4px}
+.seg small{display:block;font-size:13px}
 .seg [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 #how{margin:4px 2px 10px;color:var(--muted);font-size:14px;min-height:42px}
 .teams{display:flex;gap:8px;margin-bottom:8px}
@@ -33,7 +34,7 @@ svg{display:block;width:100%;height:auto;border-radius:12px;background:var(--woo
 <body>
 <main>
 <div class="seg" id="rules" role="group" aria-label="规则">
-<button data-v="1">三选一</button><button data-v="2">同心点</button><button data-v="3">搅局</button>
+<button data-v="3">搅局<small>👥 ⚔ 👥</small></button><button data-v="1">三选一<small>👥 ⚔ 🤖</small></button><button data-v="2">同心点<small>👥 ♥</small></button>
 </div>
 <div class="seg" id="roles" role="group" aria-label="我的角色">
 <button data-v="guess">我来猜 ?</button><button data-v="pick">我来选 ★</button>
@@ -41,7 +42,7 @@ svg{display:block;width:100%;height:auto;border-radius:12px;background:var(--woo
 <p id="how"></p>
 <div class="teams">
 <div class="team" id="t0"><i class="dot"></i>我们<span class="hearts"></span></div>
-<div class="team" id="t1"><i class="dot"></i>对手<span class="hearts"></span></div>
+<div class="team" id="t1"><i class="dot"></i><span id="foe"></span><span class="hearts"></span></div>
 </div>
 <svg id="board" viewBox="0 0 300 300" role="img" aria-label="十五路棋盘"></svg>
 <div id="say" aria-live="polite"></div>
@@ -51,13 +52,13 @@ svg{display:block;width:100%;height:auto;border-radius:12px;background:var(--woo
 'use strict';
 const N = 15, $ = (id) => document.getElementById(id);
 const HOW = {
-  1: '一人选点，系统混进两个假点。队友三个 ? 里点一个，棋子就落在那。',
-  2: '两人同时偷偷点。点到一起得 ♥，没点到一起按 ★ 的位置下。',
-  3: '一人选点，对手混进两个假点。假点正好压中真点，? 反而变少。',
+  1: '两人合作打机器人。一人选点，系统混进两个假点，队友猜。',
+  2: '两人同时偷偷点。点到一起得 ♥，没点到一起按 ★ 的下。',
+  3: '真人打真人。一人选点，对面两人各放一个假点来骗，队友猜。',
 };
-const POWER = { 1: '💡 去一个假点', 2: '↩ 悔一步', 3: '🛡 去掉假点' };
-const POWER_ICON = { 1: '💡', 2: '↩', 3: '🛡' };
-let rule = 1, role = 'guess', run = 0, S, waiting = null;
+const POWER = { 1: '💡 去一个假点', 2: '↩ 悔一步', 3: '🛡️ 去掉假点' };
+const POWER_ICON = { 1: '💡', 2: '↩', 3: '🛡️' };
+let rule = 3, role = 'guess', run = 0, S, waiting = null;
 
 const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 const at = (b, x, y) => (x < 0 || y < 0 || x >= N || y >= N ? -1 : b[y * N + x]);
@@ -119,8 +120,9 @@ function draw() {
   $('board').innerHTML = h;
   for (const t of [0, 1]) {
     $('t' + t).classList.toggle('on', S.turn === t && !S.over);
-    $('t' + t).querySelector('.hearts').textContent = '♥'.repeat(S.hearts[t]) + '♡'.repeat(3 - S.hearts[t]) + (S.power[t] ? ' ' + POWER_ICON[rule] : '');
+    $('t' + t).querySelector('.hearts').textContent = t && rule === 1 ? '' : '♥'.repeat(S.hearts[t]) + '♡'.repeat(3 - S.hearts[t]) + (S.power[t] ? ' ' + POWER_ICON[rule] : '');
   }
+  $('foe').textContent = rule === 1 ? '🤖 机器人' : '对手';
   $('power').textContent = POWER[rule];
   $('power').disabled = !(S.power[0] && waiting?.power);
   $('ok').disabled = !(waiting?.need && waiting.sel.length === waiting.need);
@@ -128,11 +130,12 @@ function draw() {
 const say = (t) => { $('say').textContent = t; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 等玩家点。from：只能从这些点里选，点一下就算；need：点够几个空位再按确定 */
+/** 等玩家点。from：只能从这些点里选，点一下就算；need：点够几个空位再按确定；shown：队友已经放的点 */
 function ask(text, opt) {
   say(text);
   return new Promise((done) => {
-    waiting = { sel: [], power: null, ...opt, done: (v) => { waiting = null; done(v); } };
+    waiting = { sel: [], shown: [], power: null, ...opt, done: (v) => { waiting = null; done(v); } };
+    S.marks = waiting.shown.length ? waiting.shown.map((i) => ({ i, t: '?' })) : S.marks;
     draw();
   });
 }
@@ -147,10 +150,11 @@ $('board').addEventListener('click', (e) => {
   }
   const cx = Math.round((x - 10) / 20), cy = Math.round((y - 10) / 20), i = cy * N + cx;
   if (at(S.board, cx, cy) !== 0) return;
-  const { sel, need } = waiting;
+  const { sel, need, shown } = waiting;
+  if (shown.includes(i)) return;
   if (sel.includes(i)) sel.splice(sel.indexOf(i), 1);
   else { if (sel.length === need) sel.shift(); sel.push(i); }
-  S.marks = sel.map((k) => ({ i: k, t: waiting.icon }));
+  S.marks = [...shown, ...sel].map((k) => ({ i: k, t: waiting.icon }));
   draw();
 });
 $('ok').onclick = () => { if (waiting?.need) { const w = waiting; S.marks = []; w.done(w.sel); } };
@@ -179,7 +183,12 @@ async function play(id) {
     const askPick = async (text) => (await ask(text, { need: 1, icon: '★', power: rule === 2 && S.power[0] ? undo : null }))[0];
     let star, spot, scored = false, hit = false;
 
-    if (S.moves < 4) {
+    if (rule === 1 && !mine) {
+      say('机器人在下…');
+      await sleep(700);
+      if (id !== run) return;
+      spot = guessAmong(order);
+    } else if (S.moves < 4) {
       if (mePick) star = await askPick('点一个位置，按确定');
       else { say(mine ? '队友在开局…' : '对手在下…'); await sleep(600); star = S.moves ? order[0] : 112; }
       if (id !== run) return;
@@ -208,12 +217,14 @@ async function play(id) {
       spot = star;
     } else {
       let fakes;
-      if (rule === 3 && !mine && role === 'guess') {
-        fakes = await ask('给对手放两个假点，要像真的', { need: 2, icon: '?' });
-        star = order[0];
+      if (rule === 3 && !mine) {
+        const mate = order[(Math.random() * 5) | 0];
+        fakes = [(await ask('队友放了一个假点，你再放一个骗他们', { need: 1, icon: '?', shown: [mate] }))[0], mate];
+        star = guessAmong(order);
       } else {
-        if (mePick) star = await askPick(rule === 1 ? '偷偷选一个点，队友来猜' : '偷偷选一个点，对手正在放假点');
-        else { say(mine ? '队友在选点…' : '对手在选点…'); await sleep(700); star = order[0]; }
+        if (mePick) star = await askPick(rule === 1 ? '偷偷选一个点，队友来猜' : '偷偷选一个点，对面在放假点');
+        else { say('队友在选点…'); await sleep(700); star = order[0]; }
+        // 系统知道真点会避开；对面的人不知道，可能压中
         const pool = rule === 1 ? order.filter((i) => i !== star).slice(0, 5) : order.slice(0, 6);
         fakes = shuffle(pool).slice(0, 2);
       }
@@ -252,7 +263,8 @@ async function play(id) {
 
     if (scored) {
       S.total[t]++;
-      if (hit) { S.hit[t]++; S.hearts[t] = Math.min(3, S.hearts[t] + 1); } else S.hearts[t] = 0;
+      if (hit) { S.hit[t]++; S.streak[t]++; S.best[t] = Math.max(S.best[t], S.streak[t]); S.hearts[t] = Math.min(3, S.hearts[t] + 1); }
+      else { S.hearts[t] = 0; S.streak[t] = 0; if (rule === 3 && !mine) S.fooled++; }
       if (S.hearts[t] === 3 && !S.power[t]) { S.power[t] = 1; S.hearts[t] = 0; }
     }
     S.board[spot] = c;
@@ -264,7 +276,7 @@ async function play(id) {
       S.over = true;
       draw();
       const rate = S.total[0] ? Math.round((S.hit[0] / S.total[0]) * 100) : 0;
-      say(`${S.five ? (mine ? '我们赢了' : '对手赢了') : '和棋'}　默契 ${rate}%（${S.hit[0]}/${S.total[0]}）`);
+      say(`${S.five ? (mine ? '我们赢了' : '对手赢了') : '和棋'}　默契 ${rate}%（${S.hit[0]}/${S.total[0]}）· 最长连中 ${S.best[0]}${rule === 3 ? ` · 骗到 ${S.fooled}` : ''}`);
       return;
     }
     S.turn = 1 - t;
@@ -275,13 +287,13 @@ async function play(id) {
 
 function start() {
   waiting = null;
-  S = { board: Array(N * N).fill(0), turn: 0, moves: 0, last: -1, marks: [], hearts: [0, 0], power: [0, 0], hit: [0, 0], total: [0, 0], past: [], five: null, over: false };
+  S = { board: Array(N * N).fill(0), turn: 0, moves: 0, last: -1, marks: [], hearts: [0, 0], power: [0, 0], hit: [0, 0], total: [0, 0], streak: [0, 0], best: [0, 0], fooled: 0, past: [], five: null, over: false };
   $('how').textContent = HOW[rule] + ' 连中三次得 ' + POWER_ICON[rule] + '。';
   for (const b of $('rules').children) b.setAttribute('aria-pressed', String(+b.dataset.v === rule));
   for (const b of $('roles').children) b.setAttribute('aria-pressed', String(b.dataset.v === role));
   play(++run);
 }
-$('rules').onclick = (e) => { const v = e.target.dataset.v; if (v) { rule = +v; start(); } };
+$('rules').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { rule = +v; start(); } };
 $('roles').onclick = (e) => { const v = e.target.dataset.v; if (v) { role = v; start(); } };
 start();
 </script>
