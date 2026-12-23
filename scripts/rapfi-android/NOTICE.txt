@@ -1,0 +1,12 @@
+安卓 App 里的五子棋 AI 引擎 Rapfi（lib/arm64-v8a/librapfi-engine*.so），是独立的可执行文件，在玩家自己的手机上运行。
+
+Rapfi
+  作者：dhbloo 等（见上游 AUTHORS）
+  上游源码：https://github.com/dhbloo/rapfi （tag 250615，对应源码就是这个 tag）
+  许可：GNU General Public License v3.0，正文见 LICENSE-GPL-3.0.txt
+  编译方式和对源码的改动：https://github.com/ZenlerGit/renju-online 的 scripts/rapfi-android/build.sh
+    （安卓 NDK，多线程，静态链接；只补了两处头文件引用，改了一处安卓上的链接参数）。
+
+权重（assets/engine/）
+  来源：https://github.com/dhbloo/rapfi-networks （提交 918b757，即 Rapfi 250615 引用的版本）
+  许可：CC0 1.0
