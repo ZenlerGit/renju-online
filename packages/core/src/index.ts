@@ -20,3 +20,4 @@ export * from './opening-book.ts';
 export * from './gameAnalysis.ts';
 export * from './mine.ts';
 export * from './customPuzzle.ts';
+export * from './kifu/index.ts';
