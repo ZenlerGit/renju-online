@@ -42,6 +42,13 @@ describe('棋形判断', () => {
     const live = board(['..XXX..']);
     expect(openFourPoints(live, 'black')).toHaveLength(2);
   });
+  it('冲四点连四和跳四都算，活三连三和跳三都算', () => {
+    // 连三被堵一头：连冲四、跳冲四
+    expect(fourPoints(board(['OXXX...']), 'black')).toHaveLength(2);
+    // 跳着的三：XX.X 补中间成冲四，补两头也能成冲四
+    expect(fourPoints(board(['OXX.X..']), 'black').length).toBeGreaterThanOrEqual(2);
+    expect(liveThreePoints(board(['..XX..']), 'black').length).toBe(4);
+  });
   it('课程图都画得出来，禁手课的红叉真是禁手', () => {
     for (const l of TEACH_LESSONS) {
       expect(l.stones.length).toBeGreaterThan(0);
