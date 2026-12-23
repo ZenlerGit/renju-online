@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blackForbidden, Board, countShapes, fourPoints, liveThreePoints, liveThrees, liveTwos, makeTeachPuzzle, openFourPoints, samePoints, TEACH_LESSONS, type TeachKind } from '../src/index.ts';
+import { blackForbidden } from '../src/rules/forbidden.ts';
+import { Board, countShapes, fourPoints, liveThreePoints, liveThrees, liveTwos, makeTeachPuzzle, openFourPoints, samePoints, TEACH_LESSONS, type TeachKind } from '../src/index.ts';
 
 function board(rows: string[], ox = 3, oy = 7): Board {
   const b = new Board();
