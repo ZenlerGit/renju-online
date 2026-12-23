@@ -48,11 +48,13 @@ export class RapfiEngine implements Engine {
     });
   }
 
-  private setup(pos: Position, timeMs: number, maxNodes = 0): string[] {
+  private setup(pos: Position, timeMs: number, maxNodes = 0, match?: { totalMs: number; leftMs: number }): string[] {
     return [
       `INFO rule ${RULE_CODE[pos.rule] ?? 0}`,
       `INFO timeout_turn ${Math.max(10, Math.round(timeMs))}`,
       `INFO max_node ${Math.max(0, Math.round(maxNodes))}`,
+      `INFO timeout_match ${match ? Math.max(1, Math.round(match.totalMs)) : 100000000}`,
+      `INFO time_left ${match ? Math.max(1, Math.round(match.leftMs)) : 2147483647}`,
     ];
   }
 
@@ -72,10 +74,10 @@ export class RapfiEngine implements Engine {
     return { move, engine: this.id, winrate: best && best.move.x === move.x && best.move.y === move.y ? best.winrate : undefined };
   }
 
-  async analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number }): Promise<Analysis> {
+  async analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number; match?: { totalMs: number; leftMs: number } }): Promise<Analysis> {
     const started = Date.now();
     const lines = await this.proc.request(
-      [...this.setup(pos, opts.timeMs, opts.maxNodes), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
+      [...this.setup(pos, opts.timeMs, opts.maxNodes, opts.match), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
       (l) => parseMoveLine(l) !== null,
       this.budget(opts.timeMs),
     );

@@ -17,6 +17,8 @@ export interface AnalyzeBudget {
   nodes: number;
   /** 最多算几秒，到了就用当前最好的结果 */
   maxSeconds: number;
+  /** 一盘总共给引擎多少毫秒、这盘还剩多少：给了就像五子棋计算器的快棋、慢棋一样由引擎自己分配每步用多久；不给就是不限 */
+  match?: { totalMs: number; leftMs: number };
 }
 
 export type AnalyzeProgress =
@@ -65,6 +67,13 @@ aspiration_window = true
 num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
 max_search_depth = 99
+
+[search.timectl]
+match_space = 21.0
+match_space_min = 7.0
+average_branch_factor = 1.7
+advanced_stop_ratio = 0.75
+move_horizon = 64
 `;
 }
 
@@ -373,7 +382,7 @@ export function engineCandidates(
         if (live === eng) live = null;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, stopOnMate: opts.stopOnMate };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, stopOnMate: opts.stopOnMate };
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {

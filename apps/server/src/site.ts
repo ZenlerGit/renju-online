@@ -404,7 +404,9 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       const maxSeconds = raw.maxSeconds ?? d.maxSeconds;
       need(isInt(nodes, 1_000, 100_000_000), '机器人计算量要在 1000 到 1 亿步之间');
       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300, '机器人最长思考时间要在 1 到 300 秒之间');
-      strength[lv] = { nodes, maxSeconds };
+      const matchSeconds = raw.matchSeconds ?? d.matchSeconds;
+      need(isInt(matchSeconds, 0, 7200), '机器人一盘总时间要在 0 到 7200 秒之间（0 不限）');
+      strength[lv] = { nodes, maxSeconds, matchSeconds };
     }
     const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
     const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };

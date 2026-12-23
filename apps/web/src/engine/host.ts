@@ -9,7 +9,7 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; stopOnMate?: boolean }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; stopOnMate?: boolean }
   | { type: 'stop' };
 
 export type FromWorker =
@@ -167,6 +167,9 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       earlyMate = false;
       engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
       engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
+      // 一盘的总时间和剩余时间：引擎按这个分配每步（和五子棋计算器一样）；不给时当作不限
+      engine.sendCommand(`INFO timeout_match ${msg.match ? Math.max(1, Math.round(msg.match.totalMs)) : 100000000}`);
+      engine.sendCommand(`INFO time_left ${msg.match ? Math.max(1, Math.round(msg.match.leftMs)) : 2147483647}`);
       // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
       engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
       engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);

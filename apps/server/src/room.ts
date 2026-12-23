@@ -233,6 +233,8 @@ export class Room {
   private readonly store: Store;
   /** 机器人正在为哪一手思考（对局 id + 操作序号），避免重复请求 */
   private botThinking: string | null = null;
+  /** 这一局里每个机器人（或托管的人）的引擎已经用了多少毫秒：键是「对局 id|用户 id」，换局时清掉 */
+  private botEngineMs = new Map<string, number>();
   /** 派给玩家设备的机器人的一步：sentTo 正在算的人，tried 这一手已经派过的人 */
   private botJob: {
     job: BotJob;
@@ -1260,7 +1262,7 @@ export class Room {
         ? { move: openingBookMove }
         : g.opening && turn.opening
           ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
-          : this.askServerOrHelpers(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs) }),
+          : this.askEngine(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs, turn.userId) }),
     );
     think
       .then(async (res) => {
@@ -1286,11 +1288,28 @@ export class Room {
       });
   }
 
-  /** 困难、大师给 Rapfi 的计算量和最长时间；计时紧时不超过 maxTimeMs */
-  private botBudget(level: BotLevel, maxTimeMs: number | undefined): { nodes: number; maxMs: number } {
+  /** 困难、大师给 Rapfi 的计算量、每步最长时间和一盘的剩余时间；计时紧时每步不超过 maxTimeMs */
+  private botBudget(level: BotLevel, maxTimeMs: number | undefined, userId: string): Pick<BotJob, 'nodes' | 'maxMs' | 'match'> {
     const st = level >= 4 ? currentSite().bots.strength[level as 4 | 5] : null;
     const cap = st ? st.maxSeconds * 1000 : 10_000;
-    return { nodes: st?.nodes ?? 0, maxMs: Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity))) };
+    const maxMs = Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity)));
+    if (!st?.matchSeconds) return { nodes: st?.nodes ?? 0, maxMs };
+    const totalMs = st.matchSeconds * 1000;
+    const used = this.botEngineMs.get(`${this.meta?.id}|${userId}`) ?? 0;
+    return { nodes: st.nodes, maxMs, match: { totalMs, leftMs: Math.max(1, totalMs - used) } };
+  }
+
+  /** 让引擎算一步，并把这一步用掉的时间记到这个机器人这一局的账上 */
+  private async askEngine(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+    const started = Date.now();
+    const res = await this.askServerOrHelpers(key, bot, job);
+    const gameId = this.meta?.id;
+    if (gameId) {
+      for (const k of this.botEngineMs.keys()) if (!k.startsWith(`${gameId}|`)) this.botEngineMs.delete(k);
+      const k = `${gameId}|${bot}`;
+      this.botEngineMs.set(k, (this.botEngineMs.get(k) ?? 0) + Math.min(Date.now() - started, job.maxMs));
+    }
+    return res;
   }
 
   /**
@@ -1304,7 +1323,7 @@ export class Room {
     if (useServer) {
       try {
         const nbest = job.level === 4 ? 3 : 1;
-        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest, maxNodes: job.nodes });
+        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest, maxNodes: job.nodes, match: job.match });
         const best = a.candidates[0];
         if (best && a.engine !== 'simple') {
           const pool = a.candidates.filter((c) => c.mate === undefined || c.mate > 0).filter((c) => best.winrate - c.winrate <= (job.level === 4 ? 0.05 : 0));

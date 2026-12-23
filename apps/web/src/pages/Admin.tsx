@@ -1970,10 +1970,11 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
           </Field>
           {([4, 5] as const).map((lv) => (
-            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最长时间防止老手机卡住（到点用当前最好的一步）。最短时间看上面「机器人每步最短时间」' : undefined}>
+            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 每步最长（秒）/ 一盘（分钟）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；每步最长防止老手机卡住（到点用当前最好的一步）。一盘的时间交给引擎自己分配（和五子棋计算器的快棋 7 秒 / 3 分钟、慢棋 40 秒 / 15 分钟一样），0 不限。最短时间看上面「机器人每步最短时间」' : undefined}>
               <span class="row" style={{ gap: '6px' }}>
                 <input class="adm-input adm-input-xs" type="number" min={0.1} max={10000} step={0.5} aria-label={`${BOT_LEVEL_NAMES[lv]}计算量`} value={c.bots.strength[lv].nodes / 10_000} onInput={(e) => set((x) => (x.bots.strength[lv].nodes = Math.min(100_000_000, Math.max(1_000, Math.round((Number((e.target as HTMLInputElement).value) || 0.1) * 10_000)))))} />
                 <input class="adm-input adm-input-xs" type="number" min={1} max={300} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}最长思考秒数`} value={c.bots.strength[lv].maxSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].maxSeconds = Math.min(300, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
+                <input class="adm-input adm-input-xs" type="number" min={0} max={120} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}一盘总时间（分钟）`} value={c.bots.strength[lv].matchSeconds / 60} onInput={(e) => set((x) => (x.bots.strength[lv].matchSeconds = Math.round(Math.min(120, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)) * 60)))} />
               </span>
             </Field>
           ))}
