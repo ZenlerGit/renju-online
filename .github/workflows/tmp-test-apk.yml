@@ -1,0 +1,57 @@
+name: 临时测试包
+
+# 推到 main 且改了下面这些文件时：编安卓版 Rapfi → 真算一步验证 → 打 APK → 提交回仓库供网站下载。
+# 别的分支要测试包，在 Actions 页面手动运行（Run workflow 里选分支），只产出 artifact，不提交
+on:
+  push:
+    branches: ["claude/android-engine-1223"]
+    paths: [".github/workflows/tmp-test-apk.yml"]
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;27.3.13750724'
+
+      - name: Build Rapfi for Android
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ninja-build qemu-user-static
+          export ANDROID_NDK="$ANDROID_HOME/ndk/27.3.13750724" VERIFY_OUT="$RUNNER_TEMP/verify"
+          bash scripts/rapfi-android/build.sh > log 2>&1 || { echo "::error::$(grep -iE "error|fail" log | head -20 | sed ":a;N;$!ba;s/\n/%0A/g")"; exit 1; }
+          # 在模拟的 arm64 上用网站的权重真算一个局面，算不出来就不打包
+          node scripts/rapfi-android/verify.mjs "$VERIFY_OUT"/*
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Debug APK
+        working-directory: android-shell
+        run: gradle assembleDebug --no-daemon
+
+      - run: |
+          mkdir out; cp android-shell/app/build/outputs/apk/debug/app-debug.apk out/renju.apk
+          (cd android-shell && gradle assembleDebug --no-daemon -PhomeUrl=http://localhost:8798/)
+          cp android-shell/app/build/outputs/apk/debug/app-debug.apk out/renju-local.apk
+          echo "::notice::$(ls -l out | awk "{print \$9, \$5}" | paste -sd" ")"
+          echo "::notice::$(unzip -v out/renju.apk | awk "{print \$3, \$8}" | grep -E "lib/|assets/" | paste -sd" ")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan apk && git rm -rfq --cached . && git add -f out && git commit -qm "测试包"
+          git push origin HEAD:refs/heads/claude/android-engine-1223-apk-${{ github.run_number }}
