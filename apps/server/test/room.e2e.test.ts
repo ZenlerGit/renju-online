@@ -529,7 +529,8 @@ describe('房主开关：关道具、表情、语音', () => {
 });
 
 describe('聊天（端到端）', () => {
-  it('分开模式：对局中玩家看不到观众频道；切换模式只影响之后的消息；禁言', async () => {
+  // 聊天每人每秒 1 条，中间固定等了 3.6 秒，再加上收发就贴着默认的 5 秒
+  it('分开模式：对局中玩家看不到观众频道；切换模式只影响之后的消息；禁言', { timeout: 15_000 }, async () => {
     const id = await createRoom('c1');
     const a = await Player.join(id, 'c1');
     const b = await Player.join(id, 'c2');
@@ -650,7 +651,8 @@ describe('开局规则（端到端）', () => {
     b.close();
   });
 
-  it('机器人按 RIF 走完开局', async () => {
+  // 机器人摆开局、打点各至少等「每步最短时间」（默认 2.2 秒）
+  it('机器人按 RIF 走完开局', { timeout: 20_000 }, async () => {
     const id = await createRoom('o3');
     const a = await Player.join(id, 'o3');
     a.send({ t: 'config', patch: { opening: 'rif' } });

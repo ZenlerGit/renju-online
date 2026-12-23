@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { positionFromMoves, type Point, type Position } from '@renju/core';
-import { boardLines, EngineService, parseCandidates, parseEval, RapfiEngine, rankMoves, SimpleEngine } from '../src/index.ts';
+import { boardLines, EngineError, EngineService, parseCandidates, parseEval, RapfiEngine, rankMoves, SimpleEngine } from '../src/index.ts';
 
 const FAKE = fileURLToPath(new URL('./fake-engine.mjs', import.meta.url));
 
@@ -47,7 +47,8 @@ describe('Rapfi 进程（用假引擎）', () => {
     expect(a.candidates.map((c) => c.depth)).toEqual([9, 9, 9]);
     e.close();
   });
-  it('崩溃后下次请求自动重启', async () => {
+  // 要真的起两次引擎进程；全量并行跑时 CPU 被别的测试占满，起一次 node 进程可能要一两秒
+  it('崩溃后下次请求自动重启', { timeout: 20_000 }, async () => {
     const e = new RapfiEngineWith('crash');
     await expect(e.suggest(pos([]), { timeMs: 100 })).rejects.toMatchObject({ code: 'crashed' });
     // @ts-expect-error 换成正常模式再试
@@ -143,7 +144,9 @@ describe('引擎服务', () => {
     s.close();
   });
   it('Rapfi 崩溃时机器人照样走棋，连续出错后暂停使用', async () => {
-    const s = new EngineService({ rapfi: new RapfiEngineWith('crash'), log: () => undefined });
+    // 只看服务怎么应对出错，不用真起进程（进程崩溃本身在上面「崩溃后下次请求自动重启」里测）
+    const crash = () => Promise.reject(new EngineError('crashed', '引擎退出'));
+    const s = new EngineService({ rapfi: { id: 'rapfi', suggest: crash, analyze: crash, close: () => undefined }, log: () => undefined });
     for (let i = 0; i < 3; i++) expect((await s.botMove(pos([P(7, 7)]), 4)).engine).toBe('simple');
     expect(s.strongAvailable).toBe(false);
     s.close();

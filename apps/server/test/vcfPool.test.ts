@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -35,10 +35,14 @@ describe('残局题库', () => {
   });
 
   it('基础题库 1–6 级默认 75% 进挑战，7 级以上只进练习；上传的题去重后进练习，重启后还在', async () => {
+    // 每题建库时都要用判题把答案走一遍，全量 4000 多题要好几秒；这里取每 4 题一题（含前 20 题），各手数分组都有
+    const all = (JSON.parse(readFileSync(BASE, 'utf8')) as { problems: Record<string, unknown>[] }).problems;
     const dir = mkdtempSync(join(tmpdir(), 'renju-vcf-'));
     dirs.push(dir);
+    const sample = join(dir, 'base.json');
+    writeFileSync(sample, JSON.stringify({ problems: all.filter((_, i) => i < 20 || i % 4 === 0) }));
     const store = fakeStore();
-    const pool = new VcfPool(store, dir, BASE);
+    const pool = new VcfPool(store, dir, sample);
     const m = pool.stats().manifest as { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
     expect(Object.keys(m.levels)).toHaveLength(12);
     for (const l of [7, 8, 9, 10, 11, 12]) expect(m.levels[String(l)]!.challenge).toBe(0);
@@ -49,7 +53,7 @@ describe('残局题库', () => {
     expect(shard[0]!.line.length).toBeGreaterThan(0);
 
     // 同一批题再传一遍：全部算重复
-    const problems = (JSON.parse(readFileSync(BASE, 'utf8')) as { problems: Record<string, unknown>[] }).problems.slice(0, 20);
+    const problems = all.slice(0, 20);
     expect(pool.check(problems, 'again').every((r) => r.status !== 'ok')).toBe(true);
 
     // 换一个空题库：加进去，默认只进练习
