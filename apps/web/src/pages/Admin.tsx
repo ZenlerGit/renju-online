@@ -46,6 +46,10 @@ import {
   DEFAULT_ROOM_BAR,
   type BarState,
   type CustomPuzzle,
+  DUO_MODES,
+  DUO_NAMES,
+  type DuoMode,
+  type DuoConfig,
 } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { puzzleStones } from '../custom/parts.tsx';
@@ -2144,8 +2148,17 @@ const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, n
   ['cleanupOlderThanDays', '清理发布超过几天的题（0 不清理）', 0, 3650],
 ];
 
+const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes'>, string, number, number][] = [
+  ['pickSeconds', '选点几秒', 5, 120],
+  ['guessSeconds', '猜点几秒', 5, 120],
+  ['fakes', '三选一放几个假点', 1, 4],
+  ['hearts', '几颗 ♥ 换一个道具', 2, 5],
+];
+
 function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const o = c.options;
+  const moveDuo = (i: number, j: number) => set((x) => moveItem(x.duo.modes, i, j));
+  const setDuoOn = (m: DuoMode, on: boolean) => set((x) => (x.duo.modes = on ? [...x.duo.modes, m] : x.duo.modes.filter((v) => v !== m)));
   return (
     <div class="adm-stack">
       <section class="adm-card adm-pad">
@@ -2202,6 +2215,39 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
           {CUSTOM_PUZZLE_FIELDS.map(([k, label, lo, hi]) => (
             <Field key={k} label={label} hint={`${lo}–${hi}`}>
               <input class="adm-input" type="number" min={lo} max={hi} value={c.customPuzzle[k]} onInput={(e) => set((x) => (x.customPuzzle[k] = Math.min(hi, Math.max(lo, Math.round(Number(e.currentTarget.value) || 0)))))} />
+            </Field>
+          ))}
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">双人成棋</h2>
+        <div class="adm-stack">
+          {c.duo.modes.map((m, i) => (
+            <div class="adm-row" key={m} data-sort-row style={{ gap: '10px', alignItems: 'center' }}>
+              <DragHandle index={i} onMove={moveDuo} label={DUO_NAMES[m]} />
+              <span style={{ flex: 1 }}>{DUO_NAMES[m]}</span>
+              <Toggle on label={`开放${DUO_NAMES[m]}`} onChange={(v) => setDuoOn(m, v)} />
+            </div>
+          ))}
+          {DUO_MODES.filter((m) => !c.duo.modes.includes(m)).map((m) => (
+            <div class="adm-row" key={m} style={{ gap: '10px', alignItems: 'center' }}>
+              <span style={{ flex: 1 }}>{DUO_NAMES[m]}</span>
+              <Toggle on={false} label={`开放${DUO_NAMES[m]}`} onChange={(v) => setDuoOn(m, v)} />
+            </div>
+          ))}
+        </div>
+        <div class="adm-form">
+          {DUO_FIELDS.map(([k, label, lo, hi]) => (
+            <Field key={k} label={label} hint={`${lo}–${hi}`}>
+              <input
+                class="adm-input"
+                type="number"
+                min={lo}
+                max={hi}
+                value={c.duo[k]}
+                onInput={(e) => set((x) => (x.duo[k] = Math.min(hi, Math.round(Number(e.currentTarget.value) || 0))))}
+                onBlur={() => set((x) => (x.duo[k] = Math.max(lo, x.duo[k])))}
+              />
             </Field>
           ))}
         </div>
