@@ -964,8 +964,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {startLeft === null && !vote && !room.config.duo ? <RuleHelpButton rule={room.config.rule} opening={room.config.opening} /> : null}
       </p>
       <p class="rc-nm">{ruleName(vote && where !== 'flash' ? vote.config : room.config)}</p>
-      {room.config.duo ? <p class="rc-hint">{duoText(room.config.duo)}</p> : null}
-      {vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
+      {room.config.duo ? <p class="rc-hint">{duoText(room.config.duo)}</p> : vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
       {vote && where !== 'flash' ? voterChips(vote) : where === 'flash' && ruleFlash?.vote ? voterChips({ ...ruleFlash.vote, approved: [...ruleFlash.vote.approved, room.hostId] }) : null}
       {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)}</p> : null}
     </div>
@@ -1371,7 +1370,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   : isAllBotGame && room.aiPaused
                     ? `赛博斗蛐蛐 · 已暂停（第 ${game.moves.length} 手）`
                     : duo
-                      ? `${duoPrompt(duo, game.config.duo!, me, mySeat?.team ?? null, sideOf(duo.team))}${duo.step === 'reveal' ? '' : ` · ${Math.max(0, Math.ceil((duo.until - serverNow) / 1000))}`}`
+                      ? `${duoPrompt(duo, game.config.duo!, me, mySeat?.team ?? null, sideOf(duo.team))}${duo.step === 'reveal' ? '' : ` · ${Math.max(0, Math.round((duo.until - serverNow) / 1000))}`}`
                       : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
               </span>
             ) : null}

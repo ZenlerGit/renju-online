@@ -51,24 +51,24 @@ export function duoPrompt(v: DuoView, mode: DuoMode, me: string, myTeam: TeamId 
   return mine ? '队友在选' : `${side}在选`;
 }
 
-function Hearts({ stats, team, mode, need, black }: { stats: DuoStats; team: TeamId; mode: DuoMode; need: number; black: boolean }) {
+function Hearts({ stats, team, icon, need, black }: { stats: DuoStats; team: TeamId; icon?: string; need: number; black: boolean }) {
   const s = stats.teams[team];
   return (
     <span class="duo-hearts" aria-label={`${black ? '黑方' : '白方'} ${s.hearts} 颗心${s.power ? '，有道具' : ''}`}>
       <i class={`sc-stone ${black ? 'black' : 'white'}`} aria-hidden="true" />
       <b aria-hidden="true">{'♥'.repeat(Math.min(need, s.hearts))}<em>{'♥'.repeat(Math.max(0, need - s.hearts))}</em></b>
-      {s.power ? <span aria-hidden="true">{DUO_POWERS[mode].icon}</span> : null}
+      {s.power && icon ? <span aria-hidden="true">{icon}</span> : null}
     </span>
   );
 }
 
-/** 棋盘下面一条：两队的 ♥，中间是自己队的道具。机器人那队没有 ♥ */
+/** 棋盘下面一条：两队的 ♥，中间是自己队的道具（对面有道具只亮图标）。机器人那队没有 ♥ */
 export function DuoBar({ game, view, need, myTeam, onPower }: { game: GameView; view?: DuoView; need: number; myTeam: TeamId | null; onPower: () => void }) {
   const mode = game.config.duo!;
   const stats = game.duo!;
   const left: TeamId = myTeam ?? 0;
   const right: TeamId = left === 0 ? 1 : 0;
-  const hearts = (t: TeamId): ComponentChildren => (game.roster[t].length > 1 ? <Hearts stats={stats} team={t} mode={mode} need={need} black={game.colors[t] === 'black'} /> : null);
+  const hearts = (t: TeamId): ComponentChildren => (game.roster[t].length > 1 ? <Hearts stats={stats} team={t} icon={t === myTeam ? undefined : DUO_POWERS[mode].icon} need={need} black={game.colors[t] === 'black'} /> : null);
   return (
     <div class="duo-bar">
       {hearts(left)}
@@ -87,12 +87,14 @@ export function DuoResult({ game, nameOf }: { game: GameView; nameOf: (id: strin
   const stats = game.duo!;
   const order: TeamId[] = game.colors[0] === 'black' ? [0, 1] : [1, 0];
   const fooled = Object.entries(stats.fooled);
+  const teams = order.filter((t) => duoPercent(stats.teams[t]) !== null);
+  if (!teams.length && !fooled.length) return null;
   return (
     <div class="duo-result">
-      {order.filter((t) => game.roster[t].length > 1).map((t) => (
+      {teams.map((t) => (
         <span key={t}>
           <i class={`sc-stone ${game.colors[t]}`} aria-hidden="true" />
-          默契 <b>{duoPercent(stats.teams[t]) ?? 0}%</b> 连中 <b>{stats.teams[t].best}</b>
+          默契 <b>{duoPercent(stats.teams[t])}%</b> 连中 <b>{stats.teams[t].best}</b>
         </span>
       ))}
       {fooled.length ? <span>骗到 {fooled.map(([id, n]) => `${nameOf(id)} ${n}`).join(' · ')}</span> : null}

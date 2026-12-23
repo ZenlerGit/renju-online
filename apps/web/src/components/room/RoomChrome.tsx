@@ -383,7 +383,6 @@ export function SeatAvatar({
           class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}${active && mine ? ' my-turn' : ''}`}
           style={seat ? { background: seat.bot ? '#4a453d' : seat.avatar ? '#fff7e6' : color, ['--team' as string]: color, boxShadow: mine ? `0 0 0 2px #fff, 0 0 0 3.5px #e0a100` : undefined } : undefined}
         >
-          {role ? <i class={`duo-role${role === '★' ? ' star' : ''}`}>{role}</i> : null}
           {captain ? (
             <svg class="sv-crown" viewBox="0 0 20 13" aria-hidden="true">
               <path d="M1 12V3l5 4 4-6 4 6 5-4v9z" fill="#e0a100" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
@@ -406,6 +405,7 @@ export function SeatAvatar({
           {active && stepText ? stepText : ''}
         </span>
       </button>
+      {role ? <i class={`duo-role${role === '★' ? ' star' : ''}`}>{role}</i> : null}
       {canRemove ? (
         <button type="button" class="sv-remove" aria-label={`移除 ${index + 1} 号位的机器人`} onClick={onRemove}>
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" aria-hidden="true">
