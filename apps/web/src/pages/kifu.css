@@ -15,3 +15,7 @@
 .kifu-note { display: flex; gap: 8px; padding: 8px 10px; align-items: flex-start; }
 .kifu-note-icon { font-size: 16px; line-height: 24px; color: var(--muted); }
 .kifu-note textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: vertical; font: inherit; font-size: 14px; line-height: 1.5; color: inherit; outline: none; }
+.kifu-drill-acts { display: flex; gap: 8px; }
+.kifu-drill-acts .btn { flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; }
+.kifu-drill-text.good { color: #1f7a3d; }
+.kifu-drill-text.bad { color: #c2272d; }

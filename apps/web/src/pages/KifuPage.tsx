@@ -16,11 +16,13 @@ import { useSite } from '../site.ts';
 import { go, goBack } from '../nav.ts';
 import { kifuStore, type KifuSummary } from '../kifu/store.ts';
 import { parseKifu } from '../kifu/parse.ts';
+import { useDrill } from '../kifu/useDrill.ts';
 import '../gamepage.css';
 import './kifu.css';
 
 /**
  * 打谱学习：导入 .lib / SGF，点着看分支，看谱里的标记和注释，自己写备注；AI 随时分析当前局面。
+ * 「跟谱练」从当前局面开始，玩家下一方、机器人应另一方（kifu/useDrill.ts）。
  * /kifu 是谱的列表，/kifu/:id 是看谱。
  */
 export function KifuPage({ id }: { id?: string }) {
@@ -120,6 +122,9 @@ function KifuViewer({ id }: { id: string }) {
   const [draft, setDraft] = useState('');
   const [aiOn, setAiOn] = useState(false);
   const [ai, setAi] = useState<Ai | null>(null);
+  const [sideAsk, setSideAsk] = useState(false);
+  const practice = useDrill(tree, cur, setCur, site.bots.strength[4]);
+  const { drill } = practice;
 
   useEffect(() => {
     let alive = true;
@@ -152,10 +157,10 @@ function KifuViewer({ id }: { id: string }) {
 
   // 记住看到哪里，下次接着看（试下的局面不记）
   useEffect(() => {
-    if (!tree || tree.isUser(cur)) return;
+    if (!tree || drill || tree.isUser(cur)) return;
     const t = setTimeout(() => void kifuStore.touch(id, key).catch(() => undefined), 800);
     return () => clearTimeout(t);
-  }, [tree, cur]);
+  }, [tree, cur, !!drill]);
 
   const saveNote = (text: string) => {
     setNotes((m) => {
@@ -231,15 +236,17 @@ function KifuViewer({ id }: { id: string }) {
 
   // 下一步：谱里的着法画小点（带字就写字），谱里的棋盘文字直接写在点上
   const labels = new Map<string, Point & { text?: string; tone?: 'good' | 'bad' | 'plain' }>();
-  for (const c of tree.children(cur)) {
+  for (const c of !drill || (drill.hint && practice.yours) ? tree.children(cur) : []) {
     const p = tree.point(c);
-    if (!p || tree.isVirtual(c)) continue;
+    if (!p || tree.isVirtual(c) || (drill && tree.isUser(c))) continue;
     const text = tree.boardText(c);
     const k = `${p.x},${p.y}`;
     if (tree.isLabel(c) && !text) continue;
     if (labels.get(k)?.text && !text) continue;
     labels.set(k, { ...p, text: text || undefined, tone: tree.isUser(c) ? 'plain' : text ? labelTone(text) : 'good' });
   }
+
+  const labelsHere = tree.children(cur).some((c) => !tree.isVirtual(c) && !tree.isUser(c));
 
   const aiHere = ai && ai.node === cur ? ai : null;
   const pct = (w: number) => `${Math.round(w * 100)}`;
@@ -281,6 +288,11 @@ function KifuViewer({ id }: { id: string }) {
   };
 
   const comment = splitComment(tree.comment(cur));
+  const startDrill = (side: Stone) => {
+    setSideAsk(false);
+    setAiOn(false);
+    practice.start(side);
+  };
   const branches = tree.moveChildren(cur).filter((c) => !tree.isUser(c)).length;
   const status = aiOn
     ? aiHere?.error ?? (aiHere?.result ? (aiHere.result.note ?? `${toMove === 'black' ? '黑' : '白'}走：AI 推荐的点标了胜率`) : 'AI 正在算…')
@@ -298,11 +310,29 @@ function KifuViewer({ id }: { id: string }) {
         <span class="gp-topbar-actions" />
       </div>
       <div class="gp-controls">
-        <Board stones={stones} showNumbers={numbers} labels={labels.size ? [...labels.values()] : undefined} hints={hints} marks={marks} altFrom={userFrom} onPick={pick} />
+        <Board stones={stones} showNumbers={numbers} labels={labels.size ? [...labels.values()] : undefined} hints={hints} marks={marks} altFrom={userFrom} onPick={drill ? practice.pick : pick} />
         <div class="kifu-status small">
           <span class="bold">{real.length ? `第 ${real.length} 手` : '开局'}</span>
-          <span class="muted">{status}</span>
+          {drill ? (
+            <>
+              <span class="muted">{drill.over ? '' : practice.failed ? '没算出来' : practice.yours ? '轮到你' : '对方在想…'}</span>
+              <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
+              <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
+            </>
+          ) : (
+            <span class="muted">{status}</span>
+          )}
         </div>
+        {drill ? (
+          <div class="study-acts">
+            <IconAction icon={<span class="kifu-num-icon">↶</span>} label="悔棋" disabled={!drill.back.length} onClick={practice.undo} />
+            <IconAction icon={<span class="kifu-num-icon">?</span>} label="提示" on={drill.hint} disabled={!practice.yours || drill.over || !labelsHere} onClick={practice.toggleHint} />
+            {practice.failed ? <IconAction icon={<span class="kifu-num-icon">⟳</span>} label="重试" onClick={practice.again} /> : null}
+            <IconAction icon={<span class="kifu-num-icon">⏮</span>} label="重来" onClick={practice.restart} />
+            <IconAction icon={<span class="kifu-num-icon">×</span>} label="结束" onClick={practice.stop} />
+          </div>
+        ) : null}
+        {drill ? null : <>
         <div class="study-nav">
           <button class="btn" disabled={cur === KIFU_ROOT} aria-label="回到开头" onClick={() => setCur(KIFU_ROOT)}>⏮</button>
           <button class="btn big" disabled={cur === KIFU_ROOT} aria-label="后退" onClick={() => setCur(parentMove(cur))}>◀</button>
@@ -313,7 +343,14 @@ function KifuViewer({ id }: { id: string }) {
           <IconAction icon={<AiIcon spin={aiOn && !!aiHere && !aiHere.result && !aiHere.error} />} label="AI 分析" on={aiOn} onClick={() => setAiOn((v) => !v)} />
           <IconAction icon={<span class="kifu-num-icon">12</span>} label="手数" on={numbers} onClick={() => setNumbers((v) => !v)} />
           <IconAction icon={<span class="kifu-num-icon">↩</span>} label="回到谱" disabled={!tree.isUser(cur)} onClick={backToKifu} />
+          <IconAction icon={<span class="kifu-num-icon">练</span>} label="跟谱练" on={sideAsk} onClick={() => setSideAsk((v) => !v)} />
         </div>
+        {sideAsk ? (
+          <div class="kifu-drill-acts">
+            <button type="button" class="btn btn-primary" onClick={() => startDrill('black')}>● 执黑</button>
+            <button type="button" class="btn btn-primary" onClick={() => startDrill('white')}>○ 执白</button>
+          </div>
+        ) : null}
         {comment.title || comment.body ? (
           <div class="card kifu-comment">
             {comment.title ? <div class="bold">{comment.title}</div> : null}
@@ -330,6 +367,7 @@ function KifuViewer({ id }: { id: string }) {
             onBlur={() => draft !== (notes.get(key) ?? '') && saveNote(draft)}
           />
         </label>
+        </>}
       </div>
     </div>
   );

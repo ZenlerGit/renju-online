@@ -4,6 +4,7 @@ import { looksLikeSgf, parseSgf } from './sgf.ts';
 import { kifuFromMoves, type KifuTree } from './tree.ts';
 
 export * from './tree.ts';
+export * from './drill.ts';
 export { parseRenLib, isRenLib, type RenLibResult } from './renlib.ts';
 export { parseSgf, looksLikeSgf } from './sgf.ts';
 
