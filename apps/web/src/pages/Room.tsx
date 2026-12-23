@@ -1868,6 +1868,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               playing={playing}
               me={me}
               muted={room.muted.includes(me)}
+              members={[...new Set([...room.seats.flat(), ...room.spectators].filter((p) => p && p.userId !== me).map((p) => p!.nickname))]}
+              myNickname={getNickname()}
               silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}

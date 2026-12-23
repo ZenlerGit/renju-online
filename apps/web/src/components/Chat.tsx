@@ -34,6 +34,10 @@ interface Props {
   bare?: boolean;
   /** 发表情（不传就不显示表情按钮） */
   onEmote?: (kind: EmoteKind) => void;
+  /** 房间里其他人的昵称：输入 @ 时可以选；别人 @ 我的消息会高亮 */
+  members?: readonly string[];
+  /** 我的昵称：消息里 @ 到我时整条高亮 */
+  myNickname?: string;
 }
 
 const CHANNEL_COLOR: Record<ChatChannel, string> = {
@@ -49,7 +53,22 @@ function time(at: number): string {
 }
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare }: Props) {
+/** 把消息里的 @昵称 标成粗体；@ 到我的整条高亮 */
+function MentionText({ text, names }: { text: string; names: readonly string[] }) {
+  if (!names.length) return <>{text}</>;
+  const re = new RegExp(`@(${[...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
+  const parts: (string | preact.JSX.Element)[] = [];
+  let last = 0;
+  for (const hit of text.matchAll(re)) {
+    parts.push(text.slice(last, hit.index));
+    parts.push(<b key={hit.index} style={{ color: 'var(--team-a)' }}>@{hit[1]}</b>);
+    last = hit.index! + hit[0].length;
+  }
+  parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
+export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare, members = [], myNickname }: Props) {
   const phrases = useSite().chat.phrases;
   const muted = mutedByHost || !!silenced;
   const channels = writableChannels(mode, role, playing);
@@ -104,6 +123,10 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
     submit(t);
     setView('chat');
   };
+  /** 输入框末尾是 @ 加几个字时，列出房间里昵称匹配的人 */
+  const at = text.match(/@([^\s@]*)$/);
+  const candidates = at && members.length ? members.filter((n) => n.startsWith(at[1]!)) : [];
+  const pickMention = (n: string) => setText(text.slice(0, at!.index) + `@${n} `);
 
   return (
     <section class={bare ? 'stack' : 'card stack'} style={bare ? { gap: '8px' } : { margin: '0 16px 16px', padding: '12px', gap: '8px' }} aria-label="聊天">
@@ -142,7 +165,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                 {m.text} · {time(m.at)}
               </div>
             ) : (
-              <div key={m.id} style={{ wordBreak: 'break-word' }}>
+              <div key={m.id} style={{ wordBreak: 'break-word', ...(myNickname && m.text.includes(`@${myNickname}`) ? { background: 'var(--chip)', borderRadius: '6px', padding: '2px 4px' } : null) }}>
                 {showTags || m.channel !== 'public' ? (
                   <span class="tiny" style={{ color: CHANNEL_COLOR[m.channel], border: '1px solid currentColor', borderRadius: '6px', padding: '0 4px', marginRight: '4px' }}>
                     {channelName(m.channel, mode, playing && !!gameId && m.gameId === gameId)}
@@ -152,7 +175,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                   {m.userId === me ? `${m.nickname}（我）` : m.nickname}
                 </span>
                 <span class="muted">：</span>
-                {m.text}
+                <MentionText text={m.text} names={members} />
               </div>
             ),
           )}
@@ -182,6 +205,16 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           {channels.map((c) => (
             <button key={c} role="radio" aria-checked={c === channel} class={`chip btn-sm${c === channel ? ' on' : ''}`} style={{ minHeight: '30px' }} onClick={() => setChannel(c)}>
               {channelName(c, mode, playing)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {candidates.length ? (
+        <div class="row" style={{ flexWrap: 'wrap', gap: '6px' }} aria-label="选择要 @ 的人">
+          {candidates.map((n) => (
+            <button key={n} type="button" class="chip btn-sm" style={{ minHeight: '32px' }} onClick={() => pickMention(n)}>
+              @{n}
             </button>
           ))}
         </div>
