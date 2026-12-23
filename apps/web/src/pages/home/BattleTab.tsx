@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { decodeBoard, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
 import { getAvatar, getNickname, getRecentRooms } from '../../identity.ts';
+import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { MiniBoard } from '../../components/MiniBoard.tsx';
@@ -199,7 +200,7 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
         ))}
       </div>
 
-      <div class="bt-mark">{site.texts.watermark}</div>
+      <div class="bt-mark">{site.texts.watermark} · {APP_VERSION}</div>
 
       <Presence show={profile}>
         {() => (
