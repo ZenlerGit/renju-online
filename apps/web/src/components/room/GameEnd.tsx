@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { type GameView, type TeamId } from '@renju/core';
 import { Board } from '../Board.tsx';
@@ -18,6 +19,12 @@ export interface GameEndProps {
   winLine?: readonly { x: number; y: number }[];
   /** 坐在座位上才有「再来一局」 */
   onAgain?: () => void;
+  /** 「再来一局」换个说法（三选一打赢了是「下一档」） */
+  againLabel?: string;
+  /** 双人成棋：和队友对调 ★ 和 ? */
+  onSwap?: () => void;
+  /** 双人成棋的成绩 */
+  extra?: ComponentChildren;
   /** 完整模式才有「复盘」 */
   onReview?: () => void;
   onClose: () => void;
@@ -65,12 +72,16 @@ export function GameEnd(p: GameEndProps) {
           </div>
           <span class="ge-info">{p.info}</span>
         </div>
+        {p.extra}
         <div class="ge-board">
           <Board stones={p.game.moves} showNumbers showCoords={false} winLine={p.winLine} hideLastMark />
         </div>
         <div class="ge-btns">
           {p.onAgain ? (
-            <button class="ge-go" onClick={p.onAgain}>再来一局</button>
+            <button class="ge-go" onClick={p.onAgain}>{p.againLabel ?? '再来一局'}</button>
+          ) : null}
+          {p.onSwap ? (
+            <button class="ge-sub" aria-label="和队友对调角色" onClick={p.onSwap}>★⇄?</button>
           ) : null}
           <button class="ge-sub" onClick={() => void drawGameCard({ game: p.game, roomId: p.roomId, teams: p.teams, title: p.title, info: p.info, winLine: p.winLine }).then(setImage)}>
             分享

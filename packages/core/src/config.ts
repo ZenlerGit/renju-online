@@ -1,6 +1,6 @@
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
-import { DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
+import { duoTitle, isDuoMode, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -218,7 +218,7 @@ export function ruleChoiceOf(c: { rule: RuleId; opening: OpeningId }): RuleChoic
 /** 房间顶栏、分享文案里的一句话摘要：“RIF · 局时 15 分钟” */
 export function configSummary(c: GameConfig): string {
   const m = c.clock.gameSeconds / 60;
-  return `${c.duo ? `双人成棋·${DUO_NAMES[c.duo]}` : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
+  return `${c.duo ? duoTitle(c.duo) : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
 }
 
 /** 几对几：“1v1”“2v3” */

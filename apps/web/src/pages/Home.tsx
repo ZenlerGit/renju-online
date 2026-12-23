@@ -29,6 +29,7 @@ import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
 import { SimpleCreate } from '../components/SimpleCreate.tsx';
+import { DuoDialog } from '../components/room/Duo.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up } from '../nav.ts';
@@ -61,6 +62,7 @@ export function Home() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [showDuo, setShowDuo] = useState(false);
 
   const navigate = (path: string, replace = false) => go(path, replace);
 
@@ -196,6 +198,7 @@ export function Home() {
           creating={creating}
           error={error}
           onOpenCreate={() => setShowCreate(true)}
+          onOpenDuo={() => setShowDuo(true)}
           onJoinRoom={goRoom}
         />
       ) : null}
@@ -220,6 +223,9 @@ export function Home() {
             <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
           )
         }
+      </Presence>
+      <Presence show={showDuo}>
+        {() => <DuoDialog modes={site.duo.modes} busy={creating} onClose={() => setShowDuo(false)} onPick={(duo) => create({ duo, name: '', firstTeam: 0, hostColor: 'black', autoStart: site.defaults.autoStartInvite, simple: mode === 'simple' })} />}
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}

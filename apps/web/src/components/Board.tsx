@@ -1,4 +1,4 @@
-import { BOARD_SIZE, COLUMN_LETTERS, type Point, type Stone } from '@renju/core';
+import { BOARD_SIZE, COLUMN_LETTERS, type DuoMark, type Point, type Stone } from '@renju/core';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -44,7 +44,11 @@ interface Props {
   hideLastMark?: boolean;
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
+  /** 双人成棋：? 待猜、★ 真点、♥ 猜中 */
+  duoMarks?: readonly DuoMark[];
 }
+
+const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['★', '#f2b84b', '#3a2a06'], heart: ['♥', '#c8343c', '#fff'] } as const;
 
 const M = 22; // 边距（放坐标）
 const G = 24; // 格距
@@ -56,7 +60,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -238,6 +242,14 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           <path d={`M${at(badMove.x) - 6} ${at(badMove.y) - 6}L${at(badMove.x) + 6} ${at(badMove.y) + 6}M${at(badMove.x) + 6} ${at(badMove.y) - 6}L${at(badMove.x) - 6} ${at(badMove.y) + 6}`} stroke="#d92d20" stroke-width="2.6" stroke-linecap="round" />
         </g>
       ) : null}
+      {duoMarks?.map((m) => (
+        <g key={`d${m.kind}${m.x}-${m.y}`} class="duo-pop" style={{ pointerEvents: 'none' }}>
+          <circle cx={at(m.x)} cy={at(m.y)} r={11} fill={DUO_MARK[m.kind][1]} stroke="#fff" stroke-width="1.6" />
+          <text x={at(m.x)} y={at(m.y) + 5} font-size="14" font-weight="800" text-anchor="middle" fill={DUO_MARK[m.kind][2]}>
+            {DUO_MARK[m.kind][0]}
+          </text>
+        </g>
+      ))}
       {preview ? (
         <g key={`p${preview.x}-${preview.y}`} class="board-preview">
           {/* 预览：一个转动的虚线小圈，颜色跟要下的棋子；圈不超过半格，不压旁边的子；再点同一处落子 */}

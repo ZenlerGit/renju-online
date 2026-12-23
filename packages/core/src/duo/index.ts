@@ -12,6 +12,8 @@ export * from './sync.ts';
 export type DuoMode = 'stir' | 'pick3' | 'sync';
 export const DUO_MODES: readonly DuoMode[] = ['stir', 'pick3', 'sync'];
 export const DUO_NAMES: Record<DuoMode, string> = { stir: '搅局', pick3: '三选一', sync: '同心点' };
+/** 「双人成棋·搅局」 */
+export const duoTitle = (m: DuoMode): string => `双人成棋·${DUO_NAMES[m]}`;
 /** 每种模式的道具 */
 export const DUO_POWERS: Record<DuoMode, { icon: string; name: string }> = {
   stir: { icon: '🛡️', name: '去掉所有假点' },

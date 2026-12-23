@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
-import { configSummary, ruleChoiceOf, versusLabel, type GameConfig } from '@renju/core';
+import { configSummary, duoTitle, ruleChoiceOf, versusLabel, type GameConfig } from '@renju/core';
 
 export const inviteUrl = (roomId: string) => `${location.origin}/r/${roomId}`;
 
 /** 邀请标题：复制的文案第一行、微信卡片标题（document.title）、海报上的字都用这一句 */
 /** 分享标题：重点放前面，「五子棋 2v2 有禁手 · 房间 123456」 */
-export const inviteTitle = (roomId: string, config: GameConfig) => `五子棋 ${versusLabel(config)} ${ruleChoiceOf(config).name} · 房间 ${roomId}`;
+export const inviteTitle = (roomId: string, config: GameConfig) => `五子棋 ${config.duo ? duoTitle(config.duo) : `${versusLabel(config)} ${ruleChoiceOf(config).name}`} · 房间 ${roomId}`;
 export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle(roomId, config)}\n点开直接加入：${inviteUrl(roomId)}`;
 
 export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);

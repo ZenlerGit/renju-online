@@ -348,8 +348,11 @@ export function SeatAvatar({
   onRemove,
   onTap,
   stone,
+  role,
 }: {
   seat: SeatView | null;
+  /** 双人成棋的角色：★ 选点，? 猜点 */
+  role?: '★' | '?';
   team: TeamId;
   stone?: 'black' | 'white';
   index: number;
@@ -380,6 +383,7 @@ export function SeatAvatar({
           class={`sv-circle${!seat ? ' empty' : ''}${offline ? ' offline' : ''}${active ? ' active' : ''}${active && mine ? ' my-turn' : ''}`}
           style={seat ? { background: seat.bot ? '#4a453d' : seat.avatar ? '#fff7e6' : color, ['--team' as string]: color, boxShadow: mine ? `0 0 0 2px #fff, 0 0 0 3.5px #e0a100` : undefined } : undefined}
         >
+          {role ? <i class={`duo-role${role === '★' ? ' star' : ''}`}>{role}</i> : null}
           {captain ? (
             <svg class="sv-crown" viewBox="0 0 20 13" aria-hidden="true">
               <path d="M1 12V3l5 4 4-6 4 6 5-4v9z" fill="#e0a100" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
