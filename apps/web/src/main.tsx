@@ -49,7 +49,7 @@ function App() {
           {/* 复盘推演：自己导入、摆变化、AI 分析；不用起昵称 */}
           <Route path="/study" component={StudyPage} />
           {/* 打谱学习：导入 .lib / SGF，看分支、标记、注释，写备注 */}
-          <Route path="/kifu" component={KifuPage} />
+          <Route path="/kifu"><KifuPage /></Route>
           <Route path="/kifu/:id">{(p: { id: string }) => <KifuPage id={p.id} />}</Route>
           {/* 残局：VCF、三手胜、PK */}
           <Route path="/endgame" component={EndgamePage} />
