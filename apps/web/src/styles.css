@@ -919,37 +919,20 @@ html, body { overflow-x: clip; }
 .room-tip { margin: 8px 16px 0; text-align: center; }
 .room-page .watermark { padding-top: 14px; }
 
-.bar-panel { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom)); width: min(456px, calc(100vw - 24px)); max-height: 50dvh; overflow-y: auto; box-sizing: border-box; padding: 10px; border-radius: 20px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: 0 16px 36px rgba(20, 28, 40, 0.25); display: flex; flex-direction: column; gap: 8px; animation: bp-in 0.4s var(--spring); }
-:root[data-skin="pine"] .bar-panel { background: #fbfaf7; }
-.bar-panel.more { flex-direction: row; flex-wrap: wrap; gap: 4px; }
-.bp-item { flex: 1 1 30%; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: none; border-radius: 14px; background: var(--chip); color: var(--ink); font-size: 12px; padding: 0; }
-.bp-item:disabled { opacity: 0.45; }
-.bp-item svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .bp-q { width: 22px; height: 22px; border-radius: 50%; border: 1.8px solid currentColor; display: grid; place-items: center; font-size: 13px; font-weight: 800; box-sizing: border-box; }
 @keyframes bp-in { from { opacity: 0; transform: translate(-50%, 20px) scale(0.96); } }
 
 .room-bar { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); width: min(456px, calc(100vw - 24px)); height: 58px; box-sizing: border-box; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; }
 /* 图标按钮最少 46px，有空余时均分放宽到 72px；大按钮固定 74px（宽度要和 Room.tsx 里算放得下的数一致） */
-.rb-ic { position: relative; flex: 1 1 46px; min-width: 46px; max-width: 72px; width: auto; height: 46px; border: none; border-radius: 12px; background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; font-size: 10.5px; white-space: nowrap; }
-.rb-ic.on { background: var(--chip); }
-.rb-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.rb-ic .unread { top: 2px; right: 2px; }
-.rb-big { flex: 0 0 74px; width: 74px; min-width: 0; height: 50px; border: none; border-radius: 17px; font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
-.rb-big.dark { background: var(--accent); color: #fff; }
-:root[data-skin="pine"] .rb-big.dark { background: linear-gradient(150deg, #2e527a, #1a314b); }
-.rb-big.light { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
-.rb-big.warn { background: var(--card); color: #b4532a; box-shadow: inset 0 0 0 1.5px rgba(180, 83, 42, 0.5); }
-.rb-big:disabled { opacity: 0.42; }
-:root[data-skin="midnight"] :is(.ri-chip, .rc-btn.dark, .rb-big.dark, .b-count) { color: #172033; }
+:root[data-skin="midnight"] :is(.ri-chip, .rc-btn.dark, .b-count) { color: #172033; }
 :root[data-skin="midnight"] .rk-i.chg { background: rgba(240, 195, 106, 0.3); }
 .room-page .spec-drawer { bottom: calc(84px + env(safe-area-inset-bottom)); }
 .room-page .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
-@media (prefers-reduced-motion: reduce) { .vote-banner, .vote-banner s, .rcard.flash, .bar-panel, .feed-line { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vote-banner, .vote-banner s, .rcard.flash, .feed-line { animation: none; } }
 @media (max-width: 360px) {
   .tb-l { width: 58px; }
   .tbox .sv, .tbox .sv-btn { width: 46px; }
   .tbox .sv-circle { width: 38px; height: 38px; }
-  .rb-big { font-size: 14px; }
 }
 
 /* ---------- 12-18：建房弹窗（屏幕中间，三行） ---------- */
@@ -1027,9 +1010,6 @@ html, body { overflow-x: clip; }
 .btn.on { background: var(--ink); color: var(--paper); }
 
 /* ---------- 12-19：规则栏左右槽位、棋盘内准备提示、棋盘下操作栏 ---------- */
-.rule-row { display: flex; align-items: center; justify-content: center; gap: 6px; width: min(350px, 96%); }
-.rule-row .rcard { flex: 1 1 auto; min-width: 0; width: auto; max-width: 268px; }
-.rule-slot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .rule-slot-btn { flex: none; height: 36px; min-width: 64px; padding: 0 10px; font-size: 12px; font-weight: 800; box-shadow: 0 6px 14px rgba(30, 39, 51, 0.14); }
 .rule-slot-btn.rc-ic { height: auto; min-height: 44px; flex-direction: column; gap: 2px; border-radius: 14px; font-size: 11px; }
 .rc-status-note { margin: 0; font-size: 12px; font-weight: 700; color: #8a5a12; background: rgba(255, 244, 214, 0.94); border: 1px solid rgba(240, 195, 106, 0.75); border-radius: 999px; padding: 3px 12px; box-shadow: 0 4px 12px rgba(30, 39, 51, 0.12); }
@@ -1149,6 +1129,9 @@ html, body { overflow-x: clip; }
 .dbg-add-btn { height: 22px; padding: 0 7px; border-radius: 999px; border: 1px dashed var(--line-strong); background: var(--card); color: var(--ink); font-size: 11px; cursor: pointer; }
 .dbg-stage { display: flex; justify-content: center; align-items: flex-start; padding: 6px 0 18px; overflow-x: auto; }
 .dbg-phone { position: relative; border-radius: 28px; overflow: hidden; box-shadow: 0 18px 46px rgba(20, 28, 40, 0.24), 0 0 0 6px #1c1f24; background: var(--bg); transform: translateZ(0); flex: none; }
+.dbg-phone .room-bar { width: calc(100% - 24px); }
+.dbg-phone .spec-float { right: 12px; max-width: calc(100% - 24px); }
+.dbg-phone .pop.s-more { right: 12px; }
 .dbg-phone .page.room-page { min-height: 100%; height: 100%; overflow-y: auto; }
 .dbg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap: 14px; }
 .dbg-grid-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
@@ -1163,7 +1146,6 @@ html, body { overflow-x: clip; }
 
 /* ---------- 12-19 第三批：空位格子、队伍框上的大号读秒、调试台拖放 ---------- */
 .act-gap { flex: 1 1 0; min-width: 64px; height: 38px; visibility: hidden; }
-.rule-slot .act-gap { flex: none; height: 36px; }
 .tb-last10 { position: absolute; z-index: 5; font-size: 54px; font-weight: 900; line-height: 1; color: #d8262c; text-shadow: 0 2px 0 #fff, 0 6px 18px rgba(216, 38, 44, 0.45); pointer-events: none; transform: translate(-50%, -50%) scale(var(--s, 1)); animation: tb-last10-pop 1s ease-out both; }
 @keyframes tb-last10-pop {
   from { transform: translate(-50%, -50%) scale(calc(var(--s, 1) * 1.6)); opacity: 0.2; }
@@ -1278,7 +1260,7 @@ html, body { overflow-x: clip; }
 .ir-imp { min-height: 42px; padding: 4px 10px; font-size: 12px; line-height: 1.3; white-space: nowrap; }
 .ir-imp.ok b { font-size: 14px; }
 .ir-imp.ok { font-size: 14px; }
-.eng-debug { position: fixed; left: 4px; right: 4px; bottom: 4px; z-index: 99999; max-height: 40vh; overflow: auto; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.78); color: #e5e7eb; font-size: 11px; line-height: 1.35; word-break: break-all; }
+.eng-debug { position: fixed; left: 4px; right: 4px; bottom: 4px; z-index: 19; max-height: 40vh; overflow: auto; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.78); color: #e5e7eb; font-size: 11px; line-height: 1.35; word-break: break-all; }
 .eng-debug b { color: #fde047; }
 .eng-note { color: #fca5a5; }
 .eng-info { color: #86efac; font-family: monospace; }

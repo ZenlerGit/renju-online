@@ -81,7 +81,7 @@ export function RoomActionButton({
   dnd,
 }: {
   item: SlotItem;
-  slot: 'top' | 'ruleLeft' | 'ruleRight' | 'card' | 'under' | 'bar' | 'more';
+  slot: 'ruleLeft' | 'ruleRight' | 'card' | 'under';
   rt: ActionRuntime;
   /** 只在 /debug/room 里传：按钮可拖到别的区域（slot 是布局里的区域，index 是它在该区域列表里的位置） */
   dnd?: { slot: SlotName; index: number };
@@ -89,7 +89,7 @@ export function RoomActionButton({
   const id = item.id;
   const dndAttrs = dnd ? { draggable: true, 'data-dnd-slot': dnd.slot, 'data-dnd-index': String(dnd.index) } : {};
   // 空位：只占一个格子，不显示
-  if (id === 'gap') return slot === 'more' || slot === 'top' ? null : <span class="act-gap" aria-hidden="true" {...dndAttrs} />;
+  if (id === 'gap') return <span class="act-gap" aria-hidden="true" {...dndAttrs} />;
   const meta = ROOM_ACTIONS[id];
   const label = rt.label ?? itemLabelOf(item);
   const style = itemStyleOf(item);
@@ -97,163 +97,115 @@ export function RoomActionButton({
   const guide = meta.guide;
   const unread = id === 'chat' ? rt.unread ?? 0 : 0;
 
-  if (slot === 'top') {
-    if (style === 'big') {
-      return (
-        <button
-          {...dndAttrs}
-          type="button"
-          class={`ri-chip-btn ${tone}${rt.active ? ' on' : ''}`}
-          data-guide={guide}
-          disabled={rt.disabled}
-          aria-label={rt.ariaLabel ?? label}
-          onClick={rt.onClick}
-        >
-          {label}
-        </button>
-      );
-    }
+  const isRule = slot === 'ruleLeft' || slot === 'ruleRight';
+  if (style === 'icon') {
     return (
       <button
-          {...dndAttrs}
+        {...dndAttrs}
         type="button"
-        class={`ri-icon${rt.active ? ' on' : ''}`}
-        data-guide={guide}
+        class={`rc-btn rc-ic${isRule ? ' rule-slot-btn' : ''}${rt.active ? ' on' : ''}`}
+        data-guide={id === 'ready' ? 'ready' : guide}
         disabled={rt.disabled}
         aria-label={rt.ariaLabel ?? label}
         onClick={rt.onClick}
       >
         {actionIcon(id)}
+        <span>{label}</span>
         {unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
-      </button>
-    );
-  }
-
-  if (slot === 'more') {
-    return (
-      <button {...dndAttrs} type="button" class="bp-item" role="menuitem" data-guide={guide} disabled={rt.disabled} onClick={rt.onClick}>
-        {actionIcon(id)}
-        {label}
-      </button>
-    );
-  }
-
-  if (slot === 'card' || slot === 'under' || slot === 'ruleLeft' || slot === 'ruleRight') {
-    const isRule = slot === 'ruleLeft' || slot === 'ruleRight';
-    if (style === 'icon') {
-      return (
-        <button
-          {...dndAttrs}
-          type="button"
-          class={`rc-btn rc-ic${isRule ? ' rule-slot-btn' : ''}${rt.active ? ' on' : ''}`}
-          data-guide={id === 'ready' ? 'ready' : guide}
-          disabled={rt.disabled}
-          aria-label={rt.ariaLabel ?? label}
-          onClick={rt.onClick}
-        >
-          {actionIcon(id)}
-          <span>{label}</span>
-          {unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
-        </button>
-      );
-    }
-    const cls = tone === 'light' ? '' : ` ${tone}`;
-    return (
-      <button
-          {...dndAttrs}
-        type="button"
-        class={`rc-btn${isRule ? ' rule-slot-btn' : ''}${cls}`}
-        data-guide={id === 'ready' ? 'ready' : guide}
-        disabled={rt.disabled}
-        onClick={rt.onClick}
-      >
-        {label}
-      </button>
-    );
-  }
-
-  // slot === 'bar'
-  if (style === 'big') {
-    return (
-      <button
-          {...dndAttrs}
-        type="button"
-        data-k={id}
-        class={`rb-big ${tone}`}
-        data-guide={id === 'ready' ? 'ready' : guide}
-        disabled={rt.disabled}
-        onClick={rt.onClick}
-      >
-        {label}
       </button>
     );
   }
   return (
     <button
-          {...dndAttrs}
+      {...dndAttrs}
       type="button"
-      data-k={id}
-      class={`rb-ic${rt.active ? ' on' : ''}`}
+      class={`rc-btn${isRule ? ' rule-slot-btn' : ''}${tone === 'light' ? '' : ` ${tone}`}`}
       data-guide={id === 'ready' ? 'ready' : guide}
       disabled={rt.disabled}
       onClick={rt.onClick}
-      aria-label={rt.ariaLabel ?? (id === 'chat' && unread ? `聊天，${unread} 条新消息` : label)}
     >
-      {actionIcon(id)}
-      <span>{label}</span>
-      {unread ? <span class="unread num" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
+      {label}
     </button>
   );
 }
 
+/**
+ * 底栏：几个悬浮按钮，最后是观战 N。
+ * 完整模式的按钮按后台布局；简易模式固定是聊天、观战 N 和「⋯」（悔棋、求和、认输、历史对局）
+ */
 export function RoomBottomBar({
   barRef,
-  shown,
-  hidden,
-  barPanel,
-  onToggleMore,
-  onClosePanels,
+  simple,
+  inGame,
+  items,
+  moreOpen,
+  onMore,
+  specOpen,
+  onSpec,
+  specCount,
   resolveRuntime,
   dndIndexOf,
 }: {
   barRef?: RefObject<HTMLDivElement>;
-  shown: SlotItem[];
-  hidden: SlotItem[];
-  barPanel: 'none' | 'more';
-  onToggleMore: () => void;
-  onClosePanels: () => void;
+  simple: boolean;
+  /** 正在下棋的人：「⋯」里才有悔棋、求和、认输 */
+  inGame: boolean;
+  /** 完整模式现在能出现的按钮 */
+  items: SlotItem[];
+  moreOpen: boolean;
+  onMore: (open: boolean) => void;
+  specOpen: boolean;
+  onSpec: () => void;
+  specCount: number;
   resolveRuntime: (id: RoomActionId) => ActionRuntime;
   /** 只在 /debug/room 里传：底栏按钮在布局列表里的位置，用来拖放 */
   dndIndexOf?: (item: SlotItem) => number;
 }) {
-  const dnd = (item: SlotItem) => (dndIndexOf ? { slot: 'bar' as const, index: dndIndexOf(item) } : undefined);
+  const pills: SlotItem[] = simple ? [{ id: 'chat' }] : items;
   return (
     <>
-      {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={onClosePanels} /> : null}
-      {barPanel === 'more' ? (
-        <div class="bar-panel more" role="menu" aria-label="更多">
-          {hidden.map((item) => (
-            <RoomActionButton key={item.id} item={item} slot="more" rt={resolveRuntime(item.id)} dnd={dnd(item)} />
-          ))}
+      {moreOpen ? <div class="drawer-catch clear" onClick={() => onMore(false)} /> : null}
+      {moreOpen && simple ? (
+        <div class="pop s-more" role="menu" aria-label="更多">
+          {(inGame ? (['undo', 'draw', 'resign', 'hist'] as const) : (['hist'] as const)).map((k) => {
+            const rt = resolveRuntime(k);
+            return (
+              <button key={k} type="button" class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={rt.onClick}>
+                {rt.label ?? ROOM_ACTIONS[k].name}
+              </button>
+            );
+          })}
         </div>
       ) : null}
-      <div class="room-bar glass" ref={barRef} data-dnd-drop={dndIndexOf ? 'bar' : undefined}>
-        {shown.map((item) => (
-          <RoomActionButton key={item.id} item={item} slot="bar" rt={resolveRuntime(item.id)} dnd={dnd(item)} />
-        ))}
-        {hidden.length ? (
-          <button
-            type="button"
-            key="more"
-            data-k="more"
-            class={`rb-ic${barPanel === 'more' ? ' on' : ''}`}
-            aria-expanded={barPanel === 'more'}
-            data-guide="more"
-            onClick={onToggleMore}
-          >
-            <RoomSvgIcon d={ROOM_ICONS.more} />
-            <span>更多</span>
-          </button>
+      <div class="room-bar s-bar" ref={barRef} data-dnd-drop={dndIndexOf ? 'bar' : undefined}>
+        {pills.map((item) => {
+          const rt = resolveRuntime(item.id);
+          return (
+            <button
+              {...(dndIndexOf ? { draggable: true, 'data-dnd-slot': 'bar', 'data-dnd-index': String(dndIndexOf(item)) } : {})}
+              key={item.id}
+              type="button"
+              class={`s-pill${rt.active ? ' on' : ''}`}
+              disabled={rt.disabled}
+              onClick={rt.onClick}
+              data-guide={ROOM_ACTIONS[item.id].guide ?? item.id}
+            >
+              {actionIcon(item.id)}
+              {rt.label ?? itemLabelOf(item)}
+              {rt.unread ? <i class="s-dot" aria-label={`${rt.unread} 条新消息`} /> : null}
+            </button>
+          );
+        })}
+        <button type="button" class={`s-pill${specOpen ? ' on' : ''}`} onClick={onSpec} aria-expanded={specOpen}>
+          <RoomSvgIcon d={ROOM_ICONS.eye} />观战 {specCount}
+        </button>
+        {simple ? (
+          <>
+            <span class="grow" />
+            <button type="button" class={`s-pill s-dots${moreOpen ? ' on' : ''}`} aria-label="更多" aria-expanded={moreOpen} data-guide="more" onClick={() => onMore(!moreOpen)}>
+              <RoomSvgIcon d={ROOM_ICONS.more} />
+            </button>
+          </>
         ) : null}
       </div>
     </>
@@ -284,7 +236,7 @@ export function RoomSpecFloat({
   return (
     <>
       {specOpen ? <div class="drawer-catch clear" onClick={() => onToggle(false)} /> : null}
-      <div class={`spec-float glass${specOpen ? ' open' : ''}`} ref={specRef}>
+      <div class={`spec-float glass${specOpen ? ' open' : ' s-hide'}`} ref={specRef}>
         {specOpen ? (
           <div class="spec-float-body" role="region" aria-label="观战席">
             <div class="spec-grid">
@@ -416,4 +368,38 @@ export function SeatAvatar({
 /** 大号读秒的位置：x、y 是队伍框宽高的百分比（中心点），scale 交给 CSS 动画用 */
 export function countdownStyle(pos: { x: number; y: number; scale: number }) {
   return { left: `${pos.x}%`, top: `${pos.y}%`, ['--s' as string]: String(pos.scale) };
+}
+
+/** 完整模式规则卡上面的「右滑查看棋盘 / 摆棋」提示 */
+export function SwipeHint() {
+  return (
+    <div
+      class="b-swipe-hint"
+      aria-hidden="true"
+      style={(() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem('renju_swipe_hint_style') ?? 'null') as { x?: number; y?: number; scale?: number } | null;
+          if (!raw) return undefined;
+          return {
+            ['--swipe-hint-x' as string]: `${Number.isFinite(raw.x) ? raw.x : 0}px`,
+            ['--swipe-hint-y' as string]: `${Number.isFinite(raw.y) ? raw.y : 0}px`,
+            ['--swipe-hint-scale' as string]: String(Number.isFinite(raw.scale) ? raw.scale : 1),
+          };
+        } catch {
+          return undefined;
+        }
+      })()}
+    >
+      <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
+        <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
+        <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />
+        <path d="M77 3.5l3-2.2M82 6.5l3.5-.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
+      </svg>
+      <span class="swipe-txt">
+        <span class="swipe-go">右滑</span>
+        <span class="swipe-mid">查看棋盘/</span>
+        <em class="swipe-em">摆棋</em>
+      </span>
+    </div>
+  );
 }

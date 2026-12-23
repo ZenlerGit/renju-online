@@ -62,8 +62,8 @@ export const DEFAULT_OPENING_LAYOUT: OpeningLayoutConfig = {
   swap: { x: 50, y: 84, scale: 1.08 },
   // 清空 / 确定按钮：居中聚拢、加大一点，可拖拽调节
   openingBtns: { x: 50, y: 88, scale: 1 },
-  // 添加 AI 机器人按钮：队伍框右上内侧，不再被顶栏挡住
-  aiBtn: { x: 96, y: 10, scale: 1 },
+  // 添加 AI 机器人按钮：队伍框右下角，不压住队名和头像
+  aiBtn: { x: 96, y: 74, scale: 1 },
   badgeFormat: '',
   badgeFont: 10.5,
   badgePadX: 7,
@@ -424,36 +424,6 @@ export function itemToneOf(item: SlotItem): ActionTone {
 
 export function itemLabelOf(item: SlotItem): string {
   return item.label || ROOM_ACTIONS[item.id].name;
-}
-
-/** 底栏宽度计算：大按钮 74px，图标按钮 46px，间距 4px，放不下的自动进「更多」 */
-export function computeBarLayout(
-  items: readonly SlotItem[],
-  isAvailable: (id: RoomActionId) => boolean,
-  pageW: number,
-): { shown: SlotItem[]; hidden: SlotItem[] } {
-  const order = items.filter((item) => item.id !== 'gap' && isAvailable(item.id));
-  const BIG = 74;
-  const ICON = 46;
-  const GAP = 4;
-  const width = Math.min(456, pageW - 24) - 16;
-  const w = (item: SlotItem) => (itemStyleOf(item) === 'big' ? BIG : ICON);
-  const total = order.reduce((n, item, i) => n + w(item) + (i ? GAP : 0), 0);
-  if (total <= width) return { shown: order, hidden: [] };
-  const cap = width - ICON - GAP;
-  const shown: SlotItem[] = [];
-  const hidden: SlotItem[] = [];
-  let used = 0;
-  for (const item of order) {
-    const need = w(item) + (shown.length ? GAP : 0);
-    if (used + need <= cap) {
-      shown.push(item);
-      used += need;
-    } else {
-      hidden.push(item);
-    }
-  }
-  return { shown, hidden };
 }
 
 export function summarizeLayoutDiff(

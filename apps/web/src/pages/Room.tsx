@@ -78,7 +78,7 @@ import {
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
-import { RoomActionButton, SeatAvatar, actionIcon, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { RoomActionButton, RoomBottomBar, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -1473,34 +1473,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               ) : null}
               {where !== 'top' ? (
                 <>
-                  <div
-                    class={simple ? 'b-swipe-hint s-hide' : 'b-swipe-hint'}
-                    aria-hidden="true"
-                    style={(() => {
-                      try {
-                        const raw = JSON.parse(localStorage.getItem('renju_swipe_hint_style') ?? 'null') as { x?: number; y?: number; scale?: number } | null;
-                        if (!raw) return undefined;
-                        return {
-                          ['--swipe-hint-x' as string]: `${Number.isFinite(raw.x) ? raw.x : 0}px`,
-                          ['--swipe-hint-y' as string]: `${Number.isFinite(raw.y) ? raw.y : 0}px`,
-                          ['--swipe-hint-scale' as string]: String(Number.isFinite(raw.scale) ? raw.scale : 1),
-                        };
-                      } catch {
-                        return undefined;
-                      }
-                    })()}
-                  >
-                    <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
-                      <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
-                      <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />
-                      <path d="M77 3.5l3-2.2M82 6.5l3.5-.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
-                    </svg>
-                    <span class="swipe-txt">
-                      <span class="swipe-go">右滑</span>
-                      <span class="swipe-mid">查看棋盘/</span>
-                      <em class="swipe-em">摆棋</em>
-                    </span>
-                  </div>
+                  {simple ? null : <SwipeHint />}
                   <div class="rcard-wrap">
                     {simple ? simpleCard : ruleCard}
                     {ruleLeftActions.length ? (
@@ -1780,52 +1753,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
       </div>
 
-      {/* 底栏：按布局顺序从左往右放，放不下的收进「更多」 */}
-      {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={closePanels} /> : null}
-      {barPanel === 'more' && simple ? (
-        <div class="pop s-more" role="menu" aria-label="更多">
-          {(playing && mySeat ? (['undo', 'draw', 'resign', 'hist'] as const) : (['hist'] as const)).map((k) => {
-            const rt = resolveRuntime(k);
-            return (
-              <button key={k} class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={(e) => rt.onClick(e)}>
-                {rt.label ?? { undo: '悔棋', draw: '求和', resign: '认输', hist: '历史对局' }[k]}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {/* 底栏：几个悬浮按钮。简易模式是聊天、观战 N 和「⋯」；完整模式按后台布局（默认聊天、历史对局），最后是观战 N */}
-      <div class="room-bar s-bar" ref={barRef}>
-        {simple ? (
-          <button class="s-pill" onClick={() => (closePanels(), openChat())} data-guide="chat">
-            {icon(IC.chat)}聊天{unread ? <i class="s-dot" aria-label={`${unread} 条新消息`} /> : null}
-          </button>
-        ) : (
-          slots.bar
-            .filter((item) => item.id !== 'gap' && actionAvail(item.id))
-            .map((item) => {
-              const rt = resolveRuntime(item.id);
-              return (
-                <button key={item.id} class={`s-pill${rt.active ? ' on' : ''}`} disabled={rt.disabled} onClick={(e) => rt.onClick(e)} data-guide={ROOM_ACTIONS[item.id].guide ?? (item.id === 'hist' ? 'history' : item.id)}>
-                  {actionIcon(item.id)}
-                  {rt.label ?? itemLabelOf(item)}
-                  {rt.unread ? <i class="s-dot" aria-label={`${rt.unread} 条新消息`} /> : null}
-                </button>
-              );
-            })
-        )}
-        <button class={`s-pill${specOpen ? ' on' : ''}`} onClick={() => (closePanels(), toggleSpec(!specOpen))} aria-expanded={specOpen}>
-          {icon(IC.eye)}观战 {room.spectators.length}
-        </button>
-        {simple ? (
-          <>
-            <span class="grow" />
-            <button class={`s-pill s-dots${barPanel === 'more' ? ' on' : ''}`} aria-label="更多" aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
-              {icon(IC.more)}
-            </button>
-          </>
-        ) : null}
-      </div>
+      <RoomBottomBar
+        barRef={barRef}
+        simple={simple}
+        inGame={playing && !!mySeat}
+        items={slots.bar.filter((item) => item.id !== 'gap' && actionAvail(item.id))}
+        moreOpen={barPanel === 'more'}
+        onMore={(open) => setBarPanel(open ? 'more' : 'none')}
+        specOpen={specOpen}
+        onSpec={() => (closePanels(), toggleSpec(!specOpen))}
+        specCount={room.spectators.length}
+        resolveRuntime={resolveRuntime}
+      />
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (

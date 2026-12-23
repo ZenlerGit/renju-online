@@ -22,7 +22,6 @@ import {
   TONE_LABELS,
   clearDebugRoomLayout,
   cloneLayout,
-  computeBarLayout,
   createDefaultRoomLayout,
   createDefaultSimpleLayout,
   simpleRoomLayout,
@@ -54,8 +53,12 @@ import {
   RoomSpecFloat,
   RoomSvgIcon,
   SeatAvatar,
+  SwipeHint,
   type ActionRuntime,
 } from '../components/room/RoomChrome.tsx';
+import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
+import '../components/room/simple.css';
+import { GearIcon } from '../components/Settings.tsx';
 
 type TeamPreset = '1v1' | '2v2' | '4v2';
 type SkinId = 'pine' | 'jade' | 'sunset' | 'midnight';
@@ -95,6 +98,9 @@ const VIEWPORTS = [
   { key: '480', label: '480×800 宽窗', w: 480, h: 800 },
 ] as const;
 
+/** 能摆按钮的区域。顶栏的分享和设置是固定的；简易模式的底栏也是固定的 */
+const slotsOf = (simple: boolean): SlotName[] => SLOT_ORDER.filter((s) => s !== 'top' && !(simple && s === 'bar'));
+
 const TONES: ActionTone[] = ['dark', 'light', 'go', 'cancel', 'warn'];
 
 const MOCK_SPECTATORS = [
@@ -126,6 +132,7 @@ function makeMockSeats(preset: TeamPreset, inSeat: boolean, myReady: boolean): [
 }
 
 function RoomPreviewFrame({
+  simple,
   state,
   setState,
   layout,
@@ -139,6 +146,7 @@ function RoomPreviewFrame({
   onToast,
   onDropItem,
 }: {
+  simple: boolean;
   state: BarState;
   setState: (s: BarState) => void;
   layout: RoomLayoutConfig;
@@ -215,9 +223,7 @@ function RoomPreviewFrame({
   const inSeat = state === 'seat' || state === 'seatReview' || state === 'play';
   const seats = useMemo(() => makeMockSeats(sim.teamPreset, inSeat, sim.myReady), [sim.teamPreset, inSeat, sim.myReady]);
   const spectators = inSeat ? MOCK_SPECTATORS : [{ userId: 'me', nickname: '林小满', avatar: '🐼', online: true }, ...MOCK_SPECTATORS];
-  const where: 'card' | 'top' = playing || review ? 'top' : 'card';
-  const seatNeed = (n: number) => Math.max(72, n * 48 + Math.max(0, n - 1) * 2 + 16);
-  const oneRow = seatNeed(seats[0].length) + seatNeed(seats[1].length) + 8 <= width - 20;
+  const dense = seats[0].length >= 3 || seats[1].length >= 3;
   const slots = layout[state];
   const myTurn = state === 'play' && sim.myTurn;
   const turnTeam: TeamId = state === 'play' ? (sim.myTurn ? 0 : 1) : 0;
@@ -263,12 +269,11 @@ function RoomPreviewFrame({
     }
   };
 
-  const topActions = slots.top.filter((x) => avail(x.id));
-  const ruleLeftActions = slots.ruleLeft.filter((x) => avail(x.id));
+  // 「查看棋盘」在规则卡左边时不显示：那里用右滑
+  const ruleLeftActions = slots.ruleLeft.filter((x) => avail(x.id) && x.id !== 'view');
   const ruleRightActions = slots.ruleRight.filter((x) => avail(x.id));
   const cardActions = slots.card.filter((x) => avail(x.id));
   const underActions = slots.under.filter((x) => avail(x.id));
-  const barLayout = computeBarLayout(slots.bar, avail, width);
 
   const boardMoves = review ? SAMPLE_MOVES.slice(0, sim.reviewMoveCount) : SAMPLE_MOVES;
   const openingLabel = matchOpeningLabel(playing || review ? boardMoves : SAMPLE_MOVES.slice(0, 3), site.openingLabels);
@@ -296,6 +301,48 @@ function RoomPreviewFrame({
     dragging.current = null;
   };
 
+  const simpleRow = (t: TeamId, bottom: boolean) => {
+    const active = playing && turnTeam === t;
+    return (
+      <SimpleSeatRow
+        team={t}
+        stone={t === 0 ? 'black' : 'white'}
+        side={t === 0 ? '黑方' : '白方'}
+        clock={playing ? '08:26' : '10:00'}
+        clockActive={active}
+        clockLow={false}
+        bottom={bottom}
+        seats={seats[t].map((seat, i): CornerSeat => {
+          const on = active && i === 0;
+          return {
+            seat,
+            index: i,
+            mine: seat?.userId === 'me',
+            host: t === 0 && i === 0,
+            chip: playing
+              ? { text: `步时 ${on && sim.last10 ? '0:07' : on ? '0:42' : '1:00'}`, tone: on ? (sim.last10 ? 'last10' : 'on') : 'step' }
+              : seat?.ready ? { text: '已准备', tone: 'ok' } : { text: '未准备', tone: 'wait' },
+            active: on,
+            canRemove: !playing && !!seat?.bot,
+            canBot: false,
+          };
+        })}
+        onTap={(i) => onToast(`点击：座位 ${i + 1}`)}
+        onRemove={() => onToast('点击：移除机器人')}
+        onBot={() => onToast('点击：加机器人')}
+      />
+    );
+  };
+  const corner = (slot: 'ruleLeft' | 'ruleRight', list: typeof ruleLeftActions) =>
+    list.length || canDnd ? (
+      <div class={`rc-corner rc-corner-${slot === 'ruleLeft' ? 'l' : 'r'}${dropCls(slot)}`} {...dropAttrs(slot)}>
+        {list.map((item, i) => (
+          <RoomActionButton key={`${item.id}${i}`} item={item} slot={slot} rt={resolveRuntime(item.id)} dnd={dndOf(slot, item)} />
+        ))}
+        {!list.length ? <span class="dbg-slot-drop">{slot === 'ruleLeft' ? '左' : '右'}</span> : null}
+      </div>
+    ) : null;
+
   return (
     <div
       class={`dbg-phone${canDnd ? ' dbg-gap-show' : ''}`}
@@ -305,8 +352,8 @@ function RoomPreviewFrame({
       onDrop={canDnd ? onDropAny : undefined}
       onDragEnd={canDnd ? () => ((dragFrom.current = null), setDropOver(null)) : undefined}
     >
-      <div class="page room-page">
-        <header class={`room-island glass${dropCls('top')}`} {...dropAttrs('top')}>
+      <div class={`page room-page${simple ? ' simple-mode' : ''}`}>
+        <header class="room-island glass">
           <a class="ri-icon plain" href="#back" onClick={(e) => e.preventDefault()} aria-label="返回房间列表">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </a>
@@ -318,18 +365,21 @@ function RoomPreviewFrame({
             <span class="num">房间号 881234</span>
           </span>
           <span class="grow" />
-          {where === 'top' ? (
-            <button type="button" class={`ri-chip${review ? '' : ' q'}`} onClick={() => onToast('点击：查看规则')}>
-              <span class="ri-chip-t">{sim.teamPreset} · 索索夫-8</span>
-              {review ? null : <i aria-hidden="true">?</i>}
+          {playing ? (
+            <button type="button" class="ri-chip q" onClick={() => onToast('点击：查看规则')}>
+              <span class="ri-chip-t">{sim.teamPreset} · {simple ? '无禁手' : '索索夫-8'}</span>
+              <i aria-hidden="true">?</i>
             </button>
           ) : null}
-          {topActions.map((item, i) => (
-            <RoomActionButton key={`${item.id}${i}`} item={item} slot="top" rt={resolveRuntime(item.id)} dnd={dndOf('top', item)} />
-          ))}
+          {simple ? (
+            <button type="button" class="s-invite" onClick={() => onToast('点击：邀请好友')}>邀请好友</button>
+          ) : (
+            <button type="button" class="ri-icon" aria-label="分享" onClick={() => onToast('点击：分享')}><RoomSvgIcon d={ROOM_ICONS.share} /></button>
+          )}
+          <button type="button" class="ri-icon" aria-label="设置" onClick={() => onToast('点击：设置')}><GearIcon /></button>
         </header>
 
-        <div class={`seat-strip${oneRow ? ' one' : ''}`}>
+        {simple ? simpleRow(1, false) : <div class={`seat-strip one${dense ? ' dense' : ''}`}>
           {([0, 1] as const).map((t) => {
             const active = playing && turnTeam === t;
             const dark = t === 0;
@@ -338,7 +388,7 @@ function RoomPreviewFrame({
               <div
                 key={t}
                 class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn ? ' turn-pulse' : ''}`}
-                style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', ...(oneRow ? { flex: `${seatNeed(seats[t].length)} 1 0` } : null) }}
+                style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', flex: `${Math.max(58, seats[t].length * 44 + 8)} 1 0` }}
               >
                 <div class="tb-top">
                   <span class="tb-n">
@@ -389,14 +439,18 @@ function RoomPreviewFrame({
                   </span>
                 ) : null}
                 {!playing ? (
-                  <button type="button" class="tb-ai" onClick={() => onToast('点击：添加AI机器人')}>
+                  <button
+                    type="button"
+                    class="tb-ai"
+                    style={openingLayout.aiBtn ? { top: `${openingLayout.aiBtn.y}%`, right: `${100 - openingLayout.aiBtn.x}%`, transform: `scale(${openingLayout.aiBtn.scale})` } : undefined}
+                    onClick={() => onToast('点击：添加AI机器人')}>
                     <RoomSvgIcon d={ROOM_ICONS.bot} />添加AI机器人
                   </button>
                 ) : null}
               </div>
             );
           })}
-        </div>
+        </div>}
 
         <div class="board-stage" ref={stageRef}>
           <div class={`board-wrap${review ? ' sandbox' : ''}`}>
@@ -419,7 +473,7 @@ function RoomPreviewFrame({
             <Board
               stones={playing || review ? boardMoves : []}
               showNumbers={true}
-              showCoords={true}
+              showCoords={!simple}
             />
           </div>
 
@@ -446,7 +500,7 @@ function RoomPreviewFrame({
             </div>
           ) : null}
 
-          {!playing && (where !== 'top' || sim.countdown) ? (
+          {!playing && (!review || sim.countdown) ? (
             <div class="b-mid">
               {sim.countdown ? (
                 <div class="b-count" role="status">
@@ -454,39 +508,32 @@ function RoomPreviewFrame({
                   <span>秒后开局 · 取消准备可打断</span>
                 </div>
               ) : null}
-              {where !== 'top' ? (
+              {!review ? (
                 <>
-                  <div class="rule-row">
-                    <div class={`rule-slot${dropCls('ruleLeft')}`} {...dropAttrs('ruleLeft')}>
-                      {ruleLeftActions.length ? (
-                        ruleLeftActions.map((item, i) => (
-                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleLeft" rt={resolveRuntime(item.id)} dnd={dndOf('ruleLeft', item)} />
-                        ))
-                      ) : interactive ? (
-                        <span class="dbg-slot-drop">左槽</span>
-                      ) : null}
-                    </div>
-                    <div class="rcard">
-                      <p class="rc-lb">
-                        本局规则
-                        <RuleHelpButton rule="renju" opening="soosorv8" />
-                      </p>
-                      <p class="rc-nm">{sim.teamPreset} · 索索夫-8</p>
-                      <div class="rk">
-                        <span class="rk-i"><b class="num">15 分</b>局时</span>
-                        <span class="rk-i"><b class="num">1分</b>步时</span>
-                        <span class="rk-i"><b class="num">不加</b>加时</span>
+                  {simple ? null : <SwipeHint />}
+                  <div class="rcard-wrap">
+                    {simple ? (
+                      <div class="rcard">
+                        <p class="rc-nm">{sim.teamPreset} · 无禁手</p>
+                        <p class="s-time">每方 10 分钟 · 每步 1分 · 每步加 5秒</p>
+                        {inSeat ? <button type="button" class="s-change" onClick={() => onToast('点击：更换规则')}>更换规则</button> : null}
                       </div>
-                    </div>
-                    <div class={`rule-slot${dropCls('ruleRight')}`} {...dropAttrs('ruleRight')}>
-                      {ruleRightActions.length ? (
-                        ruleRightActions.map((item, i) => (
-                          <RoomActionButton key={`${item.id}${i}`} item={item} slot="ruleRight" rt={resolveRuntime(item.id)} dnd={dndOf('ruleRight', item)} />
-                        ))
-                      ) : interactive ? (
-                        <span class="dbg-slot-drop">右槽</span>
-                      ) : null}
-                    </div>
+                    ) : (
+                      <div class="rcard">
+                        <p class="rc-lb">
+                          本局规则
+                          <RuleHelpButton rule="renju" opening="soosorv8" />
+                        </p>
+                        <p class="rc-nm">{sim.teamPreset} · 索索夫-8</p>
+                        <div class="rk">
+                          <span class="rk-i"><b class="num">15 分</b>局时</span>
+                          <span class="rk-i"><b class="num">1分</b>步时</span>
+                          <span class="rk-i"><b class="num">不加</b>加时</span>
+                        </div>
+                      </div>
+                    )}
+                    {corner('ruleLeft', ruleLeftActions)}
+                    {corner('ruleRight', ruleRightActions)}
                   </div>
                   {cardActions.length || canDnd ? (
                     <div class={`rc-btns${dropCls('card')}`} {...dropAttrs('card')}>
@@ -561,9 +608,11 @@ function RoomPreviewFrame({
           ) : null}
         </div>
 
+        {simple ? simpleRow(0, true) : null}
+
         <div class="room-feed">
           <button type="button" class="feed-lines" onClick={() => onToast('点击：打开聊天')}>
-            <span class="feed-line sys">第 1 局开始 · 索索夫-8</span>
+            <span class="feed-line sys">第 1 局开始 · {simple ? '无禁手' : '索索夫-8'}</span>
             <span class="feed-line"><b style={{ color: 'var(--team-a)' }}>林小满（我）：</b>这手先摆花月试一下</span>
             <span class="feed-line"><b style={{ color: 'var(--team-b)' }}>林七：</b>好的，来！</span>
           </button>
@@ -581,13 +630,16 @@ function RoomPreviewFrame({
         />
 
         <RoomBottomBar
-          shown={barLayout.shown}
-          hidden={barLayout.hidden}
-          barPanel={sim.barPanel}
-          onToggleMore={() => interactive && setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}
-          onClosePanels={() => interactive && setSim({ barPanel: 'none' })}
+          simple={simple}
+          inGame={state === 'play'}
+          items={slots.bar.filter((x) => x.id !== 'gap' && avail(x.id))}
+          moreOpen={sim.barPanel === 'more'}
+          onMore={(open) => interactive && setSim({ barPanel: open ? 'more' : 'none' })}
+          specOpen={sim.specOpen}
+          onSpec={() => interactive && setSim({ specOpen: !sim.specOpen })}
+          specCount={spectators.length}
           resolveRuntime={resolveRuntime}
-          dndIndexOf={canDnd ? (item) => slots.bar.indexOf(item) : undefined}
+          dndIndexOf={canDnd && !simple ? (item) => slots.bar.indexOf(item) : undefined}
         />
       </div>
     </div>
@@ -696,7 +748,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
     commit(next);
   };
 
-  /** 预览里拖放：放进某个区域（放在某个按钮上就插到它前面，否则放到最后）。底栏放不下的会自动挤进「更多」，拖出来就释放 */
+  /** 预览里拖放：放进某个区域（放在某个按钮上就插到它前面，否则放到最后） */
   const dropItem = (from: { slot: SlotName; index: number }, to: { slot: SlotName; index: number | null }) => {
     const next = cloneLayout(layout);
     const src = next[curState][from.slot];
@@ -822,25 +874,9 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const curSlots = layout[curState];
   const usedInState = new Set(SLOT_ORDER.flatMap((s) => curSlots[s].map((x) => x.id)));
   const addableIds = ALL_ACTION_IDS.filter(
-    (id) => id === 'gap' || (!usedInState.has(id) && (sim.showAllActions || ROOM_ACTIONS[id].states.includes(curState))),
+    (id) => id !== 'share' && id !== 'settings' && (id === 'gap' || (!usedInState.has(id) && (sim.showAllActions || ROOM_ACTIONS[id].states.includes(curState)))),
   );
   const diffLines = useMemo(() => summarizeLayoutDiff(baseLayout, layout, openingLayout), [baseLayout, layout, openingLayout]);
-  const barPreview = computeBarLayout(
-    curSlots.bar,
-    (id) => {
-      if (id === 'ready' || id === 'stand') return curState === 'seat' || curState === 'seatReview';
-      if (id === 'join0' || id === 'join1' || id === 'join') return curState === 'preWatch' || curState === 'watchReview';
-      if (id === 'view') return curState === 'seat' || curState === 'preWatch';
-      if (id === 'unreview') return curState === 'seatReview' || curState === 'watchReview';
-      if (id === 'bwd' || id === 'fwd' || id === 'reset') return curState === 'seatReview';
-      if (id === 'undo' || id === 'resign' || id === 'draw' || id === 'auto') return curState === 'play';
-      if (id === 'rules') return curState === 'seat' || curState === 'seatReview';
-      if (id === 'guide') return curState !== 'play' && curState !== 'watch';
-      return true;
-    },
-    curViewport.w,
-  );
-
   const exportText = useMemo(() => {
     const summary = diffLines.length ? diffLines.join('\n') : '（当前与默认布局完全一致，无修改）';
     return `${summary}\n\n--- JSON ---\n${JSON.stringify({ layout, opening: openingLayout }, null, 2)}`;
@@ -849,7 +885,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   return (
     <div class="dbg-wrap">
       <header class="dbg-head glass">
-        <a class="btn btn-sm" href="/">‹ 回首页</a>
+        <a class="btn btn-sm" href={`/manage?p=${simple ? 'simple' : 'full'}`}>‹ 回后台</a>
         <h1>房间布局调试台{simple ? ' · 简易模式' : ''}</h1>
         <a class="btn btn-sm" href={simple ? '/debug/room' : '/debug/room?mode=simple'}>{simple ? '改完整模式布局' : '改简易模式布局'}</a>
         <div class="dbg-chips">
@@ -905,7 +941,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                   编辑此状态
                 </button>
               </div>
-              <RoomPreviewFrame
+              <RoomPreviewFrame simple={simple}
                 state={st}
                 setState={setCurState}
                 layout={layout}
@@ -943,6 +979,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                 ))}
                 <button type="button" class={`dbg-chip${sim.specOpen ? ' on' : ''}`} onClick={() => setSim({ specOpen: !sim.specOpen })}>观战展开</button>
                 <button type="button" class={`dbg-chip${sim.voteOverlay ? ' on' : ''}`} onClick={() => setSim({ voteOverlay: !sim.voteOverlay })}>改规则投票</button>
+                {simple ? <button type="button" class={`dbg-chip${sim.barPanel === 'more' ? ' on' : ''}`} onClick={() => setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}>底栏「⋯」展开</button> : null}
                 {curState === 'seat' || curState === 'seatReview' ? (
                   <>
                     <button type="button" class={`dbg-chip${sim.myReady ? ' on' : ''}`} onClick={() => setSim({ myReady: !sim.myReady })}>我已准备</button>
@@ -966,14 +1003,9 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                   </>
                 ) : null}
               </div>
-              <div class="dbg-chips">
-                <span class="tiny muted" style={{ alignSelf: 'center' }}>底栏浮层：</span>
-                {([['none', '关'], ['more', '更多']] as const).map(([k, lbl]) => (
-                  <button key={k} type="button" class={`dbg-chip${sim.barPanel === k ? ' on' : ''}`} onClick={() => setSim({ barPanel: k })}>{lbl}</button>
-                ))}
-              </div>
             </div>
 
+            {simple ? null : <>
             <div class="dbg-sec">
               <div class="dbg-sec-title">
                 <span>3. 开局名称、大号读秒的位置/大小</span>
@@ -1045,27 +1077,23 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                 <div class="dbg-range-row"><span>大小</span><input type="range" min={0.3} max={2.5} step={0.05} value={openingLayout.countdown.scale} onInput={(e) => setOpeningLayout({ ...openingLayout, countdown: { ...openingLayout.countdown, scale: Number((e.currentTarget as HTMLInputElement).value) } })} /><span class="num">{openingLayout.countdown.scale}×</span></div>
               </div>
             </div>
+            </>}
 
             <div class="dbg-sec">
-              <span class="tiny muted">右边预览里的按钮可以直接拖到别的区域；底栏放不下会自动挤进「更多」，拖出来就释放。「空位」用来占格子（棋盘下默认 4 格：左 1、左 2、右 1、右 2）。</span>
+              <span class="tiny muted">右边预览里的按钮可以直接拖到别的区域。「空位」用来占格子（棋盘下默认 4 格：左 1、左 2、右 1、右 2）。</span>
               <div class="dbg-sec-title">
-                <span>4. 编辑各区域按钮与文字（{ROOM_STATE_LABELS[curState]}）</span>
+                <span>{simple ? 3 : 4}. 编辑各区域按钮与文字（{ROOM_STATE_LABELS[curState]}）</span>
                 <label class="row" style={{ gap: '4px', fontWeight: 400, cursor: 'pointer' }}>
                   <input type="checkbox" checked={sim.showAllActions} onChange={(e) => setSim({ showAllActions: (e.currentTarget as HTMLInputElement).checked })} />
                   <span>显示全部按钮</span>
                 </label>
               </div>
-              {SLOT_ORDER.map((slot) => {
+              {slotsOf(simple).map((slot) => {
                 const list = curSlots[slot];
                 return (
                   <div key={slot} class="dbg-slot">
                     <div class="dbg-sec-title">
                       <span>{SLOT_LABELS[slot]}（{list.length}）</span>
-                      {slot === 'bar' ? (
-                        <span class="tiny muted">
-                          实放 {barPreview.shown.length} · 进「更多」{barPreview.hidden.length}
-                        </span>
-                      ) : null}
                     </div>
                     <div class="dbg-items">
                       {list.length === 0 ? <span class="tiny muted">暂无按钮，可从下方添加或从别的区挪过来</span> : null}
@@ -1100,7 +1128,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                             value={slot}
                             onChange={(e) => moveToSlot(slot, i, (e.currentTarget as HTMLSelectElement).value as SlotName)}
                           >
-                            {SLOT_ORDER.map((s) => (
+                            {slotsOf(simple).map((s) => (
                               <option key={s} value={s}>{SLOT_LABELS[s]}</option>
                             ))}
                           </select>
@@ -1125,7 +1153,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
           </aside>
 
           <main class="dbg-stage">
-            <RoomPreviewFrame
+            <RoomPreviewFrame simple={simple}
               state={curState}
               setState={setCurState}
               layout={layout}
@@ -1150,7 +1178,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
               <b>布局修改摘要与双向代码调节</b>
               <button type="button" class="btn btn-sm" onClick={() => setExportOpen(false)}>关闭</button>
             </div>
-            <SwipeHintTwoWayEditor onToast={showToast} />
+            {simple ? null : <SwipeHintTwoWayEditor onToast={showToast} />}
             <span class="tiny muted">下面会自动列出和出厂默认不一样的地方；你满意后把这段发给我，我就直接落盘到正式代码。</span>
             <pre class="dbg-pre">{exportText}</pre>
             <div class="row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
