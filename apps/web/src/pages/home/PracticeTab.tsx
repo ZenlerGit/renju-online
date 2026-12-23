@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { movesFromString, type CustomPuzzle, type MyGame, type SiteConfig, type Stone } from '@renju/core';
 import { Logo } from '../../components/Logo.tsx';
+import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Board } from '../../components/Board.tsx';
 import { myGames, puzzleProgress } from '../../store/index.ts';
@@ -127,7 +128,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         </section>
       ) : null}
 
-      <div class="watermark" style={{ padding: '8px 0 0' }}>{site.texts.watermark}</div>
+      <div class="watermark" style={{ padding: '8px 0 0' }}>{site.texts.watermark} · {APP_VERSION}</div>
     </div>
   );
 }
