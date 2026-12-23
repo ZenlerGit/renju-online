@@ -731,8 +731,8 @@ export function StudyBoard({
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
                 </span>
                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
-                  {/* 多线程版引擎和记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
-                  {done.strong && !done.saved && done.engineMode?.startsWith('多线程') ? '多算一会儿' : '重新分析'}
+                  {/* 多线程版和原生引擎、记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
+                  {done.strong && !done.saved && done.engineMode?.includes('多线程') ? '多算一会儿' : '重新分析'}
                 </button>
               </div>
             </div>

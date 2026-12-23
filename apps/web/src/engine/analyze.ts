@@ -5,6 +5,7 @@ import type { FromWorker, ToWorker } from './host.ts';
 import { loadSite } from '../site.ts';
 import { debugNote, debugRunStart, debugSend, debugServerRun } from './debug.ts';
 import { mainThreadEngine, type EngineChannel } from './mainThread.ts';
+import { nativeCores, nativeEngine } from './native.ts';
 
 /**
  * 复盘的 AI 分析：全部在玩家自己的浏览器里算，不经过服务器。
@@ -38,7 +39,7 @@ export interface LocalAnalysis {
   stopped?: boolean;
   /** 早停说明（如“对方冲四，只能挡这里”） */
   note?: string;
-  /** 本次实际运行的引擎模式标记（如 多线程 · 7核 / 单线程） */
+  /** 本次实际运行的引擎模式标记（原生多线程 / 多线程 / 单线程） */
   engineMode?: string;
 }
 
@@ -79,6 +80,14 @@ move_horizon = 64
 `;
 }
 
+/** 原生版（安卓 App 里带的）、多线程网页版、单线程网页版 */
+type EngineKind = 'native' | 'multi' | 'single';
+const KIND_NAME: Record<EngineKind, string> = { native: '原生多线程', multi: '多线程', single: '单线程' };
+/** 原生引擎连着出错几次：到 2 次这次打开网页就不再用它 */
+let nativeFails = 0;
+const nativeUsable = (): boolean => nativeCores() > 0 && nativeFails < 2;
+
+/** multi：引擎不占页面线程，能收「停止」命令（原生版和多线程网页版） */
 type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean };
 let live: Live | null = null;
 
@@ -121,24 +130,25 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   let dropped = false;
   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
   const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false };
-  const start = async (useMulti: boolean) => {
+  const start = async (kind: EngineKind) => {
+    const useMulti = kind === 'multi';
     // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
     const multiUrl = `${ENGINE_DIR}${MULTI_SCRIPT}?v=${ENGINE_REV}`;
-    const worker: EngineChannel = useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
+    const worker: EngineChannel = kind === 'native' ? nativeEngine() : useMulti ? mainThreadEngine(multiUrl) : (new Worker(new URL('./rapfi.worker.ts', import.meta.url), { type: 'module' }) as unknown as EngineChannel);
     l.worker = worker;
-    l.multi = useMulti;
+    l.multi = kind !== 'single';
     if (dropped) {
       worker.terminate();
       throw new Error('引擎已换掉');
     }
-    const threads = useMulti ? recommendedThreads() : 1;
+    const threads = kind === 'native' ? nativeCores() : useMulti ? recommendedThreads() : 1;
     const site = await loadSite();
-    l.mode = useMulti ? '多线程' : '单线程';
+    l.mode = KIND_NAME[kind];
     lastMode = l.mode;
     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
-    // 多线程的胶水脚本由 <script> 直接加载，不经缓存
-    const names = engineFiles(rule, useMulti)!.filter((n) => !(useMulti && n === scriptName));
+    // 多线程的胶水脚本由 <script> 直接加载，不经缓存；原生版的文件都在 App 里
+    const names = kind === 'native' ? [] : engineFiles(rule, useMulti)!.filter((n) => !(useMulti && n === scriptName));
     const total = names.reduce((s, n) => s + (FILE_BYTES[n] ?? 0), 0);
     const got: Record<string, number> = {};
     const report = () => onProgress({ kind: 'download', loaded: Object.values(got).reduce((a, b) => a + b, 0), total });
@@ -155,8 +165,8 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     names.forEach((n, i) => {
       if (n !== scriptName && n !== wasmName) files[n] = bufs[i]!;
     });
-    const script = useMulti ? undefined : new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
-    const wasm = bufs[names.indexOf(wasmName)]!;
+    const script = kind !== 'single' ? undefined : new TextDecoder().decode(bufs[names.indexOf(scriptName)]);
+    const wasm = bufs[names.indexOf(wasmName)];
     await new Promise<void>((ok, fail) => {
       let settled = false;
       const timer = window.setTimeout(() => {
@@ -182,18 +192,33 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       };
       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
-      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: useMulti ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
-      worker.postMessage(init, [wasm, ...Object.values(files)]);
+      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: l.multi ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
+      worker.postMessage(init, [...(wasm ? [wasm] : []), ...Object.values(files)]);
     });
+    // 闲着的时候引擎没了（安卓会清理后台进程），下次用时重新启动
+    worker.onerror = () => {
+      if (live === l) live = null;
+    };
   };
   const ready = (async () => {
+    if (nativeUsable()) {
+      try {
+        return await start('native');
+      } catch (err) {
+        if (dropped || live !== l) throw err;
+        console.warn('原生引擎启动失败，改用网页版：', err);
+        debugNote(`原生引擎启动失败，改用网页版：${err instanceof Error ? err.message : String(err)}`);
+        nativeFails = 2;
+        l.worker.terminate();
+      }
+    }
     const useMulti = !multiBroken() && (await hasMultiEngine());
     if (!useMulti) {
       debugNote(`用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
-      return start(false);
+      return start('single');
     }
     try {
-      await start(true);
+      await start('multi');
     } catch (err) {
       if (dropped || live !== l) throw err;
       // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
@@ -201,7 +226,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       debugNote(`多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);
       markMultiBroken();
       l.worker.terminate();
-      await start(false);
+      await start('single');
     }
   })();
   l.ready = ready;
@@ -252,17 +277,17 @@ export function warmEngine(rule: RuleId): void {
 
 /** 这个规则这台手机能不能用 Rapfi */
 export function engineUsable(rule: RuleId): boolean {
-  return getRule(rule).strongEngine && !!engineFiles(rule) && simdSupported();
+  return getRule(rule).strongEngine && !!engineFiles(rule) && (nativeUsable() || simdSupported());
 }
 
-/** 这台设备能不能用多线程引擎（要跨源隔离、有多线程文件、之前没启动失败过） */
+/** 这台设备能不能用多线程引擎（App 里的原生版；或者要跨源隔离、有多线程文件、之前没启动失败过） */
 async function canUseMulti(): Promise<boolean> {
-  return !multiBroken() && (await hasMultiEngine());
+  return nativeUsable() || (!multiBroken() && (await hasMultiEngine()));
 }
 
 /** 这台设备大概率能用多线程（同步判断，连房间时报给服务器） */
 export function multiLikely(): boolean {
-  return threadsSupported() && !multiBroken();
+  return nativeUsable() || (threadsSupported() && !multiBroken());
 }
 
 /** 房间机器人的服务器代算由服务器按房间里有没有多线程设备来定；这里只管复盘分析 */
@@ -384,12 +409,14 @@ export function engineCandidates(
           onProgress({ kind: 'think', depth: m.depth, startedAt });
         } else if (m.type === 'done' && m.id === id) {
           lastSpeed = m.speed;
+          nativeFails = 0;
           finishOk(m.candidates);
         }
         else if (m.type === 'error') finishErr(new Error(m.message));
       };
       eng.worker.onerror = (ev) => {
         if (live === eng) live = null;
+        if (!settled) nativeFails++;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
       const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, stopOnMate: opts.stopOnMate };

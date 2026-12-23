@@ -5,10 +5,11 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
  * 单线程版放在后台线程（rapfi.worker.ts）里跑，因为它一算就占住线程；
  * 多线程版照「五子棋计算器」的做法放在页面里跑（engine/mainThread.ts）：它的 main() 本来就在自己的子线程里，
  * 命令送进去立刻返回，搜索在子线程里算，不会卡界面；子线程也只有在页面里才能找到胶水脚本的地址。
+ * 安卓 App 里的原生版（engine/native.ts）同样在页面里收发，命令和输出一样。
  */
 
 export type ToWorker =
-  | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
+  | { type: 'init'; script?: string; scriptUrl?: string; wasm?: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
   | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; stopOnMate?: boolean }
   | { type: 'stop' };
 
@@ -23,7 +24,7 @@ export interface RapfiModule {
   terminate?(): void;
 }
 export interface RapfiArgs {
-  wasmBinary: ArrayBuffer;
+  wasmBinary?: ArrayBuffer;
   /** 引擎找 wasm 文件的地址；这版胶水脚本不读 wasmBinary，要从这里拿 */
   locateFile?: (path: string) => string;
   preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
@@ -105,11 +106,11 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   }
 
   function start(Rapfi: RapfiFactory, msg: Extract<ToWorker, { type: 'init' }>) {
-    const wasmUrl = URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
+    const wasmUrl = msg.wasm && URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
     Rapfi({
       wasmBinary: msg.wasm,
       // 只有单线程版（脚本是整段传进来的，胶水脚本不知道自己的地址）要这样；多线程版按自己的地址找，不动
-      ...(msg.script ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
+      ...(msg.script && wasmUrl ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
       preRun: [
         (m) => {
           for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
