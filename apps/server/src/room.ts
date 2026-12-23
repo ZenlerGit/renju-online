@@ -1288,15 +1288,15 @@ export class Room {
       });
   }
 
-  /** 困难、大师给 Rapfi 的计算量、每步最长时间和一盘的剩余时间；计时紧时每步不超过 maxTimeMs */
-  private botBudget(level: BotLevel, maxTimeMs: number | undefined, userId: string): Pick<BotJob, 'nodes' | 'maxMs' | 'match'> {
+  /** 困难、大师给 Rapfi 的计算量、每步最长时间、一盘的剩余时间和棋力；计时紧时每步不超过 maxTimeMs */
+  private botBudget(level: BotLevel, maxTimeMs: number | undefined, userId: string): Pick<BotJob, 'nodes' | 'maxMs' | 'match' | 'skill'> {
     const st = level >= 4 ? currentSite().bots.strength[level as 4 | 5] : null;
     const cap = st ? st.maxSeconds * 1000 : 10_000;
     const maxMs = Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity)));
-    if (!st?.matchSeconds) return { nodes: st?.nodes ?? 0, maxMs };
+    if (!st) return { nodes: 0, maxMs };
     const totalMs = st.matchSeconds * 1000;
     const used = this.botEngineMs.get(`${this.meta?.id}|${userId}`) ?? 0;
-    return { nodes: st.nodes, maxMs, match: { totalMs, leftMs: Math.max(1, totalMs - used) } };
+    return { nodes: st.nodes, maxMs, skill: st.skill, ...(totalMs ? { match: { totalMs, leftMs: Math.max(1, totalMs - used) } } : {}) };
   }
 
   /** 让引擎算一步，并把这一步用掉的时间记到这个机器人这一局的账上 */
@@ -1322,14 +1322,9 @@ export class Room {
     const useServer = sa.room && job.level >= 4 && getRule(job.rule).strongEngine && !online.some((m) => m.multi) && (sa.roomMoves === 0 || job.moves.length < sa.roomMoves);
     if (useServer) {
       try {
-        const nbest = job.level === 4 ? 3 : 1;
-        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest, maxNodes: job.nodes, match: job.match });
+        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill });
         const best = a.candidates[0];
-        if (best && a.engine !== 'simple') {
-          const pool = a.candidates.filter((c) => c.mate === undefined || c.mate > 0).filter((c) => best.winrate - c.winrate <= (job.level === 4 ? 0.05 : 0));
-          const choice = best.mate !== undefined || pool.length === 0 ? best : pool[Math.floor(Math.random() * pool.length)]!;
-          return { move: choice.move, winrate: choice.winrate };
-        }
+        if (best && a.engine !== 'simple') return { move: best.move, winrate: best.winrate };
       } catch (e) {
         console.warn(`房间 ${this.id} 服务器代算失败，改派给设备：${e instanceof Error ? e.message : String(e)}`);
       }

@@ -243,7 +243,7 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, usedMs: number
   if (engineUsable(ruleId)) {
     const master = (await loadSite()).bots.strength[5];
     const match = master.matchSeconds ? { totalMs: master.matchSeconds * 1000, leftMs: Math.max(1, master.matchSeconds * 1000 - usedMs) } : undefined;
-    const cands = await engineCandidates(ruleId, moves, { nodes: master.nodes, maxSeconds: Math.min(master.maxSeconds, DEFEND_MAX_SECONDS), match, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    const cands = await engineCandidates(ruleId, moves, { nodes: master.nodes, maxSeconds: Math.min(master.maxSeconds, DEFEND_MAX_SECONDS), match, skill: master.skill, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
     if (cands[0]) return cands[0].move;
   }
   return localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);

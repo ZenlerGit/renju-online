@@ -9,14 +9,14 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; stopOnMate?: boolean }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; stopOnMate?: boolean }
   | { type: 'stop' };
 
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'error'; message: string }
   | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[] }
-  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean };
+  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean; speed?: number };
 
 export interface RapfiModule {
   sendCommand(cmd: string): void;
@@ -54,14 +54,20 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
     const id = current;
     current = -1;
     const candidates = parseCandidates(lines);
-    // 一步就能成五时引擎不搜索，只回一个落点
+    // 引擎最后给的落点排第一：棋力限制时它从前几个好点里随机挑，不一定是分最高的；一步就能成五时引擎不搜索，只回这个点
     const final = lines.map(parseMoveLine).filter((p) => p !== null).pop();
-    if (candidates.length === 0 && final) candidates.push({ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 });
+    if (final) {
+      const i = candidates.findIndex((c) => c.move.x === final.x && c.move.y === final.y);
+      if (i > 0) candidates.unshift(...candidates.splice(i, 1));
+      else if (i < 0) candidates.unshift({ move: final, winrate: candidates[0]?.winrate ?? 0.5, eval: candidates[0]?.eval ?? 0, pv: [final], depth: 0 });
+    }
+    const speedLine = lines.filter((l) => l.startsWith('INFO SPEED ')).pop();
+    const speed = speedLine ? Number(speedLine.slice(11)) || undefined : undefined;
     if (candidates.length === 0) {
       const tail = [...errLines, ...lines].slice(-6).join(' | ');
       return post({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
     }
-    post({ type: 'done', id, candidates, earlyMate });
+    post({ type: 'done', id, candidates, earlyMate, speed });
   }
 
   function onLine(line: string) {
@@ -170,6 +176,8 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       // 一盘的总时间和剩余时间：引擎按这个分配每步（和五子棋计算器一样）；不给时当作不限
       engine.sendCommand(`INFO timeout_match ${msg.match ? Math.max(1, Math.round(msg.match.totalMs)) : 100000000}`);
       engine.sendCommand(`INFO time_left ${msg.match ? Math.max(1, Math.round(msg.match.leftMs)) : 2147483647}`);
+      // 棋力 %：100 是全力；低于 100 时引擎少算几层、在前几个好点里随机挑（和五子棋计算器的棋力限制一样）
+      engine.sendCommand(`INFO strength ${Math.min(100, Math.max(1, Math.round(msg.skill ?? 100)))}`);
       // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
       engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
       engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);

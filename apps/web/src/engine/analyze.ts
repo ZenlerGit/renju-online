@@ -19,6 +19,8 @@ export interface AnalyzeBudget {
   maxSeconds: number;
   /** 一盘总共给引擎多少毫秒、这盘还剩多少：给了就像五子棋计算器的快棋、慢棋一样由引擎自己分配每步用多久；不给就是不限 */
   match?: { totalMs: number; leftMs: number };
+  /** 棋力 %（Rapfi 的棋力限制），不给就是 100 全力 */
+  skill?: number;
 }
 
 export type AnalyzeProgress =
@@ -99,6 +101,11 @@ function markMultiBroken(): void {
 let lastMode = '未启动';
 /** 最近一次是不是服务器代算的 */
 let lastViaServer = false;
+/** 最近一次本机引擎每秒算多少步（引擎自己报的） */
+let lastSpeed: number | undefined;
+export function lastEngineSpeed(): number | undefined {
+  return lastSpeed;
+}
 let nextId = 1;
 
 /** 当前或最近一次分析使用的引擎模式标记 */
@@ -375,14 +382,17 @@ export function engineCandidates(
           if (m.candidates?.length) latest = m.candidates;
           run?.progress(m.info ?? `第${m.depth}层`);
           onProgress({ kind: 'think', depth: m.depth, startedAt });
-        } else if (m.type === 'done' && m.id === id) finishOk(m.candidates);
+        } else if (m.type === 'done' && m.id === id) {
+          lastSpeed = m.speed;
+          finishOk(m.candidates);
+        }
         else if (m.type === 'error') finishErr(new Error(m.message));
       };
       eng.worker.onerror = (ev) => {
         if (live === eng) live = null;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, stopOnMate: opts.stopOnMate };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, stopOnMate: opts.stopOnMate };
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {
