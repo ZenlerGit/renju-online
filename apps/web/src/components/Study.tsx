@@ -332,14 +332,17 @@ export function StudyBoard({
     setPvBranch(null);
   }, [node, done]);
   const activePoint = visibleDone?.points[selIdx] ?? visibleDone?.points[0];
+  const running = res?.status === 'running' ? res : null;
+  /** 还在算：每算完一层，棋盘和下面的列表就换成最新的候选点 */
+  const livePoints = running?.progress?.kind === 'think' ? running.progress.points : undefined;
+  const hintPoints = visibleDone?.points ?? livePoints;
   const hints =
-    visibleDone && !pvBranch
-      ? visibleDone.points.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
+    hintPoints && !pvBranch
+      ? hintPoints.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
       : undefined;
   const pvAiLine = pvBranch
     ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: ((depth + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
     : undefined;
-  const running = res?.status === 'running' ? res : null;
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
@@ -660,9 +663,18 @@ export function StudyBoard({
               <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={runningPct}>
                 <span style={{ width: `${runningPct}%` }} />
               </div>
-              <span key={tipIdx} class="tiny muted" style={{ opacity: 0.9, transition: 'opacity 0.25s ease' }}>
-                小贴士：{ANALYSIS_TIPS[tipIdx]}
-              </span>
+              {livePoints?.length ? (
+                livePoints.map((p, i) => (
+                  <div key={i} class="row small" style={{ gap: '8px', padding: '4px 6px', border: '1px solid transparent' }}>
+                    <PointName p={p} i={i} />
+                    <span class="grow">{verdict(p)}</span>
+                  </div>
+                ))
+              ) : (
+                <span key={tipIdx} class="tiny muted" style={{ opacity: 0.9, transition: 'opacity 0.25s ease' }}>
+                  小贴士：{ANALYSIS_TIPS[tipIdx]}
+                </span>
+              )}
             </div>
           ) : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
@@ -670,7 +682,7 @@ export function StudyBoard({
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
               {done.points.map((p, i) => {
                 const active = i === selIdx;
-                const label = i === 0 ? '最佳' : `候选 ${i}`;
+                const label = pointLabel(i);
                 return (
                   <div
                     key={i}
@@ -693,8 +705,7 @@ export function StudyBoard({
                       }
                     }}
                   >
-                    <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{label}</span>
-                    <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+                    <PointName p={p} i={i} active={active} />
                     <span class="grow">
                       {done.note ?? verdict(p)}
                       {done.early ? <span class="muted">（已确定）</span> : null}
@@ -717,7 +728,7 @@ export function StudyBoard({
                     onClick={() => {
                       if (pvBranch) setPvBranch(null);
                       else {
-                        const label = `${selIdx === 0 ? '最佳' : `候选 ${selIdx}`} ${toCoord(activePoint)}`;
+                        const label = `${pointLabel(selIdx)} ${toCoord(activePoint)}`;
                         setPvBranch({ pv: activePoint.pv, step: 1, label });
                       }
                     }}
@@ -857,6 +868,18 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
         </div>
       </div>
     </div>
+  );
+}
+
+const pointLabel = (i: number) => (i === 0 ? '最佳' : `候选 ${i}`);
+
+/** 分析结果一行开头的「最佳 K8」「候选 1 J11」 */
+function PointName({ p, i, active }: { p: Point; i: number; active?: boolean }) {
+  return (
+    <>
+      <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{pointLabel(i)}</span>
+      <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+    </>
   );
 }
 
