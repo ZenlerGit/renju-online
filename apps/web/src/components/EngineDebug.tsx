@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { debugEnvLine, debugState, ENGINE_DEBUG, serverCompareOn, serverDebugOn, setServerCompare, subscribeDebug } from '../engine/debug.ts';
+import { debugEnvLine, debugState, debugText, ENGINE_DEBUG, serverCompareOn, serverDebugOn, setServerCompare, subscribeDebug } from '../engine/debug.ts';
 
 let host: HTMLDivElement | null = null;
 /** 按调试开关挂上或拿掉面板（开过就不重复挂） */
@@ -28,8 +28,13 @@ export function EngineDebug() {
       window.clearInterval(t);
     };
   }, []);
+  const [copied, setCopied] = useState(false);
   const { runs, notes } = debugState();
   const now = Date.now();
+  const copy = (e: Event) => {
+    e.stopPropagation();
+    void navigator.clipboard?.writeText(debugText()).then(() => setCopied(true), () => undefined);
+  };
   return (
     <div class="eng-debug" onClick={() => setOpen(!open)}>
       <div>🛠 {debugEnvLine()}</div>
@@ -43,10 +48,17 @@ export function EngineDebug() {
           {notes.map((n, i) => (
             <div key={i} class="eng-note">{n}</div>
           ))}
-          {runs.map((r) => (
+          <button type="button" class="eng-copy" onClick={copy}>{copied ? '已复制' : '复制记录'}</button>
+          {runs.map((r, i) => (
             <div key={r.id}>
               <b>{r.tag}</b> · {r.mode} · {r.budget} · {(((r.endedAt ?? now) - r.startedAt) / 1000).toFixed(1)}秒 {r.result ? `· ${r.result}` : '· 计算中'}
-              {r.info ? <div class="eng-info">{r.info}</div> : null}
+              {i === 0 ? (
+                r.log.map((line, k) => (
+                  <div key={k} class="eng-info">{line}</div>
+                ))
+              ) : r.info ? (
+                <div class="eng-info">{r.info}</div>
+              ) : null}
             </div>
           ))}
         </>
