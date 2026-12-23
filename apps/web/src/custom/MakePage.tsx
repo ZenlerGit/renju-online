@@ -10,18 +10,21 @@ import { go, goBack } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
-import { codeStones, PageHead } from './parts.tsx';
+import { PageHead } from './parts.tsx';
 
-type Tool = Stone | 'erase';
+type Tool = 'alt' | Stone | 'erase';
+const TOOL_NAME: Record<Tool, string> = { alt: '', black: '黑', white: '白', erase: '擦除' };
 
-const posOf = (stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
+const posOf =(stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
 
 /** 出题：摆局面、选先手和规则，发布到广场 */
 export function MakePage() {
   const limits = useSite().customPuzzle;
   /** 摆子的每一步都留着，at 是现在停在哪一步 */
   const [hist, setHist] = useState<{ steps: BoardStone[][]; at: number }>({ steps: [[]], at: 0 });
-  const [tool, setTool] = useState<Tool>('black');
+  /** alt：黑白交替落子；黑/白：连续下这个颜色；擦除：点子就拿掉 */
+  const [tool, setTool] = useState<Tool>('alt');
+  const [toolOpen, setToolOpen] = useState(false);
   const [side, setSide] = useState<Stone>('black');
   const [rule, setRule] = useState<PuzzleRule>('renju');
   const [title, setTitle] = useState('');
@@ -46,11 +49,45 @@ export function MakePage() {
     setErr(null);
     setHist((h) => ({ ...h, at }));
   };
+  /** 一颗一颗接在后面，每颗都是一步，撤回也只退一颗 */
+  const appendSteps = (seq: BoardStone[]) => {
+    if (seq.length === 0) return;
+    setErr(null);
+    const steps: BoardStone[][] = [];
+    let cur = stones;
+    for (const s of seq) {
+      cur = [...cur, s];
+      steps.push(cur);
+    }
+    setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), ...steps], at: h.at + steps.length }));
+  };
+  /** 导入的局面按黑白交替一颗颗接上 */
+  const importPos = (pos: { black: Point[]; white: Point[] }) => {
+    const seq: BoardStone[] = [];
+    const n = Math.max(pos.black.length, pos.white.length);
+    for (let i = 0; i < n; i++) {
+      const b = pos.black[i];
+      const w = pos.white[i];
+      if (b) seq.push({ ...b, stone: 'black' });
+      if (w) seq.push({ ...w, stone: 'white' });
+    }
+    appendSteps(seq);
+  };
   const pick = (p: Point) => {
     const old = stones.find((s) => s.x === p.x && s.y === p.y);
-    if (tool === 'erase' ? !old : old?.stone === tool) return;
-    const rest = stones.filter((s) => s !== old);
-    put(tool === 'erase' ? rest : [...rest, { ...p, stone: tool }]);
+    if (tool === 'erase') {
+      if (old) put(stones.filter((s) => s !== old));
+      return;
+    }
+    if (tool === 'alt') {
+      if (old) return;
+      const last = stones[stones.length - 1];
+      const next: Stone = !last || last.stone === 'white' ? 'black' : 'white';
+      put([...stones, { ...p, stone: next }]);
+      return;
+    }
+    if (old) return;
+    put([...stones, { ...p, stone: tool }]);
   };
 
   const publish = async () => {
@@ -91,10 +128,17 @@ export function MakePage() {
             }}
           />
         </div>
-        <div class="pz-seg" role="group" aria-label="摆什么">
-          {([['black', '● 黑'], ['white', '○ 白'], ['erase', '擦除']] as const).map(([t, name]) => (
-            <button key={t} type="button" class={tool === t ? 'on' : ''} aria-pressed={tool === t} onClick={() => setTool(t)}>{name}</button>
-          ))}
+        <div class="pz-row">
+          <button type="button" class={`chip${tool !== 'alt' ? ' on' : ''}`} aria-expanded={toolOpen} onClick={() => setToolOpen((v) => !v)}>
+            擦除/改色{tool !== 'alt' ? `：${TOOL_NAME[tool]}` : ''}
+          </button>
+          {toolOpen
+            ? (['black', 'white', 'erase'] as const).map((t) => (
+                <button key={t} type="button" class={`chip${tool === t ? ' on' : ''}`} aria-pressed={tool === t} onClick={() => setTool(tool === t ? 'alt' : t)}>
+                  {t === 'black' ? '● 黑' : t === 'white' ? '○ 白' : '擦除'}
+                </button>
+              ))
+            : null}
         </div>
         <Board stones={stones} onPick={pick} hideLastMark />
         <div class="pz-row">
@@ -133,7 +177,7 @@ export function MakePage() {
             onClose={() => setCodeOpen(false)}
             onOk={async (text) => {
               if (!parsePositionCode(text)) return '代码不对，检查一下坐标';
-              put(codeStones(positionCode(parsePositionCode(text)!)));
+              importPos(parsePositionCode(text)!);
             }}
           />
         )}
@@ -146,7 +190,7 @@ export function MakePage() {
               onRetry={() => file.current?.click()}
               onClose={() => setImage(null)}
               onPosition={(pos) => {
-                put(codeStones(positionCode(pos)));
+                importPos(pos);
                 setImage(null);
               }}
             />
