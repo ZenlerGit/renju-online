@@ -3,7 +3,7 @@ import { nativeCores } from './native.ts';
 import { movesToString, type Point, type RuleId } from '@renju/core';
 
 /**
- * 引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时，
+ * 引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时、每秒步数，
  * 以及多线程退回单线程的原因。后台「调试模式」开关关着时什么都不做。
  */
 /** 后台开了「调试模式」才为真（页面取到站点配置后由 main.tsx 打开） */
@@ -52,7 +52,7 @@ export function debugNote(text: string): void {
   emit();
 }
 
-export function debugRunStart(tag: string, mode: string, nodes: number, maxSeconds: number): { progress(info: string): void; end(result: string): void } | null {
+export function debugRunStart(tag: string, mode: string, nodes: number, maxSeconds: number): { progress(info: string): void; end(result: string, speed?: number): void } | null {
   if (!ENGINE_DEBUG) return null;
   const run: DebugRun = { id: nextRun++, tag, mode, budget: `${Math.round(nodes / 1000)}k步 / ${maxSeconds}秒`, startedAt: Date.now(), info: '' };
   const limitMs = maxSeconds * 1000;
@@ -63,12 +63,12 @@ export function debugRunStart(tag: string, mode: string, nodes: number, maxSecon
       run.info = info;
       emit();
     },
-    end(result) {
+    end(result, speed) {
       run.endedAt = Date.now();
       const depth = /Depth (\S+)/.exec(run.info)?.[1];
       const why = result === '完成' ? (run.endedAt - run.startedAt >= limitMs * 0.95 ? '到时间停止' : '算完') : result;
-      debugSend('run', { tag, mode, budget: run.budget, ms: run.endedAt - run.startedAt, info: run.info, result });
-      run.result = depth ? `${why} · 到第${depth}层` : why;
+      debugSend('run', { tag, mode, budget: run.budget, ms: run.endedAt - run.startedAt, info: run.info, result, speed });
+      run.result = `${why}${depth ? ` · 到第${depth}层` : ''}${speed ? ` · 每秒${(speed / 10_000).toFixed(1)}万步` : ''}`;
       emit();
     },
   };
