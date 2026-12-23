@@ -67,6 +67,13 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         </Link>
       ) : null}
 
+      <Link class="tile tile-hero tile-home-hero tile-practice-study" href="/teach">
+        <span class="tile-text">
+          <span class="tile-title sm">基础教学</span>
+          <span class="tile-sub">活三 冲四 禁手，看懂再练</span>
+        </span>
+      </Link>
+
       <Link class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
         <span class="tile-practice-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="44" height="44">

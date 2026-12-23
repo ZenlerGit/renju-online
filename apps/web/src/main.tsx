@@ -33,6 +33,7 @@ import { usePrefSync } from './prefs.ts';
  */
 const AdminPage = lazy(() => import('./pages/Admin.tsx').then((m) => m.AdminPage));
 const StudyPage = lazy(() => import('./pages/StudyPage.tsx').then((m) => m.StudyPage));
+const TeachPage = lazy(() => import('./pages/TeachPage.tsx').then((m) => m.TeachPage));
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
@@ -48,6 +49,7 @@ function App() {
           {/* 复盘推演：自己导入、摆变化、AI 分析；不用起昵称 */}
           <Route path="/study" component={StudyPage} />
           {/* 残局：VCF、三手胜、PK */}
+          <Route path="/teach" component={TeachPage} />
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
           {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
