@@ -1,14 +1,14 @@
 import type { RuleId } from '@renju/core';
+import { ENGINE_VERSION, nativeCores, nativeFile } from './native.ts';
 
 /**
  * 浏览器里的 AI 引擎（Rapfi 网页版）用到的文件，放在 public/rapfi/<版本>/（见 scripts/rapfi-wasm/build.sh）。
- * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
+ * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 native.ts 的 ENGINE_VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
  */
-const VERSION = '250615';
-export const ENGINE_DIR = `/rapfi/${VERSION}/`;
+export const ENGINE_DIR = `/rapfi/${ENGINE_VERSION}/`;
 /** 同一目录里的文件重新编译过就加 1：缓存名和多线程脚本的地址跟着换，旧缓存不会再被用到 */
 export const ENGINE_REV = 2;
-const CACHE_NAME = `rapfi-${VERSION}-${ENGINE_REV}`;
+const CACHE_NAME = `rapfi-${ENGINE_VERSION}-${ENGINE_REV}`;
 
 export const ENGINE_SCRIPT = 'rapfi.js';
 export const ENGINE_WASM = 'rapfi.wasm';
@@ -141,19 +141,23 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
   return buf;
 }
 
+/** 不管什么规则都要的文件：安卓 App 里引擎在 App 里，只缺一个经典模型 */
+const BASE = nativeCores() ? ['model210901.bin'] : COMMON;
 /** 还没下的文件，按顺序一个一个下：引擎 → 无禁权重 → 有禁手权重 */
-const queue: string[] = [...new Set([...COMMON, ...(RULE_WEIGHTS.freestyle ?? []), ...(RULE_WEIGHTS.renju ?? [])])];
+const queue: string[] = [...new Set([...BASE, ...(RULE_WEIGHTS.freestyle ?? []), ...(RULE_WEIGHTS.renju ?? [])])];
 let running = false;
 let started = false;
 
 async function drain(): Promise<void> {
   if (running) return;
   running = true;
-  const cache = await openCache();
-  while (cache && queue.length > 0) {
+  const native = nativeCores() > 0;
+  const cache = native ? null : await openCache();
+  while ((native || cache) && queue.length > 0) {
     const name = queue.shift()!;
     try {
-      if (!(await cache.match(ENGINE_DIR + name))) await fetchEngineFile(name, undefined, 'low');
+      if (native) await nativeFile(name);
+      else if (!(await cache!.match(ENGINE_DIR + name))) await fetchEngineFile(name, undefined, 'low');
     } catch {
       break; // 出错就算了，用的时候再下
     }
@@ -162,14 +166,14 @@ async function drain(): Promise<void> {
 }
 
 /**
- * 页面加载完、浏览器空闲以后，在后台把引擎和所有规则的权重下好（不提示），存进 Cache Storage，下过的跳过。
+ * 页面加载完、浏览器空闲以后，在后台把引擎和所有规则的权重下好（不提示），存进 Cache Storage（安卓 App 里由 App 存），下过的跳过。
  * 一个文件下完再下下一个，请求标低优先级，不和页面本身抢网速。
  * 传了规则（进了有禁手的房间、打开有禁手的复盘）：这个规则要的文件提到最前面先下。
  */
 export function preloadWhenIdle(rule?: RuleId): void {
-  if (!simdSupported()) return;
+  if (!simdSupported() && !nativeCores()) return;
   if (rule && RULE_WEIGHTS[rule]) {
-    const need = [...COMMON, ...RULE_WEIGHTS[rule]!].filter((n) => queue.includes(n));
+    const need = [...BASE, ...RULE_WEIGHTS[rule]!].filter((n) => queue.includes(n));
     for (const n of need.reverse()) {
       queue.splice(queue.indexOf(n), 1);
       queue.unshift(n);
