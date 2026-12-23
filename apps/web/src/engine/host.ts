@@ -85,7 +85,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
             lastMateSign = sign;
             mateStreak = 1;
           }
-          // 不在输出回调里重入 sendCommand('STOP')（单线程会卡死），由 config.toml 的 num_iteration_after_mate 让引擎自己停
+          // 只做标记：杀棋确认要多算几层（config.toml 的 num_iteration_after_mate，和五子棋计算器一样 24），引擎自己按时间或层数停
           if (mateStreak >= 2) earlyMate = true;
         } else {
           lastMateSign = 0;

@@ -62,7 +62,7 @@ ${weights}
 
 [search]
 aspiration_window = true
-num_iteration_after_mate = 2
+num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
 max_search_depth = 99
 `;
