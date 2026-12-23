@@ -34,7 +34,8 @@ android {
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl ?: 'https://herzking.qd.je/'}\""
         manifestPlaceholders = [cleartext: testBuild ? 'true' : 'false']
         ndk {
-            abiFilters = testBuild ? ['arm64-v8a', 'x86_64'] as Set : ['arm64-v8a'] as Set
+            abiFilters 'arm64-v8a'
+            if (testBuild) abiFilters 'x86_64'
         }
     }
 
