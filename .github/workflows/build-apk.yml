@@ -35,7 +35,7 @@ jobs:
       - name: Build Rapfi for Android
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq ninja-build qemu-user-static
+          sudo apt-get install -yq ninja-build qemu-user-binfmt
           export ANDROID_NDK="$ANDROID_HOME/ndk/27.3.13750724" VERIFY_OUT="$RUNNER_TEMP/verify"
           bash scripts/rapfi-android/build.sh
           # 在模拟的 arm64 上用网站的权重真算一个局面，算不出来就不打包

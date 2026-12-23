@@ -1,4 +1,4 @@
-// 在 arm64 Linux（或装了 qemu-user-static 的普通 Linux）上跑编好的静态链接引擎，用网站上的权重算一个局面：
+// 在 arm64 Linux（或装了 qemu-user-binfmt 的普通 Linux）上跑编好的静态链接引擎，用网站上的权重算一个局面：
 // 检查权重能不能读、能不能算出落点，打印每秒步数（qemu 里很慢，不代表手机上的速度）。
 // 用法：node scripts/rapfi-android/verify.mjs 引擎文件…
 import { spawn } from 'node:child_process';

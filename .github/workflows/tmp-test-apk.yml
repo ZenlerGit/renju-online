@@ -29,7 +29,7 @@ jobs:
 
       - name: Build Rapfi for Android
         run: |
-          { cat /etc/os-release | grep PRETTY; sudo apt-get update -q; sudo apt-get install -yq ninja-build qemu-user-static; } > apt.log 2>&1 || { echo "::error::$(grep -E "PRETTY|^E:|^Err|Unable" apt.log | head -12 | sed ":a;N;$!ba;s/\n/%0A/g")"; exit 1; }
+          { cat /etc/os-release | grep PRETTY; sudo apt-get update -q; sudo apt-get install -yq ninja-build qemu-user-binfmt; } > apt.log 2>&1 || { echo "::error::$(grep -E "PRETTY|^E:|Err|rror|Unable" apt.log | head -12 | sed ":a;N;$!ba;s/\n/%0A/g")"; exit 1; }
           export ANDROID_NDK="$ANDROID_HOME/ndk/27.3.13750724" VERIFY_OUT="$RUNNER_TEMP/verify"
           bash scripts/rapfi-android/build.sh > log 2>&1 || { echo "::error::$(grep -iE "error|fail" log | head -20 | sed ":a;N;$!ba;s/\n/%0A/g")"; exit 1; }
           # 在模拟的 arm64 上用网站的权重真算一个局面，算不出来就不打包
