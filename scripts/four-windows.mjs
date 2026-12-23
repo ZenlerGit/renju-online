@@ -69,6 +69,9 @@ for (let i = 0; i < 4; i++) {
     }
     if (!ready) fail(`第 ${i + 1} 个窗口没开出来`);
   }
+  // 放久了的窗口会被 Edge 休眠，先叫醒
+  await call(page, 'Page.setWebLifecycleState', { state: 'active' });
+  await call(page, 'Page.bringToFront', {});
   windows.push(page);
 }
 
