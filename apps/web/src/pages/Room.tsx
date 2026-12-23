@@ -810,7 +810,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 下过一手就算学会了点两下落子
   const tapRef = useRef(false);
-  if (myTurn && tapTip && !opening) tapRef.current = true;
+  if (myTurn && tapTip && duo?.step !== 'guess' && !opening) tapRef.current = true;
   else if (tapRef.current && !myTurn) {
     tapRef.current = false;
     if (tapTip) {
@@ -1748,7 +1748,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
           </div>
         ) : null}
-        {myTurn && tapTip && !opening && !oneTap ? (
+        {myTurn && tapTip && duo?.step !== 'guess' && !opening && !oneTap ? (
           <div class="tap-tip" role="note">
             点一下出现圆圈，<b>再点同一处</b>才落子；点别处可以换位置。设置里开「单机落子」可以点一下直接下。
             <div class="row" style={{ justifyContent: 'flex-end', marginTop: '6px' }}>
@@ -1772,7 +1772,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div class="room-feed">
         <button class="feed-lines" onClick={openChat} aria-label={unread ? `聊天，${unread} 条新消息，点开查看` : '打开聊天'}>
           {chatSilenced ? (
-            <span class="feed-line sys">对局中房主关闭了棋手聊天，结束后可以看到</span>
+            <span class="feed-line sys">对局中棋手不能聊天，结束后可以看到</span>
           ) : latest3.length === 0 ? (
             <span class="feed-line sys">还没有消息，点这里打个招呼</span>
           ) : (
