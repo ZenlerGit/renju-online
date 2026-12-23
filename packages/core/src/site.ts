@@ -171,6 +171,8 @@ export interface SiteConfig {
   roomLayout: { layout: unknown; opening: unknown } | null;
   /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
   simple: SimpleConfig;
+  /** 新玩家第一次起名后选的两套预设（安静下棋 / 热闹娱乐） */
+  pickPresets: PickPresets;
 }
 
 /** 简易模式建房的一个页签：名字（「经典模式」）、每队几人、默认每方几分钟（规则一律无禁手） */
@@ -240,6 +242,31 @@ export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
   },
   roomLayout: null,
 };
+
+/** 新玩家选的游玩方式里能设的特效开关（都在特效与聊天里） */
+export const PICK_PRESET_KEYS = ['fxMove', 'fxEmote', 'fxProp', 'voice', 'danmaku', 'result', 'bubble', 'hideSpecChat'] as const;
+export type PickPresetKey = (typeof PICK_PRESET_KEYS)[number];
+export type PickPreset = Record<PickPresetKey, boolean>;
+export interface PickPresets {
+  quiet: PickPreset;
+  lively: PickPreset;
+}
+
+export const DEFAULT_PICK_PRESETS: PickPresets = {
+  quiet: { fxMove: false, fxEmote: false, fxProp: false, voice: false, danmaku: false, result: false, bubble: false, hideSpecChat: true },
+  lively: { fxMove: true, fxEmote: true, fxProp: true, voice: true, danmaku: true, result: true, bubble: true, hideSpecChat: false },
+};
+
+export function fixPickPresets(raw: unknown): PickPresets {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof PickPresets, Partial<PickPreset>>>;
+  const one = (which: keyof PickPresets): PickPreset => {
+    const src: Partial<PickPreset> = r[which] && typeof r[which] === 'object' ? r[which]! : {};
+    const out = { ...DEFAULT_PICK_PRESETS[which] };
+    for (const k of PICK_PRESET_KEYS) if (typeof src[k] === 'boolean') out[k] = src[k] as boolean;
+    return out;
+  };
+  return { quiet: one('quiet'), lively: one('lively') };
+}
 
 /** 补齐简易模式配置：缺的字段用出厂值 */
 export function fixSimpleConfig(raw: unknown): SimpleConfig {
@@ -561,6 +588,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
   simple: DEFAULT_SIMPLE_CONFIG,
+  pickPresets: DEFAULT_PICK_PRESETS,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   texts: {
@@ -615,6 +643,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
     simple: fixSimpleConfig(r.simple),
+    pickPresets: fixPickPresets(r.pickPresets),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

@@ -17,6 +17,7 @@ if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
+import { PickModeGate } from './components/PickMode.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
 import { debugLoadTiming, debugProbe, enableDebug } from './engine/debug.ts';
@@ -40,6 +41,8 @@ const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.R
 function App() {
   usePrefSync(useSite());
   return (
+    <>
+    <PickModeGate />
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
@@ -64,6 +67,7 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    </>
   );
 }
 

@@ -38,6 +38,8 @@ import {
   type BoardSkinId,
   VIEW_DEFAULT_SWITCHES,
   PREF_ITEMS,
+  PICK_PRESET_KEYS,
+  type PickPresetKey,
   SIMPLE_TAB_NAME_MAX,
   simpleTabName,
   BAR_STATES,
@@ -463,6 +465,7 @@ function Console({ onOut }: { onOut: () => void }) {
           ) : null}
           {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
           {section === 'simple' ? <SimpleForm c={draft} set={set} /> : null}
+          {section === 'simple' ? <PickPresetForm c={draft} set={set} /> : null}
           {section === 'openings' ? <OpeningLabelsForm c={draft} set={set} /> : null}
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
@@ -3834,6 +3837,39 @@ function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig
         <input class="adm-input" type="number" min={1} max={10} value={g.keyMoves} onInput={(e) => set((x) => (x.bots.gameAnalysis.keyMoves = num(e, 1, 10)))} />
       </Field>
     </>
+  );
+}
+
+/** 新玩家第一次起名后选的两套预设：每项勾选 = 开 */
+function PickPresetForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const name = (k: PickPresetKey) => PREF_ITEMS.find((it) => it.key === k)?.name ?? k;
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">新玩家选游玩方式</h2>
+      <p class="small muted">新玩家第一次起好名字后问一次「安静下棋 / 热闹娱乐」，选了就把下面的开关写到他本机；右上角跳过则保持默认。</p>
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>设置</th>
+            <th>安静下棋</th>
+            <th>热闹娱乐</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PICK_PRESET_KEYS.map((k) => (
+            <tr key={k}>
+              <td>{name(k)}</td>
+              <td>
+                <Toggle on={c.pickPresets.quiet[k]} label={`安静下棋：${name(k)}`} onChange={(v) => set((x) => (x.pickPresets.quiet[k] = v))} />
+              </td>
+              <td>
+                <Toggle on={c.pickPresets.lively[k]} label={`热闹娱乐：${name(k)}`} onChange={(v) => set((x) => (x.pickPresets.lively[k] = v))} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

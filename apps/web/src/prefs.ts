@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { BOARD_SKINS, fullPrefValues, type BoardSkinId, type PrefKey, type PrefSwitch, type PrefValues, type SiteConfig } from '@renju/core';
+import { BOARD_SKINS, fullPrefValues, PICK_PRESET_KEYS, type BoardSkinId, type PickPreset, type PrefKey, type PrefSwitch, type PrefValues, type SiteConfig } from '@renju/core';
 import { getForbiddenHints, getViewPref, hasForbiddenHintsPref, setForbiddenHints, setViewPref } from './identity.ts';
 import { applySound, hasMutePref, isMutedPref, setMuted } from './sound.ts';
 import { getMode, useMode, type Mode } from './mode.ts';
 
 /**
  * 个人设置（齿轮菜单里的项）：存在本机。
- * 完整模式全部显示，没改过的用 site.defaults；简易模式只显示后台 simple.menu.show 里的，
- * 显示的玩家改过按玩家的、没改过用 simple.menu.values，不显示的一律用 simple.menu.values。
+ * 玩家改过的按本机存的值（两种模式都用）；没改过的：完整模式用 site.defaults，简易模式用 simple.menu.values。
+ * 简易模式只显示后台 simple.menu.show 里的，其余项不显示但值照常读。
  */
 type ValueKey = keyof PrefValues;
 const EVENT = 'renju:prefs-change';
@@ -31,10 +31,15 @@ export function prefShown(site: SiteConfig, mode: Mode, k: PrefKey): boolean {
   return mode === 'full' || site.simple.menu.show.includes(k);
 }
 
+/** 玩家自己存过的按存的（两种模式都读），没存过的用当前模式的默认值 */
 export function prefValue<K extends ValueKey>(site: SiteConfig, mode: Mode, k: K): PrefValues[K] {
   const def = mode === 'full' ? fullPrefValues(site) : site.simple.menu.values;
-  if (!prefShown(site, mode, k)) return def[k];
   return (stored(k) as PrefValues[K] | null) ?? def[k];
+}
+
+/** 新玩家选的游玩方式：把后台这一套预设的特效开关写到本机 */
+export function applyPickPreset(preset: PickPreset): void {
+  for (const k of PICK_PRESET_KEYS) setPref(k, preset[k]);
 }
 
 export function setPref<K extends ValueKey>(k: K, v: PrefValues[K]): void {
