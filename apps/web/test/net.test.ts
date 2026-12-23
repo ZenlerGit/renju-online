@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONNECT_TIMEOUT_MS, JOIN_TIMEOUT_MS, PING_EVERY_MS, PONG_TIMEOUT_MS, RoomClient } from '../src/net.ts';
 
 /**
@@ -216,5 +216,63 @@ describe('房间连接重连', () => {
     clock.advance(60_000);
     show('visible');
     expect(FakeSocket.all).toHaveLength(1);
+  });
+});
+
+describe('本机账号服务器不认识（换过数据库）', () => {
+  const AUTH = { t: 'error', code: 'auth', message: '' };
+  let reload: ReturnType<typeof vi.fn>;
+  /** 注册接口返回什么：null 表示请求失败 */
+  function setup(reply: (body: { userId?: string }) => { userId: string; key: string } | null) {
+    const mem = new Map([['renju.userId', 'test-user-a'], ['renju.deviceKey', 'old-key-12345678']]);
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
+      const data = reply(JSON.parse(init.body) as { userId?: string });
+      return { ok: !!data, json: async () => data };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    reload = vi.fn();
+    (location as unknown as { reload: unknown }).reload = reload;
+    return fetchMock;
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('沿用原编号拿到新钥匙，自动连回房间', async () => {
+    setup((b) => ({ userId: b.userId!, key: 'new-key-12345678' }));
+    last().open();
+    last().recv(AUTH);
+    await settle();
+    clock.advance(500);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'hello', userId: 'test-user-a', key: 'new-key-12345678' });
+    last().recv(ROOM);
+    expect(states[states.length - 1]).toBe('open');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('服务器发了新编号就刷新页面', async () => {
+    setup(() => ({ userId: 'test-user-b', key: 'new-key-12345678' }));
+    last().open();
+    last().recv(AUTH);
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('没注册上，重连后再试', async () => {
+    let up = false;
+    const fetchMock = setup((b) => (up ? { userId: b.userId!, key: 'new-key-12345678' } : null));
+    last().open();
+    last().recv(AUTH);
+    await settle();
+    up = true;
+    clock.advance(500);
+    last().open();
+    last().recv(AUTH);
+    await settle();
+    clock.advance(1000);
+    last().open();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(last().sent[0]).toMatchObject({ key: 'new-key-12345678' });
   });
 });
