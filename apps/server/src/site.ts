@@ -18,6 +18,7 @@ import {
   DEFAULT_RULE_GROUPS,
   COMMON_PHRASE_GROUP,
   type RuleGroupItem,
+  type HumanProfile,
   defaultConfig,
   normalizeSiteConfig,
   fixRoomBar,
@@ -356,7 +357,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const b = raw.bots;
     need(
       Array.isArray(b.levels) && b.levels.every((l) => (BOT_LEVELS as readonly unknown[]).includes(l)),
-      '机器人难度只能是 1–5',
+      '机器人难度只能是 1–6',
     );
     const levels = BOT_LEVELS.filter((l) => (b.levels as unknown[]).includes(l));
     need(levels.length >= 1, '至少要开放一个机器人难度');
@@ -406,8 +407,22 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300, '机器人最长思考时间要在 1 到 300 秒之间');
       strength[lv] = { nodes, maxSeconds };
     }
+    const hp = { ...DEFAULT_SITE_CONFIG.bots.human, ...(isObj(b.human) ? b.human : {}) } as Record<string, unknown>;
+    const inRange = (v: unknown, lo: number, hi: number) => typeof v === 'number' && v >= lo && v <= hi;
+    need(isInt(hp.nodes, 1_000, 10_000_000), '拟人机器人计算量要在 1000 到 1000 万步之间');
+    need(inRange(hp.maxSeconds, 1, 60), '拟人机器人最长思考时间要在 1 到 60 秒之间');
+    need(isInt(hp.nbest, 1, 10), '拟人机器人候选点数量要在 1 到 10 个之间');
+    need(inRange(hp.looseness, 0, 1), '拟人机器人随意程度要在 0 到 100% 之间');
+    need(inRange(hp.maxLoss, 0, 1), '拟人机器人最多亏要在 0 到 100% 之间');
+    need(inRange(hp.paceSeconds, 0, 30), '拟人机器人思考快慢要在 0 到 30 秒之间');
+    need(inRange(hp.paceMaxSeconds, 1, 120), '拟人机器人思考最长要在 1 到 120 秒之间');
+    const human: HumanProfile = {
+      nodes: hp.nodes as number, maxSeconds: hp.maxSeconds as number, nbest: hp.nbest as number,
+      looseness: hp.looseness as number, maxLoss: hp.maxLoss as number,
+      paceSeconds: hp.paceSeconds as number, paceMaxSeconds: hp.paceMaxSeconds as number,
+    };
     const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
-    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
+    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength, human };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;
@@ -435,7 +450,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     }
     need(m.rules === undefined || (Array.isArray(m.rules) && m.rules.every((k) => typeof k === 'string')), '小游戏规则列表格式不对');
     const mRules = m.rules === undefined ? DEFAULT_SITE_CONFIG.minigame.rules : (m.rules as string[]).filter((k) => rules.some((r) => r.key === k));
-    need(m.botLevels === undefined || (Array.isArray(m.botLevels) && m.botLevels.every((l) => (BOT_LEVELS as readonly unknown[]).includes(l))), '小游戏机器人难度只能是 1–5');
+    need(m.botLevels === undefined || (Array.isArray(m.botLevels) && m.botLevels.every((l) => (BOT_LEVELS as readonly unknown[]).includes(l))), '小游戏机器人难度只能是 1–6');
     const mLevels = m.botLevels === undefined ? DEFAULT_SITE_CONFIG.minigame.botLevels : BOT_LEVELS.filter((l) => (m.botLevels as unknown[]).includes(l));
     const minigame: SiteConfig['minigame'] = { entries, rules: [...new Set(mRules)], botLevels: mLevels };
 
@@ -456,7 +471,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(isInt(away.leaveSeconds, 5, 3600), '掉线移出房间的时间只能是 5–3600 秒');
     need((away.leaveSeconds as number) >= (away.seatSeconds as number), '移出房间的时间不能比回到观战席早');
     need(isInt(away.autoSeconds, 5, 3600), '掉线托管的时间只能是 5–3600 秒');
-    for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–5');
+    for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–6');
     need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
     need(isInt(away.unlimitedLoseSeconds, 10, 3600), '步时不限时掉线判负的时间只能是 10–3600 秒');
 

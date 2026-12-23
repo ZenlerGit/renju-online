@@ -4,18 +4,20 @@ import { getRule, type RuleId } from './rules/index.ts';
  * id 形如 `bot:3:k9x2`（3 = 难度），难度写在 id 里，服务重启后从对局记录恢复也知道它多强。
  */
 
-export const BOT_LEVELS = [1, 2, 3, 4, 5] as const;
+export const BOT_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
 
-export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简单', 3: '中等', 4: '困难', 5: '大师' };
+export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简单', 3: '中等', 4: '困难', 5: '大师', 6: '拟人' };
 
 /**
- * 1–3 用简易算法（任何规则都能用，计算量很小）；4–5 用强引擎（只会标准五子棋）。
+ * 1–3 用简易算法（任何规则都能用，计算量很小）；4–5 用强引擎（只会标准五子棋）；6 是拟人（human.ts），也用强引擎。
  * 趣味规则只能选 1–3。
  */
 export const LOCAL_BOT_LEVELS: readonly BotLevel[] = [1, 2, 3];
-/** 用 Rapfi 的难度 */
+/** 困难、大师：按后台的计算量走 Rapfi 最好的点 */
 export type StrongBotLevel = 4 | 5;
+/** 拟人：像中等水平的真人那样选点、有快有慢 */
+export const HUMAN_BOT_LEVEL = 6 satisfies BotLevel;
 
 /** 这套规则下能选的难度 */
 export function botLevelsForRule(rule: RuleId): BotLevel[] {

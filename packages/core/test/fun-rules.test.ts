@@ -40,6 +40,6 @@ describe('趣味规则', () => {
 
   it('趣味规则只能选前三档机器人', () => {
     expect(botLevelsForRule('six')).toEqual([1, 2, 3]);
-    expect(botLevelsForRule('renju')).toEqual([1, 2, 3, 4, 5]);
+    expect(botLevelsForRule('renju')).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });

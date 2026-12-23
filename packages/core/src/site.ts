@@ -4,6 +4,7 @@
  * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
  */
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
+import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -142,6 +143,8 @@ export interface SiteConfig {
     gameAnalysis: GameAnalysisConfig;
     /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最多想几秒 */
     strength: Record<StrongBotLevel, { nodes: number; maxSeconds: number }>;
+    /** 拟人机器人的性格 */
+    human: HumanProfile;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -549,6 +552,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
     strength: { 4: { nodes: 75_000, maxSeconds: 10 }, 5: { nodes: 1_700_000, maxSeconds: 30 } },
+    human: DEFAULT_HUMAN_PROFILE,
   },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
@@ -600,7 +604,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
-    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
+    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
     minigame: {
       ...d.minigame,

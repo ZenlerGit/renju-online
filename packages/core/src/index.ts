@@ -7,6 +7,7 @@ export * from './position.ts';
 export * from './protocol.ts';
 export * from './chat.ts';
 export * from './bot.ts';
+export * from './human.ts';
 export * from './opening.ts';
 export * from './openings-label.ts';
 export * from './balanced.ts';
