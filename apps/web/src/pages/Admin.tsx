@@ -2223,15 +2223,15 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
         <h2 class="adm-h2">双人成棋</h2>
         <div class="adm-stack">
           {c.duo.modes.map((m, i) => (
-            <div class="adm-row" key={m} data-sort-row style={{ gap: '10px', alignItems: 'center' }}>
+            <div class="row" key={m} data-sort-row>
               <DragHandle index={i} onMove={moveDuo} label={DUO_NAMES[m]} />
-              <span style={{ flex: 1 }}>{DUO_NAMES[m]}</span>
+              <span class="grow">{DUO_NAMES[m]}</span>
               <Toggle on label={`开放${DUO_NAMES[m]}`} onChange={(v) => setDuoOn(m, v)} />
             </div>
           ))}
           {DUO_MODES.filter((m) => !c.duo.modes.includes(m)).map((m) => (
-            <div class="adm-row" key={m} style={{ gap: '10px', alignItems: 'center' }}>
-              <span style={{ flex: 1 }}>{DUO_NAMES[m]}</span>
+            <div class="row" key={m}>
+              <span class="grow">{DUO_NAMES[m]}</span>
               <Toggle on={false} label={`开放${DUO_NAMES[m]}`} onChange={(v) => setDuoOn(m, v)} />
             </div>
           ))}
