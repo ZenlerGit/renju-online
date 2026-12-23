@@ -38,7 +38,8 @@ export function useSite(): SiteConfig {
   const [site, setSite] = useState<SiteConfig>(cached ?? DEFAULT_SITE_CONFIG);
   useEffect(() => {
     listeners.add(setSite);
-    void loadSite();
+    // 登记之前就取到了的，这里补上
+    void loadSite().then(setSite);
     return () => void listeners.delete(setSite);
   }, []);
   return site;
