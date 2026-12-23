@@ -101,7 +101,7 @@ export class DuoFlow {
     if (this.round?.id === id) return;
     const moves = g.pointers[turn.team];
     this.round = { id, mode: g.config.duo, team: turn.team, seats: duoSeats(moves), direct: duoDirect(g.config.duo, moves), step: 'pick', startedAt: 0, until: 0, star: null, guess: null, fakes: [], aims: new Map(), options: [], used: false };
-    this.enter('pick', currentSite().duo.pickSeconds * 1000);
+    this.enter('pick', this.stepMs(g));
   }
 
   /** 点了一个位置：选点、放假点还是猜点，由现在的步骤和这个人的角色决定 */
@@ -151,12 +151,12 @@ export class DuoFlow {
       this.reveal();
     } else {
       r.options = [];
-      this.enter('guess', currentSite().duo.guessSeconds * 1000);
+      this.enter('guess', this.stepMs(g));
     }
     return undefined;
   }
 
-  /** 这个人看到的这一手。真点只给 ★ 本人，假点在亮出来之前只给对面两个人 */
+  /** 这个人看到的这一手。真点只给放的人，假点在亮出来之前只给对面两个人 */
   view(userId: string): DuoView | undefined {
     const r = this.round;
     const g = this.host.game();
@@ -172,7 +172,7 @@ export class DuoFlow {
     } else {
       const hit = samePoint(r.star, r.guess);
       if (r.star) marks.push({ ...r.star, kind: hit && !r.used ? 'heart' : 'star' });
-      if (r.guess && !hit) marks.push({ ...r.guess, kind: 'q' });
+      if (r.guess && !hit) marks.push({ ...r.guess, kind: 'fake' });
     }
     return {
       key: this.key(r),
@@ -191,7 +191,12 @@ export class DuoFlow {
 
   // ---------- 内部 ----------
 
-  /** 这一手选点的人和猜的人 */
+  /** 每一步的时间：房间设的步时 */
+  private stepMs(g: GameState): number {
+    return g.config.clock.moveSeconds * 1000;
+  }
+
+  /** 这一手放真点的人和猜的人 */
   private players(r: Round, g: GameState): [star: string, guess: string] {
     return [g.roster[r.team][r.seats[0]]!, g.roster[r.team][r.seats[1]]!];
   }
@@ -200,8 +205,8 @@ export class DuoFlow {
   private fakeMarks(r: Round, userId: string): DuoMark[] {
     const own = (by?: string) => (by === userId ? { own: true as const } : {});
     const all: DuoMark[] = [
-      ...r.fakes.map((f): DuoMark => ({ ...xy(f), kind: 'q', ...own(f.by) })),
-      ...[...r.aims].filter(([by]) => by !== userId).map(([, p]): DuoMark => ({ ...p, kind: 'q', soft: true })),
+      ...r.fakes.map((f): DuoMark => ({ ...xy(f), kind: 'fake', ...own(f.by) })),
+      ...[...r.aims].filter(([by]) => by !== userId).map(([, p]): DuoMark => ({ ...p, kind: 'fake', soft: true })),
     ];
     return all.filter((m, i) => all.findIndex((o) => samePoint(o, m)) === i);
   }
@@ -281,12 +286,12 @@ export class DuoFlow {
     if (r.mode === 'pick3') r.fakes = this.botFakes(g, r.star);
     if (!r.star && !r.fakes.length) {
       // 没有点可猜：这一手由 ? 自己下
-      return this.enter('guess', currentSite().duo.guessSeconds * 1000);
+      return this.enter('guess', this.stepMs(g));
     }
     if (r.direct) return this.finish();
     r.options = [...(r.star ? [r.star] : []), ...r.fakes].map(xy).filter((p, i, all) => all.findIndex((o) => samePoint(o, p)) === i);
     shuffle(r.options);
-    this.enter('guess', currentSite().duo.guessSeconds * 1000);
+    this.enter('guess', this.stepMs(g));
   }
 
   /** 没有真点也没有亮出过的点，就没有可揭晓的，直接落子 */

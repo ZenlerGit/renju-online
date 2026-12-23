@@ -1,6 +1,6 @@
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
-import { DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -105,7 +105,9 @@ export function defaultConfig(): GameConfig {
 /** 补齐旧版本存下的设置里缺少的字段，不认识的搅局模式当普通对局。 */
 export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
   const d = defaultConfig();
-  return { ...d, ...raw, clock: { ...d.clock, ...raw.clock }, duo: isDuoMode(raw.duo) ? raw.duo : undefined };
+  const duo = isDuoMode(raw.duo) ? raw.duo : undefined;
+  const clock = { ...d.clock, ...raw.clock };
+  return { ...d, ...raw, clock: duo ? duoClock(clock) : clock, duo };
 }
 
 /** duo 传 null 是换回普通对局 */
@@ -157,11 +159,11 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   return next.duo ? duoConfig(next, next.duo) : next;
 }
 
-/** 搅局一手要几个人配合，局时至少给这么多 */
-const DUO_GAME_SECONDS = 30 * 60;
+/** 搅局的步时是每一步（放真假点、猜）各自的时间，不能不限；不加时 */
+const duoClock = (c: ClockConfig): ClockConfig => ({ gameSeconds: c.gameSeconds, moveSeconds: c.moveSeconds || DEFAULT_DUO_CONFIG.moveSeconds, incrementSeconds: 0 });
 
 /**
- * 搅局固定的设置：无禁手、步时不限（每一步的倒计时由房间管）、不能请求悔棋、棋手对局中不能说话。
+ * 搅局固定的设置：无禁手、不能请求悔棋、棋手对局中不能说话。
  * 2 对 2 从空棋盘开始；打机器人从随机平衡开局开始。
  */
 function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
@@ -170,7 +172,7 @@ function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
     teamSizes: [2, mode === 'stir' ? 2 : 1],
     rule: 'freestyle',
     opening: mode === 'stir' ? 'none' : 'balancedFree',
-    clock: { gameSeconds: Math.max(c.clock.gameSeconds, DUO_GAME_SECONDS), moveSeconds: 0, incrementSeconds: 0 },
+    clock: duoClock(c.clock),
     undoLimit: 0,
     silencePlayers: true,
   };

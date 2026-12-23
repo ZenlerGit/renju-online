@@ -439,10 +439,10 @@ export class Room {
     return due;
   }
 
-  /** 步时不限的对局：这一队的真人都掉线了，到这个时刻判负；不用判负为 null */
+  /** 步时不限的对局和搅局：这一队的真人都掉线了，到这个时刻判负；不用判负为 null */
   private loseDueAt(team: TeamId): number | null {
     const g = this.game;
-    if (!g || g.result || g.config.clock.moveSeconds !== 0) return null;
+    if (!g || g.result || (g.config.clock.moveSeconds !== 0 && !g.config.duo)) return null;
     const humans = g.roster[team].filter((id) => !isBotId(id));
     if (!humans.length) return null;
     let last = 0;

@@ -1,6 +1,6 @@
 /**
  * 一个人试 2 打 2：开 4 个并排的 Edge 窗口，每个是不同的账号，建好搅局房，全部进房入座。
- *   node scripts/four-windows.mjs [搅局|打机器人] [端口，默认 5391]
+ *   node scripts/four-windows.mjs [对战|闯关] [端口，默认 5391]
  * 窗口还开着时再运行一次，就在原来的窗口里换一间新房。
  * 每个窗口用自己的网址（p1.localhost、p2.localhost…），浏览器按网址分开存账号。
  * 用单独的 Edge 资料夹，不动平时用的 Edge。
@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const NAMES = ['甲', '乙', '丙', '丁'];
-const MODES = { 搅局: 'stir', 打机器人: 'pick3' };
-const [modeName = '搅局', port = '5391'] = process.argv.slice(2);
+const MODES = { 对战: 'stir', 闯关: 'pick3' };
+const [modeName = '对战', port = '5391'] = process.argv.slice(2);
 const duo = MODES[modeName];
 if (!duo) fail(`没有「${modeName}」，可选：${Object.keys(MODES).join('、')}`);
 const url = (i) => `http://p${i + 1}.localhost:${port}`;
@@ -77,7 +77,7 @@ for (let i = 0; i < 4; i++) {
 
 const room = await run(windows[0], `(async () => {
   while (!localStorage.getItem('renju.deviceKey')) await new Promise((r) => setTimeout(r, 100));
-  const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: localStorage.getItem('renju.userId'), config: { duo: '${duo}' } }) });
+  const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: localStorage.getItem('renju.userId'), config: { duo: '${duo}', clock: { gameSeconds: 1800, moveSeconds: 60 } } }) });
   return (await r.json()).roomId ?? null;
 })()`);
 if (!room) fail('建房失败');
@@ -91,4 +91,4 @@ for (const [i, page] of windows.entries()) {
     location.href = '/r/${room}'; 0`);
   await sleep(1500);
 }
-console.log(`房间 ${room}（${modeName}）：${duo === 'pick3' ? '甲乙一起打机器人，丙丁观战' : '甲乙一方，丙丁一方'}。坐着的都点「准备」就开始。`);
+console.log(`房间 ${room}（搅局${modeName}）：${duo === 'pick3' ? '甲乙一起打机器人，丙丁观战' : '甲乙一方，丙丁一方'}。坐着的都点「准备」就开始。`);

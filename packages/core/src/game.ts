@@ -162,11 +162,11 @@ export function teamOfUser(state: GameState, userId: string): TeamId | null {
   return null;
 }
 
-/** 当前行动方的超时时刻：步时和局时先到的那个（步时不限就只看局时）。对局结束返回 null。 */
+/** 当前行动方的超时时刻：步时和局时先到的那个（步时不限就只看局时；搅局的步时由房间管，也只看局时）。对局结束返回 null。 */
 export function clockDeadline(state: GameState): { team: TeamId; at: number } | null {
   const turn = currentTurn(state);
   if (!turn) return null;
-  const move = state.config.clock.moveSeconds;
+  const move = state.config.duo ? 0 : state.config.clock.moveSeconds;
   const bank = state.clock.remaining[turn.team];
   const limit = move ? Math.min(move * 1000, bank) : bank;
   return { team: turn.team, at: state.clock.turnStart + Math.max(0, limit) };

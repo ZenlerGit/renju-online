@@ -19,7 +19,7 @@ describe('♥、🛡️ 和默契度', () => {
     expect(play(['none', 'hit'], { ...full, power: false })).toMatchObject({ hearts: 0, power: true });
   });
 
-  it('每手轮换出题和猜', () => {
+  it('每手轮换放真点和猜', () => {
     expect([0, 1, 2, 3].map((n) => duoSeats(n))).toEqual([[0, 1], [1, 0], [0, 1], [1, 0]]);
   });
 

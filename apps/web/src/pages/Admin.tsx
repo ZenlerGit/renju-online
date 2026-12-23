@@ -46,7 +46,6 @@ import {
   DEFAULT_ROOM_BAR,
   type BarState,
   type CustomPuzzle,
-  DUO_MAX_SECONDS,
   DUO_MODES,
   DUO_NAMES,
   type DuoMode,
@@ -2150,8 +2149,8 @@ const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, n
 ];
 
 const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes'>, string, number, number][] = [
-  ['pickSeconds', '选点、放假点几秒', 5, DUO_MAX_SECONDS],
-  ['guessSeconds', '猜点几秒', 5, DUO_MAX_SECONDS],
+  ['minutes', '默认局时（分）', 1, 999],
+  ['moveSeconds', '默认步时（秒），放点、猜点每一步', 5, 999],
   ['fakes', '机器人放几个假点', 1, 4],
   ['hearts', '几颗 ♥ 换一个 🛡️', 2, 5],
 ];

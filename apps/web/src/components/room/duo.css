@@ -1,11 +1,4 @@
-/* 搅局：模式卡片、♥ 和 🛡️、角色角标、结束页成绩 */
-.duo-cards { display: flex; flex-direction: column; gap: 10px; }
-.duo-cards button { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 16px; border: 2px solid #e0d8c6; border-radius: 16px; background: #fff; color: #1c1b19; font: inherit; text-align: left; }
-.duo-cards button.on { border-color: #2f5d4a; }
-.duo-cards button:disabled { opacity: .5; }
-.duo-cards i { flex: none; width: 74px; font-style: normal; font-size: 20px; text-align: center; }
-.duo-cards b { display: block; font-size: 18px; }
-.duo-cards small { display: block; margin-top: 2px; font-size: 13px; color: #6b665c; }
+/* 搅局：♥ 和 🛡️、角色角标、结束页成绩 */
 .duo-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; }
 .duo-bar .sc-stone, .duo-result .sc-stone { position: static; display: inline-block; flex: none; width: 13px; height: 13px; border: 1px solid #bfb39a; }
 .duo-hearts { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; white-space: nowrap; }
@@ -17,7 +10,7 @@
 .sv > .duo-role { left: 0; z-index: 3; pointer-events: none; }
 .duo-role.star { background: #f2b84b; color: #3a2a06; }
 .duo-role.fake { background: #c8343c; }
-/* 任务横幅、棋盘框：金 = 出题，红 = 放假点，蓝 = 猜，灰 = 等 */
+/* 任务横幅、棋盘框：金 = 放真点，红 = 放假点，蓝 = 猜，灰 = 等 */
 .duo-task, .duo-frame { --duo: #8a8375; --duo-ink: #fff; }
 .duo-task.star, .duo-frame.star { --duo: #f2b84b; --duo-ink: #3a2a06; }
 .duo-task.fake, .duo-frame.fake { --duo: #c8343c; }

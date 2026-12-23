@@ -30,37 +30,37 @@ function steps(mode: DuoMode, need: number): Step[] {
   const foe = bot ? '机器人' : '对面两人';
   const list: (Step | null)[] = [
     bot ? null : {
-      task: { tone: 'star', icon: '★', title: '轮到你下' },
+      task: { tone: 'star', icon: '●', title: '轮到你下' },
       who: [['你', '下一手', 'star'], ['其他人', WAIT, 'wait']],
       text: '开头四个人轮流各下一手，不用猜。',
       stones: 0,
       tap: { x: 7, y: 7 },
     },
     {
-      task: { tone: 'star', icon: '★', title: '轮到你出题' },
-      who: [['你', '选真点', 'star'], ['队友', WAIT, 'wait'], [foe, '放假点', 'fake']],
-      text: '选你想下的地方，这是真点。到时间没选，队友就只能猜假点了。',
+      task: { tone: 'star', icon: '真', title: '轮到你放真点' },
+      who: [['你', '放真点', 'star'], ['队友', WAIT, 'wait'], [foe, '放假点', 'fake']],
+      text: '真点放在你想下的地方。到时间没放，队友就只能猜假点了。',
       stones: 4,
       tap: { x: 5, y: 5 },
     },
     {
       task: { tone: 'wait', icon: '…', title: '队友在猜' },
       who: [['你', WAIT, 'wait'], ['队友', '猜', 'guess'], [foe, WAIT, 'wait']],
-      text: `★ 是你选的真点，两个 ? 是${foe}放的假点。队友看到的三个都是 ?，要猜哪个是你选的。`,
+      text: `「真」是你放的，两个「?」是${foe}放的假点。队友看到的三个都是「?」，要猜哪个是真的。`,
       stones: 4,
       marks: [star(5, 5), q(9, 9), q(8, 8)],
     },
     bot ? null : {
       task: { tone: 'fake', icon: '假', title: '轮到你放假点' },
-      who: [['你和队友', '各放一个假点', 'fake'], ['对面', '选真点', 'star']],
-      text: '对面出题时，你和队友各放一个假点。放得越像要下的地方，越容易骗到。',
+      who: [['你和队友', '各放一个假点', 'fake'], ['对面', '放真点', 'star']],
+      text: '对面放真点时，你和队友各放一个假点。放得越像要下的地方，越容易骗到。',
       stones: 5,
       tap: { x: 9, y: 5 },
     },
     {
       task: { tone: 'guess', icon: '?', title: '轮到你猜' },
-      who: [['队友', '出过题了', 'wait'], ['你', '猜', 'guess'], [foe, WAIT, 'wait']],
-      text: '每手轮换，这次队友出题、你来猜。点哪个，棋就下在哪。到时间没点，直接判负。',
+      who: [['队友', '放好真点了', 'wait'], ['你', '猜', 'guess'], [foe, WAIT, 'wait']],
+      text: '每手轮换，这次队友放真点、你来猜。点哪个，棋就下在哪。到时间没点，直接判负。',
       stones: 6,
       marks: [q(9, 7), q(4, 4), q(9, 9)],
       tap: { x: 4, y: 4 },
@@ -83,7 +83,7 @@ function steps(mode: DuoMode, need: number): Step[] {
     {
       task: { tone: 'show', icon: '🛡️', title: '直接下在真点' },
       who: [],
-      text: `轮到你时，棋盘上方会写要干什么：金色是出题，${bot ? '' : '红色是放假点，'}蓝色是猜。下棋时不能聊天。`,
+      text: `轮到你时，棋盘上方会写要干什么：金色是放真点，${bot ? '' : '红色是放假点，'}蓝色是猜。下棋时不能聊天。`,
       stones: 6,
       marks: [star(4, 4)],
     },
@@ -129,9 +129,9 @@ export function DuoCoach({ mode, need, onClose }: { mode: DuoMode; need: number;
 }
 
 const HOW: Record<Exclude<DuoAsk, 'free'>, ComponentChildren> = {
-  star: <>在棋盘上点你想下的地方，<b>再点一次</b>确定。队友看不到你选了哪。</>,
+  star: <>真点放在你想下的地方，点一下棋盘，<b>再点一次</b>确定。队友看不到你放在哪。</>,
   fake: <>放一个假点，<b>再点一次</b>确定。放在像要下的地方，更容易骗到对面。</>,
-  guess: <>点你觉得是队友选的那个 <b>?</b>，棋就下在那。到时间没点直接判负。</>,
+  guess: <>点你觉得是真点的那个 <b>?</b>，棋就下在那。到时间没点直接判负。</>,
 };
 
 /** 对局里第一次轮到某个任务：遮住别的，只亮横幅和棋盘，下面说一句怎么做。遮罩不挡点击 */

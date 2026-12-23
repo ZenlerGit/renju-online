@@ -10,6 +10,7 @@ import {
   stepLabel,
   type ConfigPatch,
   type SiteConfig,
+  isDuoMode,
 } from '@renju/core';
 import { getUserId, hasChosenNickname } from '../identity.ts';
 import { trackedMode } from '../track.ts';
@@ -29,7 +30,7 @@ import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
 import { SimpleCreate } from '../components/SimpleCreate.tsx';
-import { DuoDialog } from '../components/room/Duo.tsx';
+import { duoRules } from '../components/room/Duo.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up } from '../nav.ts';
@@ -61,8 +62,8 @@ export function Home() {
   const route: HomeRoute = parseHomePath(usePathname());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
-  const [showDuo, setShowDuo] = useState(false);
+  /** 建房弹窗；'fun' 是从「趣味玩法」点进来 */
+  const [showCreate, setShowCreate] = useState<boolean | 'fun'>(false);
 
   const navigate = (path: string, replace = false) => go(path, replace);
 
@@ -198,7 +199,7 @@ export function Home() {
           creating={creating}
           error={error}
           onOpenCreate={() => setShowCreate(true)}
-          onOpenDuo={() => setShowDuo(true)}
+          onOpenDuo={() => setShowCreate('fun')}
           onJoinRoom={goRoom}
         />
       ) : null}
@@ -215,17 +216,14 @@ export function Home() {
 
       {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} dot={badges.toReview + badges.newResults > 0} />}
 
-      <Presence show={showCreate}>
+      <Presence show={!!showCreate}>
         {() =>
           mode === 'simple' ? (
-            <SimpleCreate creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+            <SimpleCreate creating={creating} fun={showCreate === 'fun'} onClose={() => setShowCreate(false)} onCreate={create} />
           ) : (
-            <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+            <CreateSheet creating={creating} fun={showCreate === 'fun'} onClose={() => setShowCreate(false)} onCreate={create} />
           )
         }
-      </Presence>
-      <Presence show={showDuo}>
-        {() => <DuoDialog modes={site.duo.modes} busy={creating} onClose={() => setShowDuo(false)} onPick={(duo) => create({ duo, name: '', firstTeam: 0, hostColor: 'black', autoStart: site.defaults.autoStartInvite, simple: mode === 'simple' })} />}
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
@@ -326,18 +324,28 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
 
 /**
  * 建房弹窗（屏幕中间）：三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时）；
- * 不常用的（房主执色、房间名）收在「高级设置」里。
+ * 不常用的（房主执色、房间名）收在「高级设置」里。搅局的人数是固定的，只选时间。fun：打开时先停在搅局
  */
-function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
+function CreateSheet({ creating, fun, onClose, onCreate }: { creating: boolean; fun: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
   const site = useSite();
   const d = site.defaults;
   const o = site.options;
-  const rules = selectableRules(site);
+  const normal = selectableRules(site);
+  const rules = [...duoRules(site.duo.modes), ...normal];
   const groups = groupedRules(site, rules);
-  const [key, setKey] = useState(d.ruleKey);
+  const [key, setKey] = useState<string>(fun ? (site.duo.modes[0] ?? d.ruleKey) : d.ruleKey);
+  const duo = isDuoMode(key) ? key : null;
+  /** 搅局的默认时间和普通玩法不一样，互换时跟着换 */
+  const time = duo ? site.duo : d;
+  const pickKey = (k: string) => {
+    setKey(k);
+    if (isDuoMode(k) === !!duo) return;
+    setMinutes(isDuoMode(k) ? site.duo.minutes : d.minutes);
+    setStep(isDuoMode(k) ? site.duo.moveSeconds : d.moveSeconds);
+  };
   const [color, setColor] = useState<HostColor>(d.hostColor);
-  const [minutes, setMinutes] = useState(d.minutes);
-  const [step, setStep] = useState(d.moveSeconds);
+  const [minutes, setMinutes] = useState(time.minutes);
+  const [step, setStep] = useState(time.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
   const [undo, setUndo] = useState(d.undoLimit);
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
@@ -346,20 +354,22 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [touched, setTouched] = useState(false);
   useEffect(() => {
     if (touched) return;
-    setKey(d.ruleKey);
     setColor(d.hostColor);
-    setMinutes(d.minutes);
-    setStep(d.moveSeconds);
+    setMinutes(time.minutes);
+    setStep(time.moveSeconds);
     setInc(d.incrementSeconds);
     setSizes(d.teamSizes);
     setUndo(d.undoLimit);
+    if (!fun) setKey(d.ruleKey);
   }, [d]);
-  const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
+  const choice = rules.find((c) => c.key === key) ?? normal[0] ?? site.rules[0]!;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0];
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const colorName = choice.opening === 'none' ? { random: '随机', black: '执黑', white: '执白' } : { random: '随机', black: '先手', white: '后手' };
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
   const submit = () => {
+    const clock = { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc };
+    if (duo) return onCreate({ name: name.trim(), duo, clock, firstTeam: 0, autoStart: d.autoStartInvite });
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
     const teamSizes: [number, number] = firstTeam === 0 ? [sizes[0], sizes[1]] : [sizes[1], sizes[0]];
     onCreate({
@@ -368,7 +378,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
       rule: choice.rule,
       opening: choice.opening,
       firstTeam,
-      clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc },
+      clock,
       autoStart: d.autoStartInvite,
       undoLimit: undo,
       chatMode: d.chatMode,
@@ -383,13 +393,13 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
         </div>
         <div class="cs-row" data-guide="create-rules">
           <span class="cs-label">规则</span>
-          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => setKey(groups.find((x) => x.key === g)?.rules[0]?.key ?? key)} wide />
-          <Pick label="规则" value={choice.key} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={setKey} wide />
-          <RuleHelpButton ruleKey={choice.key} />
+          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => pickKey(groups.find((x) => x.key === g)?.rules[0]?.key ?? key)} wide />
+          <Pick label="规则" value={choice.key} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={pickKey} wide />
+          {duo ? null : <RuleHelpButton ruleKey={choice.key} />}
         </div>
         <div class="cs-row" data-guide="create-size">
           <span class="cs-label">人数</span>
-          {([0, 1] as const).map((t) => (
+          {duo ? <span class="bold">{duo === 'stir' ? '2人 vs 2人' : '2人 vs 机器人'}</span> : ([0, 1] as const).map((t) => (
             <Fragment key={t}>
               {t === 1 ? <span class="muted cs-vs">vs</span> : null}
               <span class="cs-side">{t === 0 ? '黑方' : '白方'}</span>
@@ -408,9 +418,9 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={setMinutes} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
-          <span class="cs-sub">加时</span>
-          <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide />
+          <Pick label="步时" value={step} options={withCur(duo ? o.moveSeconds.filter(Boolean) : o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
+          {duo ? null : <><span class="cs-sub">加时</span>
+          <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide /></>}
         </div>
         <span class="small muted cs-desc">{choice.desc}</span>
         <button class="cs-adv" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
@@ -418,14 +428,14 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
         </button>
         {advanced ? (
           <div class="stack" style={{ gap: '10px' }}>
-            <div class="cs-row">
+            {duo ? null : <><div class="cs-row">
               <span class="cs-label">{choice.opening === 'none' ? '房主执色' : '房主先后手'}</span>
               <Pick label="房主执色" value={color} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} onChange={setColor} wide />
             </div>
             <div class="cs-row">
               <span class="cs-label">悔棋次数</span>
               <Pick label="悔棋次数" value={undo} options={Array.from({ length: o.maxUndo + 1 }, (_, n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'] as [number, string])} onChange={setUndo} wide />
-            </div>
+            </div></>}
             <div class="cs-row">
               <span class="cs-label">房间名</span>
               <input class="input grow" maxLength={ROOM_NAME_MAX} placeholder={`选填，最多 ${ROOM_NAME_MAX} 字`} value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />

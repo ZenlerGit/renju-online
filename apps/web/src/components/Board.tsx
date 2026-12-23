@@ -44,11 +44,11 @@ interface Props {
   hideLastMark?: boolean;
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
-  /** 搅局：? 待猜、★ 真点、♥ 猜中 */
+  /** 搅局：? 待猜、真点、假点、♥ 猜中 */
   duoMarks?: readonly DuoMark[];
 }
 
-const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['★', '#f2b84b', '#3a2a06'], heart: ['♥', '#c8343c', '#fff'] } as const;
+const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['真', '#f2b84b', '#3a2a06'], fake: ['假', '#c8343c', '#fff'], heart: ['♥', '#2f5d4a', '#fff'] } as const;
 
 const M = 22; // 边距（放坐标）
 const G = 24; // 格距

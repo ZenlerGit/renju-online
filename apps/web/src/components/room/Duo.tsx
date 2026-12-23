@@ -1,41 +1,17 @@
 import type { ComponentChildren } from 'preact';
-import { DUO_NAMES, duoPercent, type DuoMode, type DuoStats, type DuoView, type GameView, type TeamId } from '@renju/core';
+import { DUO_NAMES, duoPercent, type DuoMode, type DuoStats, type DuoView, type GameView, type SiteRule, type TeamId } from '@renju/core';
 import './simple.css';
 import './duo.css';
 
-/** 模式卡片：谁打谁、一句话 */
-const CARDS: Record<DuoMode, { icon: string; text: string }> = {
-  stir: { icon: '👥⚔👥', text: '四个人，对面放假点骗你队友' },
-  pick3: { icon: '👥⚔🤖', text: '两个人，机器人放假点' },
+/** 一句话介绍 */
+export const DUO_TEXT: Record<DuoMode, string> = {
+  stir: '四个人，对面放假点骗你队友',
+  pick3: '两个人打机器人，机器人放假点',
 };
 
-/** 选模式的弹窗：建房时点一张就建好；房间里点一张就换 */
-export function DuoDialog({ modes, current, busy, onPick, onClose }: { modes: readonly DuoMode[]; current?: DuoMode; busy?: boolean; onPick: (m: DuoMode) => void; onClose: () => void }) {
-  return (
-    <div class="overlay s-center-overlay" onClick={onClose}>
-      <div class="s-dialog" role="dialog" aria-modal="true" aria-label="趣味玩法" onClick={(e) => e.stopPropagation()}>
-        <div class="s-head">
-          <span class="s-title">趣味玩法</span>
-          <button class="s-x" aria-label="关闭" onClick={onClose}>×</button>
-        </div>
-        <div class="duo-cards">
-          {modes.map((m) => (
-            <button key={m} class={m === current ? 'on' : ''} disabled={busy} onClick={() => onPick(m)}>
-              <i aria-hidden="true">{CARDS[m].icon}</i>
-              <span>
-                <b>{DUO_NAMES[m]}</b>
-                <small>{CARDS[m].text}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** 房间规则卡里的一句话 */
-export const duoText = (m: DuoMode): string => CARDS[m].text;
+/** 建房、改规则时「趣味玩法」分类里的搅局 */
+export const duoRules = (modes: readonly DuoMode[]): SiteRule[] =>
+  modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false }));
 
 /** 我现在的任务；tone 决定横幅、棋盘框和头像角标的颜色 */
 export interface DuoTask {
@@ -52,20 +28,20 @@ export function duoTask(v: DuoView, mode: DuoMode, me: string, myTeam: TeamId | 
   const mate = v.star === me || v.guesser === me;
   if (v.step === 'reveal') {
     if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: '猜中了' };
-    if (!v.marks.some((m) => m.kind === 'star')) return { tone: 'show', icon: '?', title: '出题超时，没有真点', sub: '不加 ♥' };
+    if (!v.marks.some((m) => m.kind === 'star')) return { tone: 'show', icon: '?', title: '没放真点', sub: '不加 ♥' };
     if (v.marks.length === 1) return { tone: 'show', icon: '🛡️', title: '用了 🛡️', sub: '不加 ♥' };
-    return { tone: 'show', icon: '★', title: '猜错了' };
+    return { tone: 'show', icon: '假', title: '猜错了' };
   }
   if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: '选好了', sub: '等其他人' };
-  if (v.ask === 'star' && v.direct) return { tone: 'star', icon: '★', title: '轮到你下', sub: '开头每人下一手，不用猜' };
-  if (v.ask === 'star') return { tone: 'star', icon: '★', title: '轮到你出题', sub: '选一个真点，让队友猜' };
+  if (v.ask === 'star' && v.direct) return { tone: 'star', icon: '●', title: '轮到你下', sub: '开头每人下一手，不用猜' };
+  if (v.ask === 'star') return { tone: 'star', icon: '真', title: '轮到你放真点', sub: '放在你想下的地方，让队友猜' };
   if (v.ask === 'fake') return { tone: 'fake', icon: '假', title: '轮到你放假点', sub: '骗对面猜错' };
   if (v.ask === 'free') return { tone: 'guess', icon: '?', title: '轮到你下', sub: '没有点可猜，随便下' };
-  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: '轮到你猜', sub: '点队友选的那个，超时判负' };
+  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: '轮到你猜', sub: '点队友放的真点，超时判负' };
   if (v.step === 'guess') return { tone: 'wait', icon: '…', title: mate ? '队友在猜' : `${us}在猜` };
   if (v.direct) return { tone: 'wait', icon: '…', title: mine ? '队友在下' : `${us}在下` };
-  if (mate) return { tone: 'wait', icon: '…', title: '队友在出题', sub: '马上轮到你猜' };
-  return { tone: 'wait', icon: '…', title: mode === 'stir' ? `${us}出题，${foes}放假点` : `${us}在出题` };
+  if (mate) return { tone: 'wait', icon: '…', title: '队友在放真点', sub: '马上轮到你猜' };
+  return { tone: 'wait', icon: '…', title: mode === 'stir' ? `${us}放真点，${foes}放假点` : `${us}在放真点` };
 }
 
 /** 棋盘上方的横幅：我现在要做什么、还剩几秒。换任务时弹一下 */
@@ -82,11 +58,10 @@ export function DuoTaskBar({ task, left }: { task: DuoTask; left: number | null 
   );
 }
 
-/** 头像角标：这一手谁出题、谁猜、谁放假点；开局前不显示 */
-export function duoRole(v: DuoView | undefined, userId: string | undefined, team: TeamId): '★' | '?' | '假' | undefined {
-  if (!v || !userId) return undefined;
-  if (userId === v.star) return '★';
-  if (v.direct) return undefined;
+/** 头像角标：这一手谁放真点、谁猜、谁放假点；开局前和直接下的那几手不显示 */
+export function duoRole(v: DuoView | undefined, userId: string | undefined, team: TeamId): '真' | '?' | '假' | undefined {
+  if (!v || !userId || v.direct) return undefined;
+  if (userId === v.star) return '真';
   return userId === v.guesser ? '?' : team !== v.team ? '假' : undefined;
 }
 
