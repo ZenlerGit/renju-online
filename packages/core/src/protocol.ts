@@ -31,6 +31,8 @@ export type ClientMessage =
   | { t: 'move'; x: number; y: number }
   /** 双人成棋：点一个位置（选点、放假点、猜点，由现在的步骤决定）。key 是 DuoView.key */
   | { t: 'duoPoint'; key: string; x: number; y: number }
+  /** 搅局：放假点时先点了哪里（还没确定），只给队友看 */
+  | { t: 'duoAim'; key: string; x: number; y: number }
   /** 双人成棋：用道具 */
   | { t: 'duoPower'; key: string }
   /** 双人成棋：开局前和队友对调 ★ 和 ? */

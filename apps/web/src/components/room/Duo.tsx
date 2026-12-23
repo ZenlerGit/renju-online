@@ -1,5 +1,7 @@
 import type { ComponentChildren } from 'preact';
-import { DUO_NAMES, DUO_POWERS, duoPercent, type DuoMode, type DuoStats, type DuoView, type GameView, type TeamId } from '@renju/core';
+import { useState } from 'preact/hooks';
+import { DUO_NAMES, DUO_POWERS, duoPercent, type DuoMark, type DuoMode, type DuoStats, type DuoView, type GameView, type TeamId } from '@renju/core';
+import { Board } from '../Board.tsx';
 import './simple.css';
 import './duo.css';
 
@@ -38,17 +40,94 @@ export function DuoDialog({ modes, current, busy, onPick, onClose }: { modes: re
 /** 房间规则卡里的一句话 */
 export const duoText = (m: DuoMode): string => CARDS[m].text;
 
-/** 棋盘顶上那句话：现在该谁做什么 */
-export function duoPrompt(v: DuoView, mode: DuoMode, me: string, myTeam: TeamId | null, side: string): string {
+/** 我现在的任务；tone 决定横幅、棋盘框和头像角标的颜色 */
+export interface DuoTask {
+  tone: 'star' | 'fake' | 'guess' | 'wait' | 'show';
+  icon: string;
+  title: string;
+  sub?: string;
+}
+
+export function duoTask(v: DuoView, mode: DuoMode, me: string, myTeam: TeamId | null, side: (t: TeamId) => string): DuoTask {
+  const us = side(v.team);
+  const foes = side(v.team === 0 ? 1 : 0);
   const mine = v.team === myTeam;
-  if (v.step === 'reveal') return v.marks.some((m) => m.kind === 'heart') ? '♥ 点到一起了' : '没点到一起';
-  if (v.ask && !v.waiting.includes(me)) return v.ask === 'fake' ? '等他们选' : '等队友';
-  if (v.ask === 'star') return v.direct ? '轮到你' : mode === 'sync' ? '猜队友会点哪' : '偷偷选一个点';
-  if (v.ask === 'fake') return '放一个假点骗他们';
-  if (v.ask === 'free') return '队友没选，你来下';
-  if (v.ask === 'guess') return v.step === 'guess' ? '哪个是队友选的？' : '猜队友会点哪';
-  if (v.step === 'guess') return mine ? '队友在猜' : `${side}在猜`;
-  return mine ? '队友在选' : `${side}在选`;
+  const mate = v.star === me || v.guesser === me;
+  if (v.step === 'reveal') {
+    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: '猜中了' };
+    if (!v.marks.some((m) => m.kind === 'star')) return { tone: 'show', icon: '?', title: '出题超时，没有真点', sub: '不加 ♥' };
+    if (v.marks.length === 1 && mode !== 'sync') return { tone: 'show', icon: DUO_POWERS[mode].icon, title: '用了道具', sub: '不加 ♥' };
+    return { tone: 'show', icon: '★', title: mode === 'sync' ? '没点到一起' : '猜错了' };
+  }
+  if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: '选好了', sub: v.ask === 'star' && mode === 'sync' ? '等队友' : '等其他人' };
+  if (v.ask === 'star' && v.direct) return { tone: 'star', icon: '★', title: '轮到你下', sub: '开局这几手直接下' };
+  if (v.step === 'pick' && mode === 'sync' && v.ask) return { tone: 'star', icon: '♥', title: '轮到你选', sub: '猜队友会点哪，点到一起' };
+  if (v.ask === 'star') return { tone: 'star', icon: '★', title: '轮到你出题', sub: '选一个真点，让队友猜' };
+  if (v.ask === 'fake') return { tone: 'fake', icon: '假', title: '轮到你放假点', sub: '骗对面猜错' };
+  if (v.ask === 'free') return { tone: 'guess', icon: '?', title: '轮到你下', sub: '没有点可猜，随便下' };
+  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: '轮到你猜', sub: mode === 'stir' ? '点队友选的那个，超时判负' : '点队友选的那个' };
+  if (v.step === 'guess') return { tone: 'wait', icon: '…', title: mate ? '队友在猜' : `${us}在猜` };
+  if (v.direct || mode !== 'stir') return { tone: 'wait', icon: '…', title: mine ? '队友在选' : `${us}在选` };
+  return mate ? { tone: 'wait', icon: '…', title: '队友在出题', sub: '马上轮到你猜' } : { tone: 'wait', icon: '…', title: `${us}出题，${foes}放假点` };
+}
+
+/** 棋盘上方的横幅：我现在要做什么、还剩几秒。换任务时弹一下 */
+export function DuoTaskBar({ task, left }: { task: DuoTask; left: number | null }) {
+  return (
+    <div key={task.tone + task.title} class={`duo-task ${task.tone}`} role="status">
+      <i aria-hidden="true">{task.icon}</i>
+      <span>
+        <b>{task.title}</b>
+        {task.sub ? <small>{task.sub}</small> : null}
+      </span>
+      {left === null ? null : <em class={left <= 10 ? 'low' : ''}>{left}</em>}
+    </div>
+  );
+}
+
+/** 头像角标。搅局每手换人，所以按这一手的分工显示，开局前不显示；其他模式跟着座位走 */
+export function duoRole(mode: DuoMode, v: DuoView | undefined, seat: number, userId: string | undefined, team: TeamId): '★' | '?' | '假' | undefined {
+  if (mode !== 'stir') return seat === 0 ? '★' : '?';
+  if (!v || !userId) return undefined;
+  if (userId === v.star) return '★';
+  if (v.direct) return undefined;
+  return userId === v.guesser ? '?' : team !== v.team ? '假' : undefined;
+}
+
+/** 搅局教程：一页一步，颜色和对局里的横幅一样 */
+const STONES = ([[7, 7], [8, 6], [6, 6], [6, 8], [8, 8], [9, 9]] as const).map(([x, y], i) => ({ x, y, stone: i % 2 ? ('white' as const) : ('black' as const) }));
+const STAR: DuoMark = { x: 5, y: 5, kind: 'star' };
+const q = (x: number, y: number): DuoMark => ({ x, y, kind: 'q' });
+const FAKES = [q(7, 5), q(8, 9)];
+
+export function DuoGuide({ need, onClose }: { need: number; onClose: () => void }) {
+  const [i, setI] = useState(0);
+  const pages: { task: DuoTask; text: string; marks: DuoMark[] }[] = [
+    { task: { tone: 'star', icon: '★', title: '出题', sub: '选一个真点' }, text: '同时，对面两个人各放一个假点。', marks: [STAR] },
+    { task: { tone: 'fake', icon: '假', title: '放假点', sub: '骗对面猜错' }, text: '看不到真点。放得越像，越容易骗到。', marks: FAKES },
+    { task: { tone: 'guess', icon: '?', title: '猜', sub: '哪个是队友选的' }, text: '点哪个，棋就下在哪。超时没点直接判负。', marks: [q(STAR.x, STAR.y), ...FAKES] },
+    { task: { tone: 'show', icon: '♥', title: '猜中加 ♥', sub: `${need} 颗换一个 🛡️` }, text: '猜的时候用 🛡️ 去掉假点，这一手不加 ♥。每手换人出题，下棋时不能聊天。', marks: [{ ...STAR, kind: 'heart' }] },
+  ];
+  const p = pages[i]!;
+  const last = i === pages.length - 1;
+  return (
+    <div class="overlay s-center-overlay">
+      <div class="s-dialog duo-guide" role="dialog" aria-modal="true" aria-label="搅局怎么玩">
+        <div class="s-head">
+          <span class="s-title">搅局怎么玩</span>
+          <span>{i + 1}/{pages.length}</span>
+          <button class="s-x" aria-label="关闭" onClick={onClose}>×</button>
+        </div>
+        <DuoTaskBar task={p.task} left={null} />
+        <Board stones={STONES} showNumbers={false} showCoords={false} duoMarks={p.marks} />
+        <p>{p.text}</p>
+        <div class="duo-guide-btns">
+          {i ? <button onClick={() => setI(i - 1)}>上一步</button> : null}
+          <button class="main" onClick={() => (last ? onClose() : setI(i + 1))}>{last ? '知道了' : '下一步'}</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function Hearts({ stats, team, icon, need, black }: { stats: DuoStats; team: TeamId; icon?: string; need: number; black: boolean }) {

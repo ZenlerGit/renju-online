@@ -274,6 +274,7 @@ export class Room {
       active: () => this.onlineCount > 0,
       land: (p, duo) => this.landDuo(p, duo),
       undo: (by, team) => this.act({ type: 'duoUndo', by, team, at: Date.now() }),
+      timeout: (team) => void this.act({ type: 'duoTimeout', team, at: Date.now() }),
       changed: () => this.broadcast(),
     });
     this.id = row.id;
@@ -1025,6 +1026,12 @@ export class Room {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
     return this.game ? this.duo.point(userId, key, x, y) : 'game-over';
+  }
+
+  duoAim(userId: string, key: string, x: number, y: number): Result {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    return this.game ? this.duo.aim(userId, key, x, y) : 'game-over';
   }
 
   duoPower(userId: string, key: string): Result {

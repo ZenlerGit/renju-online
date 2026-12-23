@@ -156,18 +156,22 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   return next.duo ? duoConfig(next, next.duo) : next;
 }
 
+/** 搅局一手要四个人配合，局时至少给这么多 */
+const STIR_GAME_SECONDS = 30 * 60;
+
 /**
  * 双人成棋固定的设置：无禁手、步时不限（每一步的倒计时由房间管）、不能请求悔棋、棋手对局中不能说话。
  * 搅局 2 对 2；三选一对面是一个机器人；同心点对面两个真人或一个机器人。
  */
 function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
-  const foe = mode === 'stir' ? 2 : mode === 'pick3' ? 1 : c.teamSizes[1] === 1 ? 1 : 2;
+  const stir = mode === 'stir';
+  const foe = stir ? 2 : mode === 'pick3' ? 1 : c.teamSizes[1] === 1 ? 1 : 2;
   return {
     ...c,
     teamSizes: [2, foe],
     rule: 'freestyle',
     opening: 'none',
-    clock: { ...c.clock, moveSeconds: 0, incrementSeconds: 0 },
+    clock: { gameSeconds: stir ? Math.max(c.clock.gameSeconds, STIR_GAME_SECONDS) : c.clock.gameSeconds, moveSeconds: 0, incrementSeconds: 0 },
     undoLimit: 0,
     silencePlayers: true,
   };

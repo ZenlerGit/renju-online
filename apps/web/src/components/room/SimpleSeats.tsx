@@ -14,7 +14,7 @@ export interface CornerSeat {
   /** 空位能不能加机器人 */
   canBot: boolean;
   /** 双人成棋的角色：★ 选点，? 猜点 */
-  role?: '★' | '?';
+  role?: '★' | '?' | '假';
 }
 
 export interface SeatRowProps {
@@ -49,7 +49,7 @@ function Corner({ c, stone, right, onTap, onRemove, onBot }: { c: CornerSeat; st
           {!st ? '+' : st.bot ? '机' : img ? <img class="avatar-img" src={img} alt="" draggable={false} /> : st.avatar ? <span class="sv-emoji">{st.avatar}</span> : Array.from(st.nickname)[0]}
           <i class={`sc-stone ${stone}`} aria-hidden="true" />
           {c.host ? <span class="sv-badge host">主</span> : null}
-          {c.role ? <i class={`duo-role${c.role === '★' ? ' star' : ''}`}>{c.role}</i> : null}
+          {c.role ? <i class={`duo-role${c.role === '★' ? ' star' : c.role === '假' ? ' fake' : ''}`}>{c.role}</i> : null}
         </span>
       </button>
       <span class="sc-info">

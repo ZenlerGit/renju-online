@@ -3,7 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
-import { DUO_DIRECT_MOVES, type DuoMove } from './duo/index.ts';
+import { DUO_DIRECT_MOVES, duoSeats, type DuoMove } from './duo/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -23,6 +23,8 @@ export type GameAction =
   | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true; duo?: DuoMove }
   /** 双人成棋的 ↩：不用对方同意，撤回到本队最近一手 */
   | { type: 'duoUndo'; by: string; team: TeamId; at: number }
+  /** 双人成棋：猜点的人到时间没点，判负 */
+  | { type: 'duoTimeout'; team: TeamId; at: number }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
   | { type: 'balancedSeed'; stones: Point[]; at: number }
   /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
@@ -151,7 +153,7 @@ export function currentTurn(state: GameState): Turn | null {
   const team = step ? step.team : teamOfStone(state, stone);
   const members = state.roster[team];
   // 双人成棋：前几手是 1 号位（★）下，之后落的子记在 2 号位（?）名下
-  const seat = state.config.duo ? (members.length > 1 && state.pointers[team] >= DUO_DIRECT_MOVES ? 1 : 0) : state.pointers[team] % members.length;
+  const seat = state.config.duo ? (members.length > 1 && state.pointers[team] >= DUO_DIRECT_MOVES ? duoSeats(state.config.duo, state.pointers[team])[1] : 0) : state.pointers[team] % members.length;
   return step ? { team, seat, userId: members[seat]!, stone, opening: step } : { team, seat, userId: members[seat]!, stone };
 }
 
@@ -226,6 +228,8 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       const remaining = spend(state, action.team, deadline.at);
       return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     }
+    case 'duoTimeout':
+      return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     case 'away':
       return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'away' } };
     case 'substitute': {

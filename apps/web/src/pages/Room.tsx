@@ -79,7 +79,7 @@ import {
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
-import { DuoBar, DuoDialog, duoPrompt, DuoResult, duoText } from '../components/room/Duo.tsx';
+import { DuoBar, DuoDialog, DuoGuide, DuoResult, duoRole, duoTask, DuoTaskBar, duoText } from '../components/room/Duo.tsx';
 import { RoomActionButton, SeatAvatar, actionIcon, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
@@ -367,10 +367,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomName, !!room]);
 
   useEffect(() => {
-    if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    // 搅局先看搅局的教程，不叠通用引导
+    if (guideAuto.current || room?.status !== 'waiting' || room.config.duo === 'stir' || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
   }, [room?.status]);
+  const [duoGuide, setDuoGuide] = useState(false);
+  useEffect(() => {
+    if (room?.status === 'waiting' && room.config.duo === 'stir' && !guideSeen('duo-stir')) setDuoGuide(true);
+  }, [room?.status, room?.config.duo]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -758,7 +763,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const canManage = (t: TeamId) => !playing && (isHost || captainOf(t) === me);
   /** 能不能在这一队加机器人。双人成棋只有对面能坐机器人：搅局是换成三选一，同心点要对面没人 */
   const canBotIn = (t: TeamId) => canManage(t) && (!room.config.duo || (isHost && t === 1 && (room.config.duo === 'stir' ? room.seats[1].some((st) => !st) : room.seats[1].every((st) => !st))));
-  const roleOf = (t: TeamId, i: number) => (room.config.duo && room.seats[t].length > 1 ? (i === 0 ? '★' : '?') : undefined);
+  const roleOf = (t: TeamId, i: number) => (room.config.duo && room.seats[t].length > 1 ? duoRole(room.config.duo, duo, i, room.seats[t][i]?.userId, t) : undefined);
+  const task = duo && game?.config.duo ? duoTask(duo, game.config.duo, me, mySeat?.team ?? null, sideOf) : null;
+  const duoHow = (c: GameConfig) => (c.duo === 'stir' ? <button class="duo-how" onClick={() => setDuoGuide(true)}>怎么玩</button> : null);
   const hostName = nameOf(room.hostId) === '?' ? '' : nameOf(room.hostId);
   const ruleLine = shownConfig.duo ? duoTitle(shownConfig.duo) : `${versusLabel(shownConfig)} · ${ruleChoiceOf(shownConfig).name}`;
   const chatSilenced = playing && chatRole !== 'spectator' && !!room.config.silencePlayers;
@@ -964,7 +971,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {startLeft === null && !vote && !room.config.duo ? <RuleHelpButton rule={room.config.rule} opening={room.config.opening} /> : null}
       </p>
       <p class="rc-nm">{ruleName(vote && where !== 'flash' ? vote.config : room.config)}</p>
-      {room.config.duo ? <p class="rc-hint">{duoText(room.config.duo)}</p> : vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
+      {room.config.duo ? <><p class="rc-hint">{duoText(room.config.duo)}</p>{duoHow(room.config)}</> : vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
       {vote && where !== 'flash' ? voterChips(vote) : where === 'flash' && ruleFlash?.vote ? voterChips({ ...ruleFlash.vote, approved: [...ruleFlash.vote.approved, room.hostId] }) : null}
       {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)}</p> : null}
     </div>
@@ -983,6 +990,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : null}
         <p class="rc-nm">{ruleName(c)}</p>
         <p class="s-time">{c.duo ? duoText(c.duo) : timeLine(c)}</p>
+        {duoHow(c)}
         {vote && where !== 'flash' ? voterChips(vote) : null}
         {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)} · {timeLine(room.config)}</p> : null}
         {canPropose && !vote && startLeft === null ? (
@@ -1202,7 +1210,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <span class="rc-lb">本局规则</span>
             <b class="rc-nm">{ruleName(shownConfig)}</b>
             {ruleKv(shownConfig)}
-            {shownConfig.duo ? <span>{duoText(shownConfig.duo)}</span> : <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>}
+            {shownConfig.duo ? <><span>{duoText(shownConfig.duo)}</span>{duoHow(shownConfig)}</> : <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>}
           </div>
         </>
       ) : null}
@@ -1361,16 +1369,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </button>
         ) : null}
         {playing ? (
-          <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
-            {game ? (
+          <>
+          {task ? <DuoTaskBar task={task} left={duo!.step === 'reveal' ? null : Math.max(0, Math.round((duo!.until - serverNow) / 1000))} /> : null}
+          <div class={`board-wrap${task ? ` duo-frame ${task.tone}` : ''}`} onPointerDown={() => setTurnAck(true)}>
+            {game && !task ? (
               <span class="board-state live">
                 <i />
                 {opening
                   ? `开局 · ${opening.hint}`
                   : isAllBotGame && room.aiPaused
                     ? `赛博斗蛐蛐 · 已暂停（第 ${game.moves.length} 手）`
-                    : duo
-                      ? `${duoPrompt(duo, game.config.duo!, me, mySeat?.team ?? null, sideOf(duo.team))}${duo.step === 'reveal' ? '' : ` · ${Math.max(0, Math.round((duo.until - serverNow) / 1000))}`}`
                       : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
               </span>
             ) : null}
@@ -1402,7 +1410,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 opening
                   ? opening.onPick
                   : game?.config.duo
-                    ? duoAsk
+                    ? duoAsk && (myTurn || game.config.duo !== 'stir')
                       ? (p) => {
                           // 猜点：点在 ? 上或紧挨着就算，点一下就定；其他步骤和平时落子一样点两下
                           if (duoAsk === 'guess' && duo!.step === 'guess') {
@@ -1411,10 +1419,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
                             return;
                           }
                           if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
-                          if (oneTap || (preview && preview.x === p.x && preview.y === p.y)) {
+                          // 放假点一定点两下：第一下队友能看到
+                          if ((oneTap && duoAsk !== 'fake') || (preview && preview.x === p.x && preview.y === p.y)) {
                             send({ t: 'duoPoint', key: duo!.key, x: p.x, y: p.y });
                             setPreview(null);
-                          } else setPreview(p);
+                          } else {
+                            setPreview(p);
+                            if (duoAsk === 'fake') send({ t: 'duoAim', key: duo!.key, x: p.x, y: p.y });
+                          }
                         }
                       : undefined
                   : isAllBotGame && room.aiPaused && isHost
@@ -1439,6 +1451,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               }
             />
           </div>
+          </>
         ) : free ? (
           <div class={`board-wrap${review && free.gameId && !freeAtEnd ? ' sandbox' : endedHere ? ' ended' : ''}`}>
             {review ? (
@@ -1645,7 +1658,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">
         {playing && game?.config.duo ? <DuoBar game={game} view={duo} need={site.duo.hearts} myTeam={mySeat?.team ?? null} onPower={() => duo && send({ t: 'duoPower', key: duo.key })} /> : null}
-        {!playing && !review && room.config.duo && mySeat ? (
+        {!playing && !review && room.config.duo && room.config.duo !== 'stir' && mySeat ? (
           <button class="duo-swap" onClick={() => send({ t: 'duoSwap' })}>★ ⇄ ?</button>
         ) : null}
         {playing && isAllBotGame ? (
@@ -1919,6 +1932,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}</Presence>
 
       {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '规则', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
+
+      {duoGuide ? <DuoGuide need={site.duo.hearts} onClose={() => (markGuideSeen('duo-stir'), setDuoGuide(false))} /> : null}
 
       <Presence show={!!(sheet === 'settings')}>{() =>
         room.config.duo ? (
@@ -2270,7 +2285,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             againLabel={game.config.duo === 'pick3' && r.kind === 'win' && r.winner === 0 && room.seats[1][0]?.userId !== game.roster[1][0] ? `下一档 ${room.seats[1][0]?.nickname.replace(/^机器人[·・]?/, '') ?? ''}` : undefined}
-            onSwap={game.config.duo && mySeat ? () => (send({ t: 'duoSwap' }), flash('角色对调了')) : undefined}
+            onSwap={game.config.duo && game.config.duo !== 'stir' && mySeat ? () => (send({ t: 'duoSwap' }), flash('角色对调了')) : undefined}
             extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {

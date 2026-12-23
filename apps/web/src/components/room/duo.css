@@ -16,10 +16,34 @@
 .duo-role { position: absolute; left: -5px; top: -5px; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #fff; background: #2f5d4a; color: #fff; font-size: 11px; font-style: normal; font-weight: 800; line-height: 15px; text-align: center; }
 .sv > .duo-role { left: 0; z-index: 3; pointer-events: none; }
 .duo-role.star { background: #f2b84b; color: #3a2a06; }
+.duo-role.fake { background: #c8343c; }
+/* 任务横幅、棋盘框：金 = 出题，红 = 放假点，蓝 = 猜，灰 = 等 */
+.duo-task, .duo-frame { --duo: #8a8375; --duo-ink: #fff; }
+.duo-task.star, .duo-frame.star { --duo: #f2b84b; --duo-ink: #3a2a06; }
+.duo-task.fake, .duo-frame.fake { --duo: #c8343c; }
+.duo-task.guess, .duo-frame.guess { --duo: #2563c9; }
+.duo-task.show, .duo-frame.show { --duo: #2f5d4a; }
+.duo-task { display: flex; align-items: center; gap: 10px; min-height: 52px; margin: 0 2px 6px; padding: 4px 14px 4px 8px; box-sizing: border-box; border-radius: 14px; background: var(--duo); color: var(--duo-ink); animation: duo-task .35s ease-out; }
+.duo-task i { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #1c1b19; font-style: normal; font-size: 19px; font-weight: 800; line-height: 36px; text-align: center; }
+.duo-task span { flex: 1; min-width: 0; }
+.duo-task b { display: block; font-size: 19px; line-height: 1.25; }
+.duo-task small { display: block; font-size: 13px; line-height: 1.3; }
+.duo-task em { flex: none; min-width: 40px; font-style: normal; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.duo-task em.low { animation: live-dot 1s ease-in-out infinite; }
+.duo-frame.star .board, .duo-frame.fake .board, .duo-frame.guess .board { box-shadow: 0 0 0 4px var(--duo), 0 0 16px var(--duo); }
+.duo-soft { opacity: .5; }
+.duo-guide p { margin: 0; font-size: 16px; line-height: 1.5; min-height: 3em; }
+.duo-guide .duo-task { margin: 0; }
+.duo-guide .board { width: 100%; height: auto; }
+.duo-guide-btns { display: flex; gap: 10px; }
+.duo-guide-btns button { flex: 1; min-height: 46px; border: 1.5px solid #c9b88f; border-radius: 23px; background: #fff; color: #3b3022; font: inherit; font-size: 16px; font-weight: 700; }
+.duo-guide-btns .main { border-color: #2f5d4a; background: #2f5d4a; color: #fff; }
+.duo-how { min-height: 36px; padding: 0 14px; border: 1.5px solid #2f5d4a; border-radius: 18px; background: #fff; color: #2f5d4a; font: inherit; font-size: 14px; font-weight: 700; }
+@keyframes duo-task { from { transform: scale(.94); opacity: .3; } }
 .duo-swap { min-height: 44px; padding: 0 18px; border: 1.5px solid #c9b88f; border-radius: 22px; background: #fbf8f1; color: #3b3022; font: inherit; font-size: 15px; font-weight: 700; }
 .duo-result { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; padding: 6px 14px 0; font-size: 14px; }
 .duo-result span { display: inline-flex; align-items: center; gap: 4px; }
 .duo-result.big b { font-size: 26px; }
 .duo-pop { animation: duo-pop .3s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes duo-pop { from { transform: scale(.3); } }
-@media (prefers-reduced-motion: reduce) { .duo-pop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .duo-pop, .duo-task, .duo-task em.low { animation: none; } }

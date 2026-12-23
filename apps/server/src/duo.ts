@@ -1,6 +1,7 @@
 import {
   currentTurn,
   DUO_DIRECT_MOVES,
+  duoSeats,
   duoStats,
   inBoard,
   positionFromMoves,
@@ -40,6 +41,8 @@ export interface DuoHost {
   land(p: Point, duo: DuoMove | undefined): void;
   /** 用 ↩：撤回到本队最近一手 */
   undo(userId: string, team: TeamId): ErrorCode | undefined;
+  /** 猜点超时，判这一队负 */
+  timeout(team: TeamId): void;
   /** 有变化，发快照 */
   changed(): void;
 }
@@ -48,6 +51,8 @@ interface Round {
   id: string;
   mode: DuoMode;
   team: TeamId;
+  /** 这一手谁选点、谁猜（队内座位号，中途换人也跟着座位走） */
+  seats: readonly [star: number, guess: number];
   direct: boolean;
   step: DuoStep;
   startedAt: number;
@@ -55,7 +60,9 @@ interface Round {
   star: Point | null;
   guess: Point | null;
   fakes: DuoFake[];
-  /** 亮出来让 ? 猜的点（已打乱）；空的表示 ★ 没选，由 ? 自己下 */
+  /** 放假点的人先点了、还没确定的位置，只给队友看 */
+  aims: Map<string, Point>;
+  /** 亮出来让 ? 猜的点（已打乱）；空的表示没有点可猜，由 ? 自己下 */
   options: Point[];
   used: boolean;
 }
@@ -96,7 +103,8 @@ export class DuoFlow {
     if (!g?.config.duo || !turn || g.roster[turn.team].length < 2 || !this.host.active()) return this.stop();
     const id = `${this.host.gameId()}#${g.moves.length}#${g.actions.filter((a) => a.type === 'duoUndo').length}`;
     if (this.round?.id === id) return;
-    this.round = { id, mode: g.config.duo, team: turn.team, direct: g.pointers[turn.team] < DUO_DIRECT_MOVES, step: 'pick', startedAt: 0, until: 0, star: null, guess: null, fakes: [], options: [], used: false };
+    const moves = g.pointers[turn.team];
+    this.round = { id, mode: g.config.duo, team: turn.team, seats: duoSeats(g.config.duo, moves), direct: moves < DUO_DIRECT_MOVES, step: 'pick', startedAt: 0, until: 0, star: null, guess: null, fakes: [], aims: new Map(), options: [], used: false };
     this.enter('pick', currentSite().duo.pickSeconds * 1000);
   }
 
@@ -106,19 +114,32 @@ export class DuoFlow {
     const g = this.host.game();
     if (!r || !g || key !== this.key(r)) return 'stale';
     const ask = this.askOf(r, g, userId);
-    if (!ask) return 'not-your-turn';
+    // 搅局确定了就不能再改
+    if (!ask || (r.mode === 'stir' && this.pointed(r, g, userId))) return 'not-your-turn';
     if (!Number.isInteger(x) || !Number.isInteger(y) || !inBoard(x, y, g.board.size)) return 'out-of-board';
     if (!g.board.isEmpty(x, y)) return 'occupied';
     const p = { x, y };
     if (ask === 'star') r.star = p;
     else if (ask === 'fake') {
-      if (r.fakes.some((f) => f.by !== userId && samePoint(f, p))) return 'occupied';
-      r.fakes = [...r.fakes.filter((f) => f.by !== userId), { ...p, by: userId }];
+      r.fakes = [...r.fakes, { ...p, by: userId }];
+      r.aims.delete(userId);
     } else {
       if (ask === 'guess' && r.step === 'guess' && !r.options.some((o) => samePoint(o, p))) return 'bad-request';
       r.guess = p;
     }
     this.check();
+    return undefined;
+  }
+
+  /** 放假点的人先点了一个位置，还没确定 */
+  aim(userId: string, key: string, x: number, y: number): ErrorCode | undefined {
+    const r = this.round;
+    const g = this.host.game();
+    if (!r || !g || key !== this.key(r)) return 'stale';
+    if (this.askOf(r, g, userId) !== 'fake' || this.pointed(r, g, userId)) return 'not-your-turn';
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !inBoard(x, y, g.board.size)) return 'out-of-board';
+    if (!g.board.isEmpty(x, y)) return 'occupied';
+    r.aims.set(userId, { x, y });
     return undefined;
   }
 
@@ -130,8 +151,14 @@ export class DuoFlow {
     if (r.mode === 'sync') return this.host.undo(userId, r.team);
     r.used = true;
     if (r.mode === 'stir') {
-      r.guess = r.star;
-      this.reveal();
+      // 有真点直接落真点；真点没选就随便下
+      if (r.star) {
+        r.guess = r.star;
+        this.reveal();
+      } else {
+        r.options = [];
+        this.enter('guess', currentSite().duo.guessSeconds * 1000);
+      }
     } else {
       const wrong = shuffle(r.options.filter((o) => !samePoint(o, r.star)))[0];
       r.options = r.options.filter((o) => o !== wrong);
@@ -144,41 +171,66 @@ export class DuoFlow {
     const r = this.round;
     const g = this.host.game();
     if (!r || !g) return undefined;
-    const isStar = g.roster[r.team][0] === userId;
-    const isGuess = g.roster[r.team][1] === userId;
+    const [starId, guessId] = this.players(r, g);
+    const isStar = starId === userId;
+    const isGuess = guessId === userId;
     let marks: DuoMark[] = [];
     if (r.step === 'pick') {
       const own = isStar ? r.star : isGuess ? r.guess : null;
       if (own) marks = [{ ...own, kind: isStar ? 'star' : 'q', own: true }];
-      else if (teamOfUser(g, userId) === 1 - r.team) marks = r.fakes.map((f) => ({ ...xy(f), kind: 'q', ...(f.by === userId ? { own: true as const } : {}) }));
+      else if (teamOfUser(g, userId) === 1 - r.team) marks = this.fakeMarks(r, userId);
     } else if (r.step === 'guess') {
       marks = r.options.map((o) => (isStar && samePoint(o, r.star) ? { ...o, kind: 'star', own: true } : { ...o, kind: 'q' }));
     } else {
       const hit = samePoint(r.star, r.guess);
-      if (r.star) marks.push({ ...r.star, kind: hit ? 'heart' : 'star' });
+      if (r.star) marks.push({ ...r.star, kind: hit && !r.used ? 'heart' : 'star' });
       if (r.guess && !hit) marks.push({ ...r.guess, kind: 'q' });
     }
     return {
       key: this.key(r),
       step: r.step,
       team: r.team,
+      star: starId,
+      guesser: guessId,
       direct: r.direct,
       until: r.until,
       marks,
       ask: this.askOf(r, g, userId),
-      waiting: this.asked(r, g).filter((id) => !this.pointed(r, g, id)),
+      waiting: this.asked(r, g).filter((id) => !this.pointed(r, g, id) || !this.knows(r, g, userId, id)),
       canPower: this.canPower(r, g, userId),
     };
   }
 
   // ---------- 内部 ----------
 
+  /** 这一手选点的人和猜的人 */
+  private players(r: Round, g: GameState): [star: string, guess: string] {
+    return [g.roster[r.team][r.seats[0]]!, g.roster[r.team][r.seats[1]]!];
+  }
+
+  /** 两个人放的和正在考虑的假点；同一个位置只画一个，确定了的优先 */
+  private fakeMarks(r: Round, userId: string): DuoMark[] {
+    const own = (by?: string) => (by === userId ? { own: true as const } : {});
+    const all: DuoMark[] = [
+      ...r.fakes.map((f): DuoMark => ({ ...xy(f), kind: 'q', ...own(f.by) })),
+      ...[...r.aims].filter(([by]) => by !== userId).map(([, p]): DuoMark => ({ ...p, kind: 'q', soft: true })),
+    ];
+    return all.filter((m, i) => all.findIndex((o) => samePoint(o, m)) === i);
+  }
+
+  /** 搅局选点时，除了自己和一起放假点的队友，看不出别人点没点 */
+  private knows(r: Round, g: GameState, viewer: string, id: string): boolean {
+    if (r.mode !== 'stir' || r.direct || r.step !== 'pick' || viewer === id) return true;
+    const foes = g.roster[1 - r.team]!;
+    return foes.includes(viewer) && foes.includes(id);
+  }
+
   private key(r: Round): string {
     return `${r.id}:${r.step}`;
   }
 
   private askOf(r: Round, g: GameState, userId: string): DuoAsk | null {
-    const [star, guess] = g.roster[r.team];
+    const [star, guess] = this.players(r, g);
     if (r.step === 'reveal') return null;
     if (r.step === 'guess') return userId !== guess ? null : r.options.length ? 'guess' : 'free';
     if (userId === star) return 'star';
@@ -200,7 +252,8 @@ export class DuoFlow {
     if (r.direct || r.used || !g.roster[r.team].includes(userId)) return false;
     if (!duoStats(g.actions, currentSite().duo.hearts).teams[r.team].power) return false;
     if (r.mode === 'sync') return r.step === 'pick';
-    return this.askOf(r, g, userId) === 'guess' && r.options.length > 1;
+    // 搅局只剩一个点也能用：不能让人从按钮看出真点在不在
+    return this.askOf(r, g, userId) === 'guess' && r.options.length > (r.mode === 'stir' ? 0 : 1);
   }
 
   private enter(step: DuoStep, ms: number): void {
@@ -233,29 +286,34 @@ export class DuoFlow {
     if (!r || !g) return;
     const now = Date.now();
     if (r.step === 'reveal') return now >= r.until ? this.finish() : this.arm();
-    const waiting = this.asked(r, g).some((id) => !this.pointed(r, g, id) && (this.host.isOnline(id) || now < r.startedAt + OFFLINE_MS));
+    // 搅局猜点超时判负，掉线的也给足时间
+    const lose = r.mode === 'stir' && r.step === 'guess';
+    const waiting = this.asked(r, g).some((id) => !this.pointed(r, g, id) && (lose || this.host.isOnline(id) || now < r.startedAt + OFFLINE_MS));
     if (waiting && now < r.until) return this.arm();
     if (r.step === 'guess') {
+      if (lose && !r.guess) {
+        this.stop();
+        return this.host.timeout(r.team);
+      }
       // 没猜：随便点一个，不能直接给真点
       if (r.options.length) r.guess ??= r.options[Math.floor(Math.random() * r.options.length)]!;
       return this.reveal();
     }
     if (r.mode === 'sync' && !r.direct) return this.reveal();
-    if (!r.star) {
-      // ★ 没选：这一手由 ? 自己下
-      r.fakes = [];
+    if (!r.star && !(r.mode === 'stir' && r.fakes.length)) {
+      // 没有点可猜：这一手由 ? 自己下
       return this.enter('guess', currentSite().duo.guessSeconds * 1000);
     }
     if (r.direct) return this.finish();
-    if (r.mode === 'pick3') r.fakes = this.systemFakes(g, r.star);
-    r.options = [r.star, ...r.fakes].map(xy).filter((p, i, all) => all.findIndex((o) => samePoint(o, p)) === i);
+    if (r.mode === 'pick3') r.fakes = this.systemFakes(g, r.star!);
+    r.options = [...(r.star ? [r.star] : []), ...r.fakes].map(xy).filter((p, i, all) => all.findIndex((o) => samePoint(o, p)) === i);
     shuffle(r.options);
     this.enter('guess', currentSite().duo.guessSeconds * 1000);
   }
 
-  /** ★ 没点就没有可揭晓的，直接落子 */
+  /** 没有真点也没有亮出过的点，就没有可揭晓的，直接落子 */
   private reveal(): void {
-    if (this.round!.star) this.enter('reveal', REVEAL_MS);
+    if (this.round!.star || this.round!.options.length) this.enter('reveal', REVEAL_MS);
     else this.finish();
   }
 

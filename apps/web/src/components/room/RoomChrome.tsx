@@ -352,7 +352,7 @@ export function SeatAvatar({
 }: {
   seat: SeatView | null;
   /** 双人成棋的角色：★ 选点，? 猜点 */
-  role?: '★' | '?';
+  role?: '★' | '?' | '假';
   team: TeamId;
   stone?: 'black' | 'white';
   index: number;
@@ -405,7 +405,7 @@ export function SeatAvatar({
           {active && stepText ? stepText : ''}
         </span>
       </button>
-      {role ? <i class={`duo-role${role === '★' ? ' star' : ''}`}>{role}</i> : null}
+      {role ? <i class={`duo-role${role === '★' ? ' star' : role === '假' ? ' fake' : ''}`}>{role}</i> : null}
       {canRemove ? (
         <button type="button" class="sv-remove" aria-label={`移除 ${index + 1} 号位的机器人`} onClick={onRemove}>
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" aria-hidden="true">

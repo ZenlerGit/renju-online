@@ -6,7 +6,7 @@ export * from './score.ts';
 export * from './sync.ts';
 
 /**
- * 双人成棋：两人合下一方，1 号位（★）选点，2 号位（?）猜。
+ * 双人成棋：两人合下一方，一个人选点（★），另一个人猜（?）。
  * 这里是三种模式共用的类型和从棋谱算成绩；一手的流程在 apps/server/src/duo.ts。规则见 docs/双人成棋/规则设计.md。
  */
 export type DuoMode = 'stir' | 'pick3' | 'sync';
@@ -28,6 +28,11 @@ export function isDuoMode(v: unknown): v is DuoMode {
 /** 每方前几手由 ★ 直接下 */
 export const DUO_DIRECT_MOVES = 2;
 
+/** 一队的第 moves 手（从 0 数）谁选点、谁猜，返回座位号。搅局过了开头几手就每手轮换，其他模式固定 1 号位选点 */
+export function duoSeats(mode: DuoMode, moves: number): readonly [star: 0 | 1, guess: 0 | 1] {
+  return mode === 'stir' && moves >= DUO_DIRECT_MOVES && (moves - DUO_DIRECT_MOVES) % 2 ? [1, 0] : [0, 1];
+}
+
 /** 后台能改的数 */
 export interface DuoConfig {
   /** 开放的模式，按建房卡片的顺序 */
@@ -42,7 +47,10 @@ export interface DuoConfig {
   hearts: number;
 }
 
-export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], pickSeconds: 20, guessSeconds: 10, fakes: 2, hearts: DUO_HEARTS };
+/** 选点、猜点最多设几秒 */
+export const DUO_MAX_SECONDS = 300;
+
+export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], pickSeconds: 45, guessSeconds: 30, fakes: 2, hearts: DUO_HEARTS };
 
 /** 补齐、收到合理范围；不认识的模式丢掉 */
 export function fixDuoConfig(raw: unknown): DuoConfig {
@@ -51,8 +59,8 @@ export function fixDuoConfig(raw: unknown): DuoConfig {
   const int = (v: unknown, lo: number, hi: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : def);
   return {
     modes: Array.isArray(r.modes) ? [...new Set(r.modes.filter(isDuoMode))] : [...d.modes],
-    pickSeconds: int(r.pickSeconds, 5, 120, d.pickSeconds),
-    guessSeconds: int(r.guessSeconds, 5, 120, d.guessSeconds),
+    pickSeconds: int(r.pickSeconds, 5, DUO_MAX_SECONDS, d.pickSeconds),
+    guessSeconds: int(r.guessSeconds, 5, DUO_MAX_SECONDS, d.guessSeconds),
     fakes: int(r.fakes, 1, 4, d.fakes),
     hearts: int(r.hearts, 2, 5, d.hearts),
   };
@@ -93,15 +101,14 @@ export function duoStats(actions: readonly GameAction[], need = DUO_HEARTS): Duo
     const hit = samePoint(star, guess);
     if (used) teams[team] = spendDuoPower(teams[team]);
     teams[team] = addDuoRound(teams[team], !star ? 'none' : hit ? 'hit' : 'miss', need);
-    const by = star && !hit ? fakes.find((f) => samePoint(f, guess))?.by : undefined;
-    if (by) fooled[by] = (fooled[by] ?? 0) + 1;
+    if (star && !hit) for (const { by } of fakes.filter((f) => samePoint(f, guess))) if (by) fooled[by] = (fooled[by] ?? 0) + 1;
   }
   return { teams, fooled };
 }
 
-/** pick：选点（搅局的对手同时放假点）；guess：猜点，或 ★ 没选时由 ? 自己下；reveal：揭晓，停一下再落子 */
+/** pick：选点（搅局的对手同时放假点）；guess：猜点，或没有点可猜时由 ? 自己下；reveal：揭晓，停一下再落子 */
 export type DuoStep = 'pick' | 'guess' | 'reveal';
-/** 现在要这个人点什么：star 选点，guess 猜点，fake 放假点，free 队友没选、自己随便下 */
+/** 现在要这个人点什么：star 选点，guess 猜点，fake 放假点，free 没有点可猜、自己随便下 */
 export type DuoAsk = 'star' | 'guess' | 'fake' | 'free';
 
 export interface DuoMark extends Point {
@@ -109,6 +116,8 @@ export interface DuoMark extends Point {
   kind: 'q' | 'star' | 'heart';
   /** 这是我自己点的 */
   own?: true;
+  /** 队友正在考虑的假点，还没确定 */
+  soft?: true;
 }
 
 /** 房间快照里的这一手，每个人收到的不一样：没揭晓的真点只给 ★ 本人 */
@@ -117,13 +126,16 @@ export interface DuoView {
   key: string;
   step: DuoStep;
   team: 0 | 1;
+  /** 这一手谁选点、谁猜 */
+  star: string;
+  guesser: string;
   /** 每方前几手：★ 直接下 */
   direct: boolean;
   until: number;
   marks: DuoMark[];
   /** 要我点什么；不用我点为 null */
   ask: DuoAsk | null;
-  /** 还在等谁 */
+  /** 还在等谁。搅局选点时，看不到的人（对面、自己不知情的队友）一律算还在等 */
   waiting: string[];
   /** 我现在能不能用道具 */
   canPower: boolean;

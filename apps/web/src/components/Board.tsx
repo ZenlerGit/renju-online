@@ -243,7 +243,7 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
         </g>
       ) : null}
       {duoMarks?.map((m) => (
-        <g key={`d${m.kind}${m.x}-${m.y}`} class="duo-pop" style={{ pointerEvents: 'none' }}>
+        <g key={`d${m.kind}${m.x}-${m.y}${m.soft ? 's' : ''}`} class={`duo-pop${m.soft ? ' duo-soft' : ''}`} style={{ pointerEvents: 'none' }}>
           <circle cx={at(m.x)} cy={at(m.y)} r={11} fill={DUO_MARK[m.kind][1]} stroke="#fff" stroke-width="1.6" />
           <text x={at(m.x)} y={at(m.y) + 5} font-size="14" font-weight="800" text-anchor="middle" fill={DUO_MARK[m.kind][2]}>
             {DUO_MARK[m.kind][0]}
