@@ -18,7 +18,29 @@ def copyEngineFiles = tasks.register('copyEngineFiles', Copy) {
     from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
         into 'engine-license'
     }
+    from('../../scripts/tts-model/NOTICE.txt') {
+        into 'speech-license'
+    }
     into engineAssets
+}
+
+// 离线朗读用 sherpa-onnx 官方的安卓包（Apache-2.0），打包时从 GitHub 下一次、对过校验值存在 libs/ 里，不进仓库。
+// 模型不在 APK 里，见 SpeechBridge.java
+def sherpaVersion = '1.13.6'
+def sherpaSha256 = '0012d9a28f15bd6fb966b62b70a75da3990512fdccce28b83098248ce4be1698'
+def sherpaAar = file("libs/sherpa-onnx-${sherpaVersion}.aar")
+if (!sherpaAar.isFile()) {
+    sherpaAar.parentFile.mkdirs()
+    def part = file("${sherpaAar.path}.part")
+    new URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-${sherpaVersion}.aar").withInputStream { input ->
+        part.withOutputStream { it << input }
+    }
+    def got = java.security.MessageDigest.getInstance('SHA-256').digest(part.bytes).encodeHex().toString()
+    if (got != sherpaSha256) {
+        part.delete()
+        throw new GradleException("sherpa-onnx 安卓包校验值不对：${got}")
+    }
+    part.renameTo(sherpaAar)
 }
 
 android {
@@ -53,6 +75,8 @@ android {
         jniLibs {
             useLegacyPackaging true
             keepDebugSymbols += '**/librapfi-engine*.so'
+            // sherpa-onnx 的 Java 接口只用 libsherpa-onnx-jni.so 和 libonnxruntime.so
+            excludes += ['**/libsherpa-onnx-c-api.so', '**/libsherpa-onnx-cxx-api.so']
         }
     }
 
@@ -72,6 +96,8 @@ tasks.named('preBuild') {
     dependsOn copyEngineFiles
 }
 
-// 纯原生 Java WebView 壳，无需任何 AndroidX 或第三方依赖
+// 纯原生 Java WebView 壳，不用 AndroidX；sherpa-onnx 的接口是 Kotlin 写的，要带 Kotlin 标准库
 dependencies {
+    implementation files(sherpaAar)
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.1.0'
 }

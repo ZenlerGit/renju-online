@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private EngineBridge engine;
+    private SpeechBridge speech;
     private ValueCallback<Uri[]> filePathCallback;
     private WebChromeClient.FileChooserParams pendingParams;
     private Uri cameraPhotoUri;
@@ -77,11 +78,14 @@ public class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 // 整页跳转后，上一页开的引擎没人管了
                 if (engine != null) engine.stopAll();
+                if (speech != null) speech.stopAll();
             }
         });
 
         engine = EngineBridge.create(this, webView);
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
+        speech = SpeechBridge.create(this, webView);
+        if (speech != null) webView.addJavascriptInterface(speech, "RenjuSpeech");
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -249,6 +253,7 @@ public class MainActivity extends Activity {
         }
         cleanupCameraPhoto();
         if (engine != null) engine.stopAll();
+        if (speech != null) speech.release();
         super.onDestroy();
     }
 }
