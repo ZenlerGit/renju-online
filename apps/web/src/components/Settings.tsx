@@ -7,6 +7,8 @@ import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
 import type { Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
+import { DEBUG_UNLOCK_CODE, toggleDeviceDebug } from '../engine/debug.ts';
+import { syncEngineDebugPanel } from './EngineDebug.tsx';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用，项和顺序见 core 的 PREF_ITEMS。
@@ -197,6 +199,14 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const submit = async () => {
+    // 暗号：只在这台设备上打开或关掉调试面板，不当反馈发出
+    if (text.trim() === DEBUG_UNLOCK_CODE) {
+      const on = toggleDeviceDebug();
+      syncEngineDebugPanel();
+      setText('');
+      setMsg(on ? '这台设备已打开调试面板，再输一次暗号关掉' : '这台设备已关掉调试面板');
+      return;
+    }
     setBusy(true);
     setMsg(null);
     try {

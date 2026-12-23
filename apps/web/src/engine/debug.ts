@@ -3,13 +3,35 @@ import { movesToString, type Point, type RuleId } from '@renju/core';
 
 /**
  * 引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时，
- * 以及多线程退回单线程的原因。后台「调试模式」开关关着时什么都不做。
+ * 以及多线程退回单线程的原因。两种打开方式：
+ * - 后台「调试模式」：所有设备都出面板，并把日志发到服务器；
+ * - 本机暗号：在意见反馈里输入 DEBUG_UNLOCK_CODE，只有这台设备出面板，不发日志、不开服务器对比。
+ * 都没开时什么都不做。
  */
-/** 后台开了「调试模式」才为真（页面取到站点配置后由 main.tsx 打开） */
-export let ENGINE_DEBUG = false;
-export function enableDebug(on: boolean): void {
-  ENGINE_DEBUG = on;
+/** 本机打开调试面板的暗号：在意见反馈里原样输入，提交时不会当反馈发出。改暗号只改这一处 */
+export const DEBUG_UNLOCK_CODE = '#herzdebug';
+const DEVICE_KEY = 'renju.debug.device';
+
+/** 这台设备用暗号打开了调试（记在本机，一直开着，直到再输一次暗号） */
+export const deviceDebugOn = (): boolean => localStorage.getItem(DEVICE_KEY) === '1';
+/** 切换本机调试，返回切换后的状态 */
+export function toggleDeviceDebug(): boolean {
+  const on = !deviceDebugOn();
+  if (on) localStorage.setItem(DEVICE_KEY, '1');
+  else localStorage.removeItem(DEVICE_KEY);
+  enableDebug(on || SERVER_DEBUG, SERVER_DEBUG);
+  return on;
 }
+
+/** 面板开着才为真 */
+export let ENGINE_DEBUG = false;
+/** 后台开了「调试模式」才为真：只有这时才往服务器发日志、才能让服务器也算一遍对比 */
+let SERVER_DEBUG = false;
+export function enableDebug(on: boolean, server = false): void {
+  ENGINE_DEBUG = on;
+  SERVER_DEBUG = server;
+}
+export const serverDebugOn = (): boolean => SERVER_DEBUG;
 
 export interface DebugRun {
   id: number;
@@ -36,7 +58,7 @@ export function subscribeDebug(f: () => void): () => void {
 
 /** 把调试信息发给服务器写进日志（测试环境），不用用户截图 */
 export function debugSend(kind: string, data: unknown): void {
-  if (!ENGINE_DEBUG) return;
+  if (!SERVER_DEBUG) return;
   try {
     void fetch('/api/debug/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ build: APP_COMMIT, kind, data }), keepalive: true }).catch(() => undefined);
   } catch {
@@ -81,7 +103,7 @@ export function debugEnvLine(): string {
   return `${APP_VERSION}·${APP_COMMIT} · ${where} · 隔离${crossOriginIsolated ? '✓' : '✗'} · 共享内存${sab ? '✓' : '✗'} · ${navigator.hardwareConcurrency ?? '?'}核`;
 }
 
-export const serverCompareOn = (): boolean => ENGINE_DEBUG && localStorage.getItem('eng-debug-server') === '1';
+export const serverCompareOn = (): boolean => SERVER_DEBUG && localStorage.getItem('eng-debug-server') === '1';
 export function setServerCompare(on: boolean): void {
   localStorage.setItem('eng-debug-server', on ? '1' : '0');
   emit();
@@ -104,7 +126,7 @@ export function debugServerRun(rule: RuleId, moves: readonly Point[], nodes: num
 
 /** 启动时把环境和引擎文件的真实情况报给服务器：每个 wasm 下回来的状态、类型、大小、开头字节，以及浏览器缓存里存的是什么 */
 export async function debugProbe(): Promise<void> {
-  if (!ENGINE_DEBUG) return;
+  if (!SERVER_DEBUG) return;
   const head = (b: ArrayBuffer) => [...new Uint8Array(b.slice(0, 4))].map((x) => x.toString(16).padStart(2, '0')).join(' ');
   debugSend('env', { env: debugEnvLine(), ua: navigator.userAgent, isolated: crossOriginIsolated });
   window.addEventListener('error', (e) => debugSend('error', { message: e.message, file: e.filename, line: e.lineno }));
