@@ -1,0 +1,51 @@
+name: 编译安卓引擎
+
+# 编译脚本变了就重新编译安卓用的 Rapfi，在 arm64 机器上真跑一遍，没问题再提交回同一个分支
+on:
+  push:
+    paths:
+      - 'scripts/rapfi-android/build.sh'
+      - 'scripts/rapfi-android/verify.mjs'
+      - '.github/workflows/build-android-engine.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y ninja-build
+      - run: |
+          export ANDROID_NDK=$(ls -d "$ANDROID_HOME"/ndk/27.* | tail -1)
+          echo "::notice::NDK $(basename "$ANDROID_NDK")"
+          bash scripts/rapfi-android/build.sh 2>&1 | tee build.log || { echo "::error::$(grep -iE 'error|fail' build.log | head -20 | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: |
+            android-shell/app/src/main/jniLibs
+            scripts/rapfi-android/SHA256SUMS
+
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+      - run: |
+          echo "::notice::$(ls -l android-shell/app/src/main/jniLibs/*/*.so | awk '{print $9, $5}' | sed 's#.*/jniLibs/##' | paste -sd'；')"
+          lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
+          node scripts/rapfi-android/verify.mjs
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android-shell/app/src/main/jniLibs scripts/rapfi-android/SHA256SUMS
+          git diff --cached --quiet || { git commit -m "安卓引擎：重新编译 Rapfi 250615 [skip ci]"; git push; }
