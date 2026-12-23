@@ -428,7 +428,7 @@ export function engineCandidates(
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {
-        run?.end(opts.signal?.aborted ? '已停止' : '完成');
+        run?.end(opts.signal?.aborted ? '已停止' : '完成', lastSpeed);
         return cs;
       },
       (err: Error) => {
