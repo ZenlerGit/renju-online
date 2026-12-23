@@ -232,7 +232,7 @@ describe('修改记录、退回、默认值生效', () => {
     expect(own.room!.config).toMatchObject({ undoLimit: 1, rule: 'freestyle', opening: 'none', teamSizes: [2, 3] });
 
     const log = (await api(BASE, 'GET', '/api/manage/log', { cookie })).body.log as { id: number; summary: string }[];
-    expect(log[0]!.summary).toContain('默认设置');
+    expect(log[0]!.summary).toContain('完整模式');
     expect(log[0]!.summary).toContain('文案');
     const one = await api(BASE, 'GET', `/api/manage/log/${log[0]!.id}`, { cookie });
     expect(one.body.config.defaults.undoLimit).toBe(5);
