@@ -93,6 +93,8 @@
 .adm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .adm-card-head .adm-h2 { margin: 0; }
 .adm-note { margin: -4px 0 14px; font-size: 13px; line-height: 1.6; color: var(--adm-muted); }
+.adm-row { display: flex; }
+.adm-row > select.adm-input { width: auto; }
 .adm-row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .adm-row-between .adm-h2 { margin: 0; }
 .adm-hint { color: var(--adm-muted); font-size: 12px; }

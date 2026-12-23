@@ -807,10 +807,11 @@ function TelegramForm({ onOk, onError, onOut }: { onOk: (t: string) => void; onE
   if (!state) return <p class="adm-hint">正在读取…</p>;
   const bound = state.hasToken && !!state.chatId;
   return (
-    <div class="adm-card" style={{ maxWidth: 560 }}>
+    <div class="adm-card adm-pad" style={{ maxWidth: 560 }}>
       <label class="adm-field">
         <span>机器人 Token（从 @BotFather 复制）</span>
         <input
+          class="adm-input"
           type="password"
           autoComplete="off"
           placeholder={bound ? `已保存（${state.tokenMask}），不改可留空` : '123456789:AAH…'}
