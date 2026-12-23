@@ -66,12 +66,15 @@ describe('机器人的棋由玩家设备算', () => {
     rooms.stop();
   });
 
-  it('超时没交回就换人；困难按后台的计算量派活', async () => {
+  it('超时没交回就换人；困难按后台的设置派活（和五子棋计算器快棋一样：每步 7 秒、一盘 3 分钟、不限计算量、棋力 80%）', async () => {
     fake();
     const { rooms, room, host, watcher } = await setup(4);
     const job = watcher.jobs[0]!;
     expect(job.level).toBe(4);
-    expect(job.nodes).toBe(75_000);
+    expect(job.nodes).toBe(0);
+    expect(job.maxMs).toBe(7_000);
+    expect(job.skill).toBe(80);
+    expect(job.match).toEqual({ totalMs: 180_000, leftMs: 180_000 });
     await vi.advanceTimersByTimeAsync(job.maxMs + 16_000);
     expect(host.jobs).toHaveLength(1);
     room.botResult('host-aaaa', host.jobs[0]!.id, 8, 7, 0.55, 90_000);

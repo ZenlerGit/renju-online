@@ -48,11 +48,14 @@ export class RapfiEngine implements Engine {
     });
   }
 
-  private setup(pos: Position, timeMs: number, maxNodes = 0): string[] {
+  private setup(pos: Position, timeMs: number, maxNodes = 0, match?: { totalMs: number; leftMs: number }, skill = 100): string[] {
     return [
       `INFO rule ${RULE_CODE[pos.rule] ?? 0}`,
       `INFO timeout_turn ${Math.max(10, Math.round(timeMs))}`,
       `INFO max_node ${Math.max(0, Math.round(maxNodes))}`,
+      `INFO timeout_match ${match ? Math.max(1, Math.round(match.totalMs)) : 100000000}`,
+      `INFO time_left ${match ? Math.max(1, Math.round(match.leftMs)) : 2147483647}`,
+      `INFO strength ${Math.min(100, Math.max(1, Math.round(skill)))}`,
     ];
   }
 
@@ -72,16 +75,21 @@ export class RapfiEngine implements Engine {
     return { move, engine: this.id, winrate: best && best.move.x === move.x && best.move.y === move.y ? best.winrate : undefined };
   }
 
-  async analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number }): Promise<Analysis> {
+  async analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number; match?: { totalMs: number; leftMs: number }; skill?: number }): Promise<Analysis> {
     const started = Date.now();
     const lines = await this.proc.request(
-      [...this.setup(pos, opts.timeMs, opts.maxNodes), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
+      [...this.setup(pos, opts.timeMs, opts.maxNodes, opts.match, opts.skill), 'YXBOARD', ...boardLines(pos), 'DONE', `YXNBEST ${Math.max(1, Math.round(opts.nbest))}`],
       (l) => parseMoveLine(l) !== null,
       this.budget(opts.timeMs),
     );
     const candidates = parseCandidates(lines);
+    // 引擎最后给的落点排第一：棋力限制时它从前几个好点里随机挑，不一定是分最高的
     const final = parseMoveLine(lines[lines.length - 1]!);
-    if (candidates.length === 0 && final) candidates.push({ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 });
+    if (final) {
+      const i = candidates.findIndex((c) => c.move.x === final.x && c.move.y === final.y);
+      if (i > 0) candidates.unshift(...candidates.splice(i, 1));
+      else if (i < 0) candidates.unshift({ move: final, winrate: candidates[0]?.winrate ?? 0.5, eval: candidates[0]?.eval ?? 0, pv: [final], depth: 0 });
+    }
     if (candidates.length === 0) throw new EngineError('no-move', '引擎没有给出分析结果');
     return { candidates: candidates.slice(0, opts.nbest), engine: this.id, timeMs: Date.now() - started };
   }

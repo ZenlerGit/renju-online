@@ -5,8 +5,8 @@ import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
-import { loadSite } from '../site.ts';
 import { playBlocked, playResult, playStone } from '../sound.ts';
+import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
@@ -95,11 +95,15 @@ interface SanshouIndex {
   sets: SanshouSet[];
   /** 每人每天能看几道题的答案 */
   answersPerDay: number;
+  /** 防守方现场算的节点数和最长秒数 */
+  defendNodes: number;
+  defendSeconds: number;
 }
 
 /** seen：今天看过答案的题；onSee：记下看了这题的答案 */
 export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: string) => void }) {
   const [answersPerDay, setAnswersPerDay] = useState(0);
+  const [defend, setDefend] = useState<{ nodes: number; seconds: number }>({ nodes: 1_700_000, seconds: 8 });
   const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);
   /** 黑先的题按不按禁手下；换题时保留，离开三手胜再进来又是勾上的 */
@@ -115,6 +119,7 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
     loadJson<SanshouIndex>('index.json').then((d) => {
       setSets(d.sets);
       setAnswersPerDay(d.answersPerDay);
+      setDefend({ nodes: d.defendNodes, seconds: d.defendSeconds });
     }, () => setErr(true));
   }, []);
   useEffect(() => {
@@ -130,7 +135,7 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
   if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
 
   if (open && list && idx !== null && list[idx]) {
-    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} renju={renju} onRenju={setRenju} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
+    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} defend={defend} renju={renju} onRenju={setRenju} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
   }
   if (open) {
     return (
@@ -224,14 +229,12 @@ function fivePoints(stones: BoardStone[], stone: Stone, ruleId: RuleId): Point[]
   return out;
 }
 
-/** 防守方每步最多算几秒：杀棋引擎找到就停，这里管的是玩家走错、没有杀的局面 */
-const DEFEND_MAX_SECONDS = 8;
-
 /**
  * AI（防守方）走一步。自己能连五就连；对方冲四只有一个挡点就直接挡（黑棋挡点是禁手时交给引擎）；
- * 其余用 Rapfi 按后台「大师」的计算量找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
+ * 其余用 Rapfi 按后台三手胜防守的计算量和最长秒数找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
+ * usedMs：这道题这一轮里引擎已经用了多久，按「大师」的一盘总时间算剩余时间交给引擎分配。
  */
-async function defenderMove(stones: BoardStone[], ruleId: RuleId, onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
+async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { nodes: number; seconds: number }, usedMs: number, onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
   const toMove: Stone = stones.filter((s) => s.stone === 'black').length > stones.filter((s) => s.stone === 'white').length ? 'white' : 'black';
   const win = fivePoints(stones, toMove, ruleId);
   if (win[0]) return win[0];
@@ -240,8 +243,10 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, onProgress: (p
   const moves = asMoves(stones);
   if (!moves) return null;
   if (engineUsable(ruleId)) {
-    const master = (await loadSite()).bots.strength[5];
-    const cands = await engineCandidates(ruleId, moves, { nodes: master.nodes, maxSeconds: Math.min(master.maxSeconds, DEFEND_MAX_SECONDS), nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    // 一盘的时间按「大师」的一盘总时间，交给引擎分配每步；防守一律全力（棋力 100%）
+    const matchSeconds = (await loadSite()).bots.strength[5].matchSeconds;
+    const match = matchSeconds ? { totalMs: matchSeconds * 1000, leftMs: Math.max(1, matchSeconds * 1000 - usedMs) } : undefined;
+    const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
     if (cands[0]) return cands[0].move;
   }
   return localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);
@@ -249,7 +254,7 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, onProgress: (p
 
 type Result = 'win' | 'lose' | null;
 
-function SanshouPlay({ puzzle, index, total, answersLeft, renju, onRenju, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; renju: boolean; onRenju: (on: boolean) => void; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
+function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; defend: { nodes: number; seconds: number }; renju: boolean; onRenju: (on: boolean) => void; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
   const me = puzzle.side;
   // 白先的题常靠抓黑棋禁手取胜，一律有禁手
   const ruleId: RuleId = me === 'white' || renju ? 'renju' : 'freestyle';
@@ -273,6 +278,8 @@ function SanshouPlay({ puzzle, index, total, answersLeft, renju, onRenju, seen, 
   /** 悔棋、重来、换题时加一，正在算的那步作废 */
   const runRef = useRef(0);
   useEffect(() => () => void runRef.current++, []);
+  /** 这一轮里 AI 已经想了多久（重来清零），一盘的剩余时间按它算 */
+  const usedRef = useRef(0);
   // 玩家看题的时候就把引擎下好、启动好
   useEffect(() => warmEngine(ruleId), [ruleId]);
 
@@ -302,14 +309,20 @@ function SanshouPlay({ puzzle, index, total, answersLeft, renju, onRenju, seen, 
     }
     const run = ++runRef.current;
     setThinking('AI 思考中…');
+    // 从引擎开始算才计时，下载、启动引擎的时间不算
+    let started = 0;
     try {
-      const reply = await defenderMove([...base, ...next], ruleId, (pr) => {
+      const reply = await defenderMove([...base, ...next], ruleId, defend, usedRef.current, (pr) => {
         if (run !== runRef.current) return;
         if (pr.kind === 'download') setThinking(`AI 准备中 ${pr.total ? Math.round((pr.loaded / pr.total) * 100) : 0}%`);
         else if (pr.kind === 'init') setThinking('AI 准备中…');
-        else setThinking('AI 思考中…');
+        else {
+          if (!started) started = pr.startedAt;
+          setThinking('AI 思考中…');
+        }
       });
       if (run !== runRef.current) return;
+      if (started) usedRef.current += Date.now() - started;
       setThinking(null);
       if (!reply) {
         setTip('这道题 AI 应对不了，自己摆两边吧');
@@ -342,6 +355,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, renju, onRenju, seen, 
   };
   const restart = () => {
     runRef.current++;
+    usedRef.current = 0;
     setThinking(null);
     setResult(null);
     setTip('');

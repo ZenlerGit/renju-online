@@ -290,9 +290,12 @@ interface PoolConfig {
   order: string[];
   /** 每人每天能看几道题的答案，0 是不能看 */
   answersPerDay: number;
+  /** 防守方（AI）现场算的节点数和最长秒数 */
+  defendNodes: number;
+  defendSeconds: number;
 }
 
-const DEFAULT_CONFIG: PoolConfig = { sets: {}, order: [], answersPerDay: 10 };
+const DEFAULT_CONFIG: PoolConfig = { sets: {}, order: [], answersPerDay: 10, defendNodes: 1_700_000, defendSeconds: 8 };
 
 /** 上传的题带的、可以补到已有题上的内容 */
 const hasExtra = (p: SanshouPuzzle) => p.answer.length > 0 || p.explain !== '' || p.tags.length > 0;
@@ -354,7 +357,7 @@ export class SanshouPool {
     ];
     const files = new Map<string, string>();
     const sets = this.setNames().filter((s) => this.setting(s).on);
-    files.set('index.json', JSON.stringify({ answersPerDay: this.config.answersPerDay, sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
+    files.set('index.json', JSON.stringify({ answersPerDay: this.config.answersPerDay, defendNodes: this.config.defendNodes, defendSeconds: this.config.defendSeconds, sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
     for (const s of sets) files.set(`set-${setKey(s)}.json`, JSON.stringify({ puzzles: this.all.filter((p) => p.set === s) }));
     this.files = files;
   }
@@ -399,6 +402,8 @@ export class SanshouPool {
       sets: this.setNames().map((s) => ({ name: s, on: this.setting(s).on, ...this.setSummary(s) })),
       total: this.all.length,
       answersPerDay: this.config.answersPerDay,
+      defendNodes: this.config.defendNodes,
+      defendSeconds: this.config.defendSeconds,
       baseDropped: this.baseDropped,
       formats: FORMAT_LABEL,
     };
@@ -409,7 +414,7 @@ export class SanshouPool {
     return this.all.filter((p) => p.set === set);
   }
 
-  apply(input: { sets?: Record<string, { on?: unknown; group?: unknown }>; order?: unknown; answersPerDay?: unknown }): void {
+  apply(input: { sets?: Record<string, { on?: unknown; group?: unknown }>; order?: unknown; answersPerDay?: unknown; defendNodes?: unknown; defendSeconds?: unknown }): void {
     const names = this.setNames();
     const sets = { ...this.config.sets };
     for (const [k, v] of Object.entries(input.sets ?? {})) {
@@ -420,7 +425,11 @@ export class SanshouPool {
     const order = Array.isArray(input.order) ? input.order.filter((s): s is string => typeof s === 'string' && names.includes(s)) : this.config.order;
     const n = input.answersPerDay ?? this.config.answersPerDay;
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 999) throw new Error('看答案次数要填 0 到 999 的整数');
-    this.config = { sets, order, answersPerDay: n };
+    const nodes = input.defendNodes ?? this.config.defendNodes;
+    if (typeof nodes !== 'number' || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000) throw new Error('防守计算量要填 1000 到 1 亿的整数（节点数）');
+    const secs = input.defendSeconds ?? this.config.defendSeconds;
+    if (typeof secs !== 'number' || !Number.isInteger(secs) || secs < 1 || secs > 300) throw new Error('防守最长秒数要填 1 到 300 的整数');
+    this.config = { sets, order, answersPerDay: n, defendNodes: nodes, defendSeconds: secs };
     this.store.setMeta(META_KEY, JSON.stringify(this.config));
     this.rebuild();
   }

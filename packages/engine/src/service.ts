@@ -112,11 +112,12 @@ export class EngineService {
     return this.localBotMove(pos, 3);
   }
 
-  /** 复盘分析：前 nbest 个候选点。结果缓存。Rapfi 不可用时用简易 AI 的排序。 */
-  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number; maxNodes?: number } = {}): Promise<Analysis> {
+  /** 复盘分析：前 nbest 个候选点。结果缓存（棋力低于 100% 时每次随机挑，不缓存）。Rapfi 不可用时用简易 AI 的排序。 */
+  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number; maxNodes?: number; match?: { totalMs: number; leftMs: number }; skill?: number } = {}): Promise<Analysis> {
     const nbest = opts.nbest ?? 3;
+    const skill = opts.skill ?? 100;
     const key = `${positionKey(pos)}|${nbest}|${opts.maxNodes ?? 0}`;
-    const hit = this.cache.get(key);
+    const hit = skill < 100 ? undefined : this.cache.get(key);
     if (hit) {
       this.cache.delete(key);
       this.cache.set(key, hit);
@@ -126,7 +127,7 @@ export class EngineService {
     if (this.strongAvailable && getRule(pos.rule).strongEngine) {
       if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
-        const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest, maxNodes: opts.maxNodes }));
+        const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest, maxNodes: opts.maxNodes, match: opts.match, skill }));
         a.candidates = a.candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
         if (a.candidates.length > 0) {
           this.ok();
@@ -137,7 +138,7 @@ export class EngineService {
       }
     }
     result ??= await localAnalyze(pos, nbest);
-    if (result.engine !== 'simple') {
+    if (result.engine !== 'simple' && skill >= 100) {
       this.cache.set(key, result);
       if (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
     }
