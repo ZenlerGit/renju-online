@@ -230,6 +230,8 @@ select.adm-input { padding-right: 6px; }
   .adm-search { order: 3; flex: 1 1 100%; margin: 0; }
   .adm-search kbd { display: none; }
   .adm-seg button { padding: 6px 12px; }
+  .adm-table-log td { padding: 8px; }
+  .adm-table-log td:nth-child(-n + 3) { white-space: normal; min-width: 44px; }
   .adm-nav-foot { margin: 0 0 0 auto; flex-direction: row; }
   .adm-nav-foot a { display: none; }
   .adm-nav-link { white-space: nowrap; }
