@@ -22,7 +22,7 @@ App 里带原生 AI 引擎（Rapfi），见 `docs/规划-安卓原生引擎.md`�
 - **苹果 iPhone Safari**：打开网站 → 底部 **分享** → **添加到主屏幕**。
 
 ### 换打开的网址
-命令行打包时可以换，比如测试环境（末尾要有 `/`）：
+命令行打包时可以换，比如测试环境（末尾要有 `/`）。这种包叫「五子棋测试」，能和正式 App 同时装：
 ```bash
 gradle assembleDebug -PhomeUrl=https://herzking.qd.je:9443/
 ```

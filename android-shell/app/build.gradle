@@ -3,7 +3,9 @@ plugins {
 }
 
 // 打开的网址。测试时可以换：gradle assembleDebug -PhomeUrl=https://herzking.qd.je:9443/
-def homeUrl = project.findProperty('homeUrl') ?: 'https://herzking.qd.je/'
+// 换了网址的是测试包，包名和名字不一样，能和正式 App 同时装
+def testUrl = project.findProperty('homeUrl')
+def homeUrl = testUrl ?: 'https://herzking.qd.je/'
 
 // 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
 // 权重从网站下载，这里只带校验表
@@ -30,7 +32,11 @@ android {
         versionCode 5
         versionName '1.4'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
-        manifestPlaceholders = [cleartext: homeUrl.startsWith('http://') ? 'true' : 'false']
+        if (testUrl) applicationIdSuffix '.test'
+        manifestPlaceholders = [
+                cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
+                label    : testUrl ? '五子棋测试' : '五子棋多人混战'
+        ]
         ndk {
             abiFilters 'arm64-v8a'
         }
