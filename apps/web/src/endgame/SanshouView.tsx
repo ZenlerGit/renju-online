@@ -246,7 +246,7 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { node
     // 一盘的时间按「大师」的一盘总时间，交给引擎分配每步；防守一律全力（棋力 100%）
     const matchSeconds = (await loadSite()).bots.strength[5].matchSeconds;
     const match = matchSeconds ? { totalMs: matchSeconds * 1000, leftMs: Math.max(1, matchSeconds * 1000 - usedMs) } : undefined;
-    const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, stopWhen: 'win', tag: '三手胜·防守', source: 'room' }, onProgress);
     if (cands[0]) return cands[0].move;
   }
   return localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);

@@ -10,14 +10,18 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm?: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; stopOnMate?: boolean }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number }
   | { type: 'stop' };
 
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'error'; message: string }
-  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[] }
-  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean; speed?: number };
+  /** 算完一层发一次。candidates 好的在前；sure：连着几层都是必胜（1）或必败（-1），可以认定了 */
+  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[]; sure?: 1 | -1 }
+  | { type: 'done'; id: number; candidates: Candidate[]; speed?: number };
+
+/** 第一次看到必胜或必败后，再算几层还是一样才认定 */
+const SURE_LAYERS = 2;
 
 export interface RapfiModule {
   sendCommand(cmd: string): void;
@@ -45,10 +49,9 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   let lines: string[] = [];
   let errLines: string[] = [];
   let current = -1;
-  let stopOnMate = false;
-  let lastMateSign = 0;
-  let mateStreak = 0;
-  let earlyMate = false;
+  /** 最近一层是必胜 1、必败 -1 还是没分出来 0，以及从第几层开始的 */
+  let mateSign: 1 | -1 | 0 = 0;
+  let mateSince = 0;
 
   function finishAnalyze() {
     if (current < 0) return;
@@ -68,7 +71,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       const tail = [...errLines, ...lines].slice(-6).join(' | ');
       return post({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
     }
-    post({ type: 'done', id, candidates, earlyMate, speed });
+    post({ type: 'done', id, candidates, speed });
   }
 
   function onLine(line: string) {
@@ -79,26 +82,23 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       return post({ type: 'error', message: `引擎报错：${line.trim()}` });
     }
     // MESSAGE Depth 15-22 | Eval -393 | Time 1708ms | ...
-    const m = /^MESSAGE Depth (\d+)/.exec(line);
+    const m = /^MESSAGE Depth (\d+)-\d+ \| Eval (\S+)/.exec(line);
     if (m) {
-      const candidates = parseCandidates(lines);
-      post({ type: 'progress', id: current, depth: Number(m[1]), info: line.replace(/^MESSAGE\s*/, ''), ...(candidates.length > 0 ? { candidates } : {}) });
-      if (stopOnMate && !earlyMate) {
-        const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
-        if (mm) {
-          const sign = mm[1] === '-' ? -1 : 1;
-          if (sign === lastMateSign) mateStreak += 1;
-          else {
-            lastMateSign = sign;
-            mateStreak = 1;
-          }
-          // 只做标记：杀棋确认要多算几层（config.toml 的 num_iteration_after_mate，和五子棋计算器一样 24），引擎自己按时间或层数停
-          if (mateStreak >= 2) earlyMate = true;
-        } else {
-          lastMateSign = 0;
-          mateStreak = 0;
-        }
+      const depth = Number(m[1]);
+      const sign = m[2]!.startsWith('+M') ? 1 : m[2]!.startsWith('-M') ? -1 : 0;
+      if (sign !== mateSign) {
+        mateSign = sign;
+        mateSince = depth;
       }
+      const candidates = parseCandidates(lines).sort((x, y) => y.eval - x.eval);
+      post({
+        type: 'progress',
+        id: current,
+        depth,
+        info: line.replace(/^MESSAGE\s*/, ''),
+        ...(candidates.length > 0 ? { candidates } : {}),
+        ...(mateSign && depth - mateSince >= SURE_LAYERS ? { sure: mateSign } : {}),
+      });
       return;
     }
     // 最终落点行（"x,y"）到了才算搜完：单线程在 sendCommand 里同步到达，多线程过一会儿才到
@@ -168,10 +168,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       lines = [];
       errLines = [];
       current = msg.id;
-      stopOnMate = !!msg.stopOnMate;
-      lastMateSign = 0;
-      mateStreak = 0;
-      earlyMate = false;
+      mateSign = 0;
       engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
       engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
       // 一盘的总时间和剩余时间：引擎按这个分配每步（和五子棋计算器一样）；不给时当作不限

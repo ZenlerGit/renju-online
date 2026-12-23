@@ -25,7 +25,7 @@ export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
   if (job.level <= 3) return simple(job.level as 1 | 2 | 3);
   if (!engineUsable(job.rule)) return simple(3);
   // 整盘分析在算时先让给机器人：它只在两个局面之间停下，最多多等一个局面
-  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room' }));
+  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, stopWhen: 'win', tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room' }));
   const best = cands[0];
   if (!best) return simple(3);
   return { move: best.move, winrate: best.winrate, speed: lastEngineSpeed() };

@@ -9,7 +9,7 @@ import { nativeCores, nativeEngine, nativeFile, NativeFileError } from './native
 
 /**
  * 复盘的 AI 分析：全部在玩家自己的浏览器里算，不经过服务器。
- * 先找连续冲四必胜和对方冲四单挡点；没有就让 Rapfi 按计算量（节点数）算，到了最长时间或连续两层报必胜/必败就停，给出前 nbest 个候选点。
+ * 先找连续冲四必胜和对方冲四单挡点；没有就让 Rapfi 按计算量（节点数）算，到了最长时间或确认必胜/必败就停，给出前 nbest 个候选点；算的过程中每算完一层就报一次当前的候选点。
  * 引擎不会的规则、或手机不支持 WebAssembly SIMD 时，用简易算法估一下（strong 为 false）。
  */
 
@@ -27,13 +27,14 @@ export interface AnalyzeBudget {
 export type AnalyzeProgress =
   | { kind: 'download'; loaded: number; total: number }
   | { kind: 'init' }
-  | { kind: 'think'; depth: number; startedAt: number };
+  /** points：算到现在的候选点，好的在前 */
+  | { kind: 'think'; depth: number; startedAt: number; points?: AnalysisPoint[] };
 
 export interface LocalAnalysis {
   points: AnalysisPoint[];
   /** false：简易算法的估算（只有排序，胜率不准） */
   strong: boolean;
-  /** 是否提前确定结果（必胜、冲四单挡点、禁手必败、连续两层 mate） */
+  /** 是否提前确定结果（必胜、冲四单挡点、禁手必败、引擎确认必胜必败） */
   early?: boolean;
   /** 用户手动点「停止」提前返回 */
   stopped?: boolean;
@@ -325,12 +326,17 @@ async function serverCandidates(rule: RuleId, moves: readonly Point[], opts: Ana
 export function engineCandidates(
   rule: RuleId,
   moves: readonly Point[],
-  opts: AnalyzeBudget & { nbest: number; stopOnMate?: boolean; signal?: AbortSignal; tag?: string; source?: 'room' | 'review' },
+  /**
+   * stopWhen：什么时候不等算满就停。win 走棋的一方确认必胜（下棋用；要输时接着算，找能撑最久的下法）；sure 必胜必败都停（复盘用）。
+   * 要引擎能中途收命令：原生版和多线程网页版有效，单线程网页版算到上限为止
+   */
+  opts: AnalyzeBudget & { nbest: number; stopWhen?: 'win' | 'sure'; signal?: AbortSignal; tag?: string; source?: 'room' | 'review' },
   onProgress: (p: AnalyzeProgress) => void = () => undefined,
 ): Promise<Candidate[]> {
   return serial(async () => {
     if (opts.signal?.aborted) return [];
     const pos = positionFromMoves(rule, moves);
+    const clean = (cs: Candidate[]) => cs.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
     // 多线程补偿：这台设备只能单线程，且后台开了对应的开关，就让服务器代算；服务器算不了再回本机
     if (await wantServerAssist(opts.source ?? 'review')) {
       const cs = await serverCandidates(rule, moves, opts).catch((e: unknown) => {
@@ -339,7 +345,7 @@ export function engineCandidates(
       });
       if (cs) {
         lastViaServer = true;
-        return cs.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
+        return clean(cs);
       }
     }
     lastViaServer = false;
@@ -354,6 +360,7 @@ export function engineCandidates(
       let settled = false;
       let latest: Candidate[] = [];
       let stopTimer = 0;
+      let enough = false;
       const cleanup = () => {
         window.clearTimeout(timer);
         window.clearTimeout(stopTimer);
@@ -411,7 +418,11 @@ export function engineCandidates(
         if (m.type === 'progress' && m.id === id) {
           if (m.candidates?.length) latest = m.candidates;
           run?.progress(m.info ?? `第${m.depth}层`);
-          onProgress({ kind: 'think', depth: m.depth, startedAt });
+          onProgress({ kind: 'think', depth: m.depth, startedAt, points: toPoints(clean(latest)) });
+          if (!enough && eng.multi && m.sure && (opts.stopWhen === 'sure' || (opts.stopWhen === 'win' && m.sure === 1))) {
+            enough = true;
+            eng.worker.postMessage({ type: 'stop' });
+          }
         } else if (m.type === 'done' && m.id === id) {
           lastSpeed = m.speed;
           nativeFails = 0;
@@ -424,7 +435,7 @@ export function engineCandidates(
         if (!settled) nativeFails++;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, stopOnMate: opts.stopOnMate };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill };
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {
@@ -436,13 +447,13 @@ export function engineCandidates(
         throw err;
       },
     );
-    return candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
+    return clean(candidates);
   });
 }
 
 const toPoints = (cs: readonly Candidate[]): AnalysisPoint[] => cs.map((c) => ({ x: c.move.x, y: c.move.y, winrate: c.winrate, mate: c.mate, pv: c.pv.slice(0, 12) }));
 
-/** 复盘的「AI 分析」：单步早停（必胜、冲四单挡点、禁手必败、连续两层 mate），支持中途停止返回当前结果 */
+/** 复盘的「AI 分析」：单步早停（必胜、冲四单挡点、禁手必败、引擎确认必胜必败），支持中途停止返回当前结果 */
 export async function analyzeHere(
   rule: RuleId,
   moves: readonly Point[],
@@ -475,7 +486,7 @@ export async function analyzeHere(
     };
   }
   debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
-  const good = await engineCandidates(rule, moves, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopOnMate: true, signal }, onProgress);
+  const good = await engineCandidates(rule, moves, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopWhen: 'sure', signal }, onProgress);
   const engineMode = getEngineModeLabel();
   if (signal?.aborted) {
     return { points: toPoints(good), strong: true, stopped: true, engineMode };
