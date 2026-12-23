@@ -1,9 +1,10 @@
 import type { PackedAnalysis } from './gameAnalysis.ts';
+import type { Stone } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 
 export const MY_GAMES_LIMIT = 200;
 export const FAVORITES_LIMIT = 500;
-export const WRONG_PUZZLES_LIMIT = 300;
+export const WRONG_PUZZLES_LIMIT = 500;
 export const MY_GAME_TITLE_MAX = 20;
 
 /** 我的棋谱，一份 2–3 KB；localStorage 键 renju.myGames，最多 200 份 */
@@ -25,6 +26,20 @@ export type Favorite =
   | { id: string; kind: 'position'; rule: RuleId; moves: string; at: number; title: string; note?: string; savedAt: number; updatedAt: number }
   | { id: string; kind: 'puzzle'; puzzleId: string; level: number; title: string; savedAt: number; updatedAt: number };
 
+/** 错题本里的一道题；自制题的 id 是 p:题号，其余是题库题号 */
+export interface WrongPuzzle {
+  id: string;
+  at: number;
+  /** 自己点「加入错题本」加的，没有就是做错进来的 */
+  added?: boolean;
+  /** 后来做对了 */
+  solved?: boolean;
+  title?: string;
+  side?: Stone;
+  /** 局面代码 b:…;w:…，列表画小棋盘用；空字符串是题库里找不到这道题了 */
+  code?: string;
+}
+
 /** 残局进度；localStorage 键 renju.puzzleProgress，只有一条（id 固定 'me'） */
 export interface PuzzleProgress {
   id: 'me';
@@ -38,10 +53,12 @@ export interface PuzzleProgress {
   totalTried: number;
   totalCorrect: number;
   solved: string[];
-  wrong: { id: string; at: number }[];
+  wrong: WrongPuzzle[];
   answerQuota: Record<string, number>;
   answerCorrect: Record<string, number>;
   answerSeen: string[];
+  /** 今天看过答案的三手胜题 */
+  sanshouSeenToday?: string[];
   updatedAt: number;
 }
 

@@ -1,0 +1,13 @@
+/* 切模式前的说明弹层 */
+.ms-sheet { gap: 6px; background: #fbfaf6; color: #1c1b19; }
+.ms-title { font-size: 20px; font-weight: 800; }
+.ms-sub { font-size: 13px; color: #6b665c; }
+.ms-rows { display: flex; flex-direction: column; margin-top: 6px; }
+.ms-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.ms-row b { display: block; font-size: 15px; }
+.ms-row small { display: block; font-size: 12px; color: #6b665c; }
+.ms-ic { width: 36px; height: 36px; border-radius: 10px; background: #e7efe9; display: flex; align-items: center; justify-content: center; flex: none; }
+.ms-foot { font-size: 12px; color: #6b665c; margin-top: 4px; }
+.ms-btns { display: flex; gap: 10px; margin-top: 12px; }
+.ms-no { flex: 1; height: 50px; border-radius: 25px; border: 1px solid #d6cfc0; background: #fff; font: inherit; font-size: 16px; color: #1c1b19; }
+.ms-go { flex: 1.4; height: 50px; border-radius: 25px; border: 0; background: #2f5d4a; color: #fff; font: inherit; font-size: 17px; font-weight: 800; }

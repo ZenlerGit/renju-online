@@ -32,17 +32,26 @@ import {
   type RuleGroupItem,
   ruleGroupName,
   shortDuration,
+  stepLabel,
   COMMON_PHRASE_GROUP,
   BOARD_SKINS,
   type BoardSkinId,
   VIEW_DEFAULT_SWITCHES,
+  PREF_ITEMS,
+  SIMPLE_TAB_NAME_MAX,
+  simpleTabName,
   BAR_STATES,
   BAR_ITEMS,
+  parseCoord,
   DEFAULT_ROOM_BAR,
   type BarState,
+  type CustomPuzzle,
 } from '@renju/core';
+import { BoardThumb } from '../components/BoardThumb.tsx';
+import { puzzleStones } from '../custom/parts.tsx';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
+import { Board, type BoardStone } from '../components/Board.tsx';
 import { invalidateSite } from '../site.ts';
 import '../admin.css';
 
@@ -51,16 +60,17 @@ import '../admin.css';
  * 整份站点配置在本页编辑成草稿，点“保存”一次性提交（PUT /api/manage/site）。
  */
 
-type Section = 'rules' | 'openings' | 'defaults' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
+type Section = 'rules' | 'openings' | 'defaults' | 'simple' | 'options' | 'chat' | 'texts' | 'vcf' | 'events' | 'feedback' | 'debug' | 'tg' | 'log';
 
 const SECTIONS: { id: Section; name: string; desc: string }[] = [
   { id: 'rules', name: '规则', desc: '建房面板里能选的规则、顺序和每条规则的图解说明' },
   { id: 'openings', name: '开局名称', desc: '26 种标准开局和自定义开局（如妖刀）的名称、棋形和介绍' },
   { id: 'defaults', name: '默认设置', desc: '新建房间时各项的默认值' },
+  { id: 'simple', name: '简易模式', desc: '新人用的简易模式：建房能选什么、房间里显示什么' },
   { id: 'options', name: '可选项', desc: '建房、房间设置里下拉框能选的档位和上限' },
   { id: 'chat', name: '聊天与特效', desc: '特效总开关，以及聊天里的快捷语：增删、排序，每句可以上传一段语音' },
   { id: 'texts', name: '文案', desc: '首页标语、水印和公告' },
-  { id: 'vcf', name: '残局题库', desc: '每组题放进几级、多少进挑战；上传求解结果加进练习' },
+  { id: 'vcf', name: '残局题库', desc: '上面切换 VCF / 三手胜。VCF：每组题放进几级、多少进挑战；三手胜：题集分类、开关、排序、看属性；两边都能上传' },
   { id: 'events', name: '用户日志', desc: '玩家进站、建房、进房和模式统计，只读，按时间倒序' },
   { id: 'feedback', name: '意见反馈', desc: '玩家在设置里提交的意见，只读，按时间倒序' },
   { id: 'debug', name: '调试日志', desc: '打开「默认设置」里的调试模式后，玩家页面发来的引擎调试信息和报错；只读，最新的在前' },
@@ -82,8 +92,11 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'defaults', title: '掉线与托管', heading: '掉线与托管', keywords: '掉线 托管 观战席 倒计时 离开 悔棋 和棋' },
   { section: 'defaults', title: '网页功能开关', heading: '网页功能开关', keywords: '网页 功能开关 复盘 局面代码 截图 历史' },
   { section: 'defaults', title: '微信小游戏', heading: '微信小游戏', keywords: '微信 小游戏 入口 规则 机器人难度' },
+  { section: 'simple', title: '简易模式', heading: '简易模式', keywords: '简易模式 新手 默认 浮窗 新手指引 页签 1v1 2v2 规则 时间 档位 每方' },
   { section: 'options', title: '时间档位', heading: '时间档位', keywords: '时间 档位 局时 步时 加秒 下拉框' },
   { section: 'options', title: '上限设置', heading: '上限', keywords: '上限 队伍人数 悔棋 闲置解散 分钟' },
+  { section: 'options', title: '自己出题上限与定期清理', heading: '自己出题', keywords: '自己出题 自制 题目广场 上限 每天 标题 描述 次数 清理 下架' },
+  { section: 'vcf', title: '玩家出的题', heading: '玩家出的题', keywords: '自己出题 自制 题目广场 屏蔽 玩家' },
   { section: 'options', title: '邀请海报样式', heading: '邀请海报样式', keywords: '邀请 海报 样式 主题 棋盘木色 墨夜金' },
   { section: 'chat', title: '特效总开关', heading: '特效总开关', keywords: '特效 开关 落子 表情 道具 语音 弹幕 结算 气泡' },
   { section: 'chat', title: '快捷短语与语音', heading: '快捷短语', keywords: '快捷短语 聊天 语音 间隔 排序' },
@@ -91,6 +104,8 @@ const SETTING_SEARCH_INDEX: { section: Section; title: string; heading?: string;
   { section: 'texts', title: '公告弹窗', heading: '公告', keywords: '公告 弹窗 标题 内容 版本' },
   { section: 'vcf', title: '残局题库总览与等级', heading: '题库总览', keywords: '残局 VCF 题库 等级 新增等级 最高级 兜底 连五 抓禁 显示名' },
   { section: 'vcf', title: '上传求解结果', heading: '上传求解结果', keywords: '上传 求解 结果 残局 练习' },
+  { section: 'vcf', title: '三手胜题集', heading: '三手胜题集', keywords: '三手胜 VCT 追诘 题集 残局 属性 难度 出处' },
+  { section: 'vcf', title: '上传三手胜题集', heading: '上传题集', keywords: '三手胜 上传 识别 开宝 题集 答案 讲解' },
   { section: 'vcf', title: 'PK 房间可选题数', heading: 'PK 房间可选题数', keywords: 'PK 房间 题数 挑战' },
   { section: 'feedback', title: '意见反馈', keywords: '意见 反馈 只读 玩家建议' },
   { section: 'debug', title: '调试日志', keywords: '调试 日志 引擎 多线程 报错' },
@@ -447,12 +462,13 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {section === 'defaults' ? <DefaultsForm c={draft} set={set} /> : null}
+          {section === 'simple' ? <SimpleForm c={draft} set={set} /> : null}
           {section === 'openings' ? <OpeningLabelsForm c={draft} set={set} /> : null}
           {section === 'options' ? <OptionsForm c={draft} set={set} /> : null}
           {section === 'chat' ? <PhrasesForm c={draft} set={set} onError={(t) => setToast({ kind: 'err', text: t })} onOut={onOut} /> : null}
           {section === 'texts' ? <TextsForm c={draft} saved={saved} set={set} onSaveAgain={(c) => void save(c)} busy={busy} /> : null}
           {section === 'vcf' ? (
-            <VcfPoolManager
+            <PuzzlePools
               onOk={(t) => setToast({ kind: 'ok', text: t })}
               onError={(t) => setToast({ kind: 'err', text: t })}
               onOut={onOut}
@@ -561,6 +577,7 @@ function DebugLog() {
   const [lines, setLines] = useState<string[] | null>(null);
   const [on, setOn] = useState(false);
   const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
   const load = () =>
     void call<{ lines: string[]; on: boolean }>('GET', '/api/manage/debug/log').then((r) => {
       if (r.ok && r.data) {
@@ -577,6 +594,18 @@ function DebugLog() {
       <div style={{ display: 'flex', gap: '8px', margin: '8px 0' }}>
         <button class="btn btn-sm" onClick={load}>刷新</button>
         <button class="btn btn-sm" onClick={() => void call('POST', '/api/manage/debug/clear').then(load)}>清空</button>
+        <button
+          class="btn btn-sm"
+          disabled={!lines.length}
+          onClick={() =>
+            void navigator.clipboard.writeText(lines.join('\n')).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            })
+          }
+        >
+          {copied ? '已复制' : '复制全部'}
+        </button>
       </div>
       {lines.length ? (
         <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', lineHeight: 1.4 }}>{lines.join('\n\n')}</pre>
@@ -648,6 +677,14 @@ interface UserEventStats {
   endgamePlays: number;
   byMode: { mode: string; count: number }[];
   byDay: { day: string; visits: number; rooms: number; games: number }[];
+  byUiMode: { uiMode: string; users: number; rooms: number; games: number }[];
+  switches: { from: string; to: string; where: string; count: number }[];
+  features: { event: string; count: number }[];
+}
+
+interface EventSettings {
+  autoCompact: boolean;
+  retainDays: number;
 }
 
 const EVENT_LABELS: Record<string, string> = {
@@ -693,6 +730,34 @@ function UserEventsList() {
   const [endStr, setEndStr] = useState(() => toDateInput(Date.now()));
   const [data, setData] = useState<{ events: UserEventRow[]; stats: UserEventStats } | null>(null);
   const [err, setErr] = useState('');
+  const [evSettings, setEvSettings] = useState<EventSettings | null>(null);
+  const [compactDays, setCompactDays] = useState(30);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    void call<{ settings: EventSettings }>('GET', '/api/manage/events/settings').then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+    });
+  }, []);
+
+  const saveSettings = (next: EventSettings) => {
+    setEvSettings(next);
+    void call<{ settings: EventSettings }>('PUT', '/api/manage/events/settings', next).then((r) => {
+      if (r.ok && r.data) setEvSettings(r.data.settings);
+      else setMsg(r.data?.error ?? '保存失败');
+    });
+  };
+
+  const compactNow = () => {
+    if (!window.confirm(`把 ${compactDays} 天以前的明细汇总成每天的数字，然后永久删除这些明细。删了就找不回来，确定吗？`)) return;
+    setMsg('');
+    void call<{ removed: number }>('POST', '/api/manage/events/compact', { days: compactDays }).then((r) => {
+      if (r.ok && r.data) {
+        setMsg(`已汇总并删除 ${r.data.removed} 条明细`);
+        load();
+      } else setMsg(r.data?.error ?? '清理失败');
+    });
+  };
 
   const buildQuery = (ev: string, includeLimit = true) => {
     const p = new URLSearchParams();
@@ -797,6 +862,90 @@ function UserEventsList() {
             </table>
           </div>
         ) : null}
+        {stats.byUiMode.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">简易 / 完整模式对比（按界面模式，报表口径）</div>
+            <div class="adm-table-wrap" style={{ marginTop: '6px' }}>
+              <table class="adm-table">
+                <thead><tr><th>模式</th><th>用户</th><th>建房</th><th>开局</th></tr></thead>
+                <tbody>
+                  {stats.byUiMode.map((m) => (
+                    <tr key={m.uiMode}>
+                      <td>{m.uiMode === 'simple' ? '简易' : m.uiMode === 'full' ? '完整' : '未记录'}</td>
+                      <td class="num">{m.users}</td>
+                      <td class="num">{m.rooms}</td>
+                      <td class="num">{m.games}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+        {stats.switches.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">切换模式漏斗</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.switches.map((s) => (
+                <span key={`${s.from}-${s.to}-${s.where}`} class="adm-chip" style={{ cursor: 'default' }}>
+                  {s.from || '?'} → {s.to}（{s.where === 'room' ? '房间内' : '首页'}）：{s.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {stats.features.length > 0 ? (
+          <div style={{ marginTop: '12px', fontSize: '13px' }}>
+            <div class="adm-hint">功能使用排行</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+              {stats.features.map((f) => (
+                <span key={f.event} class="adm-chip" style={{ cursor: 'default' }}>
+                  {EVENT_LABELS[f.event] ?? f.event}：{f.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">明细保留</h2>
+        <p class="adm-hint">超过设定天数的明细会先按天汇总成上面的数字，再删除明细。</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', fontSize: '14px' }}>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={!!evSettings?.autoCompact}
+              disabled={!evSettings}
+              onChange={(e) => evSettings && saveSettings({ ...evSettings, autoCompact: (e.target as HTMLInputElement).checked })}
+            />
+            自动清理（每小时检查一次）
+          </label>
+          <label style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+            自动清理保留
+            <input
+              type="number"
+              class="adm-input"
+              style={{ width: '5em' }}
+              min={1}
+              max={3650}
+              value={evSettings?.retainDays ?? 30}
+              disabled={!evSettings}
+              onChange={(e) => {
+                const n = Math.floor(Number((e.target as HTMLInputElement).value));
+                if (evSettings && n >= 1) saveSettings({ ...evSettings, retainDays: n });
+              }}
+            />
+            天以内的明细
+          </label>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginTop: '12px', fontSize: '14px' }}>
+          <span>手动：汇总并删除</span>
+          <input type="number" class="adm-input" style={{ width: '5em' }} min={1} value={compactDays} onInput={(e) => setCompactDays(Math.floor(Number((e.target as HTMLInputElement).value)))} />
+          <span>天以前的明细</span>
+          <button class="adm-btn adm-btn-sm" onClick={compactNow}>汇总并永久删除</button>
+          {msg ? <span class="adm-hint">{msg}</span> : null}
+        </div>
       </section>
 
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1705,7 +1854,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <Select label="局时" value={d.minutes} options={withCurrent(c.options.minutes, d.minutes).map((m) => [m, `${m} 分钟`])} onChange={(v) => set((x) => (x.defaults.minutes = v))} />
           </Field>
           <Field label="步时">
-            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, shortDuration(m)])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
+            <Select label="步时" value={d.moveSeconds} options={withCurrent(c.options.moveSeconds, d.moveSeconds).map((m) => [m, stepLabel(m)])} onChange={(v) => set((x) => (x.defaults.moveSeconds = v))} />
           </Field>
           <Field label="每步加秒">
             <Select
@@ -1762,6 +1911,21 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">机器人</h2>
         <div class="adm-form">
+          <Field label="机器人每步最短时间（毫秒）" hint={`所有机器人都管：和真人下、赛博斗蛐蛐都算。算得再快也等到这个时间才落子，留给人看清（当前 ${(c.bots.minMoveMs / 1000).toFixed(1)} 秒，范围 300–30000）`}>
+            <input
+              type="number"
+              class="adm-input"
+              min={300}
+              max={30000}
+              step={100}
+              aria-label="机器人每步最短时间（毫秒）"
+              value={c.bots.minMoveMs}
+              onInput={(e) => {
+                const raw = Number((e.currentTarget as HTMLInputElement).value);
+                if (Number.isFinite(raw)) set((x) => (x.bots.minMoveMs = Math.max(300, Math.min(30000, Math.round(raw)))));
+              }}
+            />
+          </Field>
           <Field label="可选难度" wide group>
             <div class="adm-chips">
               {BOT_LEVELS.map((lv) => {
@@ -1805,33 +1969,10 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           <Field label="房间机器人：服务器代算前几手" hint="只在房间里没有任何多线程设备时有效：这一手之前由服务器算，之后交给设备本机算。0 表示不限手数，一直由服务器算">
             <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
           </Field>
-          <Field
-            label="赛博斗蛐蛐每步最小间隔（毫秒）"
-            hint={`纯 AI 对局至少间隔多少毫秒落一子（当前 ${(c.bots.aiVsAiIntervalMs / 1000).toFixed(1)} 秒，范围 300–30000）`}
-          >
-            <input
-              type="number"
-              class="adm-input"
-              min={300}
-              max={30000}
-              step={100}
-              aria-label="赛博斗蛐蛐每步最小间隔（毫秒）"
-              value={c.bots.aiVsAiIntervalMs}
-              onInput={(e) => {
-                const raw = Number((e.currentTarget as HTMLInputElement).value);
-                if (Number.isFinite(raw)) {
-                  set((x) => {
-                    x.bots.aiVsAiIntervalMs = Math.max(300, Math.min(30000, Math.round(raw)));
-                  });
-                }
-              }}
-            />
-          </Field>
           {([4, 5] as const).map((lv) => (
-            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最短 / 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最短时间防止出手太快，最长时间防止老手机卡住（到点用当前最好的一步）' : undefined}>
+            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 最长（秒）`} hint={lv === 4 ? '在房间里玩家的设备上算。步数一样，快慢手机下出的棋一样强；最长时间防止老手机卡住（到点用当前最好的一步）。最短时间看上面「机器人每步最短时间」' : undefined}>
               <span class="row" style={{ gap: '6px' }}>
                 <input class="adm-input adm-input-xs" type="number" min={0.1} max={10000} step={0.5} aria-label={`${BOT_LEVEL_NAMES[lv]}计算量`} value={c.bots.strength[lv].nodes / 10_000} onInput={(e) => set((x) => (x.bots.strength[lv].nodes = Math.min(100_000_000, Math.max(1_000, Math.round((Number((e.target as HTMLInputElement).value) || 0.1) * 10_000)))))} />
-                <input class="adm-input adm-input-xs" type="number" min={0} max={60} step={0.1} aria-label={`${BOT_LEVEL_NAMES[lv]}最短思考秒数`} value={c.bots.strength[lv].minSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].minSeconds = Math.min(60, Math.max(0, Number((e.target as HTMLInputElement).value) || 0))))} />
                 <input class="adm-input adm-input-xs" type="number" min={1} max={300} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}最长思考秒数`} value={c.bots.strength[lv].maxSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].maxSeconds = Math.min(300, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
               </span>
             </Field>
@@ -1856,7 +1997,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
       </section>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">掉线与托管</h2>
-        <p class="small muted">掉线的人头像上显示“掉线”和倒计时。托管只在本队有队友时才有；1 对 1 掉线照常超时判负。托管期间的悔棋、和棋由队友回应，机器人不回答。</p>
+        <p class="small muted">掉线的人头像上显示“掉线”和倒计时。托管只在本队有队友时才有；1 对 1 掉线照常超时判负，步时不限的房间按下面的「掉线判负」算。托管期间的悔棋、和棋由队友回应，机器人不回答。</p>
         <div class="adm-form">
           <Field label="没开局时掉线，回到观战席" hint="掉线马上取消准备；到时间还没回来就从座位上下来">
             <Select label="掉线回到观战席" value={c.away.seatSeconds} options={secOpts(c.away.seatSeconds)} onChange={(v) => set((x) => { x.away.seatSeconds = v; x.away.leaveSeconds = Math.max(x.away.leaveSeconds, v); })} />
@@ -1866,6 +2007,9 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
           </Field>
           <Field label="对局中掉线，机器人托管" hint="最多等这么久；轮到他走而步时更短时，快超时就托管">
             <Select label="掉线托管" value={c.away.autoSeconds} options={secOpts(c.away.autoSeconds)} onChange={(v) => set((x) => (x.away.autoSeconds = v))} />
+          </Field>
+          <Field label="步时不限的房间，掉线判负" hint="一队的真人都掉线这么久就判负（1 对 1 就是对手掉线）；有队友在线时照常托管">
+            <Select label="掉线判负" value={c.away.unlimitedLoseSeconds} options={secOpts(c.away.unlimitedLoseSeconds)} onChange={(v) => set((x) => (x.away.unlimitedLoseSeconds = v))} />
           </Field>
           <Field label="掉线托管的难度">
             <Select label="掉线托管难度" value={c.away.autoLevel} options={BOT_LEVELS.map((lv) => [lv, `${lv} · ${BOT_LEVEL_NAMES[lv]}`])} onChange={(v) => set((x) => (x.away.autoLevel = v))} />
@@ -1943,12 +2087,13 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
  * 一组数字档位。seconds：存的是秒，显示成“1分”“30秒”，添加时可以选单位（秒 / 分）；
  * 否则存的就是 unit 本身（局时：分钟）。
  */
-function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaultUnit = 'min' }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void; seconds?: boolean; defaultUnit?: 'sec' | 'min' }) {
+/** zero：0 这一档的叫法（步时的「不限」），给了就多一个「加一档 zero」按钮 */
+function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaultUnit = 'min', zero }: { label: string; unit: string; values: number[]; lo: number; hi: number; used: number; onChange: (v: number[]) => void; seconds?: boolean; defaultUnit?: 'sec' | 'min'; zero?: string }) {
   const [text, setText] = useState('');
   const [inUnit, setInUnit] = useState<'sec' | 'min'>(defaultUnit);
   const n = seconds && inUnit === 'min' ? Math.round(Number(text) * 60) : Number(text);
   const valid = text !== '' && Number.isFinite(Number(text)) && Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
-  const show = (v: number) => (seconds ? (v === 0 ? '不加' : shortDuration(v)) : `${v}${unit}`);
+  const show = (v: number) => (seconds ? (v === 0 ? (zero ?? '不加') : shortDuration(v)) : `${v}${unit}`);
   const range = seconds ? `${shortDuration(Math.max(1, lo))}（${lo ? '' : '可以是 0，'}最小）–${shortDuration(hi)}` : `${lo}–${hi} ${unit}`;
   const add = (e: Event) => {
     e.preventDefault();
@@ -1979,10 +2124,25 @@ function NumChips({ label, unit, values, lo, hi, used, onChange, seconds, defaul
             添加
           </button>
         </form>
+        {zero && !values.includes(0) ? (
+          <button class="adm-btn adm-btn-sm" onClick={() => onChange([0, ...values])}>
+            加「{zero}」
+          </button>
+        ) : null}
       </div>
     </Field>
   );
 }
+
+const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, number][] = [
+  ['perDay', '每人每天最多出几道', 0, 100],
+  ['titleMax', '标题最多几个字', 1, 40],
+  ['noteMax', '描述最多几个字', 1, 200],
+  ['triesPerPuzzle', '每题每人最多答几次', 1, 20],
+  ['maxMoves', '答案和批改最多几手', 1, 100],
+  ['cleanupEveryDays', '每隔几天清理一次（0 不清理）', 0, 365],
+  ['cleanupOlderThanDays', '清理发布超过几天的题（0 不清理）', 0, 3650],
+];
 
 function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const o = c.options;
@@ -1992,7 +2152,7 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
         <h2 class="adm-h2">时间档位</h2>
         <div class="adm-form">
           <NumChips label="局时" unit="分" values={o.minutes} lo={1} hi={999} used={c.defaults.minutes} onChange={(v) => set((x) => (x.options.minutes = v))} />
-          <NumChips label="步时" unit="秒" seconds defaultUnit="min" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
+          <NumChips label="步时" unit="秒" seconds defaultUnit="min" zero="不限" values={o.moveSeconds} lo={5} hi={999} used={c.defaults.moveSeconds} onChange={(v) => set((x) => (x.options.moveSeconds = v))} />
           <NumChips label="每步加时" unit="秒" seconds defaultUnit="sec" values={o.incrementSeconds} lo={0} hi={999} used={c.defaults.incrementSeconds} onChange={(v) => set((x) => (x.options.incrementSeconds = v))} />
         </div>
       </section>
@@ -2033,6 +2193,17 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
               onChange={(v) => set((x) => (x.options.roomIdleMinutes = v))}
             />
           </Field>
+        </div>
+      </section>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">自己出题</h2>
+        <p class="small muted">清理只是下架，不删题，出题人能重新发布；两个清理天数都大于 0 才会清理。</p>
+        <div class="adm-form">
+          {CUSTOM_PUZZLE_FIELDS.map(([k, label, lo, hi]) => (
+            <Field key={k} label={label} hint={`${lo}–${hi}`}>
+              <input class="adm-input" type="number" min={lo} max={hi} value={c.customPuzzle[k]} onInput={(e) => set((x) => (x.customPuzzle[k] = Math.min(hi, Math.max(lo, Math.round(Number(e.currentTarget.value) || 0)))))} />
+            </Field>
+          ))}
         </div>
       </section>
       <section class="adm-card adm-pad">
@@ -3173,6 +3344,452 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
+/** 玩家自己出的题：看全部，屏蔽不合适的 */
+function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
+  const [list, setList] = useState<CustomPuzzle[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = async (old: CustomPuzzle[]) => {
+    const r = await call<{ puzzles: CustomPuzzle[]; more: boolean }>('GET', `/api/manage/puzzles?offset=${old.length}`);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '读取失败');
+    setList([...old, ...r.data.puzzles]);
+    setMore(r.data.more);
+  };
+  useEffect(() => {
+    void load([]);
+  }, []);
+  const hide = async (p: CustomPuzzle) => {
+    const hidden = p.status !== 'hidden';
+    const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '操作失败');
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+  };
+  const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
+  return (
+    <section class="adm-card adm-pad">
+      <h2 class="adm-h2">玩家出的题</h2>
+      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
+      {list?.map((p) => (
+        <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
+            <b>{p.title}</b>
+            {p.note ? <span class="small">{p.note}</span> : null}
+            <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
+          </span>
+          <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+        </div>
+      ))}
+      {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}
+    </section>
+  );
+}
+
+/** 残局题库：VCF、三手胜、玩家出的题分开管，上面切换 */
+type PoolTab = 'vcf' | 'sanshou' | 'custom';
+
+function PuzzlePools({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
+  const [tab, setTab] = useState<PoolTab>(() => {
+    const v = localStorage.getItem('renju.admin.pool');
+    return v === 'sanshou' || v === 'custom' ? v : 'vcf';
+  });
+  const pick = (t: PoolTab) => {
+    setTab(t);
+    try {
+      localStorage.setItem('renju.admin.pool', t);
+    } catch {
+      /* 隐私模式忽略 */
+    }
+  };
+  return (
+    <div class="adm-stack">
+      <div class="adm-seg" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'vcf'} class={tab === 'vcf' ? 'on' : ''} onClick={() => pick('vcf')}>VCF</button>
+        <button type="button" role="tab" aria-selected={tab === 'sanshou'} class={tab === 'sanshou' ? 'on' : ''} onClick={() => pick('sanshou')}>三手胜</button>
+        <button type="button" role="tab" aria-selected={tab === 'custom'} class={tab === 'custom' ? 'on' : ''} onClick={() => pick('custom')}>玩家出的题</button>
+      </div>
+      {tab === 'vcf' ? <VcfPoolManager onOk={onOk} onError={onError} onOut={onOut} /> : tab === 'sanshou' ? <SanshouManager onOk={onOk} onError={onError} onOut={onOut} /> : <CustomPuzzleList onError={onError} onOut={onOut} />}
+    </div>
+  );
+}
+
+// ---------- 三手胜题库 ----------
+
+interface SanshouPuzzleRow {
+  id: string;
+  set: string;
+  no: number;
+  source: string;
+  book: string;
+  author: string;
+  goal: string;
+  winIn: number | null;
+  difficulty: string;
+  stars: number | null;
+  side: 'black' | 'white';
+  black: string[];
+  white: string[];
+  tags: string[];
+  answer: string[];
+  explain: string;
+  note: string;
+  link: string;
+  alsoIn: string[];
+}
+
+interface SanshouSetRow {
+  name: string;
+  on: boolean;
+  /** 玩家端分组 */
+  group: string;
+  count: number;
+  black: number;
+  white: number;
+  goals: string[];
+  difficulties: string[];
+  sources: string[];
+  books: string[];
+  authors: string[];
+  withAnswer: number;
+  withExplain: number;
+  uploaded: boolean;
+}
+
+interface SanshouStats {
+  /** 每人每天能看几道题的答案 */
+  answersPerDay: number;
+  sets: SanshouSetRow[];
+  total: number;
+  baseDropped: { set: string; no: number; reason: string }[];
+}
+
+interface SanshouMeta {
+  set: string;
+  source: string;
+  book: string;
+  author: string;
+  goal: string;
+  difficulty: string;
+  link: string;
+}
+
+interface SanshouCheck {
+  format: string;
+  formatLabel: string;
+  meta: SanshouMeta;
+  items: { no: number; status: 'ok' | 'update' | 'dup' | 'bad'; reason?: string; puzzle?: SanshouPuzzleRow }[];
+}
+
+const SANSHOU_STATUS: Record<SanshouCheck['items'][number]['status'], string> = { ok: '新题', update: '补答案', dup: '重复', bad: '不收' };
+
+const SANSHOU_META_FIELDS: [keyof SanshouMeta, string, string][] = [
+  ['set', '题集名', '玩家端按题集分组'],
+  ['goal', '题目要求', '如 三手胜、五手胜、追诘胜、VCT'],
+  ['difficulty', '难度', '如 入门、初级、中级、高级、超级'],
+  ['source', '出处', 'App、网站或书'],
+  ['book', '原书 / 原题集', ''],
+  ['author', '作者', ''],
+  ['link', '原题链接', ''],
+];
+
+const sideText = (s: 'black' | 'white') => (s === 'black' ? '黑先' : '白先');
+const joinOr = (list: string[]) => (list.length ? list.join('、') : '—');
+
+function sanshouStones(p: { black: string[]; white: string[] }): BoardStone[] {
+  const out: BoardStone[] = [];
+  for (const [list, stone] of [[p.black, 'black'], [p.white, 'white']] as const) {
+    for (const c of list) {
+      const pt = parseCoord(c);
+      if (pt) out.push({ ...pt, stone });
+    }
+  }
+  return out;
+}
+
+function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; onError: (t: string) => void; onOut: () => void }) {
+  const [stats, setStats] = useState<SanshouStats | null>(null);
+  const [rows, setRows] = useState<SanshouSetRow[]>([]);
+  const [answersPerDay, setAnswersPerDay] = useState(0);
+  const [busy, setBusy] = useState<'save' | 'check' | 'add' | 'remove' | null>(null);
+  const [openSet, setOpenSet] = useState<string | null>(null);
+  const [setPuzzles, setSetPuzzles] = useState<SanshouPuzzleRow[]>([]);
+  const [file, setFile] = useState<{ name: string; data: unknown } | null>(null);
+  const [meta, setMeta] = useState<SanshouMeta | null>(null);
+  const [check, setCheck] = useState<SanshouCheck | null>(null);
+  const [uploadErr, setUploadErr] = useState('');
+
+  const take = (s: SanshouStats) => {
+    setStats(s);
+    setAnswersPerDay(s.answersPerDay);
+    setRows(s.sets.map((x) => ({ ...x })));
+  };
+  const load = async () => {
+    const r = await call<SanshouStats>('GET', '/api/manage/sanshou');
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '读取三手胜题库失败');
+    take(r.data);
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const dirty = !!stats && (answersPerDay !== stats.answersPerDay || JSON.stringify(rows.map((r) => [r.name, r.on, r.group])) !== JSON.stringify(stats.sets.map((r) => [r.name, r.on, r.group])));
+
+  const save = async () => {
+    setBusy('save');
+    // 分类只发改过的，没改的继续自动分
+    const old = new Map(stats?.sets.map((x) => [x.name, x.group]));
+    const sets = Object.fromEntries(rows.map((x) => [x.name, { on: x.on, ...(x.group !== old.get(x.name) ? { group: x.group } : {}) }]));
+    const r = await call<SanshouStats>('POST', '/api/manage/sanshou/apply', { sets, order: rows.map((x) => x.name), answersPerDay });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '保存失败');
+    take(r.data);
+    onOk('三手胜题集设置已保存');
+  };
+
+  const toggleSet = async (name: string) => {
+    if (openSet === name) return setOpenSet(null);
+    setOpenSet(name);
+    setSetPuzzles([]);
+    const r = await call<{ puzzles: SanshouPuzzleRow[] }>('GET', `/api/manage/sanshou/set?name=${encodeURIComponent(name)}`);
+    if (r.status === 401) return onOut();
+    if (r.ok) setSetPuzzles(r.data.puzzles);
+  };
+
+  const removeSet = async (name: string) => {
+    if (!confirm(`删除上传的题集「${name}」？题会从题库里去掉。`)) return;
+    setBusy('remove');
+    const r = await call<SanshouStats & { removed: number }>('POST', '/api/manage/sanshou/remove', { set: name });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '删除失败');
+    take(r.data);
+    onOk(`删掉 ${r.data.removed} 题`);
+  };
+
+  const runCheck = async (f: { name: string; data: unknown }, m?: SanshouMeta) => {
+    setBusy('check');
+    setUploadErr('');
+    const r = await call<SanshouCheck>('POST', '/api/manage/sanshou/upload/check', { data: f.data, fileName: f.name, meta: m });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) {
+      setCheck(null);
+      return setUploadErr(r.data.error ?? '识别失败');
+    }
+    setCheck(r.data);
+    setMeta(r.data.meta);
+  };
+
+  const pickFile = async (f: File | undefined) => {
+    setCheck(null);
+    setMeta(null);
+    setUploadErr('');
+    if (!f) return setFile(null);
+    let data: unknown;
+    try {
+      data = JSON.parse(await f.text());
+    } catch {
+      setFile(null);
+      return setUploadErr('不是 JSON 文件');
+    }
+    const next = { name: f.name, data };
+    setFile(next);
+    await runCheck(next);
+  };
+
+  const add = async () => {
+    if (!file || !meta) return;
+    setBusy('add');
+    const r = await call<SanshouStats & { added: number; updated: number; skipped: number }>('POST', '/api/manage/sanshou/upload/add', { data: file.data, fileName: file.name, meta });
+    setBusy(null);
+    if (r.status === 401) return onOut();
+    if (!r.ok) return setUploadErr(r.data.error ?? '加入失败');
+    take(r.data);
+    setFile(null);
+    setCheck(null);
+    setMeta(null);
+    onOk(`加入 ${r.data.added} 题，补答案 ${r.data.updated} 题，跳过 ${r.data.skipped} 题`);
+  };
+
+  if (!stats) return <section class="adm-card adm-pad"><p class="adm-hint">读取中…</p></section>;
+  const count = (s: SanshouCheck['items'][number]['status']) => check?.items.filter((x) => x.status === s).length ?? 0;
+  const metaDirty = !!check && !!meta && JSON.stringify(meta) !== JSON.stringify(check.meta);
+
+  return (
+    <>
+      <section class="adm-card adm-pad">
+        <div class="adm-row-between">
+          <div>
+            <h2 class="adm-h2">三手胜题集</h2>
+            <label class="adm-row" style={{ gap: '8px', alignItems: 'center' }}>
+              每人每天能看几道题的答案
+              <input type="number" class="adm-input" style={{ width: '5em' }} min={0} max={999} value={answersPerDay} onInput={(e) => setAnswersPerDay(Number((e.target as HTMLInputElement).value))} />
+            </label>
+            <p class="adm-hint">共 {stats.total} 题 · {stats.sets.length} 个题集。玩家端按「分类」分组，组内按这里拖动的先后；取消勾选就不在玩家端显示。点题集名看每道题的属性。</p>
+          </div>
+          <button class="adm-btn adm-btn-primary adm-btn-sm" disabled={!dirty || busy !== null} onClick={() => void save()}>
+            {busy === 'save' ? '保存中…' : '保存'}
+          </button>
+        </div>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr><th></th><th>显示</th><th>题集</th><th>分类</th><th>题数</th><th>题目要求</th><th>难度</th><th>出处 / 原书 / 作者</th><th>答案 / 讲解</th><th></th></tr>
+            </thead>
+            <tbody>
+              {rows.map((s, i) => [
+                <tr key={s.name} class={s.on ? '' : 'off'} data-sort-row>
+                  <td class="adm-col-order"><DragHandle index={i} onMove={(a, b) => setRows((prev) => { const next = prev.slice(); moveItem(next, a, b); return next; })} label={s.name} /></td>
+                  <td><input type="checkbox" checked={s.on} aria-label={`显示 ${s.name}`} onChange={(e) => setRows(rows.map((x) => (x.name === s.name ? { ...x, on: (e.target as HTMLInputElement).checked } : x)))} /></td>
+                  <td>
+                    <button type="button" class="adm-link" onClick={() => void toggleSet(s.name)}>{openSet === s.name ? '▾' : '▸'} {s.name}</button>
+                    {s.uploaded ? <span class="adm-hint"> · 上传</span> : null}
+                  </td>
+                  <td>
+                    <input
+                      class="adm-input"
+                      style={{ width: '7em' }}
+                      list="sanshou-groups"
+                      value={s.group}
+                      aria-label={`${s.name} 的分类`}
+                      onInput={(e) => setRows(rows.map((x) => (x.name === s.name ? { ...x, group: (e.target as HTMLInputElement).value } : x)))}
+                    />
+                  </td>
+                  <td>{s.count}<span class="adm-hint">（黑先 {s.black} · 白先 {s.white}）</span></td>
+                  <td>{joinOr(s.goals)}</td>
+                  <td>{joinOr(s.difficulties)}</td>
+                  <td class="adm-hint">{joinOr([...s.sources, ...s.books, ...s.authors])}</td>
+                  <td>{s.withAnswer} / {s.withExplain}</td>
+                  <td>
+                    {s.uploaded ? (
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" disabled={busy !== null} onClick={() => void removeSet(s.name)}>删除</button>
+                    ) : null}
+                  </td>
+                </tr>,
+                openSet === s.name ? (
+                  <tr key={`${s.name}-open`}>
+                    <td colSpan={10} style={{ padding: 0 }}><SanshouSetTable puzzles={setPuzzles} /></td>
+                  </tr>
+                ) : null,
+              ])}
+            </tbody>
+          </table>
+          <datalist id="sanshou-groups">
+            {[...new Set(['三手胜', '五手胜', '综合', '超难题', ...rows.map((x) => x.group)])].filter(Boolean).map((g) => <option key={g} value={g} />)}
+          </datalist>
+        </div>
+        {stats.baseDropped.length > 0 ? <p class="adm-hint" style={{ marginTop: '8px' }}>基础题库里有 {stats.baseDropped.length} 道题没收：{stats.baseDropped.map((d) => `${d.set} 第 ${d.no} 题${d.reason}`).join('；')}</p> : null}
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">上传题集</h2>
+        <p class="adm-hint">选 JSON 文件，先自动识别格式和属性，你改好题集属性再加入。认得：标准格式、开宝五子棋题集（["J10,1", …]）、lfz084 题集（puzzles + stones）。和题库同一局面（含旋转 / 镜像）的不重复收；标准格式里带了答案 / 讲解 / 题型标签的，会补到已有的同一道题上。</p>
+        <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
+          <input type="file" accept=".json,application/json" disabled={busy !== null} onChange={(e) => void pickFile((e.target as HTMLInputElement).files?.[0])} />
+          {busy === 'check' ? <span class="adm-hint">识别中…</span> : null}
+        </div>
+        {uploadErr ? <p class="adm-err" style={{ marginTop: '8px' }}>{uploadErr}</p> : null}
+        {check && meta && file ? (
+          <div style={{ marginTop: '12px' }}>
+            <p class="adm-hint">识别为：<b>{check.formatLabel}</b> · 共 {check.items.length} 条：新题 {count('ok')}，补答案 {count('update')}，重复 {count('dup')}，不收 {count('bad')}</p>
+            <div class="adm-form" style={{ marginTop: '10px' }}>
+              {SANSHOU_META_FIELDS.map(([k, label, hint]) => (
+                <Field key={k} label={label} hint={hint || undefined}>
+                  <input class="adm-input" value={meta[k]} maxLength={k === 'link' ? 300 : 60} onInput={(e) => setMeta({ ...meta, [k]: (e.target as HTMLInputElement).value })} />
+                </Field>
+              ))}
+            </div>
+            <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
+              {metaDirty ? (
+                <button class="adm-btn" disabled={busy !== null} onClick={() => void runCheck(file, meta)}>按新属性重新识别</button>
+              ) : (
+                <button class="adm-btn adm-btn-primary" disabled={busy !== null || count('ok') + count('update') === 0} onClick={() => void add()}>
+                  {busy === 'add' ? '加入中…' : `加入题库（${count('ok') + count('update')} 题）`}
+                </button>
+              )}
+              <button class="adm-btn" disabled={busy !== null} onClick={() => { setFile(null); setCheck(null); setMeta(null); }}>取消</button>
+            </div>
+            <SanshouSetTable puzzles={check.items.filter((x) => x.puzzle).map((x) => x.puzzle!)} status={Object.fromEntries(check.items.filter((x) => x.puzzle).map((x) => [x.no, `${SANSHOU_STATUS[x.status]}${x.reason ? `：${x.reason}` : ''}`]))} />
+            {count('bad') > 0 ? (
+              <details style={{ marginTop: '8px' }}>
+                <summary class="adm-hint">不收的 {count('bad')} 条</summary>
+                <ul class="adm-hint" style={{ margin: '6px 0 0 18px' }}>
+                  {check.items.filter((x) => x.status === 'bad').map((x) => <li key={x.no}>第 {x.no} 条：{x.reason}</li>)}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
+        <details style={{ marginTop: '12px' }}>
+          <summary class="adm-hint">标准格式说明</summary>
+          <pre class="adm-pre">{SANSHOU_FORMAT_DOC}</pre>
+        </details>
+      </section>
+    </>
+  );
+}
+
+const SANSHOU_FORMAT_DOC = `{
+  "set": "题集名", "source": "出处", "book": "原书", "author": "作者",
+  "goal": "三手胜", "difficulty": "入门", "link": "",
+  "puzzles": [
+    {
+      "no": 1,                       // 题集里第几题
+      "side": "black",               // 先手方 black / white，不写按子数算
+      "black": ["H8", "I9"],         // 黑子
+      "white": ["H9"],               // 白子
+      "goal": "三手胜",              // 不写用上面的
+      "winIn": 3,                    // 几手胜
+      "difficulty": "入门",
+      "stars": 2,                    // 星级 1–5
+      "tags": ["反三", "造禁"],      // 题型标签
+      "answer": ["H10", "H11", "G10"], // 答案主变化，攻守交替
+      "explain": "讲解文字",
+      "note": "备注"
+    }
+  ]
+}
+题集属性（set、source…）也可以写在每道题里；上传时后台填的属性优先。`;
+
+/** 一个题集每道题的属性；status 是上传预览时每道题的结果 */
+function SanshouSetTable({ puzzles, status }: { puzzles: SanshouPuzzleRow[]; status?: Record<number, string> }) {
+  const [shown, setShown] = useState(30);
+  if (puzzles.length === 0) return <p class="adm-hint" style={{ marginTop: '10px' }}>读取中…</p>;
+  return (
+    <div class="adm-table-wrap" style={{ marginTop: '12px', maxHeight: '560px', overflow: 'auto' }}>
+      <table class="adm-table">
+        <thead>
+          <tr><th>盘面</th><th>题号</th>{status ? <th>结果</th> : null}<th>先手</th><th>子数</th><th>要求</th><th>几手胜</th><th>难度</th><th>星级</th><th>题型</th><th>答案</th><th>讲解</th><th>备注 / 同题</th></tr>
+        </thead>
+        <tbody>
+          {puzzles.slice(0, shown).map((p) => (
+            <tr key={`${p.no}-${p.id}`}>
+              <td><div style={{ width: '84px', pointerEvents: 'none' }}><Board stones={sanshouStones(p)} showCoords={false} hideLastMark /></div></td>
+              <td>{p.no}</td>
+              {status ? <td class="adm-hint">{status[p.no]}</td> : null}
+              <td>{sideText(p.side)}</td>
+              <td>{p.black.length} / {p.white.length}</td>
+              <td>{p.goal || '—'}</td>
+              <td>{p.winIn ?? '—'}</td>
+              <td>{p.difficulty || '—'}</td>
+              <td>{p.stars ? '★'.repeat(p.stars) : '—'}</td>
+              <td>{joinOr(p.tags)}</td>
+              <td>{p.answer.length ? p.answer.join(' ') : '—'}</td>
+              <td class="adm-hint">{p.explain || '—'}</td>
+              <td class="adm-hint">{[p.note, ...p.alsoIn.map((x) => `也见于 ${x}`)].filter(Boolean).join('；') || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown < puzzles.length ? <button type="button" class="adm-btn adm-btn-sm" style={{ margin: '8px' }} onClick={() => setShown(shown + 60)}>再显示 60 题（共 {puzzles.length}）</button> : null}
+    </div>
+  );
+}
+
 /** 历史对局整盘分析：计算量和分级门槛 */
 function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
   const g = c.bots.gameAnalysis;
@@ -3203,5 +3820,162 @@ function GameAnalysisFields({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig
         <input class="adm-input" type="number" min={1} max={10} value={g.keyMoves} onInput={(e) => set((x) => (x.bots.gameAnalysis.keyMoves = num(e, 1, 10)))} />
       </Field>
     </>
+  );
+}
+
+/** 简易模式：三个开关、建房页签（人数和默认值）、能选的规则、每方时间档位；列表都能拖动排序 */
+function SimpleForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const s = c.simple;
+  const d = s.defaults;
+  const maxSize = Math.min(MAX_TEAM_SIZE, c.options.maxTeamSize);
+  const freeSize = Array.from({ length: maxSize }, (_, i) => i + 1).find((n) => !s.tabs.some((t) => t.teamSize === n));
+  const usedMin = s.tabs.map((t) => t.minutes);
+  return (
+    <div class="stack" style={{ gap: '16px' }}>
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">简易模式</h2>
+        <p class="small muted">简易模式是每个人自己的显示方式（存在本机），房间本身不分。简易模式建的房间一律无禁手、不加时；开局倒计时和投票时限按下面「房间默认值」。</p>
+        <div class="adm-form">
+          <Field label="新来的人默认用简易模式" hint="已经在首页切过模式的人按他自己选的">
+            <Toggle on={s.defaultOn} label="默认简易模式" onChange={(v) => set((x) => (x.simple.defaultOn = v))} />
+          </Field>
+          <Field label="简易模式显示新手指引" hint="第一次进房间自动弹出的引导">
+            <Toggle on={s.guide} label="简易模式新手指引" onChange={(v) => set((x) => (x.simple.guide = v))} />
+          </Field>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">建房页签</h2>
+        <p class="small muted">建房和换规则上面的页签（名字最多 {SIMPLE_TAB_NAME_MAX} 个字），每个是一种人数；按住 ≡ 拖动排序。默认时间要在下面的档位里。</p>
+        <div class="adm-groups">
+          {s.tabs.map((t, i) => (
+            <div key={t.teamSize} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.simple.tabs, a, b))} label={t.name} />
+              <input class="adm-input" style={{ width: '7em' }} aria-label="页签名字" maxLength={SIMPLE_TAB_NAME_MAX} value={t.name} onInput={(e) => set((x) => (x.simple.tabs[i]!.name = (e.currentTarget as HTMLInputElement).value))} />
+              <Select label="人数" value={t.teamSize} options={Array.from({ length: maxSize }, (_, k) => k + 1).filter((n) => n === t.teamSize || !s.tabs.some((o) => o.teamSize === n)).map((n) => [n, `${n}v${n}`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.teamSize = v))} />
+              <span class="adm-hint">默认</span>
+              <Select label="默认时间" value={t.minutes} options={s.minutes.map((m) => [m, `每方 ${m} 分`])} onChange={(v) => set((x) => (x.simple.tabs[i]!.minutes = v))} />
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={s.tabs.length <= 1} onClick={() => set((x) => x.simple.tabs.splice(i, 1))}>
+                删除
+              </button>
+            </div>
+          ))}
+        </div>
+        <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+          <button class="adm-btn adm-btn-sm" disabled={freeSize === undefined || !s.minutes.length} onClick={() => set((x) => x.simple.tabs.push({ name: simpleTabName(freeSize!), teamSize: freeSize!, minutes: s.minutes[0]! }))}>
+            加一个页签
+          </button>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">时间档位</h2>
+        <p class="small muted">建房、换规则里能选的档位，按住 ≡ 拖动排序；正在用作默认的不能删。</p>
+        <OrderedChips label="每方局时" values={s.minutes} used={usedMin} show={(m) => `${m} 分钟`} lo={1} hi={999} unit="分钟" onChange={(v) => set((x) => (x.simple.minutes = v))} />
+        <OrderedChips label="每步时间" values={s.moveSeconds} used={[d.moveSeconds]} show={stepLabel} lo={5} hi={999} unit="秒" zero onChange={(v) => set((x) => (x.simple.moveSeconds = v))} />
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">房间默认值</h2>
+        <p class="small muted">简易模式建房时用这些；完整模式的默认设置不受影响。</p>
+        <div class="adm-form">
+          <Field label="每步时间">
+            <Select label="默认每步时间" value={d.moveSeconds} options={s.moveSeconds.map((m) => [m, stepLabel(m)])} onChange={(v) => set((x) => (x.simple.defaults.moveSeconds = v))} />
+          </Field>
+          <Field label="房主执子">
+            <Select label="默认房主执子" value={d.hostColor} options={[['black', '执黑'], ['white', '执白']]} onChange={(v) => set((x) => (x.simple.defaults.hostColor = v))} />
+          </Field>
+          <Field label="悔棋次数" hint="每局每队，0 = 不能悔棋">
+            <Select label="默认悔棋次数" value={d.undoLimit} options={range(0, 9).map((n) => [n, `${n} 次`])} onChange={(v) => set((x) => (x.simple.defaults.undoLimit = v))} />
+          </Field>
+          <Field label="全员准备后几秒开局">
+            <Select label="开局倒计时" value={d.startCountdown} options={range(0, 10).map((n) => [n, n ? `${n} 秒` : '立即'])} onChange={(v) => set((x) => (x.simple.defaults.startCountdown = v))} />
+          </Field>
+          <Field label="改规则投票时限">
+            <Select label="投票时限" value={d.voteSeconds} options={[5, 10, 15, 20, 30, 60].map((n) => [n, `${n} 秒`])} onChange={(v) => set((x) => (x.simple.defaults.voteSeconds = v))} />
+          </Field>
+          <Field label="聊天模式">
+            <Select label="默认聊天模式" value={d.chatMode} options={CHAT_MODES} onChange={(v) => set((x) => (x.simple.defaults.chatMode = v))} />
+          </Field>
+        </div>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">设置菜单</h2>
+        <p class="small muted">简易模式下右上角齿轮里显示哪些项（顺序和完整模式一样），以及每项的默认值。显示出来的，玩家改过就按玩家的；没显示的一律用这里的默认值。完整模式全部显示，默认值在「默认设置」。</p>
+        <table class="adm-table">
+          <thead>
+            <tr><th>项</th><th>简易模式显示</th><th>默认值</th></tr>
+          </thead>
+          <tbody>
+            {PREF_ITEMS.map((it) => {
+              const shown = s.menu.show.includes(it.key);
+              const k = it.key;
+              return (
+                <tr key={k}>
+                  <td>{it.group === 'board' ? '棋盘与界面 › ' : it.group === 'fx' ? '特效与聊天 › ' : ''}{it.name}</td>
+                  <td>
+                    <Toggle on={shown} label={`简易模式显示${it.name}`} onChange={(v) => set((x) => (x.simple.menu.show = PREF_ITEMS.map((p) => p.key).filter((key) => (key === k ? v : x.simple.menu.show.includes(key)))))} />
+                  </td>
+                  <td>
+                    {k === 'skin' ? (
+                      <Select label="默认主题" value={s.menu.values.skin} options={(Object.keys(BOARD_SKINS) as BoardSkinId[]).map((id) => [id, BOARD_SKINS[id]])} onChange={(v) => set((x) => (x.simple.menu.values.skin = v))} />
+                    ) : k === 'mode' || k === 'blocked' ? (
+                      <span class="muted small">—</span>
+                    ) : (
+                      <Toggle on={s.menu.values[k]} label={`默认${it.name}`} onChange={(v) => set((x) => (x.simple.menu.values[k] = v))} />
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section class="adm-card adm-pad">
+        <h2 class="adm-h2">简易模式的房间布局</h2>
+        <p class="small muted">在房间布局调试台（/debug/room）点「改简易模式布局」，拖好后发布；没发布过用出厂布局。{s.roomLayout ? '现在用的是已发布的简易布局。' : '现在用的是出厂布局。'}</p>
+      </section>
+    </div>
+  );
+}
+
+/** 能拖动排序的档位：按住 ≡ 拖；used 里的不能删；zero 可以加「不限」(0) */
+function OrderedChips({ label, values, used, show, lo, hi, unit, zero, onChange }: { label: string; values: number[]; used: number[]; show: (v: number) => string; lo: number; hi: number; unit: string; zero?: boolean; onChange: (v: number[]) => void }) {
+  const [text, setText] = useState('');
+  const n = Number(text);
+  const ok = Number.isInteger(n) && n >= lo && n <= hi && !values.includes(n);
+  return (
+    <Field label={label} hint={`${lo}–${hi} ${unit}`} wide group>
+      <div class="adm-groups">
+        {values.map((v, i) => (
+          <div key={v} class="adm-group-row" data-sort-row>
+            <DragHandle index={i} onMove={(a, b) => { const next = [...values]; moveItem(next, a, b); onChange(next); }} label={show(v)} />
+            <span class="grow">{show(v)}</span>
+            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={used.includes(v) || values.length <= 1} onClick={() => onChange(values.filter((x) => x !== v))}>
+              删除
+            </button>
+          </div>
+        ))}
+      </div>
+      <form
+        class="row"
+        style={{ gap: '8px', paddingTop: '8px' }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ok) return;
+          onChange([...values, n]);
+          setText('');
+        }}
+      >
+        <input class="adm-input adm-input-xs" inputMode="numeric" placeholder={unit} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value.trim())} aria-label={`${label}加一档（${unit}）`} />
+        <button class="adm-btn adm-btn-sm" disabled={!ok}>添加</button>
+        {zero && !values.includes(0) ? (
+          <button type="button" class="adm-btn adm-btn-sm" onClick={() => onChange([0, ...values])}>加「不限」</button>
+        ) : null}
+      </form>
+    </Field>
   );
 }

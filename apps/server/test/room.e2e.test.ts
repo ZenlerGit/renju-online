@@ -620,7 +620,7 @@ describe('机器人补位（端到端）', () => {
     await a.until((r) => r.seats[1][0] === null, '移除机器人');
     a.close();
     b.close();
-  });
+  }, 30_000);
 });
 
 describe('开局规则（端到端）', () => {

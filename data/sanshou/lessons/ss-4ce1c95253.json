@@ -1,0 +1,547 @@
+{
+  "id": "ss-4ce1c95253",
+  "notes": [
+    {
+      "kind": "look",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先数材料。黑棋横线 F8、H8，中间隔着 G8，是跳活二。",
+          "moves": [],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "H8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "竖线 G7、G9，中间也隔着 G8，又是跳活二。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "斜线 G9、H8、I7，一个眠三，冲四点是 J6 和 K5。J7 在旁边，先记着。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I7"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": [
+              {
+                "at": "J6",
+                "color": "blue"
+              },
+              {
+                "at": "K5",
+                "color": "blue"
+              },
+              {
+                "at": "J7",
+                "color": "yellow"
+              }
+            ]
+          }
+        },
+        {
+          "say": "还有斜线 F8、G9、H10，也是眠三，冲四点 I11 在右上角。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "H10"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": [
+              {
+                "at": "I11",
+                "color": "blue"
+              }
+            ]
+          }
+        },
+        {
+          "say": "白棋要数斜线 F9、H7，中间也是 G8。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F9",
+                  "H7"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "第一眼就看到 G8，横线竖线都从这里过。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "H8"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "green"
+              }
+            ]
+          },
+          "moves": []
+        },
+        {
+          "say": "但两条都是活三，G8 是三三禁手，不能直接下。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "H8"
+                ],
+                "color": "red"
+              },
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "red",
+                "label": "禁手"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "那就先解禁手。可以往上跳到 G11，竖线多一颗，G8 就从三三变成四三。",
+          "moves": [
+            "G11"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G7",
+                  "G11"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "F8",
+                  "H8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "green",
+                "label": "四三"
+              }
+            ]
+          }
+        },
+        {
+          "say": "选 G11，是因为它和冲四点 I11 在同一条横线，还有连接。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G11",
+                  "I11"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "I11",
+                "color": "blue"
+              }
+            ]
+          }
+        },
+        {
+          "say": "白棋肯定占 G8，斜线 F9、G8、H7 反活三。",
+          "moves": [
+            "G11",
+            "G8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F9",
+                  "H7"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "被反三了，就要能连续冲四。冲 I11，横线只有两颗，接不上。",
+          "moves": [
+            "G11",
+            "G8",
+            "I11",
+            "J12"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "I11"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "G11",
+                  "I11"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "往下 G6 呢？G8 一样变四三，还和 F7 多出一个斜活二。",
+          "moves": [
+            "G6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G6",
+                  "G9"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "F7",
+                  "G6"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "green",
+                "label": "四三"
+              }
+            ]
+          }
+        },
+        {
+          "say": "白棋还是占 G8 反三，这个活二冲不了四，也接不上。",
+          "moves": [
+            "G6",
+            "G8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F9",
+                  "H7"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "两次都是占了 G8 反三，我们冲四接不上。那就反过来想，哪个冲四最容易接上？",
+          "moves": [],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F9",
+                  "H7"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "red"
+              }
+            ]
+          }
+        },
+        {
+          "say": "是 J6。它和 J7 连着，再多一颗就是四三。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I7"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "J6",
+                  "J7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "J6",
+                "color": "blue"
+              }
+            ]
+          }
+        },
+        {
+          "say": "所以解禁手的这颗子，就放到 J 这条竖线上，下 J8。",
+          "moves": [
+            "J8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J7",
+                  "J8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "J8",
+                "color": "green"
+              }
+            ]
+          }
+        },
+        {
+          "say": "横线 F8、H8、J8 各隔一格，是特型三。G8 一样是冲四，禁手照样解开，变成四三。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "J8"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "G8",
+                "color": "green",
+                "label": "四三"
+              }
+            ]
+          }
+        },
+        {
+          "say": "同时 J7、J8 连上了，J6 也成了四三。一颗子做出两个杀。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "J6"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "J6",
+                  "J8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "J6",
+                "color": "green",
+                "label": "四三"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "白棋占 G8 反三，我们冲 J6，斜线冲四，竖线 J6、J7、J8 活三。",
+          "moves": [
+            "J8",
+            "G8",
+            "J6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "J6"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "J6",
+                  "J8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "白棋只能挡 K5，没有形成四，我们下 J9 活四，赢。",
+          "moves": [
+            "J8",
+            "G8",
+            "J6",
+            "K5",
+            "J9"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J6",
+                  "J9"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "白棋要是防 J6，我们就下 G8，横线冲四，竖线活三，也是四三杀。",
+          "moves": [
+            "J8",
+            "J6",
+            "G8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F8",
+                  "J8"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    }
+  ]
+}

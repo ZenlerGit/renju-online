@@ -137,3 +137,53 @@ export async function debugProbe(): Promise<void> {
   }
   debugSend('probe', { files, stored });
 }
+
+/**
+ * 打开测速：页面加载完 3 秒后，把这次打开每个文件的耗时、是否走了缓存、引擎文件在不在缓存里、
+ * 浏览器给的存储空间、后台有没有在跑整盘分析，发到调试日志。
+ */
+export function debugLoadTiming(analysisRunning: () => boolean): Promise<void> {
+  return new Promise((done) => {
+    const send = async () => {
+      const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      const paint = Object.fromEntries(performance.getEntriesByType('paint').map((p) => [p.name, Math.round(p.startTime)]));
+      const files = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).slice(0, 40).map((r) => ({
+        url: r.name.replace(location.origin, '').slice(0, 80),
+        start: Math.round(r.startTime),
+        ms: Math.round(r.duration),
+        // transferSize 为 0 且有内容：走了浏览器缓存
+        net: r.transferSize,
+        size: r.decodedBodySize,
+      }));
+      let engineCached: string[] = [];
+      try {
+        for (const key of await caches.keys()) {
+          const c = await caches.open(key);
+          engineCached = engineCached.concat((await c.keys()).map((q) => `${key}:${q.url.split('/').pop()}`));
+        }
+      } catch {
+        engineCached = ['没有 Cache Storage'];
+      }
+      let storage: unknown = null;
+      try {
+        const e = await navigator.storage?.estimate();
+        storage = e ? { usedMb: Math.round((e.usage ?? 0) / 1e6), quotaMb: Math.round((e.quota ?? 0) / 1e6) } : null;
+      } catch {
+        storage = '取不到';
+      }
+      debugSend('load', {
+        page: location.pathname + location.search,
+        nav: nav ? { type: nav.type, ttfb: Math.round(nav.responseStart), domReady: Math.round(nav.domContentLoadedEventEnd), load: Math.round(nav.loadEventEnd) } : null,
+        paint,
+        files,
+        engineCached,
+        storage,
+        analysisRunning: analysisRunning(),
+      });
+      done();
+    };
+    const later = () => window.setTimeout(() => void send(), 3000);
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
+  });
+}

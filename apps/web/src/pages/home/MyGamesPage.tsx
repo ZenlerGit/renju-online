@@ -12,6 +12,7 @@ import { myGames } from '../../store/index.ts';
 import { Board } from '../../components/Board.tsx';
 import { useSite } from '../../site.ts';
 import { Presence } from '../../components/Presence.tsx';
+import { Link } from 'wouter-preact';
 
 function formatDate(ts: number): string {
   const d = new Date(ts);
@@ -91,7 +92,7 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
             <span class="small muted" style={{ lineHeight: 1.6 }}>
               还没有存过棋谱。在复盘推演里摆好或识谱以后，点最下面的「存到我的棋谱」。
             </span>
-            <a href="/study" class="btn btn-primary btn-sm">去复盘推演</a>
+            <Link href="/study" class="btn btn-primary btn-sm">去复盘推演</Link>
           </div>
         ) : null}
 
@@ -107,7 +108,7 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
           const summary = analysisSummary(g, site.bots.gameAnalysis);
           return (
             <div key={g.id} class="card row" style={{ padding: '10px 12px', gap: '12px', alignItems: 'center', position: 'relative' }}>
-              <a
+              <Link
                 href={`/study?my=${encodeURIComponent(g.id)}`}
                 class="row grow"
                 style={{ gap: '12px', minWidth: 0, textDecoration: 'none', color: 'inherit' }}
@@ -122,7 +123,7 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
                   <span class="tiny muted">{formatDate(g.savedAt)} · {moves.length} 手 · {g.rule === 'renju' ? '有禁手' : '无禁手'}</span>
                   {summary ? <span class="tiny" style={{ color: 'var(--ok)' }}>{summary}</span> : null}
                 </div>
-              </a>
+              </Link>
               <button
                 type="button"
                 class="icon-btn"

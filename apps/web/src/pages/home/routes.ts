@@ -1,5 +1,5 @@
 export type HomeTab = 'battle' | 'practice' | 'me';
-export type MeSubPage = 'records' | 'games' | 'favorites';
+export type MeSubPage = 'records' | 'games' | 'favorites' | 'puzzles';
 
 export type HomeRoute =
   | { kind: 'tab'; tab: HomeTab }
@@ -9,6 +9,7 @@ const SUB_PATHS: Record<MeSubPage, string> = {
   records: '/me/records',
   games: '/me/games',
   favorites: '/me/favorites',
+  puzzles: '/me/puzzles',
 };
 
 const TAB_PATHS: Record<HomeTab, string> = {
@@ -33,6 +34,7 @@ export function parseHomePath(pathname: string): HomeRoute {
   if (clean === '/me/records') return { kind: 'sub', page: 'records', tab: 'me' };
   if (clean === '/me/games') return { kind: 'sub', page: 'games', tab: 'me' };
   if (clean === '/me/favorites') return { kind: 'sub', page: 'favorites', tab: 'me' };
+  if (clean === '/me/puzzles') return { kind: 'sub', page: 'puzzles', tab: 'me' };
   return { kind: 'tab', tab: 'battle' };
 }
 

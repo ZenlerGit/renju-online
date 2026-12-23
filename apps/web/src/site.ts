@@ -6,13 +6,18 @@ import { DEFAULT_SITE_CONFIG, normalizeSiteConfig, type SiteConfig } from '@renj
  */
 let cached: SiteConfig | null = null;
 let pending: Promise<SiteConfig> | null = null;
+/** /api/site 原样的返回，给配置以外的字段用（比如 vcfPkCounts） */
+let raw: Record<string, unknown> = {};
 const listeners = new Set<(s: SiteConfig) => void>();
 
 export function loadSite(): Promise<SiteConfig> {
   if (cached) return Promise.resolve(cached);
   pending ??= fetch('/api/site')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((j) => normalizeSiteConfig(j))
+    .then((j) => {
+      raw = j && typeof j === 'object' ? (j as Record<string, unknown>) : {};
+      return normalizeSiteConfig(j);
+    })
     .catch(() => DEFAULT_SITE_CONFIG)
     .then((s) => {
       cached = s;
@@ -20,6 +25,12 @@ export function loadSite(): Promise<SiteConfig> {
       return s;
     });
   return pending;
+}
+
+/** /api/site 里站点配置以外的字段，和 loadSite 共用同一次请求 */
+export async function loadSiteExtra(): Promise<Record<string, unknown>> {
+  await loadSite();
+  return raw;
 }
 
 /** 当前站点配置；第一次渲染时可能是出厂默认，取到后自动刷新 */

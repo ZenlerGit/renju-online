@@ -2,27 +2,27 @@ import { useEffect, useState } from 'preact/hooks';
 import { FAVORITES_LIMIT, beijingDay, type Favorite } from '@renju/core';
 import { getStore } from '../../store/index.ts';
 
-type FavFilter = 'all' | 'game' | 'position' | 'puzzle';
+/** 残局题在「我的 → 残局 → 错题本」，这里不显示 */
+type Item = Exclude<Favorite, { kind: 'puzzle' }>;
+type FavFilter = 'all' | Item['kind'];
 
-const KIND_LABELS: Record<Favorite['kind'], string> = {
+const KIND_LABELS: Record<Item['kind'], string> = {
   game: '对局',
   position: '局面',
-  puzzle: '残局',
 };
 
-function hrefOf(f: Favorite): string {
+function hrefOf(f: Item): string {
   if (f.kind === 'game') return `/r/${encodeURIComponent(f.roomId)}?g=${encodeURIComponent(f.gameId)}`;
-  if (f.kind === 'position') return `/study?code=${encodeURIComponent(f.moves)}&rule=${encodeURIComponent(f.rule)}&at=${f.at}`;
-  return `/endgame?puzzle=${encodeURIComponent(f.puzzleId)}`;
+  return `/study?code=${encodeURIComponent(f.moves)}&rule=${encodeURIComponent(f.rule)}&at=${f.at}`;
 }
 
 export function FavoritesPage({ onBack }: { onBack: () => void }) {
-  const [items, setItems] = useState<Favorite[] | null>(null);
+  const [items, setItems] = useState<Item[] | null>(null);
   const [filter, setFilter] = useState<FavFilter>('all');
 
   useEffect(() => {
     void getStore().favorites.list().then((list) => {
-      setItems([...list].sort((a, b) => b.savedAt - a.savedAt));
+      setItems(list.filter((x): x is Item => x.kind !== 'puzzle').sort((a, b) => b.savedAt - a.savedAt));
     });
   }, []);
 
@@ -49,7 +49,6 @@ export function FavoritesPage({ onBack }: { onBack: () => void }) {
             ['all', '全部'],
             ['game', '对局'],
             ['position', '局面'],
-            ['puzzle', '残局'],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" class={`chip${filter === id ? ' on' : ''}`} onClick={() => setFilter(id)}>
               {label}
@@ -62,7 +61,7 @@ export function FavoritesPage({ onBack }: { onBack: () => void }) {
         ) : filtered.length === 0 ? (
           <div class="card stack" style={{ padding: '28px 16px', alignItems: 'center', gap: '6px' }}>
             <span class="bold small">暂无收藏</span>
-            <span class="tiny muted">在对局、关键手或残局题点「☆」就能收藏到这里</span>
+            <span class="tiny muted">在对局、关键手点「☆」就能收藏到这里</span>
           </div>
         ) : (
           <div class="card me-list">
@@ -74,7 +73,7 @@ export function FavoritesPage({ onBack }: { onBack: () => void }) {
                     {f.title}
                   </span>
                   <span class="tiny muted">
-                    {f.kind === 'position' ? `第 ${f.at} 手` : f.kind === 'puzzle' ? `等级 ${f.level}` : `房间 ${f.roomId}`}
+                    {f.kind === 'position' ? `第 ${f.at} 手` : `房间 ${f.roomId}`}
                     {' · '}{beijingDay(f.savedAt)}
                   </span>
                 </a>

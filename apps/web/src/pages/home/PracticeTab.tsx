@@ -1,24 +1,31 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { movesFromString, type MyGame, type SiteConfig, type Stone } from '@renju/core';
+import { useEffect, useState } from 'preact/hooks';
+import { movesFromString, type CustomPuzzle, type MyGame, type SiteConfig, type Stone } from '@renju/core';
 import { Logo } from '../../components/Logo.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Board } from '../../components/Board.tsx';
-import { done, popOut } from '../../flip.ts';
 import { myGames, puzzleProgress } from '../../store/index.ts';
 import { beijingDay } from '@renju/core';
+import { listPuzzles } from '../../custom/api.ts';
+import { PlazaCard } from '../../custom/parts.tsx';
 import { subPath } from './routes.ts';
+import { Link } from 'wouter-preact';
 
 function shortDate(ts: number): string {
   const d = new Date(ts);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGames?: () => void }) {
-  const busy = useRef(false);
+export function PracticeTab({ site }: { site: SiteConfig }) {
   const [recentGames, setRecentGames] = useState<MyGame[]>([]);
-  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK');
+  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · 三手胜');
+
+  /** 广场上最新的和点赞最多的各一道（是同一道就只剩一道） */
+  const [plaza, setPlaza] = useState<CustomPuzzle[]>([]);
 
   useEffect(() => {
+    void Promise.all([listPuzzles({ sort: 'new', limit: '2' }), listPuzzles({ sort: 'hot', limit: '1' })])
+      .then(([a, b]) => setPlaza([a.puzzles[0], b.puzzles[0]?.id === a.puzzles[0]?.id ? a.puzzles[1] : b.puzzles[0]].filter((p): p is CustomPuzzle => !!p)))
+      .catch(() => undefined);
     void myGames.list().then((list) => setRecentGames(list.slice(0, 3))).catch(() => undefined);
     void puzzleProgress
       .get('me')
@@ -33,18 +40,6 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
       .catch(() => undefined);
   }, []);
 
-  const openStudy = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    const els = Array.from(document.querySelectorAll('.tab-pane .tile'));
-    const outs = els.map((el) => popOut(el, { dx: 0, dy: 0, scale: 1, ms: 200 }));
-    try {
-      sessionStorage.setItem('renju.studyArrive', '1');
-    } catch {}
-    await Promise.race([done(outs), new Promise((r) => setTimeout(r, 220))]);
-    location.href = '/study';
-  };
-
   return (
     <div class="tab-pane stack" style={{ gap: '12px' }}>
       <header class="row" style={{ gap: '12px', padding: '4px 0 2px' }}>
@@ -57,15 +52,7 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
       </header>
 
       {site.web.features.study ? (
-        <a
-          class="tile tile-hero tile-home-hero tile-practice-study"
-          href="/study"
-          data-nofx
-          onClick={(e) => {
-            e.preventDefault();
-            void openStudy();
-          }}
-        >
+        <Link class="tile tile-hero tile-home-hero tile-practice-study" href="/study">
           <span class="tile-practice-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="44" height="44">
               <rect x="3" y="3" width="18" height="18" rx="2.5" />
@@ -76,10 +63,10 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
             <span class="tile-title sm">复盘推演</span>
             <span class="tile-sub">摆棋、识谱，让 AI 分析整盘</span>
           </span>
-        </a>
+        </Link>
       ) : null}
 
-      <a class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
+      <Link class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
         <span class="tile-practice-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="44" height="44">
             <path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" />
@@ -90,24 +77,24 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
           <span class="tile-title sm">残局挑战</span>
           <span class="tile-sub">{puzzleSub}</span>
         </span>
-      </a>
+      </Link>
+
+      <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
+        <div class="row" style={{ gap: '14px' }}>
+          <h2 class="grow" style={{ margin: 0, fontSize: '15px' }}>题目广场</h2>
+          <span class="small muted">可以自己出题哦 →</span>
+          <Link href="/plaza" class="small muted" style={{ textDecoration: 'none' }}>全部 ›</Link>
+        </div>
+        {plaza.map((p) => <PlazaCard key={p.id} p={p} />)}
+      </section>
 
       {recentGames.length > 0 ? (
         <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
           <div class="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: '15px' }}>最近存的棋谱</h2>
-            <a
-              href={subPath('games')}
-              class="small muted"
-              style={{ textDecoration: 'none' }}
-              onClick={(e) => {
-                if (!onOpenGames) return;
-                e.preventDefault();
-                onOpenGames();
-              }}
-            >
+            <Link href={subPath('games')} class="small muted" style={{ textDecoration: 'none' }}>
               全部 ›
-            </a>
+            </Link>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
             {recentGames.map((g) => {
@@ -120,7 +107,7 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
               })();
               const stones = moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
               return (
-                <a
+                <Link
                   key={g.id}
                   href={`/study?my=${encodeURIComponent(g.id)}`}
                   class="card stack"
@@ -133,7 +120,7 @@ export function PracticeTab({ site, onOpenGames }: { site: SiteConfig; onOpenGam
                     {g.title}
                   </span>
                   <span class="tiny muted" style={{ fontSize: '10px' }}>{shortDate(g.savedAt)}</span>
-                </a>
+                </Link>
               );
             })}
           </div>

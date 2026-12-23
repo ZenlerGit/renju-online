@@ -22,6 +22,7 @@ import {
   normalizeSiteConfig,
   fixRoomBar,
   fixViewDefaults,
+  fixSimpleConfig,
   type GameConfig,
   type OpeningId,
   type RuleId,
@@ -202,6 +203,37 @@ function checkRoomLayout(v: unknown): SiteConfig['roomLayout'] {
   return { layout: v.layout ?? null, opening: v.opening ?? null };
 }
 
+/** 简易模式：开关、建房页签、时间档位、默认值、设置菜单（顺序按后台拖的，不重排）；没传就用出厂值 */
+function checkSimple(v: unknown): SiteConfig['simple'] {
+  if (v === undefined || v === null) return fixSimpleConfig(null);
+  need(isObj(v), '简易模式格式不对');
+  const s = fixSimpleConfig(v);
+  need(typeof s.defaultOn === 'boolean' && typeof s.guide === 'boolean', '简易模式开关不对');
+  need(s.minutes.length <= 10 && s.minutes.every((m) => isInt(m, 1, MAX_CLOCK_VALUE)), `简易模式的时间只能是 1–${MAX_CLOCK_VALUE} 分钟，最多 10 档`);
+  const minutes = [...new Set(s.minutes)];
+  need(s.moveSeconds.length <= 8 && s.moveSeconds.every((m) => m === 0 || isInt(m, 5, MAX_CLOCK_VALUE)), `简易模式的每步时间只能是不限或 5–${MAX_CLOCK_VALUE} 秒，最多 8 档`);
+  const moveSeconds = [...new Set(s.moveSeconds)];
+  need(s.tabs.length <= MAX_TEAM_SIZE, `简易模式最多 ${MAX_TEAM_SIZE} 个页签`);
+  const sizes = new Set<number>();
+  const tabs = s.tabs.map((t, i) => {
+    const at = `简易模式第 ${i + 1} 个页签`;
+    need(isObj(t) && isInt(t.teamSize, 1, MAX_TEAM_SIZE), `${at}的人数只能是 1–${MAX_TEAM_SIZE}`);
+    need(!sizes.has(t.teamSize), `简易模式有两个 ${t.teamSize}v${t.teamSize} 页签`);
+    sizes.add(t.teamSize);
+    need(minutes.includes(t.minutes), `${at}的默认时间要在简易模式的时间档位里`);
+    return { name: t.name, teamSize: t.teamSize, minutes: t.minutes };
+  });
+  const d = s.defaults;
+  need(moveSeconds.includes(d.moveSeconds), '简易模式默认的每步时间要在档位里');
+  need(d.hostColor === 'black' || d.hostColor === 'white', '简易模式房主执子只能是执黑、执白');
+  need(isInt(d.undoLimit, 0, MAX_UNDO_LIMIT), `简易模式悔棋次数只能是 0–${MAX_UNDO_LIMIT}`);
+  need(isInt(d.startCountdown, 0, 30), '简易模式准备后倒计时只能是 0–30 秒');
+  need(isInt(d.voteSeconds, 5, 60), '简易模式改规则投票时限只能是 5–60 秒');
+  need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '简易模式聊天模式不对');
+  const defaults = { moveSeconds: d.moveSeconds, hostColor: d.hostColor, undoLimit: d.undoLimit, startCountdown: d.startCountdown, voteSeconds: d.voteSeconds, chatMode: d.chatMode };
+  return { defaultOn: s.defaultOn, guide: s.guide, tabs, minutes, moveSeconds, defaults, menu: s.menu, roomLayout: checkRoomLayout(s.roomLayout) };
+}
+
 export function validateSiteConfig(raw: unknown): SiteCheck {
   try {
     need(isObj(raw), '配置格式不对');
@@ -272,7 +304,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const options: SiteConfig['options'] = {
       ...(o as object),
       minutes: checkNumList(o.minutes, 1, MAX_CLOCK_VALUE, '局时档位'),
-      moveSeconds: checkNumList(o.moveSeconds, 1, MAX_CLOCK_VALUE, '步时档位'),
+      moveSeconds: checkNumList(o.moveSeconds, 0, MAX_CLOCK_VALUE, '步时档位'),
       incrementSeconds: checkNumList(o.incrementSeconds, 0, MAX_CLOCK_VALUE, '加秒档位'),
       maxTeamSize: o.maxTeamSize,
       maxUndo: o.maxUndo,
@@ -291,7 +323,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(def.enabled, `默认规则“${def.name}”没有启用`);
     need(d.hostColor === 'random' || d.hostColor === 'black' || d.hostColor === 'white', '房主先后手只能是随机、先手、后手');
     need(isInt(d.minutes, 1, MAX_CLOCK_VALUE) && options.minutes.includes(d.minutes), '默认局时要在局时档位里');
-    need(isInt(d.moveSeconds, 1, MAX_CLOCK_VALUE) && options.moveSeconds.includes(d.moveSeconds), '默认步时要在步时档位里');
+    need(isInt(d.moveSeconds, 0, MAX_CLOCK_VALUE) && options.moveSeconds.includes(d.moveSeconds), '默认步时要在步时档位里');
     need(isInt(d.incrementSeconds, 0, MAX_CLOCK_VALUE) && options.incrementSeconds.includes(d.incrementSeconds), '默认加秒要在加秒档位里');
     need(isInt(d.undoLimit, 0, options.maxUndo), `默认悔棋次数只能是 0–${options.maxUndo}`);
     need(d.chatMode === 'single' || d.chatMode === 'split' || d.chatMode === 'team', '聊天频道设置不对');
@@ -330,14 +362,15 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(levels.length >= 1, '至少要开放一个机器人难度');
     need(levels.includes(b.defaultLevel as never), '机器人默认难度必须是开放的难度之一');
     need(typeof b.analysis === 'boolean', '局面分析开关不对');
-    const rawInterval = b.aiVsAiIntervalMs;
-    const aiVsAiIntervalMs =
+    // 后台存过的赛博斗蛐蛐间隔（aiVsAiIntervalMs）也认，没配新字段时用它
+    const rawInterval = b.minMoveMs ?? b.aiVsAiIntervalMs;
+    const minMoveMs =
       rawInterval === undefined
-        ? DEFAULT_SITE_CONFIG.bots.aiVsAiIntervalMs
+        ? DEFAULT_SITE_CONFIG.bots.minMoveMs
         : Number.isInteger(rawInterval) && (rawInterval as number) >= 300 && (rawInterval as number) <= 30000
           ? (rawInterval as number)
           : NaN;
-    need(Number.isFinite(aiVsAiIntervalMs), '赛博斗蛐蛐最小间隔必须是 300–30000 毫秒');
+    need(Number.isFinite(minMoveMs), '机器人每步最短时间必须是 300–30000 毫秒');
     const analysisNodes = b.analysisNodes ?? DEFAULT_SITE_CONFIG.bots.analysisNodes;
     const analysisMaxSeconds = b.analysisMaxSeconds ?? DEFAULT_SITE_CONFIG.bots.analysisMaxSeconds;
     const analysisNbest = b.analysisNbest ?? DEFAULT_SITE_CONFIG.bots.analysisNbest;
@@ -368,14 +401,13 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       const raw = (isObj(b.strength) && isObj(b.strength[lv]) ? b.strength[lv] : {}) as Record<string, unknown>;
       const d = DEFAULT_SITE_CONFIG.bots.strength[lv];
       const nodes = raw.nodes ?? d.nodes;
-      const minSeconds = raw.minSeconds ?? d.minSeconds;
       const maxSeconds = raw.maxSeconds ?? d.maxSeconds;
       need(isInt(nodes, 1_000, 100_000_000), '机器人计算量要在 1000 到 1 亿步之间');
-      need(typeof minSeconds === 'number' && minSeconds >= 0 && minSeconds <= 60, '机器人最短思考时间要在 0 到 60 秒之间');
-      need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300 && maxSeconds >= minSeconds, '机器人最长思考时间要在 1 到 300 秒之间，且不短于最短时间');
-      strength[lv] = { nodes, minSeconds, maxSeconds };
+      need(typeof maxSeconds === 'number' && maxSeconds >= 1 && maxSeconds <= 300, '机器人最长思考时间要在 1 到 300 秒之间');
+      strength[lv] = { nodes, maxSeconds };
     }
-    const bots: SiteConfig['bots'] = { ...(b as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, aiVsAiIntervalMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
+    const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
+    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;
@@ -426,6 +458,25 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(isInt(away.autoSeconds, 5, 3600), '掉线托管的时间只能是 5–3600 秒');
     for (const k of ['autoLevel', 'manualLevel', 'premiumLevel']) need((BOT_LEVELS as readonly unknown[]).includes(away[k]), '托管难度只能是 1–5');
     need(typeof away.manual === 'boolean' && typeof away.premium === 'boolean', '托管开关不对');
+    need(isInt(away.unlimitedLoseSeconds, 10, 3600), '步时不限时掉线判负的时间只能是 10–3600 秒');
+
+    const cp = { ...DEFAULT_SITE_CONFIG.customPuzzle };
+    const rawCp = isObj(raw.customPuzzle) ? raw.customPuzzle : {};
+    const cpLimits: Record<keyof SiteConfig['customPuzzle'], [string, number, number]> = {
+      perDay: ['每人每天出题数', 0, 100],
+      titleMax: ['标题字数', 1, 40],
+      noteMax: ['描述字数', 1, 200],
+      triesPerPuzzle: ['每题作答次数', 1, 20],
+      maxMoves: ['答案和批改手数', 1, 100],
+      cleanupEveryDays: ['清理间隔天数', 0, 365],
+      cleanupOlderThanDays: ['清理多久以前的题', 0, 3650],
+    };
+    for (const k of Object.keys(cpLimits) as (keyof typeof cpLimits)[]) {
+      const v = rawCp[k] ?? cp[k];
+      const [name, lo, hi] = cpLimits[k];
+      need(isInt(v, lo, hi), `自己出题的${name}只能是 ${lo}–${hi}`);
+      cp[k] = v as number;
+    }
 
     const ch = isObj(raw.chat) ? raw.chat : {};
     const rawPhrases = ch.phrases ?? DEFAULT_SITE_CONFIG.chat.phrases;
@@ -454,7 +505,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -487,6 +538,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.minigame, after.minigame)) parts.push('小游戏');
   if (!same(before.web, after.web)) parts.push('网页功能开关');
   if (!same(before.away, after.away)) parts.push('掉线与托管');
+  if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');

@@ -30,7 +30,7 @@ export function lastTapRect(): DOMRect | null {
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SPRING = { type: spring, visualDuration: 0.38, bounce: 0.18 };
-const OUT = { type: spring, visualDuration: 0.24, bounce: 0 };
+const OUT = { duration: 0.2, ease: 'easeIn' } as const;
 
 /** 从 from（按钮）到 to（弹层）的变换：平移到按钮中心，等比缩到按钮大小 */
 function fromRect(from: DOMRect, to: DOMRect): string {
@@ -46,6 +46,7 @@ export function Presence({ show, children }: { show: boolean; children: () => VN
   /** 打开时的按钮位置（关闭时缩回去） */
   const origin = useRef<DOMRect | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [, rerender] = useState(0);
   const prev = useRef(false);
   if (show) last.current = children() || null;
   // show 刚变 false：同一次渲染里就进入“离开”状态，免得先卸载一帧
@@ -56,7 +57,7 @@ export function Presence({ show, children }: { show: boolean; children: () => VN
     prev.current = show;
     const root = box.current;
     const overlay = root?.querySelector<HTMLElement>('.overlay');
-    const panel = overlay?.querySelector<HTMLElement>(':scope > .sheet, :scope > .dialog, :scope > .pop') ?? null;
+    const panel = overlay?.querySelector<HTMLElement>(':scope > .sheet, :scope > .dialog, :scope > .pop, :scope > [role="dialog"]') ?? null;
     if (show && !was) {
       setLeaving(false);
       origin.current = lastTap && Date.now() - lastTap.at < 800 ? lastTap.rect : null;
@@ -70,9 +71,11 @@ export function Presence({ show, children }: { show: boolean; children: () => VN
     if (!show && was) {
       if (!last.current) return;
       setLeaving(true);
+      // 没有动画时同一轮里 true 又改回 false，Preact 会当成没变不重画，所以另外强制重画一次
       const done = () => {
         last.current = null;
         setLeaving(false);
+        rerender((n) => n + 1);
       };
       if (!overlay || !panel || reduced()) return done();
       const to = panel.getBoundingClientRect();

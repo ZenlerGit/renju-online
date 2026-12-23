@@ -1,0 +1,368 @@
+{
+  "id": "ss-3e808149a1",
+  "notes": [
+    {
+      "kind": "look",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先数黑棋的材料：竖线活二 G8 G9，斜线活二 H8 I9 和 G9 H8，横线眠三 G8 H8 K8。H5 暂时没连上。",
+          "moves": [],
+          "marks": {
+            "circles": [
+              {
+                "at": "H5",
+                "color": "yellow"
+              }
+            ],
+            "shapes": [
+              {
+                "points": [
+                  "G8",
+                  "G9"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "H8",
+                  "I9"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "G9",
+                  "H8"
+                ],
+                "color": "red"
+              },
+              {
+                "points": [
+                  "G8",
+                  "K8"
+                ],
+                "color": "blue"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "两个活二交在 G7，但 G7 是三三禁手，不能直接下。思路就是怎么把这个禁手解掉。",
+          "moves": [],
+          "marks": {
+            "circles": [
+              {
+                "at": "G7",
+                "color": "red",
+                "label": "禁手"
+              }
+            ],
+            "shapes": [
+              {
+                "points": [
+                  "G7",
+                  "G9"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "G7",
+                  "I9"
+                ],
+                "color": "green"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "look",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "横线眠三只有 I8、J8 两个冲四点，看哪个能带出别的棋。J8 在斜线 I7 J8 K9 上，I7、K9 有子就能冲四带活三。",
+          "moves": [],
+          "marks": {
+            "circles": [
+              {
+                "at": "I8",
+                "color": "blue"
+              },
+              {
+                "at": "J8",
+                "color": "red",
+                "label": "冲四"
+              },
+              {
+                "at": "I7",
+                "color": "green"
+              },
+              {
+                "at": "K9",
+                "color": "green"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "正解 G5：解禁手有两个方向，不是只能把三做成四，也可以把其中一条三做成眠三。有了 G5，再下 G7 竖线就是冲四，G7 从三三禁手变成四三杀点。",
+          "moves": [
+            "G5"
+          ],
+          "marks": {
+            "circles": [
+              {
+                "at": "G7",
+                "color": "red",
+                "label": "四三"
+              }
+            ],
+            "shapes": [
+              {
+                "points": [
+                  "G5",
+                  "G9"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "G7",
+                  "I9"
+                ],
+                "color": "green"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "白占 G7：黑活 I7，白挡上面还是下面都一样。",
+          "moves": [
+            "G5",
+            "G7",
+            "I7"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I7"
+                ],
+                "color": "green"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "再冲 J8：横线冲四，同时 G5 I7 J8 斜线成活三，四三杀。白挡 I8 虽然成了活三，但不是四，慢一步。",
+          "moves": [
+            "G5",
+            "G7",
+            "I7",
+            "J6",
+            "J8",
+            "I8"
+          ],
+          "marks": {
+            "circles": [
+              {
+                "at": "H6",
+                "color": "green",
+                "label": "活四"
+              }
+            ],
+            "shapes": [
+              {
+                "points": [
+                  "G8",
+                  "K8"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "G5",
+                  "J8"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "H9",
+                  "J7"
+                ],
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "还要验算白反三的防法：白挡 J10，挡了斜线，自己还成跳活三。黑没空再活 I7，这时必须能连续冲四，不然就丢先手。",
+          "moves": [
+            "G5",
+            "J10"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J7",
+                  "J10"
+                ],
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先冲 G7，白挡 G6，再跳 E5：斜线 E5 G7 H8 I9 冲四，横线 E5 G5 H5 成活三，四三杀。G5 和 H5 连上，开头没用的 H5 就活了。",
+          "moves": [
+            "G5",
+            "J10",
+            "G7",
+            "G6",
+            "E5"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "E5",
+                  "I9"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "E5",
+                  "H5"
+                ],
+                "color": "green"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先活 J10 不行：白挡 G7，横线 F7 G7 J7 成了眠三。黑下 K9 做杀，白先冲 I7，把黑的斜线断掉。",
+          "moves": [
+            "J10",
+            "G7",
+            "K9",
+            "I7"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F7",
+                  "J7"
+                ],
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先活 I7 不行：白挡 J6 反三，黑活 J10 顺便挡住，白挡 G7，黑下 K9 做杀，白冲 J8，占掉黑的冲四点。",
+          "moves": [
+            "I7",
+            "J6",
+            "J10",
+            "G7",
+            "K9",
+            "J8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J6",
+                  "J9"
+                ],
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "活 I7 被反三后马上冲 J8 也不行：白挡 I8，斜线 H9 I8 J7 又成活三，黑没有连续冲四，接不下去。",
+          "moves": [
+            "I7",
+            "J6",
+            "J8",
+            "I8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H9",
+                  "J7"
+                ],
+                "color": "red"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

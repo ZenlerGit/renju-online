@@ -83,13 +83,15 @@ export class RoomManager {
     return room;
   }
 
-  /** 开放房间列表：当前有人在线的房间，对局中的排前面，人多的排前面。 */
-  openList(limit = 50): OpenRoomSummary[] {
-    return [...this.rooms.values()]
+  /** 开放房间列表：当前有人在线的房间，对局中的排前面，人多的排前面；前 boards 个带棋盘 */
+  openList(limit = 50, boards = 20): OpenRoomSummary[] {
+    const people = (s: OpenRoomSummary) => s.spectators + s.seated[0] + s.seated[1];
+    const list = [...this.rooms.values()]
       .filter((r) => r.onlineCount > 0)
-      .map((r) => r.summary())
-      .sort((a, b) => (a.status === b.status ? b.spectators + b.seated[0] + b.seated[1] - (a.spectators + a.seated[0] + a.seated[1]) : a.status === 'playing' ? -1 : 1))
+      .map((r) => ({ r, s: r.summary() }))
+      .sort((a, b) => (a.s.status === b.s.status ? people(b.s) - people(a.s) : a.s.status === 'playing' ? -1 : 1))
       .slice(0, limit);
+    return list.map(({ r, s }, i) => (i < boards ? r.summary(true) : s));
   }
 
   /** 有真人在线（棋手或观众）的进行中对局数：服务器更新等它为 0 再重启 */

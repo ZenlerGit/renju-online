@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Fragment } from 'preact';
+import { lazy } from 'preact/compat';
 import {
   groupedRules,
   MAX_TEAM_SIZE,
   ROOM_NAME_MAX,
   selectableRules,
   shortDuration,
+  stepLabel,
   type ConfigPatch,
   type SiteConfig,
 } from '@renju/core';
 import { getUserId, hasChosenNickname } from '../identity.ts';
+import { trackedMode } from '../track.ts';
 import { NAMED_EVENT } from '../components/NicknameGate.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
-import { leaveTo } from '../pageFx.ts';
 import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { Pick } from '../components/Pick.tsx';
@@ -26,7 +28,14 @@ import { RecordsPage } from './home/RecordsPage.tsx';
 import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
+import { SimpleCreate } from '../components/SimpleCreate.tsx';
+import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
+import { go, up } from '../nav.ts';
+import { usePathname } from 'wouter-preact/use-browser-location';
+import { loadBadges, useBadges } from '../custom/api.ts';
+
+const PuzzlesPage = lazy(() => import('./home/PuzzlesPage.tsx').then((m) => m.PuzzlesPage));
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
 function announceSeen(): number {
@@ -44,24 +53,16 @@ function markAnnounceSeen(v: number): void {
 
 /** byId：输入房间号进的。房间已解散时，输入房间号不显示历史对局（只有点链接才显示） */
 function goRoom(id: string, byId = false) {
-  leaveTo(`/r/${id}${byId ? '?via=id' : ''}`, document.activeElement); // 整页跳转，保证转发的是房间链接
+  location.href = `/r/${id}${byId ? '?via=id' : ''}`; // 整页跳转，保证转发的是房间链接
 }
 
 export function Home() {
-  const [route, setRoute] = useState<HomeRoute>(() => parseHomePath(location.pathname));
+  const route: HomeRoute = parseHomePath(usePathname());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
 
-  const navigate = (path: string, replace = false) => {
-    if (location.pathname + location.search !== path) {
-      if (replace) history.replaceState(null, '', path);
-      else history.pushState(null, '', path);
-    }
-    setRoute(parseHomePath(location.pathname));
-    window.dispatchEvent(new Event('renju:route-change'));
-    scrollTo(0, 0);
-  };
+  const navigate = (path: string, replace = false) => go(path, replace);
 
   const goTab = (tab: HomeTab) => navigate(tabPath(tab));
   const goSub = (page: MeSubPage, query = '') => navigate(`${subPath(page)}${query}`);
@@ -70,14 +71,8 @@ export function Home() {
     document.title = '五子棋多人混战';
     // 旧的 /?lobby=1 直接显示对战 tab
     if (location.pathname === '/' && new URLSearchParams(location.search).get('lobby') === '1') {
-      history.replaceState(null, '', '/');
+      go('/', true);
     }
-    const onPop = () => {
-      setRoute(parseHomePath(location.pathname));
-      window.dispatchEvent(new Event('renju:route-change'));
-    };
-    addEventListener('popstate', onPop);
-    return () => removeEventListener('popstate', onPop);
   }, []);
 
   const create = async (config: ConfigPatch) => {
@@ -87,7 +82,7 @@ export function Home() {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: getUserId(), config }),
+        body: JSON.stringify({ userId: getUserId(), config, uiMode: trackedMode() ?? undefined }),
       });
       const data = (await res.json()) as { roomId?: string; error?: string };
       if (!res.ok || !data.roomId) throw new Error(data.error === 'rate-limit' ? '创建太频繁，请稍后再试' : '创建失败，请重试');
@@ -99,6 +94,11 @@ export function Home() {
   };
 
   const site = useSite();
+  const mode = useMode(site);
+  const badges = useBadges();
+  useEffect(() => {
+    if (mode !== 'simple') void loadBadges();
+  }, [mode]);
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -178,15 +178,19 @@ export function Home() {
     },
   ];
 
-  if (route.kind === 'sub') {
-    if (route.page === 'records') return <RecordsPage onBack={() => goTab('me')} />;
-    if (route.page === 'games') return <MyGamesPage onBack={() => goTab('me')} />;
-    return <FavoritesPage onBack={() => goTab('me')} />;
+  // 简易模式没有底部 tab：只有对战页
+  const tab: HomeTab = mode === 'simple' ? 'battle' : route.kind === 'tab' ? route.tab : 'me';
+  if (route.kind === 'sub' && mode !== 'simple') {
+    const back = () => up(tabPath('me'));
+    if (route.page === 'records') return <RecordsPage onBack={back} />;
+    if (route.page === 'puzzles') return <PuzzlesPage onBack={back} />;
+    if (route.page === 'games') return <MyGamesPage onBack={back} />;
+    return <FavoritesPage onBack={back} />;
   }
 
   return (
-    <div class="page home-page-shell">
-      {route.tab === 'battle' ? (
+    <div class={`page home-page-shell${tab === 'battle' ? ' bt-shell' : ''}${mode === 'simple' ? ' bt-dark' : ''}`}>
+      {tab === 'battle' ? (
         <BattleTab
           site={site}
           creating={creating}
@@ -195,8 +199,8 @@ export function Home() {
           onJoinRoom={goRoom}
         />
       ) : null}
-      {route.tab === 'practice' ? <PracticeTab site={site} /> : null}
-      {route.tab === 'me' ? (
+      {tab === 'practice' ? <PracticeTab site={site} /> : null}
+      {tab === 'me' ? (
         <MeTab
           site={site}
           onOpenSub={goSub}
@@ -206,10 +210,16 @@ export function Home() {
         />
       ) : null}
 
-      <TabBar active={route.tab} onSelect={goTab} />
+      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} dot={badges.toReview + badges.newResults > 0} />}
 
       <Presence show={showCreate}>
-        {() => <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />}
+        {() =>
+          mode === 'simple' ? (
+            <SimpleCreate creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+          ) : (
+            <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+          )
+        }
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
@@ -323,6 +333,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [minutes, setMinutes] = useState(d.minutes);
   const [step, setStep] = useState(d.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
+  const [undo, setUndo] = useState(d.undoLimit);
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
   const [name, setName] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -335,6 +346,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
     setStep(d.moveSeconds);
     setInc(d.incrementSeconds);
     setSizes(d.teamSizes);
+    setUndo(d.undoLimit);
   }, [d]);
   const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0];
@@ -352,7 +364,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
       firstTeam,
       clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc },
       autoStart: d.autoStartInvite,
-      undoLimit: d.undoLimit,
+      undoLimit: undo,
       chatMode: d.chatMode,
     });
   };
@@ -390,7 +402,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={setMinutes} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, shortDuration(v)])} onChange={setStep} wide />
+          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
           <span class="cs-sub">加时</span>
           <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide />
         </div>
@@ -403,6 +415,10 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
             <div class="cs-row">
               <span class="cs-label">{choice.opening === 'none' ? '房主执色' : '房主先后手'}</span>
               <Pick label="房主执色" value={color} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} onChange={setColor} wide />
+            </div>
+            <div class="cs-row">
+              <span class="cs-label">悔棋次数</span>
+              <Pick label="悔棋次数" value={undo} options={Array.from({ length: o.maxUndo + 1 }, (_, n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'] as [number, string])} onChange={setUndo} wide />
             </div>
             <div class="cs-row">
               <span class="cs-label">房间名</span>

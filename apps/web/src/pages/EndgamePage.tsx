@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { emptyPuzzleProgress, favoritePuzzleId, FORBIDDEN_NAMES, otherStone, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
-import { applyPuzzleSolved, applyPuzzleWrong, loadPuzzleProgress, savePuzzleProgress } from '../endgame/progress.ts';
-import { getStore, StoreFullError } from '../store/index.ts';
+import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
+import { applyPuzzleSolved, applyPuzzleWrong, dropFromWrongBook, loadPuzzleProgress, normalizePuzzleDay, putInWrongBook, savePuzzleProgress, type PuzzleInfo } from '../endgame/progress.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
   CHALLENGE_COOLDOWN_MINUTES,
@@ -24,12 +23,16 @@ import {
   type VcfManifest,
 } from '../endgame/puzzles.ts';
 
-import { playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
-import { clearActiveRoom, getActiveRoom, setActiveRoom } from '../components/ActiveRoomFloat.tsx';
+import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
+import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
+import { loadSiteExtra } from '../site.ts';
+import { go, up, useSearch } from '../nav.ts';
 import './endgame.css';
 
 type Screen =
   | 'home'
+  | 'vcf_practice'
+  | 'sanshou'
   | 'challenge'
   | 'result'
   | 'select'
@@ -81,15 +84,93 @@ function BackIcon() {
   );
 }
 
+/** 练习题横条左边的小棋盘图标 */
+function MiniBoard({ kind }: { kind: 'vcf' | 'sanshou' }) {
+  const stones: [number, number, 'b' | 'w'][] =
+    kind === 'vcf'
+      ? [[1, 4, 'b'], [2, 3, 'b'], [3, 2, 'b'], [4, 1, 'w'], [2, 2, 'w'], [3, 4, 'w']]
+      : [[2, 2, 'b'], [3, 2, 'b'], [2, 3, 'w'], [1, 3, 'b'], [3, 3, 'w']];
+  return (
+    <svg class="eg-row-icon" viewBox="0 0 60 60" aria-hidden="true">
+      <rect x="1" y="1" width="58" height="58" rx="12" class="eg-mb-bg" />
+      {[1, 2, 3, 4].map((i) => (
+        <g key={i}>
+          <line x1={i * 12} y1="8" x2={i * 12} y2="52" class="eg-mb-line" />
+          <line x1="8" y1={i * 12} x2="52" y2={i * 12} class="eg-mb-line" />
+        </g>
+      ))}
+      {stones.map(([x, y, c]) => (
+        <circle key={`${x}-${y}`} cx={x * 12} cy={y * 12} r="5" class={c === 'b' ? 'eg-mb-b' : 'eg-mb-w'} />
+      ))}
+    </svg>
+  );
+}
+
+/** 进错题本时记下的题目信息 */
+function bookInfo(p: EndgamePuzzle): PuzzleInfo {
+  return { id: p.id, title: p.title, side: p.side, code: positionCode({ black: p.stones.filter((s) => s.stone === 'black'), white: p.stones.filter((s) => s.stone === 'white') }) };
+}
+
+/** 每一屏的上一层：顶栏返回回这里 */
+const PARENT: Record<Screen, Screen | null> = {
+  home: null,
+  vcf_practice: 'home',
+  sanshou: 'home',
+  select: 'vcf_practice',
+  practice: 'select',
+  challenge: 'home',
+  result: 'home',
+  pk_lobby: 'home',
+  pk_room: 'pk_lobby',
+  pk_play: 'pk_room',
+  pk_result: 'pk_lobby',
+};
+/** 要内存里的状态才能显示的屏，刷新或直接打开时回到上一层 */
+const NEEDS_STATE: Screen[] = ['select', 'practice', 'challenge', 'result', 'pk_play', 'pk_result'];
+
+function screenOf(search: string): Screen {
+  const q = new URLSearchParams(search);
+  const sub = q.get('s');
+  if (sub && sub in PARENT) return sub as Screen;
+  if (/^\d{6}$/.test(q.get('pk') ?? '')) return 'pk_room';
+  if (q.get('tab') === 'pk') return 'pk_lobby';
+  return 'home';
+}
+
+/** 当前网址的上一层；残局主页返回 null（离开残局，默认回练习 tab） */
+function parentUrl(pk: string): string | null {
+  const cur = screenOf(location.search);
+  if (cur === 'sanshou') {
+    const p = sanshouParent(location.search);
+    if (p) return p;
+  }
+  const to = PARENT[cur];
+  return to ? screenUrl(to, pk) : null;
+}
+
+function screenUrl(to: Screen, pk: string): string {
+  if (to === 'home') return '/endgame';
+  return `/endgame?s=${to}${pk && to.startsWith('pk_') && to !== 'pk_lobby' ? `&pk=${pk}` : ''}`;
+}
+
 /** 残局页（10 屏交互预览）：VCF 限时挑战 / 分级练习 / 试下 / 好友 PK */
 export function EndgamePage() {
-  const [screen, setScreen] = useState<Screen>(() => {
-    const q = new URLSearchParams(window.location.search);
-    const pk = q.get('pk');
-    if (pk && /^\d{6}$/.test(pk)) return 'pk_room';
-    if (q.get('tab') === 'pk') return 'pk_lobby';
-    return 'home';
-  });
+  // 当前屏记在网址 ?s= 里，跳屏走浏览器历史：往里走压一条，回上一层退一条，同层换屏原地替换
+  const screen = screenOf(useSearch());
+  const pkCodeRef = useRef('');
+  const setScreen = (to: Screen, pk = pkCodeRef.current) => {
+    if (to === screen) return;
+    const url = screenUrl(to, pk);
+    if (PARENT[to] === screen) go(url);
+    else if (PARENT[screen] === to) up(url);
+    else go(url, true);
+  };
+  useEffect(() => {
+    if (!NEEDS_STATE.includes(screen)) return;
+    let to = PARENT[screen]!;
+    while (NEEDS_STATE.includes(to)) to = PARENT[to]!;
+    go(screenUrl(to, ''), true);
+  }, []);
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [selectedLevel, setSelectedLevel] = useState<EndgameLevelMeta['level']>(1);
   useEffect(() => {
@@ -121,29 +202,39 @@ export function EndgamePage() {
     }
   }, [screen]);
   const [filter, setFilter] = useState<PracticeFilter>('all');
-  const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
   const progressRef = useRef<PuzzleProgress>(emptyPuzzleProgress());
-  const [favPuzzleIds, setFavPuzzleIds] = useState<Set<string>>(new Set());
+  /** 在错题本里的题 */
+  const [bookIds, setBookIds] = useState<Set<string>>(new Set());
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
 
   const persistProgress = (updater: (cur: PuzzleProgress) => PuzzleProgress) => {
     const next = updater(progressRef.current);
     progressRef.current = next;
+    setBookIds(new Set(next.wrong.map((x) => x.id)));
     void savePuzzleProgress(next);
+  };
+
+  /** 今天看过答案的三手胜题 */
+  const [sanshouSeen, setSanshouSeen] = useState<string[]>([]);
+  const seeSanshouAnswer = (id: string) => {
+    persistProgress((p) => {
+      const cur = normalizePuzzleDay(p);
+      return { ...cur, sanshouSeenToday: [...new Set([...(cur.sanshouSeenToday ?? []), id])] };
+    });
+    setSanshouSeen(progressRef.current.sanshouSeenToday ?? []);
   };
 
   useEffect(() => {
     void loadPuzzleProgress().then((p) => {
       progressRef.current = p;
       setSolvedIds(new Set(p.solved));
+      setBookIds(new Set(p.wrong.map((x) => x.id)));
       setAnsQuotaByLvl(p.answerQuota);
       setAnsCorrectByLvl(p.answerCorrect);
       setAnsSeen(new Set(p.answerSeen));
       setBestLevel(Math.max(1, Math.min(CHALLENGE_MAX_LEVEL, p.bestLevel)) as EndgameLevelMeta['level']);
       setBestScore(p.bestScore);
-    });
-    void getStore().favorites.list().then((list) => {
-      setFavPuzzleIds(new Set(list.filter((x) => x.kind === 'puzzle').map((x) => x.puzzleId)));
+      setSanshouSeen(p.sanshouSeenToday ?? []);
     });
   }, []);
 
@@ -152,33 +243,14 @@ export function EndgamePage() {
     persistProgress((cur) => applyPuzzleSolved(cur, id));
   };
 
-  const markWrong = (id: string) => {
-    persistProgress((cur) => applyPuzzleWrong(cur, id));
+  const markWrong = (p: EndgamePuzzle) => {
+    persistProgress((cur) => applyPuzzleWrong(cur, bookInfo(p)));
   };
 
-  const toggleFavPuzzle = async (p: EndgamePuzzle) => {
-    const fid = favoritePuzzleId(p.id);
-    const favStore = getStore().favorites;
-    if (favPuzzleIds.has(p.id)) {
-      await favStore.remove(fid);
-      setFavPuzzleIds((prev) => {
-        const next = new Set(prev);
-        next.delete(p.id);
-        return next;
-      });
-      setFlash({ kind: 'info', text: '已取消收藏' });
-      return;
-    }
-    try {
-      const now = Date.now();
-      await favStore.put({ id: fid, kind: 'puzzle', puzzleId: p.id, level: p.level, title: p.title, savedAt: now, updatedAt: now });
-      setFavPuzzleIds((prev) => new Set(prev).add(p.id));
-      setFlash({ kind: 'ok', text: '已收藏到「我的 → 收藏」' });
-    } catch (e) {
-      if (e instanceof StoreFullError) {
-        setFlash({ kind: 'warn', text: e.message });
-      }
-    }
+  const toggleBook = (p: EndgamePuzzle) => {
+    const has = bookIds.has(p.id);
+    persistProgress((cur) => (has ? dropFromWrongBook(cur, p.id) : putInWrongBook(cur, bookInfo(p), { added: true })));
+    setFlash(has ? { kind: 'info', text: '已从错题本移出' } : { kind: 'ok', text: '已加入「我的 → 残局 → 错题本」' });
   };
 
   // 棋盘与解题状态
@@ -233,20 +305,14 @@ export function EndgamePage() {
     const pk = new URLSearchParams(window.location.search).get('pk');
     return pk && /^\d{6}$/.test(pk) ? pk : '';
   });
+  pkCodeRef.current = pkActiveCode;
+  const [sanshouTotal, setSanshouTotal] = useState<number | null>(null);
+  useEffect(() => {
+    loadSanshouTotal().then(setSanshouTotal, () => {});
+  }, []);
   const [pkLobbyTip, setPkLobbyTip] = useState('');
   const [pkIdx, setPkIdx] = useState(0);
   const [pkResults, setPkResults] = useState<boolean[]>([]);
-
-  // 清理旧版本遗留的假 PK 房悬浮窗；进入 PK 房/做题时也不重复挂悬浮窗
-  useEffect(() => {
-    const active = getActiveRoom();
-    if (!active || active.kind !== 'pk') return;
-    const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === active.roomId);
-    const isLegacyHref = active.href === '/endgame?tab=pk';
-    if (isMock || isLegacyHref || screen === 'pk_room' || screen === 'pk_play') {
-      clearActiveRoom(active.roomId);
-    }
-  }, [screen]);
 
   const launchPkMatch = async () => {
     setPkCountdown(null);
@@ -303,7 +369,7 @@ export function EndgamePage() {
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', code);
   };
 
   const joinPersistentPkRoom = (r: PersistentPkRoom, watch = false) => {
@@ -316,7 +382,7 @@ export function EndgamePage() {
     setPkSeats(r.maxSeats);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', r.code);
   };
 
   const joinPkRoom = () => {
@@ -336,7 +402,7 @@ export function EndgamePage() {
     setPkActiveCode(code);
     setPkReady(false);
     setPkLobbyTip('');
-    setScreen('pk_room');
+    setScreen('pk_room', code);
   };
 
   // 静态分片题库状态（按需加载与缓存）
@@ -370,10 +436,9 @@ export function EndgamePage() {
     void loadVcfManifest().then((m) => {
       if (m) setManifest(m);
     });
-    void fetch('/api/site')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { vcfPkCounts?: unknown } | null) => {
-        if (Array.isArray(d?.vcfPkCounts)) {
+    void loadSiteExtra()
+      .then((d) => {
+        if (Array.isArray(d.vcfPkCounts)) {
           const list = d.vcfPkCounts.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 50);
           if (list.length > 0) {
             setPkCountOptions(list);
@@ -429,6 +494,18 @@ export function EndgamePage() {
     clearReplyTimer();
     setScreen(to);
   };
+  // 用手机返回手势离开时也要做的收尾
+  const prevScreenRef = useRef(screen);
+  useEffect(() => {
+    const prev = prevScreenRef.current;
+    prevScreenRef.current = screen;
+    if (prev === screen) return;
+    if (prev === 'challenge' || prev === 'practice' || prev === 'pk_play') {
+      runRef.current++;
+      clearTimer();
+      clearReplyTimer();
+    }
+  }, [screen]);
 
   const showBoardTip = (text: string) => {
     if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
@@ -583,7 +660,7 @@ export function EndgamePage() {
   // 倒计时逻辑（只负责每秒递减，不在 state updater 里触发副作用）
   useEffect(() => {
     // 双方落子（对方自动应手）的时候停表，轮到自己想的时候才走
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
       clearTimer();
       return;
     }
@@ -595,7 +672,7 @@ export function EndgamePage() {
 
   // 最后 10 秒复用下棋读秒音
   useEffect(() => {
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
       return;
     }
     if (timeLeft > 0 && timeLeft <= 10) {
@@ -605,15 +682,13 @@ export function EndgamePage() {
 
   // 时间归零时统一结算超时（避免 state updater 副作用与闭包陈旧）
   useEffect(() => {
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
       return;
     }
     clearTimer();
     setBoardResult('lose');
     if (screen === 'challenge') {
       handleChallengeMistake('超时未完成', timeTotal);
-    } else if (screen === 'practice') {
-      setFlash({ kind: 'err', text: '时间到，本题失败！点「重来」再试，或点「求助」发给朋友。' });
     } else if (screen === 'pk_play') {
       setFlash({ kind: 'err', text: '时间到，跳过进入下一题…' });
       advancePkQuestion(false, '超时');
@@ -697,7 +772,7 @@ export function EndgamePage() {
     window.setTimeout(() => setBurnIdx((cur) => (cur === lostIdx ? null : cur)), 780);
     setBoardResult('lose');
     clearTimer();
-    markWrong(p.id);
+    markWrong(p);
     setRunLog((log) => [...log, { puzzle: p, ok: false, usedSec, note: reason }]);
     setFlash({ kind: 'err', text: `${reason}，烧掉 1 颗心。` });
     replyTimerRef.current = window.setTimeout(
@@ -745,7 +820,7 @@ export function EndgamePage() {
     if (activePracticeList.length === 0) return;
     const safeIdx = idx % activePracticeList.length;
     setPuzzleIdx(safeIdx);
-    loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', practiceSec);
+    loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', 0);
   };
 
   const openNextPracticePuzzle = () => {
@@ -775,11 +850,13 @@ export function EndgamePage() {
       const fbText = FORBIDDEN_NAMES[fb] ? `${FORBIDDEN_NAMES[fb]}禁手` : '该点为禁手';
       showBoardTip(fbText);
       setFlash({ kind: 'warn', text: fbText });
+      playBlocked();
       return;
     }
     if (!vcf.isFourMove(pt, curPuzzle.side)) {
       showBoardTip('请形成四');
       setFlash({ kind: 'warn', text: '请形成四' });
+      playBlocked();
       return;
     }
 
@@ -849,11 +926,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake(`被对方在 ${coordText(blockPt)} 成五反杀`);
           } else if (screen === 'pk_play') {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: `被反杀，自动跳过进入下一题…` });
             advancePkQuestion(false, '被反杀');
           } else {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: `对方在 ${coordText(blockPt)} 成五反杀，本题失败，点「重来」再试。` });
           }
           return;
@@ -868,11 +945,11 @@ export function EndgamePage() {
           if (screen === 'challenge') {
             handleChallengeMistake('已无冲四可走');
           } else if (screen === 'pk_play') {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: '已无冲四可走，自动跳过进入下一题…' });
             advancePkQuestion(false, '无冲四');
           } else {
-            markWrong(curPuzzle.id);
+            markWrong(curPuzzle);
             setFlash({ kind: 'err', text: '被挡后已无冲四可走，点「重来」再试。' });
           }
         } else {
@@ -957,54 +1034,34 @@ export function EndgamePage() {
     [],
   );
 
-  // ---------------- 顶栏标题与返回逻辑 ----------------
-  const headerMap: Record<Screen, { title: string; back: () => void }> = {
-    home: { title: '残局', back: () => (window.location.href = '/') },
-    challenge: { title: `残局闯关 · 等级${challengeLevel}`, back: () => leave('home') },
-    result: { title: '挑战结算', back: () => setScreen('home') },
-    select: { title: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`, back: () => setScreen('home') },
-    practice: { title: `残局闯关 · 等级${curPuzzle.level}`, back: () => leave('select') },
-    pk_lobby: { title: 'VCF 多人PK', back: () => setScreen('home') },
-    pk_room: {
-      title: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
-      back: () => {
-        const code = pkActiveCode;
-        const isMock = PERSISTENT_PK_ROOMS.some((r) => r.code === code);
-        if (code && !isMock) {
-          setActiveRoom({ kind: 'pk', roomId: code, title: '残局PK', href: `/endgame?pk=${code}`, updatedAt: Date.now() });
-        } else {
-          clearActiveRoom(code || undefined);
-        }
-        setScreen('pk_lobby');
-      },
-    },
-    pk_play: { title: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`, back: () => leave('pk_room') },
-    pk_result: { title: 'PK 排名', back: () => setScreen('pk_lobby') },
+  // ---------------- 顶栏标题 ----------------
+  const titles: Record<Screen, string> = {
+    home: '残局',
+    vcf_practice: 'VCF 练习',
+    sanshou: '三手胜练习',
+    challenge: `残局闯关 · 等级${challengeLevel}`,
+    result: '挑战结算',
+    select: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`,
+    practice: `残局闯关 · 等级${curPuzzle.level}`,
+    pk_lobby: 'VCF 多人PK',
+    pk_room: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
+    pk_play: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`,
+    pk_result: 'PK 排名',
   };
 
   return (
     <div class="eg-page">
       <div class="topbar">
-        <button class="icon-btn" type="button" onClick={headerMap[screen].back} aria-label="返回">
+        <button class="icon-btn" type="button" onClick={() => up(() => parentUrl(pkCodeRef.current), '/practice')} aria-label="返回">
           <BackIcon />
         </button>
-        <div class="grow bold" style={{ fontSize: '16px' }}>{headerMap[screen].title}</div>
+        <div class="grow bold" style={{ fontSize: '16px' }}>{titles[screen]}</div>
       </div>
 
       <div class="eg-view" key={screen}>
       {/* 第 1 屏：残局主页 */}
       {screen === 'home' && (
         <>
-          <div class="eg-tabs">
-            <button class="eg-tab on" type="button">VCF</button>
-            <button class="eg-tab" type="button" disabled>
-              VCT <span class="eg-tab-soon">将开放</span>
-            </button>
-            <button class="eg-tab" type="button" disabled>
-              三手胜 <span class="eg-tab-soon">将开放</span>
-            </button>
-          </div>
-
           <section class="eg-hero">
             <div class="eg-hero-top">
               <div>
@@ -1053,13 +1110,41 @@ export function EndgamePage() {
           </section>
 
           <button class="eg-pk-entry" type="button" onClick={() => setScreen('pk_lobby')}>
-            <div>
-              <div class="bold" style={{ fontSize: '15px' }}>VCF 多人PK</div>
-              <div class="tiny muted" style={{ marginTop: '2px' }}>同题竞速，2-8人房间 · {PERSISTENT_PK_ROOMS.length} 房等待中</div>
-            </div>
-            <span class="chip" style={{ minHeight: '30px', fontSize: '12px', display: 'inline-flex', alignItems: 'center' }}>进入</span>
+            <span class="eg-pk-icon" aria-hidden="true">⚔</span>
+            <span class="grow">
+              <span class="eg-pk-name">VCF 多人 PK</span>
+              <span class="eg-pk-sub">同题竞速，2–8 人房间 · {PERSISTENT_PK_ROOMS.length} 房等待中</span>
+            </span>
+            <span class="eg-pk-go">进入</span>
           </button>
 
+          <div class="eg-sec-head">
+            <span class="eg-sec-title">练习题</span>
+            <span class="tiny muted">不限时，慢慢做</span>
+          </div>
+          <div class="eg-rows">
+            <button class="eg-row eg-row-vcf" type="button" onClick={() => setScreen('vcf_practice')}>
+              <MiniBoard kind="vcf" />
+              <span class="grow">
+                <span class="eg-row-name">VCF 练习</span>
+                <span class="eg-row-sub">连续冲四取胜 · 按手数分 {displayLevels.length} 级</span>
+              </span>
+              <span class="eg-row-count num">{manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length}<small>题</small></span>
+            </button>
+            <button class="eg-row eg-row-ss" type="button" onClick={() => setScreen('sanshou')}>
+              <MiniBoard kind="sanshou" />
+              <span class="grow">
+                <span class="eg-row-name">三手胜</span>
+                <span class="eg-row-sub">活三、四三抢先手 · 按题集分类</span>
+              </span>
+              {sanshouTotal ? <span class="eg-row-count num">{sanshouTotal}<small>题</small></span> : null}
+            </button>
+          </div>
+        </>
+      )}
+
+      {screen === 'vcf_practice' && (
+        <>
           <div class="eg-sec-head">
             <span class="eg-sec-title">分级练习</span>
             <span class="tiny muted">已收录 {manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length} 道题</span>
@@ -1084,6 +1169,8 @@ export function EndgamePage() {
           </div>
         </>
       )}
+
+      {screen === 'sanshou' && <SanshouView seen={sanshouSeen} onSee={seeSanshouAnswer} />}
 
       {/* 第 2 屏：限时挑战 */}
       {screen === 'challenge' && (
@@ -1185,14 +1272,6 @@ export function EndgamePage() {
               </button>
             ))}
           </div>
-          <div class="eg-filter-row" style={{ alignItems: 'center' }}>
-            <span class="tiny muted" style={{ marginRight: '4px' }}>每题限时：</span>
-            {[0, 60, 45, 30].map((sec) => (
-              <button key={sec} class={`chip${practiceSec === sec ? ' on' : ''}`} type="button" style={{ minHeight: '30px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPracticeSec(sec)}>
-                {sec === 0 ? '不限时' : `${sec}s`}
-              </button>
-            ))}
-          </div>
           {poolLoading ? (
             <div class="eg-preview-note" style={{ textAlign: 'center', padding: '24px' }}>正在加载第 {selectedLevel} 级练习题库…</div>
           ) : filteredNumbers.length === 0 ? (
@@ -1239,7 +1318,6 @@ export function EndgamePage() {
       {screen === 'practice' && (
         <>
           <div class="eg-hud">
-            <CountdownRing left={timeLeft} total={timeTotal} />
             <div class="grow">
               <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
               <div class="tiny muted">
@@ -1252,12 +1330,12 @@ export function EndgamePage() {
             </div>
             <button
               type="button"
-              class={`chip${favPuzzleIds.has(curPuzzle.id) ? ' on' : ''}`}
+              class={`chip${bookIds.has(curPuzzle.id) ? ' on' : ''}`}
               style={{ minHeight: '32px', padding: '0 10px', fontSize: '13px', flexShrink: 0 }}
-              onClick={() => void toggleFavPuzzle(curPuzzle)}
-              aria-label={favPuzzleIds.has(curPuzzle.id) ? '取消收藏此题' : '收藏此题'}
+              onClick={() => toggleBook(curPuzzle)}
+              aria-label={bookIds.has(curPuzzle.id) ? '从错题本移出' : '加入错题本'}
             >
-              {favPuzzleIds.has(curPuzzle.id) ? '★ 已收藏' : '☆ 收藏'}
+              {bookIds.has(curPuzzle.id) ? '✓ 错题本' : '＋ 错题本'}
             </button>
           </div>
           {flashRow()}
@@ -1299,7 +1377,7 @@ export function EndgamePage() {
               );
             })()}
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
-            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
+            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', 0)}>重来</button>
             <button
               class="btn btn-primary"
               type="button"

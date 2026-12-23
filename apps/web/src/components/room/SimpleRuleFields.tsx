@@ -1,0 +1,59 @@
+import { stepLabel, type TeamId } from '@renju/core';
+import { useSite } from '../../site.ts';
+import './simple.css';
+
+/** 简易模式建房和换规则共用的几行：局时、步时、我方执黑执白（规则一律无禁手） */
+export interface SimpleRuleValue {
+  minutes: number;
+  moveSeconds: number;
+  hostColor: 'black' | 'white';
+}
+
+/** 房主执子 → 先手队（执黑的队）；房主坐在 hostTeam 队 */
+export function firstTeamFor(color: 'black' | 'white', hostTeam: TeamId): TeamId {
+  return color === 'black' ? hostTeam : hostTeam === 0 ? 1 : 0;
+}
+
+function Row<T extends number | string>({ label, sub, value, options, onPick }: { label: string; sub: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
+  return (
+    <label class="s-row">
+      <span class="s-row-lb">
+        <b>{label}：</b>
+        <small>{sub}</small>
+      </span>
+      <span class="s-select">
+        <select
+          aria-label={label}
+          value={String(value)}
+          onChange={(e) => {
+            const raw = (e.currentTarget as HTMLSelectElement).value;
+            onPick((typeof value === 'number' ? Number(raw) : raw) as T);
+          }}
+        >
+          {options.map(([v, text]) => (
+            <option key={String(v)} value={String(v)}>
+              {text}
+            </option>
+          ))}
+        </select>
+        <i aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+        </i>
+      </span>
+    </label>
+  );
+}
+
+export function SimpleRuleFields({ value, onChange, hostColor }: { value: SimpleRuleValue; onChange: (v: SimpleRuleValue) => void; hostColor: boolean }) {
+  const s = useSite().simple;
+  const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v]);
+  return (
+    <div class="s-rows">
+      <Row label="局时" sub="棋局可用总时间" value={value.minutes} options={withCur(s.minutes, value.minutes).map((m) => [m, `${m}分钟`])} onPick={(minutes) => onChange({ ...value, minutes })} />
+      <Row label="步时" sub="局时内每步时间" value={value.moveSeconds} options={withCur(s.moveSeconds, value.moveSeconds).map((m) => [m, stepLabel(m)])} onPick={(moveSeconds) => onChange({ ...value, moveSeconds })} />
+      {hostColor ? (
+        <Row label="我方" sub="设置棋局先后手" value={value.hostColor} options={[['black', '执黑'], ['white', '执白']]} onPick={(c) => onChange({ ...value, hostColor: c })} />
+      ) : null}
+    </div>
+  );
+}

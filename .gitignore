@@ -12,8 +12,12 @@ dist/
 .claude/
 apps/server/data/
 
+# 讲题面板当前的局面（tools/teach）
+tools/teach/live.json
+
 # 本机一键上线脚本（含服务器地址）
 ship.ps1
 
 # 图片识谱的 onnxruntime 运行库，dev / build 时从 node_modules 拷过来（apps/web/scripts/copy-ort.mjs）
 apps/web/public/recognize/ort-*/
+

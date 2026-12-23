@@ -16,7 +16,7 @@ export const PROTOCOL_VERSION = 16;
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
   | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean; multi?: boolean; key?: string }
-  | { t: 'join'; roomId: string }
+  | { t: 'join'; roomId: string; uiMode?: 'simple' | 'full' }
   | { t: 'rename'; nickname: string; avatar?: string }
   | { t: 'sit'; team: TeamId; seat: number }
   | { t: 'stand' }
@@ -316,6 +316,27 @@ export interface OpenRoomSummary {
   rule: RuleId;
   opening: OpeningId;
   spectators: number;
+  /** 座位上的人（两队按座位顺序），首页房间卡片画头像 */
+  players: { nickname: string; avatar?: string }[];
+  /** 当前这一局（等待中是上一局终局）下了几手 */
+  moveCount: number;
+  /** 棋盘局面（列表前 20 个房间才有），见 encodeBoard */
+  board?: string;
+}
+
+/** 首页房间卡片的棋盘：每手两个字母，第一个是列（黑棋 a–o、白棋 A–O），第二个是行（a–o） */
+export function encodeBoard(moves: readonly { x: number; y: number; stone: 'black' | 'white' }[]): string {
+  return moves.map((m) => String.fromCharCode((m.stone === 'black' ? 97 : 65) + m.x) + String.fromCharCode(97 + m.y)).join('');
+}
+
+export function decodeBoard(s: string): { x: number; y: number; stone: 'black' | 'white' }[] {
+  const out: { x: number; y: number; stone: 'black' | 'white' }[] = [];
+  for (let i = 0; i + 1 < s.length; i += 2) {
+    const c = s.charCodeAt(i);
+    const black = c >= 97;
+    out.push({ x: c - (black ? 97 : 65), y: s.charCodeAt(i + 1) - 97, stone: black ? 'black' : 'white' });
+  }
+  return out;
 }
 
 export const NICKNAME_MAX = 12;

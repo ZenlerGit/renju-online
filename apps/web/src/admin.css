@@ -251,3 +251,10 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .adm-bar-orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 .adm-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .adm-unit { width: 64px; }
+
+/* 残局题库：VCF / 三手胜切换 */
+.adm-seg { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--adm-line); border-radius: 12px; background: #faf8f3; align-self: flex-start; }
+.adm-seg button { padding: 6px 18px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.adm-seg button.on { background: #1f2a37; color: #fff; }
+.adm-link { border: 0; background: none; padding: 0; font: inherit; color: var(--adm-accent); cursor: pointer; text-align: left; white-space: nowrap; }
+.adm-pre { margin: 8px 0 0; padding: 10px 12px; background: #faf8f3; border-radius: 8px; font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre; }

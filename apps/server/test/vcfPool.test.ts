@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { VcfPool, defaultLevel, positionKey } from '../src/vcfPool.ts';
+import { positionKey } from '@renju/core';
+import { VcfPool, defaultLevel } from '../src/vcfPool.ts';
 import type { Store } from '../src/db.ts';
 
 const BASE = resolve(import.meta.dirname, '../../../data/vcf/gomoku_quest_solved.json');

@@ -3,6 +3,7 @@ import {
   beijingDay,
   emptyPuzzleProgress,
   type PuzzleProgress,
+  type WrongPuzzle,
 } from '@renju/core';
 import { getStore } from '../store/index.ts';
 
@@ -41,7 +42,7 @@ function readIntMap(key: string): Record<string, number> {
 export function normalizePuzzleDay(p: PuzzleProgress, now = Date.now()): PuzzleProgress {
   const today = beijingDay(now);
   if (p.day === today) return p;
-  return { ...p, day: today, todayTried: 0, todayCorrect: 0 };
+  return { ...p, day: today, todayTried: 0, todayCorrect: 0, sanshouSeenToday: [] };
 }
 
 /** 一次性把旧的 eg_* 键迁入 puzzleProgress，并删除旧键 */
@@ -80,7 +81,28 @@ export function migrateLegacyPuzzleProgress(now = Date.now()): PuzzleProgress | 
   return base;
 }
 
-/** 读取残局进度（自动迁移旧键 + 跨天清零） */
+/** 把收藏里的残局题搬进错题本，标成自己加的；放得下几道搬几道，存好以后才从收藏里去掉 */
+async function moveFavoritePuzzles(p: PuzzleProgress): Promise<PuzzleProgress> {
+  const favorites = getStore().favorites;
+  const list = (await favorites.list()).filter((x) => x.kind === 'puzzle');
+  if (!list.length) return p;
+  const wrong = [...p.wrong];
+  const moved: string[] = [];
+  for (const f of list) {
+    const i = wrong.findIndex((x) => x.id === f.puzzleId);
+    if (i >= 0) wrong[i] = { ...wrong[i]!, added: true };
+    else if (wrong.length < WRONG_PUZZLES_LIMIT) wrong.push({ id: f.puzzleId, at: f.savedAt, added: true, title: f.title, ...(p.solved.includes(f.puzzleId) ? { solved: true } : {}) });
+    else continue;
+    moved.push(f.id);
+  }
+  if (!moved.length) return p;
+  const next = { ...p, wrong: wrong.sort((a, b) => b.at - a.at) };
+  await getStore().puzzleProgress.put(next);
+  for (const id of moved) await favorites.remove(id);
+  return next;
+}
+
+/** 读取残局进度（自动迁移旧键 + 跨天清零 + 收藏的残局题搬进错题本） */
 export async function loadPuzzleProgress(now = Date.now()): Promise<PuzzleProgress> {
   const store = getStore().puzzleProgress;
   const existing = await store.get('me');
@@ -90,12 +112,12 @@ export async function loadPuzzleProgress(now = Date.now()): Promise<PuzzleProgre
       normalized.updatedAt = now;
       await store.put(normalized);
     }
-    return normalized;
+    return moveFavoritePuzzles(normalized);
   }
   const migrated = migrateLegacyPuzzleProgress(now);
   const initial = migrated ?? emptyPuzzleProgress(now);
   await store.put(initial);
-  return initial;
+  return moveFavoritePuzzles(initial);
 }
 
 /** 保存残局进度（自动带上 updatedAt 和今日日期） */
@@ -105,34 +127,46 @@ export async function savePuzzleProgress(p: PuzzleProgress, now = Date.now()): P
   return next;
 }
 
-/** 记录做对一题：累加统计、标记已解、若在错题本中则自动移除 */
+/** 进错题本时记下的题目信息 */
+export type PuzzleInfo = Pick<WrongPuzzle, 'id' | 'title' | 'side' | 'code'>;
+
+/** 记录做对一题：累加统计、标记已解；在错题本里的标成「已解开」 */
 export function applyPuzzleSolved(p: PuzzleProgress, puzzleId: string, now = Date.now()): PuzzleProgress {
   const base = normalizePuzzleDay(p, now);
-  const solvedSet = new Set(base.solved);
-  solvedSet.add(puzzleId);
-  const wrong = base.wrong.filter((item) => item.id !== puzzleId);
   return {
-    ...base,
+    ...markPuzzleSolved(base, puzzleId),
     todayTried: base.todayTried + 1,
     todayCorrect: base.todayCorrect + 1,
     totalTried: base.totalTried + 1,
     totalCorrect: base.totalCorrect + 1,
-    solved: [...solvedSet],
-    wrong,
+    solved: [...new Set([...base.solved, puzzleId])],
     updatedAt: now,
   };
 }
 
-/** 记录做错一题：累加尝试次数、写入错题本（去重并置顶，最多保留 300 题） */
-export function applyPuzzleWrong(p: PuzzleProgress, puzzleId: string, now = Date.now()): PuzzleProgress {
+/** 记录做错一题：累加尝试次数、放到错题本最前面 */
+export function applyPuzzleWrong(p: PuzzleProgress, puzzle: PuzzleInfo, now = Date.now()): PuzzleProgress {
   const base = normalizePuzzleDay(p, now);
-  const rest = base.wrong.filter((item) => item.id !== puzzleId);
-  const wrong = [{ id: puzzleId, at: now }, ...rest].slice(0, WRONG_PUZZLES_LIMIT);
-  return {
-    ...base,
-    todayTried: base.todayTried + 1,
-    totalTried: base.totalTried + 1,
-    wrong,
-    updatedAt: now,
-  };
+  return { ...putInWrongBook(base, puzzle, {}, now), todayTried: base.todayTried + 1, totalTried: base.totalTried + 1, updatedAt: now };
+}
+
+/** 放到错题本最前面，最多留 500 题；by.added 是自己点「加入错题本」加的 */
+export function putInWrongBook(p: PuzzleProgress, puzzle: PuzzleInfo, by: { added?: boolean }, now = Date.now()): PuzzleProgress {
+  const old = p.wrong.find((x) => x.id === puzzle.id);
+  const added = by.added || old?.added;
+  const item: WrongPuzzle = { id: puzzle.id, at: now, title: puzzle.title, side: puzzle.side, code: puzzle.code, ...(added ? { added } : {}) };
+  return { ...p, wrong: [item, ...p.wrong.filter((x) => x.id !== puzzle.id)].slice(0, WRONG_PUZZLES_LIMIT) };
+}
+
+export function dropFromWrongBook(p: PuzzleProgress, puzzleId: string): PuzzleProgress {
+  return { ...p, wrong: p.wrong.filter((x) => x.id !== puzzleId) };
+}
+
+export function markPuzzleSolved(p: PuzzleProgress, puzzleId: string): PuzzleProgress {
+  return { ...p, wrong: p.wrong.map((x) => (x.id === puzzleId ? { ...x, solved: true } : x)) };
+}
+
+/** 改一次残局进度：读出来、改、存回去 */
+export async function updatePuzzleProgress(change: (p: PuzzleProgress) => PuzzleProgress): Promise<PuzzleProgress> {
+  return savePuzzleProgress(change(await loadPuzzleProgress()));
 }

@@ -1,0 +1,542 @@
+{
+  "id": "ss-9c92d9cb04",
+  "notes": [
+    {
+      "kind": "look",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "先数材料。黑棋竖线 H5、H7、H8，是一个眠三，冲四点是 H4 和 H6。",
+          "moves": [],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H5",
+                  "H8"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": [
+              {
+                "at": "H4",
+                "color": "blue"
+              },
+              {
+                "at": "H6",
+                "color": "blue"
+              }
+            ]
+          }
+        },
+        {
+          "say": "斜线 G9、H8，一个活二，这条最显眼。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "H8"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "K7 先记着，它往下经过 J6、I5，正好到冲四点 H4。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H4",
+                  "K7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "右上角还有 I10、I11。I11 和 G9 隔着 H10，也在一条斜线上。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I11"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "I10",
+                "color": "yellow"
+              }
+            ]
+          }
+        },
+        {
+          "say": "白棋也要数。竖线 J7、J8 是活二，斜线 G5、J8 中间隔着 H6 和 I7。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J7",
+                  "J8"
+                ],
+                "color": "red"
+              },
+              {
+                "points": [
+                  "G5",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "第一眼最直接的路：斜线活二跳到 J6，活三，同时连上 K7。",
+          "moves": [
+            "J6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "J6"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "J6",
+                  "K7"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "下一步 H4 就是四三杀，看着马上就赢了。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H4",
+                  "K7"
+                ],
+                "color": "green"
+              },
+              {
+                "points": [
+                  "H4",
+                  "H8"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": [
+              {
+                "at": "H4",
+                "color": "green",
+                "label": "四三"
+              }
+            ]
+          }
+        },
+        {
+          "say": "可是白棋挡在中间 I7。",
+          "moves": [
+            "J6",
+            "I7"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G5",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "我们下 H4，白棋挡 H6，G5、H6、I7、J8 连成活四，被反四。",
+          "moves": [
+            "J6",
+            "I7",
+            "H4",
+            "H6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G5",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "trap",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "跳着活被中间反掉，那就连着活，自己先占 I7，把这个反四断掉。",
+          "moves": [
+            "I7"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "I7",
+                "color": "green"
+              }
+            ]
+          }
+        },
+        {
+          "say": "白棋挡上面 F10，刚才那套杀就通了：冲 J6，白棋挡 K5。",
+          "moves": [
+            "I7",
+            "F10",
+            "J6",
+            "K5"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "J6"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "再下 H4，四三杀，这次没有反四了。上面这一半不用再算。",
+          "moves": [
+            "I7",
+            "F10",
+            "J6",
+            "K5",
+            "H4"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H4",
+                  "H8"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "H4",
+                  "K7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "只剩白棋挡下面 J6。他一挡，竖线 J6、J7、J8 反活三。",
+          "moves": [
+            "I7",
+            "J6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J6",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "被反三了，我们就必须能连续冲四杀掉他，不然就丢先手。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J6",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "往上看，冲 F10，能和 I10 连上横线。",
+          "moves": [
+            "I7",
+            "J6",
+            "F10",
+            "E11"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F10",
+                  "I7"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "F10",
+                  "I10"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "再下 H10 就连起来了。可是横线活三，斜线 G9、H10、I11 也是活三，三三禁手，下不了。",
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F10",
+                  "I10"
+                ],
+                "color": "red"
+              },
+              {
+                "points": [
+                  "G9",
+                  "I11"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": [
+              {
+                "at": "H10",
+                "color": "red",
+                "label": "禁手"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "点都找对了，只是次序不对。那就换一下，先把 H10 活了。",
+          "moves": [
+            "H10"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I11"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": [
+              {
+                "at": "H10",
+                "color": "green"
+              }
+            ]
+          }
+        },
+        {
+          "say": "这是活三，白棋必须挡，挡 F8 或者 J12 都一样。H10 和 I10 就准备好了。",
+          "moves": [
+            "H10",
+            "F8"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H10",
+                  "I10"
+                ],
+                "color": "blue"
+              }
+            ],
+            "circles": [
+              {
+                "at": "J12",
+                "color": "red"
+              }
+            ]
+          }
+        },
+        {
+          "say": "现在再活 I7。",
+          "moves": [
+            "H10",
+            "F8",
+            "I7"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "G9",
+                  "I7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "白棋挡上面 F10，还是最开始看的那套：冲 J6，再下 H4，四三杀。",
+          "moves": [
+            "H10",
+            "F8",
+            "I7",
+            "F10",
+            "J6",
+            "K5",
+            "H4"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "H4",
+                  "H8"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "H4",
+                  "K7"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    },
+    {
+      "kind": "answer",
+      "confirmed": true,
+      "beats": [
+        {
+          "say": "白棋挡下面 J6，反三也不怕。",
+          "moves": [
+            "H10",
+            "F8",
+            "I7",
+            "J6"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "J6",
+                  "J8"
+                ],
+                "color": "red"
+              }
+            ],
+            "circles": []
+          }
+        },
+        {
+          "say": "往上一冲 F10，斜线冲四，横线 F10、H10、I10 活三，也是四三杀。两边都解决了。",
+          "moves": [
+            "H10",
+            "F8",
+            "I7",
+            "J6",
+            "F10"
+          ],
+          "marks": {
+            "shapes": [
+              {
+                "points": [
+                  "F10",
+                  "I7"
+                ],
+                "color": "blue"
+              },
+              {
+                "points": [
+                  "F10",
+                  "I10"
+                ],
+                "color": "green"
+              }
+            ],
+            "circles": []
+          }
+        }
+      ]
+    }
+  ]
+}

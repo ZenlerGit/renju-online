@@ -8,6 +8,7 @@ import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
+import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -122,8 +123,8 @@ export interface SiteConfig {
     defaultLevel: BotLevel;
     /** 复盘里能不能让 AI 分析 */
     analysis: boolean;
-    /** 赛博斗蛐蛐（纯 AI 对局）每步最小思考间隔（毫秒） */
-    aiVsAiIntervalMs: number;
+    /** 所有机器人（真人对局、赛博斗蛐蛐都算）每步至少隔多久才落子（毫秒），算得再快也等到这个时间，留给人看清 */
+    minMoveMs: number;
     /** 复盘分析（在玩家自己的手机上算）：算多少步（节点数），最多算几秒，同时选几个候选点（1–5） */
     analysisNodes: number;
     analysisMaxSeconds: number;
@@ -139,8 +140,8 @@ export interface SiteConfig {
      * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
      */
     gameAnalysis: GameAnalysisConfig;
-    /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最少想几秒、最多想几秒 */
-    strength: Record<StrongBotLevel, { nodes: number; minSeconds: number; maxSeconds: number }>;
+    /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最多想几秒 */
+    strength: Record<StrongBotLevel, { nodes: number; maxSeconds: number }>;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -155,6 +156,8 @@ export interface SiteConfig {
   web: { features: Record<WebFeature, boolean> };
   /** 掉线与托管 */
   away: AwayConfig;
+  /** 玩家自己出题的上限和定期清理 */
+  customPuzzle: CustomPuzzleConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
@@ -166,6 +169,143 @@ export interface SiteConfig {
    * 内容由网页端 roomLayout.ts 解析和兜底，这里只原样存。发布后底栏也以它为准。
    */
   roomLayout: { layout: unknown; opening: unknown } | null;
+  /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
+  simple: SimpleConfig;
+}
+
+/** 简易模式建房的一个页签：名字（「经典模式」）、每队几人、默认每方几分钟（规则一律无禁手） */
+export interface SimpleTab {
+  name: string;
+  teamSize: number;
+  minutes: number;
+}
+
+export const SIMPLE_TAB_NAME_MAX = 6;
+/** 页签没起名字时的叫法 */
+export function simpleTabName(teamSize: number): string {
+  return teamSize === 1 ? '经典模式' : teamSize === 2 ? '双人组队' : `${teamSize}v${teamSize}`;
+}
+
+/** 简易模式建房和房间里的默认值（规则固定无禁手） */
+export interface SimpleDefaults {
+  /** 每步时间（秒），0 = 不限 */
+  moveSeconds: number;
+  /** 房主执子（简易模式没有随机） */
+  hostColor: 'black' | 'white';
+  /** 每局每队悔棋次数，0 = 不能悔棋 */
+  undoLimit: number;
+  /** 全员准备后几秒开局 */
+  startCountdown: number;
+  /** 改规则投票时限（秒） */
+  voteSeconds: number;
+  chatMode: ChatMode;
+}
+
+/** 简易模式房间设置菜单：显示哪些项（按完整模式菜单的顺序），各项的默认值 */
+export interface SimpleMenu {
+  show: PrefKey[];
+  values: PrefValues;
+}
+
+export interface SimpleConfig {
+  /** 新来的人默认用简易模式 */
+  defaultOn: boolean;
+  /** 简易模式显示新手指引 */
+  guide: boolean;
+  /** 建房页签（按显示顺序） */
+  tabs: SimpleTab[];
+  /** 每方时间档位（分钟，按显示顺序） */
+  minutes: number[];
+  /** 每步时间档位（秒，0 = 不限，按显示顺序） */
+  moveSeconds: number[];
+  defaults: SimpleDefaults;
+  menu: SimpleMenu;
+  /** 简易模式的房间布局（调试台发布的），null 用出厂布局 */
+  roomLayout: { layout: unknown; opening: unknown } | null;
+}
+
+export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
+  defaultOn: true,
+  guide: false,
+  tabs: [
+    { name: '经典模式', teamSize: 1, minutes: 10 },
+    { name: '双人组队', teamSize: 2, minutes: 10 },
+  ],
+  minutes: [5, 10, 20, 30],
+  moveSeconds: [0, 30, 60, 120],
+  defaults: { moveSeconds: 0, hostColor: 'black', undoLimit: 3, startCountdown: 3, voteSeconds: 10, chatMode: 'single' },
+  menu: {
+    show: ['mode', 'numbers', 'oneTap', 'sound', 'blocked'],
+    values: { skin: 'pine', numbers: false, coords: false, hints: false, oneTap: false, sound: true, fxMove: true, fxEmote: true, fxProp: true, voice: true, danmaku: true, result: true, bubble: true, hideSpecChat: false },
+  },
+  roomLayout: null,
+};
+
+/** 补齐简易模式配置：缺的字段用出厂值 */
+export function fixSimpleConfig(raw: unknown): SimpleConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SimpleConfig>;
+  const d = DEFAULT_SIMPLE_CONFIG;
+  const layout = r.roomLayout && typeof r.roomLayout === 'object' ? r.roomLayout : null;
+  const list = <T,>(v: unknown, def: T[]): T[] => [...(Array.isArray(v) && v.length ? (v as T[]) : def)];
+  const menu = (r.menu && typeof r.menu === 'object' ? r.menu : {}) as Partial<SimpleMenu>;
+  return {
+    defaultOn: typeof r.defaultOn === 'boolean' ? r.defaultOn : d.defaultOn,
+    guide: typeof r.guide === 'boolean' ? r.guide : d.guide,
+    tabs: list<SimpleTab>(r.tabs, d.tabs).map((t) => ({ name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, SIMPLE_TAB_NAME_MAX) : simpleTabName(t.teamSize), teamSize: t.teamSize, minutes: t.minutes })),
+    minutes: list(r.minutes, d.minutes),
+    moveSeconds: list(r.moveSeconds, d.moveSeconds),
+    defaults: (() => {
+      const v = { ...d.defaults, ...(r.defaults && typeof r.defaults === 'object' ? r.defaults : {}) };
+      return { ...v, hostColor: v.hostColor === 'white' ? 'white' : 'black' };
+    })(),
+    menu: {
+      show: Array.isArray(menu.show) ? PREF_ITEMS.map((x) => x.key).filter((k) => (menu.show as string[]).includes(k)) : [...d.menu.show],
+      values: fixPrefValues(menu.values, d.menu.values),
+    },
+    roomLayout: layout ? { layout: layout.layout ?? null, opening: layout.opening ?? null } : null,
+  };
+}
+
+/**
+ * 个人设置菜单（齿轮）里的项，按菜单里的顺序。group：main 一级菜单，board「棋盘与界面」，fx「特效与聊天」。
+ * 简易模式显示哪些、默认值是什么在后台配（SimpleConfig.menu）；完整模式全显示，默认值看 site.defaults。
+ */
+export const PREF_ITEMS = [
+  { key: 'mode', name: '切换模式', group: 'main' },
+  { key: 'skin', name: '棋盘主题', group: 'board' },
+  { key: 'numbers', name: '显示棋子序号', group: 'board' },
+  { key: 'coords', name: '显示棋盘坐标', group: 'board' },
+  { key: 'hints', name: '显示禁手点', group: 'board' },
+  { key: 'oneTap', name: '单机落子（点一下直接落子）', group: 'board' },
+  { key: 'fxMove', name: '落子特效', group: 'fx' },
+  { key: 'fxEmote', name: '表情特效', group: 'fx' },
+  { key: 'fxProp', name: '道具特效', group: 'fx' },
+  { key: 'voice', name: '快捷语语音', group: 'fx' },
+  { key: 'danmaku', name: '观众弹幕', group: 'fx' },
+  { key: 'result', name: '结算动画', group: 'fx' },
+  { key: 'bubble', name: '聊天气泡', group: 'fx' },
+  { key: 'hideSpecChat', name: '对局中屏蔽观众聊天', group: 'fx' },
+  { key: 'sound', name: '声音', group: 'main' },
+  { key: 'blocked', name: '屏蔽的人', group: 'main' },
+] as const;
+export type PrefKey = (typeof PREF_ITEMS)[number]['key'];
+/** 有值的设置项（切换模式、屏蔽的人只是入口，没有值） */
+export type PrefSwitch = Exclude<PrefKey, 'mode' | 'blocked' | 'skin'>;
+export type PrefValues = { skin: BoardSkinId } & Record<PrefSwitch, boolean>;
+export const PREF_SWITCHES = PREF_ITEMS.map((x) => x.key).filter((k): k is PrefSwitch => k !== 'mode' && k !== 'blocked' && k !== 'skin');
+
+function fixPrefValues(raw: unknown, def: PrefValues): PrefValues {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: PrefValues = { ...def };
+  if (typeof r.skin === 'string' && r.skin in BOARD_SKINS) out.skin = r.skin as BoardSkinId;
+  for (const k of PREF_SWITCHES) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  return out;
+}
+
+/** 完整模式的个人设置默认值（来自 site.defaults） */
+export function fullPrefValues(site: SiteConfig): PrefValues {
+  const d = site.defaults;
+  return { ...d.view, numbers: d.showNumbers, coords: d.showCoords, hints: d.forbiddenHints, sound: d.sound };
 }
 
 /** 棋盘主题 */
@@ -225,8 +365,6 @@ export type BarState = keyof typeof BAR_STATES;
 export const BAR_ITEMS = {
   chat: { name: '聊天', big: false },
   hist: { name: '历史对局', big: false },
-  emote: { name: '表情', big: false },
-  voice: { name: '语音包', big: false },
   guide: { name: '新手指引', big: false },
   auto: { name: '托管', big: false },
   reset: { name: '回到终局', big: false },
@@ -242,12 +380,12 @@ export const BAR_ITEMS = {
 export type BarItem = keyof typeof BAR_ITEMS;
 
 export const DEFAULT_ROOM_BAR: Record<BarState, BarItem[]> = {
-  seat: ['chat', 'view', 'rules', 'hist', 'emote', 'voice', 'guide'],
-  seatReview: ['chat', 'unreview', 'bwd', 'fwd', 'reset', 'hist', 'emote', 'voice', 'guide'],
-  preWatch: ['chat', 'view', 'hist', 'emote', 'voice', 'guide'],
-  watchReview: ['chat', 'unreview', 'hist', 'emote', 'voice', 'guide'],
-  play: ['chat', 'undo', 'resign', 'draw', 'emote', 'voice', 'hist', 'auto'],
-  watch: ['chat', 'hist', 'emote', 'voice'],
+  seat: ['chat', 'rules', 'hist'],
+  seatReview: ['chat', 'unreview', 'bwd', 'fwd', 'reset', 'hist'],
+  preWatch: ['chat', 'hist'],
+  watchReview: ['chat', 'unreview', 'hist'],
+  play: ['chat', 'undo', 'resign', 'draw', 'hist', 'auto'],
+  watch: ['chat', 'hist'],
 };
 
 /** 补齐、清理底栏顺序：每种状态只留它能用的按钮，去重，漏掉的按出厂顺序补在后面 */
@@ -323,6 +461,8 @@ export interface AwayConfig {
   /** 高级托管（更强的机器人）：暂不对外，开了才显示 */
   premium: boolean;
   premiumLevel: BotLevel;
+  /** 步时不限的对局：一队的真人都掉线多少秒判负 */
+  unlimitedLoseSeconds: number;
 }
 
 /** 网页版的功能开关（后台“功能开关”里配置；关掉的入口不显示） */
@@ -398,7 +538,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     levels: [...BOT_LEVELS],
     defaultLevel: 2,
     analysis: true,
-    aiVsAiIntervalMs: 2200,
+    minMoveMs: 2200,
     analysisNodes: 2_000_000,
     analysisMaxSeconds: 10,
     analysisNbest: 3,
@@ -408,7 +548,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
-    strength: { 4: { nodes: 75_000, minSeconds: 0.6, maxSeconds: 10 }, 5: { nodes: 1_700_000, minSeconds: 0.6, maxSeconds: 30 } },
+    strength: { 4: { nodes: 75_000, maxSeconds: 10 }, 5: { nodes: 1_700_000, maxSeconds: 30 } },
   },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
@@ -420,7 +560,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
-  away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5 },
+  simple: DEFAULT_SIMPLE_CONFIG,
+  away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
+  customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -467,10 +609,12 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
+    customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
+    simple: fixSimpleConfig(r.simple),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;
@@ -492,6 +636,12 @@ export function ruleGroupName(site: SiteConfig, key: string): string {
 /** 有规则的分类（按后台顺序），每类带上它的规则 */
 export function groupedRules(site: SiteConfig, rules: SiteRule[]): { key: string; name: string; rules: SiteRule[] }[] {
   return site.ruleGroups.map((g) => ({ ...g, rules: rules.filter((r) => r.group === g.key) })).filter((g) => g.rules.length > 0);
+}
+
+
+/** 步时的说法：0 是不限，其余同 shortDuration */
+export function stepLabel(seconds: number): string {
+  return seconds ? shortDuration(seconds) : '不限';
 }
 
 /** 一个时长（秒）的短写法：90 → 1分30秒、60 → 1分、30 → 30秒 */

@@ -1,0 +1,253 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleRule, PuzzleStatus, PuzzleVerdict, Stone } from '@renju/core';
+
+/** 玩家自己出的题和收到的答案（custom_puzzles、puzzle_answers 两张表） */
+
+export interface PuzzleRow {
+  id: string;
+  author_id: string;
+  rule: PuzzleRule;
+  side: Stone;
+  black: string;
+  white: string;
+  pos_key: string;
+  title: string;
+  note: string;
+  status: PuzzleStatus;
+  likes: number;
+  answers: number;
+  pending: number;
+  created_at: number;
+  published_at: number;
+  author: string;
+}
+
+export interface AnswerRow {
+  id: number;
+  puzzle_id: string;
+  account_id: string;
+  moves: string;
+  verdict: PuzzleVerdict;
+  review_line: string;
+  seen: number;
+  created_at: number;
+  reviewed_at: number | null;
+  nickname: string;
+  avatar: string;
+}
+
+export interface ListFilter {
+  sort: 'new' | 'hot';
+  side?: Stone;
+  rule?: PuzzleRule;
+  offset: number;
+  limit: number;
+}
+
+const PUZZLE = `SELECT p.*, COALESCE(a.nickname, '棋手') AS author FROM custom_puzzles p LEFT JOIN accounts a ON a.id = p.author_id`;
+const ANSWER = `SELECT s.*, COALESCE(a.nickname, '棋手') AS nickname, COALESCE(a.avatar, '') AS avatar FROM puzzle_answers s LEFT JOIN accounts a ON a.id = s.account_id`;
+
+export function toPuzzle(r: PuzzleRow, uid: string | null): CustomPuzzle {
+  const mine = r.author_id === uid;
+  return {
+    id: r.id,
+    author: r.author,
+    mine,
+    rule: r.rule,
+    side: r.side,
+    black: r.black,
+    white: r.white,
+    title: r.title || `${r.author}出的题`,
+    note: r.note,
+    status: r.status,
+    likes: r.likes,
+    answers: r.answers,
+    pending: mine ? r.pending : 0,
+    publishedAt: r.published_at,
+  };
+}
+
+export function toAnswer(r: AnswerRow, uid: string): PuzzleAnswer {
+  return {
+    id: r.id,
+    puzzleId: r.puzzle_id,
+    nickname: r.nickname,
+    avatar: r.avatar,
+    mine: r.account_id === uid,
+    moves: r.moves,
+    verdict: r.verdict,
+    line: r.review_line,
+    seen: !!r.seen,
+    createdAt: r.created_at,
+    reviewedAt: r.reviewed_at,
+  };
+}
+
+export class PuzzleStore {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS custom_puzzles (
+        id TEXT PRIMARY KEY,
+        author_id TEXT NOT NULL,
+        rule TEXT NOT NULL,
+        side TEXT NOT NULL,
+        black TEXT NOT NULL,
+        white TEXT NOT NULL,
+        pos_key TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        likes INTEGER NOT NULL DEFAULT 0,
+        answers INTEGER NOT NULL DEFAULT 0,
+        pending INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        published_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS custom_puzzles_author ON custom_puzzles(author_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS custom_puzzles_new ON custom_puzzles(status, published_at DESC);
+      CREATE INDEX IF NOT EXISTS custom_puzzles_hot ON custom_puzzles(status, likes DESC);
+      CREATE INDEX IF NOT EXISTS custom_puzzles_pos ON custom_puzzles(pos_key, rule, status);
+      CREATE TABLE IF NOT EXISTS puzzle_answers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        puzzle_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        moves TEXT NOT NULL,
+        verdict TEXT NOT NULL DEFAULT '',
+        review_line TEXT NOT NULL DEFAULT '',
+        seen INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        reviewed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS puzzle_answers_puzzle ON puzzle_answers(puzzle_id, verdict, created_at);
+      CREATE INDEX IF NOT EXISTS puzzle_answers_account ON puzzle_answers(account_id, created_at DESC);
+    `);
+  }
+
+  private tx(f: () => void): void {
+    this.db.exec('BEGIN');
+    try {
+      f();
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  get(id: string): PuzzleRow | null {
+    return (this.db.prepare(`${PUZZLE} WHERE p.id = ?`).get(id) as unknown as PuzzleRow | undefined) ?? null;
+  }
+
+  /** 广场上还挂着的同一局面（旋转、镜像后一样，规则也一样）的题号 */
+  findOpen(posKey: string, rule: PuzzleRule): string | null {
+    const r = this.db.prepare(`SELECT id FROM custom_puzzles WHERE pos_key = ? AND rule = ? AND status = 'open' LIMIT 1`).get(posKey, rule) as { id: string } | undefined;
+    return r ? r.id : null;
+  }
+
+  countSince(authorId: string, since: number): number {
+    return (this.db.prepare('SELECT COUNT(*) AS c FROM custom_puzzles WHERE author_id = ? AND created_at >= ?').get(authorId, since) as { c: number }).c;
+  }
+
+  insert(p: { id: string; authorId: string; rule: PuzzleRule; side: Stone; black: string; white: string; posKey: string; title: string; note: string; at: number }): void {
+    this.db
+      .prepare(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, title, note, status, created_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+      .run(p.id, p.authorId, p.rule, p.side, p.black, p.white, p.posKey, p.title, p.note, p.at, p.at);
+  }
+
+  /** 广场列表 */
+  list(f: ListFilter): PuzzleRow[] {
+    const where = [`p.status = 'open'`];
+    const args: (string | number)[] = [];
+    if (f.side) {
+      where.push('p.side = ?');
+      args.push(f.side);
+    }
+    if (f.rule) {
+      where.push('p.rule = ?');
+      args.push(f.rule);
+    }
+    const order = f.sort === 'hot' ? 'p.likes DESC, p.published_at DESC' : 'p.published_at DESC';
+    return this.db.prepare(`${PUZZLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, f.limit, f.offset) as unknown as PuzzleRow[];
+  }
+
+  /** 后台：全部题，最新的在前 */
+  listAll(limit: number, offset: number): PuzzleRow[] {
+    return this.db.prepare(`${PUZZLE} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`).all(limit, offset) as unknown as PuzzleRow[];
+  }
+
+  /** 我出的题：有待批改的在前 */
+  listByAuthor(uid: string): PuzzleRow[] {
+    return this.db.prepare(`${PUZZLE} WHERE p.author_id = ? ORDER BY p.pending > 0 DESC, p.created_at DESC LIMIT 500`).all(uid) as unknown as PuzzleRow[];
+  }
+
+  /** open 时同时更新发布时间 */
+  setStatus(id: string, status: PuzzleStatus, now: number): void {
+    if (status === 'open') this.db.prepare(`UPDATE custom_puzzles SET status = 'open', published_at = ? WHERE id = ?`).run(now, id);
+    else this.db.prepare('UPDATE custom_puzzles SET status = ? WHERE id = ?').run(status, id);
+  }
+
+  like(id: string): void {
+    this.db.prepare('UPDATE custom_puzzles SET likes = likes + 1 WHERE id = ?').run(id);
+  }
+
+  /** 下架 before 之前发布的题，返回下架了几道 */
+  cleanup(before: number): number {
+    return Number(this.db.prepare(`UPDATE custom_puzzles SET status = 'off' WHERE status = 'open' AND published_at < ?`).run(before).changes);
+  }
+
+  answer(id: number): AnswerRow | null {
+    return (this.db.prepare(`${ANSWER} WHERE s.id = ?`).get(id) as unknown as AnswerRow | undefined) ?? null;
+  }
+
+  /** 某人在某题交过的答案，最新的在前 */
+  answersOf(puzzleId: string, uid: string): AnswerRow[] {
+    return this.db.prepare(`${ANSWER} WHERE s.puzzle_id = ? AND s.account_id = ? ORDER BY s.id DESC`).all(puzzleId, uid) as unknown as AnswerRow[];
+  }
+
+  /** 一道题在某个批改状态下的答案，最新的在前 */
+  answersByVerdict(puzzleId: string, verdict: PuzzleVerdict, limit: number, offset: number): AnswerRow[] {
+    return this.db.prepare(`${ANSWER} WHERE s.puzzle_id = ? AND s.verdict = ? ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(puzzleId, verdict, limit, offset) as unknown as AnswerRow[];
+  }
+
+  answerCounts(puzzleId: string): { pending: number; ok: number; wrong: number } {
+    const out = { pending: 0, ok: 0, wrong: 0 };
+    for (const r of this.db.prepare('SELECT verdict, COUNT(*) AS c FROM puzzle_answers WHERE puzzle_id = ? GROUP BY verdict').all(puzzleId) as { verdict: PuzzleVerdict; c: number }[]) {
+      out[r.verdict || 'pending'] = r.c;
+    }
+    return out;
+  }
+
+  /** 我交的答案：新批回的在前 */
+  listByAccount(uid: string): AnswerRow[] {
+    return this.db.prepare(`${ANSWER} WHERE s.account_id = ? ORDER BY (s.verdict <> '' AND s.seen = 0) DESC, s.created_at DESC LIMIT 500`).all(uid) as unknown as AnswerRow[];
+  }
+
+  addAnswer(puzzleId: string, uid: string, moves: string, now: number): number {
+    let id = 0;
+    this.tx(() => {
+      id = Number(this.db.prepare('INSERT INTO puzzle_answers (puzzle_id, account_id, moves, created_at) VALUES (?, ?, ?, ?)').run(puzzleId, uid, moves, now).lastInsertRowid);
+      this.db.prepare('UPDATE custom_puzzles SET answers = answers + 1, pending = pending + 1 WHERE id = ?').run(puzzleId);
+    });
+    return id;
+  }
+
+  review(answer: AnswerRow, verdict: 'ok' | 'wrong', line: string, now: number): void {
+    this.tx(() => {
+      this.db.prepare('UPDATE puzzle_answers SET verdict = ?, review_line = ?, reviewed_at = ? WHERE id = ?').run(verdict, line, now, answer.id);
+      this.db.prepare('UPDATE custom_puzzles SET pending = pending - 1 WHERE id = ?').run(answer.puzzle_id);
+    });
+  }
+
+  markSeen(id: number): void {
+    this.db.prepare('UPDATE puzzle_answers SET seen = 1 WHERE id = ?').run(id);
+  }
+
+  badges(uid: string): PuzzleBadges {
+    const a = this.db.prepare('SELECT COALESCE(SUM(pending), 0) AS n FROM custom_puzzles WHERE author_id = ?').get(uid) as { n: number };
+    const b = this.db.prepare(`SELECT COUNT(*) AS n FROM puzzle_answers WHERE account_id = ? AND verdict <> '' AND seen = 0`).get(uid) as { n: number };
+    return { toReview: a.n, newResults: b.n };
+  }
+}

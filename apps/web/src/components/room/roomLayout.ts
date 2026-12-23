@@ -10,6 +10,8 @@ export type RoomActionId =
   | 'stand'
   | 'join0'
   | 'join1'
+  /** 加入游戏：坐到人少一队的空位（简易模式用） */
+  | 'join'
   | 'share'
   | 'settings'
   /** 空位：占一个按钮的位置、不显示，用来把按钮固定在「左 1 / 左 2 / 右 1 / 右 2」这样的格子里；可以放多个 */
@@ -121,6 +123,7 @@ export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
   stand: { name: '下来观战', defaultStyle: 'big', defaultTone: 'light', states: SEAT_PRE },
   join0: { name: '加入黑方', defaultStyle: 'big', defaultTone: 'dark', states: WATCH_PRE },
   join1: { name: '加入白方', defaultStyle: 'big', defaultTone: 'light', states: WATCH_PRE },
+  join: { name: '加入游戏', defaultStyle: 'big', defaultTone: 'dark', states: WATCH_PRE },
   view: { name: '查看棋盘', defaultStyle: 'big', defaultTone: 'light', states: ['seat', 'preWatch'], guide: 'free' },
   unreview: { name: '返回准备规则', defaultStyle: 'big', defaultTone: 'dark', states: ['seatReview', 'watchReview'] },
   bwd: { name: '后退', defaultStyle: 'big', defaultTone: 'light', states: ['seatReview'] },
@@ -133,8 +136,6 @@ export const ROOM_ACTIONS: Record<RoomActionId, RoomActionMeta> = {
   auto: { name: '托管', defaultStyle: 'icon', defaultTone: 'light', states: ['play'] },
   chat: { name: '聊天', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'chat' },
   hist: { name: '历史对局', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'history' },
-  emote: { name: '表情', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
-  voice: { name: '语音包', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES },
   guide: { name: '新手指引', defaultStyle: 'icon', defaultTone: 'light', states: ['seat', 'seatReview', 'preWatch', 'watchReview'] },
   share: { name: '分享', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'share' },
   settings: { name: '设置', defaultStyle: 'icon', defaultTone: 'light', states: ALL_STATES, guide: 'settings' },
@@ -147,12 +148,9 @@ function defaultTools(st: BarState): SlotItem[] {
   const base: SlotItem[] = [
     { id: 'chat', style: 'icon', tone: 'light' },
     { id: 'hist', style: 'icon', tone: 'light' },
-    { id: 'emote', style: 'icon', tone: 'light' },
-    { id: 'voice', style: 'icon', tone: 'light' },
   ];
   if (st === 'play') base.push({ id: 'auto', style: 'icon', tone: 'light' });
   if (st === 'seatReview') base.push({ id: 'reset', style: 'icon', tone: 'light' });
-  if (st !== 'play' && st !== 'watch') base.push({ id: 'guide', style: 'icon', tone: 'light' });
   return base;
 }
 
@@ -207,6 +205,44 @@ export function createDefaultRoomLayout(siteRoomBar?: Record<BarState, BarItem[]
     out[st].bar = siteRoomBar?.[st] ? siteRoomBar[st].filter((id) => !placed.has(id)).map((id) => ({ id })) : defaultTools(st);
   }
   return out;
+}
+
+/** 简易模式的出厂布局：规则卡下面座位上的人是下来观战和准备，观众是加入黑方、加入白方；悔棋、求和、认输和历史对局在底栏「⋯」里 */
+export function createDefaultSimpleLayout(): RoomLayoutConfig {
+  const out = {} as RoomLayoutConfig;
+  const bar: SlotItem[] = [
+    { id: 'chat', style: 'icon', tone: 'light' },
+    { id: 'hist', style: 'icon', tone: 'light' },
+  ];
+  for (const st of ROOM_STATE_ORDER) {
+    const seat = st === 'seat' || st === 'seatReview';
+    const watch = st === 'preWatch' || st === 'watchReview';
+    out[st] = {
+      top: [],
+      ruleLeft: [],
+      ruleRight: [],
+      card: seat
+        ? [
+            { id: 'stand', style: 'big', tone: 'light', label: '下来观战' },
+            { id: 'ready', style: 'big', tone: 'go' },
+          ]
+        : watch
+          ? [
+              { id: 'join0', style: 'big', tone: 'dark' },
+              { id: 'join1', style: 'big', tone: 'light' },
+            ]
+          : [],
+      under: [],
+      bar: bar.map((x) => ({ ...x })),
+    };
+  }
+  return out;
+}
+
+/** 简易模式房间用的布局：后台发布过简易布局就用它，否则用出厂的 */
+export function simpleRoomLayout(published: unknown): RoomLayoutConfig {
+  const base = createDefaultSimpleLayout();
+  return published ? sanitizeRoomLayout(published, base) : base;
 }
 
 export function cloneLayout(cfg: RoomLayoutConfig): RoomLayoutConfig {

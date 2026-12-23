@@ -26,56 +26,125 @@
 .eg-hero-btn,
 .eg-level-card,
 .eg-pk-entry,
-.eg-num-cell,
-.eg-tab {
+.eg-row,
+.eg-num-cell {
   transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .eg-hero-btn:active,
 .eg-pk-entry:active,
-.eg-num-cell:active,
-.eg-tab:active {
+.eg-row:active,
+.eg-num-cell:active {
   transform: scale(0.975);
 }
 
-.eg-tabs {
-  display: flex;
-  gap: 8px;
-  padding: 10px 16px 4px;
+/* 残局主页：限时挑战大卡片 → PK 房 → 练习题两条横条 */
+.eg-hero {
+  position: relative;
+  overflow: hidden;
 }
 
-.eg-tab {
-  min-height: 34px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--card);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.eg-hero::after {
+  content: '';
+  position: absolute;
+  right: -30px;
+  top: -30px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 70%);
+  pointer-events: none;
 }
 
-.eg-tab.on {
-  background: var(--ink);
-  border-color: var(--ink);
+.eg-pk-entry {
+  margin: 12px 16px 0;
+  width: calc(100% - 32px);
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: none;
+  background: linear-gradient(120deg, #ff8a3d 0%, #f25f4c 100%);
   color: #fff;
+  box-shadow: 0 8px 18px rgba(242, 95, 76, 0.25);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font: inherit;
 }
 
-.eg-tab:disabled {
-  opacity: 0.6;
-  cursor: default;
+.eg-pk-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  flex: none;
 }
 
-.eg-tab-soon {
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: var(--chip);
-  color: var(--faint);
+.eg-pk-name { display: block; font-size: 16px; font-weight: 800; }
+.eg-pk-sub { display: block; font-size: 12px; opacity: 0.9; margin-top: 2px; }
+
+.eg-pk-go {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fff;
+  color: #e5533f;
+  font-size: 13px;
+  font-weight: 700;
+  flex: none;
 }
+
+.eg-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 24px;
+}
+
+.eg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.eg-row-vcf {
+  background: linear-gradient(120deg, #e8f6ee 0%, #d3efe0 100%);
+  border-color: #bfe3cf;
+  --row-accent: #1f8a55;
+}
+
+.eg-row-ss {
+  background: linear-gradient(120deg, #f0ebfd 0%, #e2d8fb 100%);
+  border-color: #d3c6f5;
+  --row-accent: #6a4bd1;
+}
+
+.eg-row-icon { width: 52px; height: 52px; flex: none; }
+.eg-mb-bg { fill: #f3d9a4; stroke: #d8b06a; stroke-width: 1.5; }
+.eg-mb-line { stroke: #a9844a; stroke-width: 1; }
+.eg-mb-b { fill: #1c1b19; }
+.eg-mb-w { fill: #fff; stroke: #8c8c8c; stroke-width: 1; }
+
+.eg-row-name { display: block; font-size: 16px; font-weight: 800; color: var(--row-accent); }
+.eg-row-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+.eg-row-count {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--row-accent);
+  flex: none;
+}
+
+.eg-row-count small { font-size: 12px; font-weight: 600; margin-left: 2px; }
 
 /* 限时挑战深蓝大卡片 */
 .eg-hero {
@@ -254,20 +323,6 @@
   text-align: right;
   white-space: nowrap;
   flex: none;
-}
-
-.eg-pk-entry {
-  margin: 12px 16px 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: calc(100% - 32px);
-  text-align: left;
 }
 
 .eg-pk-room-item {
@@ -827,3 +882,31 @@
   0% { opacity: 0; transform: translateY(14px) scale(0.9); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* 三手胜 */
+.ss-wrap { padding: 10px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.ss-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.ss-group-head { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px 0; }
+.ss-group-name { font-size: 16px; font-weight: 700; }
+.ss-set { text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 6px; font: inherit; color: inherit; }
+.ss-set:active { transform: scale(0.985); }
+.ss-set-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ss-set-name { font-size: 15px; font-weight: 700; }
+.ss-set-count { font-size: 13px; color: var(--muted); }
+.ss-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.ss-chip.strong { font-weight: 700; color: #fff; background: var(--ink); }
+.ss-chip.strong.white { background: #fff; color: var(--ink); border: 1px solid var(--line-strong); }
+.ss-rule { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 0 2px 12px; font-size: 13px; }
+.ss-back { align-self: flex-start; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink); }
+.ss-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ss-cell { padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 3px; font: inherit; color: inherit; }
+.ss-cell-foot { display: flex; justify-content: space-between; align-items: baseline; padding: 0 3px; font-size: 13px; }
+.ss-play-head { display: flex; justify-content: space-between; align-items: center; }
+.ss-board { width: 100%; position: relative; }
+.ss-turn { text-align: center; color: var(--muted); min-height: 20px; font-size: 14px; }
+.ss-turn.win { color: #2e7d4f; font-weight: 700; }
+.ss-turn.lose { color: #c0392b; font-weight: 700; }
+.ss-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ss-bar .btn { padding: 0 4px; font-size: 14px; }
+.ss-explain { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
