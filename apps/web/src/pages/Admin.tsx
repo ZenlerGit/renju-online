@@ -2152,8 +2152,8 @@ const CUSTOM_PUZZLE_FIELDS: [keyof SiteConfig['customPuzzle'], string, number, n
 const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes'>, string, number, number][] = [
   ['pickSeconds', '选点、放假点几秒', 5, DUO_MAX_SECONDS],
   ['guessSeconds', '猜点几秒', 5, DUO_MAX_SECONDS],
-  ['fakes', '三选一放几个假点', 1, 4],
-  ['hearts', '几颗 ♥ 换一个道具', 2, 5],
+  ['fakes', '机器人放几个假点', 1, 4],
+  ['hearts', '几颗 ♥ 换一个 🛡️', 2, 5],
 ];
 
 function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
@@ -2221,7 +2221,7 @@ function OptionsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => vo
         </div>
       </section>
       <section class="adm-card adm-pad">
-        <h2 class="adm-h2">双人成棋</h2>
+        <h2 class="adm-h2">趣味玩法 · 搅局</h2>
         <div class="adm-stack">
           {c.duo.modes.map((m, i) => (
             <div class="row" key={m} data-sort-row>

@@ -50,7 +50,7 @@ export class RoomManager {
     if (config.duo ? !site.duo.modes.includes(config.duo) : !isRuleComboEnabled(config, site)) return null;
     // 约战房坐满自动开局：后台关掉时一律不自动开
     if (!site.defaults.autoStartInvite) config.autoStart = false;
-    // 双人成棋的人数是固定的
+    // 搅局的人数是固定的
     if (!config.duo) config.teamSizes = [Math.min(config.teamSizes[0], site.options.maxTeamSize), Math.min(config.teamSizes[1], site.options.maxTeamSize)];
     config.undoLimit = Math.min(config.undoLimit, site.options.maxUndo);
     let id: string;

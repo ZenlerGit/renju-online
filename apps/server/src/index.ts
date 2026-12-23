@@ -582,9 +582,6 @@ wss.on('connection', (ws: WebSocket) => {
       case 'duoPower':
         err = room.duoPower(userId, String(msg.key));
         break;
-      case 'duoSwap':
-        err = room.duoSwap(userId);
-        break;
       case 'resign':
         err = room.resign(userId);
         break;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { decodeBoard, duoTitle, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
+import { decodeBoard, DUO_NAMES, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
 import { getAvatar, getNickname, getRecentRooms } from '../../identity.ts';
 import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
@@ -42,7 +42,7 @@ function useOpenRooms(): OpenRoomSummary[] | null {
 function RoomCard({ r }: { r: OpenRoomSummary }) {
   const total = r.teamSizes[0] + r.teamSizes[1];
   const playing = r.status === 'playing';
-  const rule = r.duo ? duoTitle(r.duo) : `${r.teamSizes[0]}v${r.teamSizes[1]} · ${getRule(r.rule).name}`;
+  const rule = r.duo ? DUO_NAMES[r.duo] : `${r.teamSizes[0]}v${r.teamSizes[1]} · ${getRule(r.rule).name}`;
   return (
     <a href={`/r/${r.id}`} class="bt-room">
       <span class="bt-room-board">
@@ -178,8 +178,8 @@ export function BattleTab({ site, creating, error, onOpenCreate, onOpenDuo, onJo
       {site.duo.modes.length ? (
         <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
           <span aria-hidden="true">👥</span>
-          <b>双人成棋</b>
-          <small>两人合下一方</small>
+          <b>趣味玩法</b>
+          <small>搅局：两人合下一方</small>
         </button>
       ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}

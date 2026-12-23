@@ -97,6 +97,7 @@ import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
 import { sharedEngine } from './engine.ts';
 import { DuoFlow } from './duo.ts';
+import { DUO_OPENINGS } from './duoOpenings.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
 export interface Conn {
@@ -262,7 +263,7 @@ export class Room {
   private sitAt = new Map<string, number>();
   /** 服务器重启后恢复对局的时刻：还没回来的人从这时算掉线 */
   private restoredAt = 0;
-  /** 双人成棋正在走的这一手 */
+  /** 搅局正在走的这一手 */
   private readonly duo: DuoFlow;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
@@ -273,7 +274,6 @@ export class Room {
       isOnline: (id) => this.isOnline(id),
       active: () => this.onlineCount > 0,
       land: (p, duo) => this.landDuo(p, duo),
-      undo: (by, team) => this.act({ type: 'duoUndo', by, team, at: Date.now() }),
       timeout: (team) => void this.act({ type: 'duoTimeout', team, at: Date.now() }),
       changed: () => this.broadcast(),
     });
@@ -425,7 +425,7 @@ export class Room {
   /** 这个棋手掉线后什么时候开始托管；不用托管（在线、已托管、本队只有他一人）为 null */
   private awayDueAt(id: string): number | null {
     const g = this.game;
-    // 双人成棋：没点的步骤到时间由系统处理，不托管
+    // 搅局：没点的步骤到时间由系统处理，不托管
     if (!g || g.result || g.config.duo || isBotId(id) || this.auto.has(id)) return null;
     const team = teamOfUser(g, id);
     if (team === null || g.roster[team].length < 2) return null;
@@ -552,7 +552,7 @@ export class Room {
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat] && row[seat] !== userId) return 'seat-taken';
-    // 三选一的对面只能是机器人
+    // 打机器人时对面不能坐人
     if (this.config.duo === 'pick3' && team === 1) return 'bad-request';
     const moved = row[seat] !== userId;
     this.freeSeatOf(userId);
@@ -576,18 +576,16 @@ export class Room {
   addBot(userId: string, team: TeamId, seat: number, level: BotLevel): Result {
     if (!this.canManage(userId, team)) return 'not-host';
     if (this.game) return 'in-game';
-    const row = this.seats[team];
-    if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
-    if (row[seat]) return 'seat-taken';
     const site = currentSite();
     if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
     // 趣味规则只有简易算法的三档
     if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
-    if (this.config.duo && (this.config.duo === 'stir' || team !== 1)) return 'bad-request';
-    if (this.config.duo && row.some(Boolean)) return 'seat-taken';
+    if (this.config.duo) return this.setDuoBot(userId, team, level);
+    const row = this.seats[team];
+    if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
+    if (row[seat]) return 'seat-taken';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
-    this.arrangeDuo();
     this.system(`${this.nick(userId)} 在${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
     this.captainFirst(team);
     return undefined;
@@ -598,54 +596,48 @@ export class Room {
     if (this.game) return 'in-game';
     const id = this.seats[team]?.[seat];
     if (!isBotId(id)) return 'bad-request';
+    // 搅局移走机器人就是换回 2 对 2
+    if (this.config.duo) return this.setConfig(userId, { duo: 'stir' });
     this.seats[team][seat] = null;
     this.system(`${this.nick(userId)} 移除了${this.side(team)} ${seat + 1} 号位的${this.nick(id!)}`);
-    if (this.config.duo === 'sync') this.arrangeDuo();
     return undefined;
   }
 
-  /** 双人成棋：和队友对调 ★ 和 ?（开局前） */
-  duoSwap(userId: string): Result {
-    if (this.game) return 'in-game';
-    const at = this.seatOf(userId);
-    if (!this.config.duo || !at) return 'not-seated';
-    const row = this.seats[at.team];
-    for (const id of row) if (id) this.ready.delete(id);
-    row.reverse();
+  /** 搅局：对面换成这个难度的机器人；2 对 2 时加机器人就是换成打机器人 */
+  private setDuoBot(userId: string, team: TeamId, level: BotLevel): Result {
+    if (userId !== this.hostId) return 'not-host';
+    if (team !== 1) return 'bad-request';
+    if (this.config.duo !== 'pick3') {
+      const patched = this.patchedConfig({ duo: 'pick3' });
+      if (typeof patched === 'string') return patched;
+      this.applyRules(patched, '房主修改了规则');
+    }
+    this.seats[1] = [makeBotId(level, randomUUID().slice(0, 8))];
+    this.ready.clear();
+    this.persist();
+    this.system(`对面是${botNickname(level)}`);
     return undefined;
   }
 
-  /**
-   * 双人成棋：把座位摆成这个模式要的样子。搅局 2 对 2 都是真人；三选一对面是一个机器人；
-   * 同心点对面有机器人就是一个座位，没有就是两个。对面要坐机器人时，原来坐那边的人挪到自己人这边的空位。
-   */
+  /** 搅局：把座位摆成这个模式要的样子。换成打机器人时，原来坐对面的人挪到自己人这边的空位。 */
   arrangeDuo(): void {
     const mode = this.config.duo;
     if (!mode) return;
     const human = (id: string | null) => (id && !isBotId(id) ? id : null);
     const mine = [this.seats[0][0] ?? null, this.seats[0][1] ?? null].map(human);
     for (const id of this.seats[0].slice(2)) if (human(id)) this.system(`${this.nick(id!)} 回到了观战席`);
-    let foes = this.seats[1].slice(0, 2).map(human);
-    let bot = this.seats[1].find((id) => isBotId(id)) ?? null;
-    if (mode === 'stir') bot = null;
-    if (mode === 'pick3') bot ??= makeBotId(this.duoLevels()[0]!, randomUUID().slice(0, 8));
-    if (bot) {
+    const foes = this.seats[1].slice(0, 2).map(human);
+    if (mode === 'pick3') {
       for (const id of foes) {
         const free = mine.indexOf(null);
         if (id && free >= 0) mine[free] = id;
         else if (id) this.system(`${this.nick(id)} 回到了观战席`);
       }
-      foes = [bot];
-    }
-    this.seats = [mine, bot ? foes : [foes[0] ?? null, foes[1] ?? null]];
-    this.config = { ...this.config, teamSizes: [2, bot ? 1 : 2] };
+      const level = botLevelsForRule('freestyle').find((l) => currentSite().bots.levels.includes(l)) ?? 1;
+      const bot = this.seats[1].find((id) => isBotId(id)) ?? makeBotId(level, randomUUID().slice(0, 8));
+      this.seats = [mine, [bot]];
+    } else this.seats = [mine, [foes[0] ?? null, foes[1] ?? null]];
     this.persist();
-  }
-
-  /** 双人成棋能用的机器人难度，从低到高 */
-  private duoLevels(): BotLevel[] {
-    const on = botLevelsForRule('freestyle').filter((l) => currentSite().bots.levels.includes(l)).sort((a, b) => a - b);
-    return on.length ? on : [1];
   }
 
   setReady(userId: string, ready: boolean): Result {
@@ -665,7 +657,7 @@ export class Room {
       for (const k of keys as RoomSwitch[]) {
         const on = patch[k] === true;
         if (on === !!this.config[k]) continue;
-        // 双人成棋固定禁言，不然队友能直接说选了哪
+        // 搅局固定禁言，不然队友能直接说选了哪
         if (this.config.duo && k === 'silencePlayers') return 'bad-request';
         this.config = { ...this.config, [k]: on };
         changed = true;
@@ -849,7 +841,7 @@ export class Room {
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
-    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
+    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.balancedPool().length > 0);
   }
 
   private clearCountdown(): void {
@@ -874,7 +866,7 @@ export class Room {
   }
 
   private begin(): Result {
-    const pool = this.isBalancedConfig() ? this.readBalancedPool() : [];
+    const pool = this.isBalancedConfig() ? this.balancedPool() : [];
     if (this.isBalancedConfig() && pool.length === 0) {
       this.system('平衡开局库为空，请房主先到后台生成对应规则的开局');
       return 'balanced-pool-empty';
@@ -915,6 +907,12 @@ export class Room {
 
   private isBalancedConfig(): boolean {
     return this.config.opening === 'balancedFree' || this.config.opening === 'balancedRenju';
+  }
+
+  /** 后台生成的平衡开局库；搅局打机器人时，库是空的就用内置的一批 */
+  private balancedPool(): BalancedOpening[] {
+    const pool = this.readBalancedPool();
+    return pool.length || !this.config.duo ? pool : DUO_OPENINGS;
   }
 
   private readBalancedPool(): BalancedOpening[] {
@@ -1016,7 +1014,7 @@ export class Room {
     if (!this.game) return 'game-over';
     // 悔棋、和棋等待回应期间谁都不能落子（时间照走）
     if (this.request && this.request.kind !== 'resign') return 'request-pending';
-    // 双人成棋的真人一方只能走 duoPoint
+    // 搅局的真人一方只能走 duoPoint
     if (this.game.config.duo && !isBotId(userId)) return 'bad-request';
     if (!auto) this.backFromAuto(userId);
     return this.act({ type: 'move', by: userId, x, y, at: Date.now(), ...(auto ? { auto: true as const } : {}) });
@@ -1040,13 +1038,13 @@ export class Room {
     return this.game ? this.duo.power(userId, key) : 'game-over';
   }
 
-  /** 双人成棋的一手揭晓了：写成一条落子记录 */
+  /** 搅局的一手揭晓了：写成一条落子记录 */
   private landDuo(p: Point, duo: DuoMove | undefined): void {
     this.tick(Date.now());
     const turn = this.game && currentTurn(this.game);
     if (!turn) return;
     const err = this.act({ type: 'move', by: turn.userId, x: p.x, y: p.y, at: Date.now(), ...(duo ? { duo } : {}) });
-    if (err) console.warn(`房间 ${this.id} 双人成棋落子失败：${err}`);
+    if (err) console.warn(`房间 ${this.id} 搅局落子失败：${err}`);
   }
 
   /** 托管中的人自己下了一手：算他回来了，取消托管 */
@@ -1323,7 +1321,7 @@ export class Room {
     return 'bad-request';
   }
 
-  /** 轮到机器人时向引擎要一步棋（双人成棋轮到真人一方时开始新的一手）。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
+  /** 轮到机器人时向引擎要一步棋（搅局轮到真人一方时开始新的一手）。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
   private botTurn(): void {
     this.duo.next();
     const g = this.game;
@@ -1671,19 +1669,8 @@ export class Room {
     this.ready.clear();
     this.persist();
     this.system(endText);
-    if (r.kind === 'win') this.duoClimb(r.winner);
     // 对局结束：队内频道、观众频道公开，所有人重新拿一次聊天记录
     for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
-  }
-
-  /** 三选一闯关：打赢了，对面换成高一档的机器人；输了留在原档 */
-  private duoClimb(winner: TeamId): void {
-    if (this.config.duo !== 'pick3' || winner !== 0) return;
-    const level = botLevelOf(this.seats[1][0]);
-    const up = level === null ? undefined : this.duoLevels().find((l) => l > level);
-    if (up === undefined) return;
-    this.seats[1][0] = makeBotId(up, randomUUID().slice(0, 8));
-    this.system(`下一档：${botNickname(up)}`);
   }
 
   // ---------- 房主管理 ----------

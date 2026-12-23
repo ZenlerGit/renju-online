@@ -159,7 +159,7 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
-  /** 双人成棋：开放哪些模式、每一步几秒、假点和 ♥ 的个数 */
+  /** 搅局：开放哪些模式、每一步几秒、假点和 ♥ 的个数 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };

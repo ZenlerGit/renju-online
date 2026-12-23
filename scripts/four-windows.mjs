@@ -1,6 +1,6 @@
 /**
- * 一个人试 2 打 2：开 4 个并排的 Edge 窗口，每个是不同的账号，建好双人成棋房，全部进房入座。
- *   node scripts/four-windows.mjs [搅局|三选一|同心点] [端口，默认 5391]
+ * 一个人试 2 打 2：开 4 个并排的 Edge 窗口，每个是不同的账号，建好搅局房，全部进房入座。
+ *   node scripts/four-windows.mjs [搅局|打机器人] [端口，默认 5391]
  * 窗口还开着时再运行一次，就在原来的窗口里换一间新房。
  * 每个窗口用自己的网址（p1.localhost、p2.localhost…），浏览器按网址分开存账号。
  * 用单独的 Edge 资料夹，不动平时用的 Edge。
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const NAMES = ['甲', '乙', '丙', '丁'];
-const MODES = { 搅局: 'stir', 三选一: 'pick3', 同心点: 'sync' };
+const MODES = { 搅局: 'stir', 打机器人: 'pick3' };
 const [modeName = '搅局', port = '5391'] = process.argv.slice(2);
 const duo = MODES[modeName];
 if (!duo) fail(`没有「${modeName}」，可选：${Object.keys(MODES).join('、')}`);

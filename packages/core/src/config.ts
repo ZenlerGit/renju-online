@@ -1,6 +1,6 @@
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
-import { duoTitle, isDuoMode, type DuoMode } from './duo/index.ts';
+import { DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -64,7 +64,7 @@ export interface GameConfig {
   hostColor?: 'random' | 'black' | 'white';
   /** 简易模式建的房间：开局倒计时、改规则投票时限用后台简易模式的默认值 */
   simple?: boolean;
-  /** 双人成棋的模式；没有就是普通对局 */
+  /** 搅局的模式；没有就是普通对局 */
   duo?: DuoMode;
 }
 
@@ -102,10 +102,10 @@ export function defaultConfig(): GameConfig {
   };
 }
 
-/** 补齐旧版本存下的设置里缺少的字段。 */
+/** 补齐旧版本存下的设置里缺少的字段，不认识的搅局模式当普通对局。 */
 export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
   const d = defaultConfig();
-  return { ...d, ...raw, clock: { ...d.clock, ...raw.clock } };
+  return { ...d, ...raw, clock: { ...d.clock, ...raw.clock }, duo: isDuoMode(raw.duo) ? raw.duo : undefined };
 }
 
 /** duo 传 null 是换回普通对局 */
@@ -151,27 +151,26 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   if (isDuoMode(patch.duo)) next.duo = patch.duo;
   else if (patch.duo === null && next.duo) {
     delete next.duo;
+    next.opening = 'none';
     next.silencePlayers = false;
   }
   return next.duo ? duoConfig(next, next.duo) : next;
 }
 
-/** 搅局一手要四个人配合，局时至少给这么多 */
-const STIR_GAME_SECONDS = 30 * 60;
+/** 搅局一手要几个人配合，局时至少给这么多 */
+const DUO_GAME_SECONDS = 30 * 60;
 
 /**
- * 双人成棋固定的设置：无禁手、步时不限（每一步的倒计时由房间管）、不能请求悔棋、棋手对局中不能说话。
- * 搅局 2 对 2；三选一对面是一个机器人；同心点对面两个真人或一个机器人。
+ * 搅局固定的设置：无禁手、步时不限（每一步的倒计时由房间管）、不能请求悔棋、棋手对局中不能说话。
+ * 2 对 2 从空棋盘开始；打机器人从随机平衡开局开始。
  */
 function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
-  const stir = mode === 'stir';
-  const foe = stir ? 2 : mode === 'pick3' ? 1 : c.teamSizes[1] === 1 ? 1 : 2;
   return {
     ...c,
-    teamSizes: [2, foe],
+    teamSizes: [2, mode === 'stir' ? 2 : 1],
     rule: 'freestyle',
-    opening: 'none',
-    clock: { gameSeconds: stir ? Math.max(c.clock.gameSeconds, STIR_GAME_SECONDS) : c.clock.gameSeconds, moveSeconds: 0, incrementSeconds: 0 },
+    opening: mode === 'stir' ? 'none' : 'balancedFree',
+    clock: { gameSeconds: Math.max(c.clock.gameSeconds, DUO_GAME_SECONDS), moveSeconds: 0, incrementSeconds: 0 },
     undoLimit: 0,
     silencePlayers: true,
   };
@@ -222,7 +221,7 @@ export function ruleChoiceOf(c: { rule: RuleId; opening: OpeningId }): RuleChoic
 /** 房间顶栏、分享文案里的一句话摘要：“RIF · 局时 15 分钟” */
 export function configSummary(c: GameConfig): string {
   const m = c.clock.gameSeconds / 60;
-  return `${c.duo ? duoTitle(c.duo) : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
+  return `${c.duo ? DUO_NAMES[c.duo] : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
 }
 
 /** 几对几：“1v1”“2v3” */

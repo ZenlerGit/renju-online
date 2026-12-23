@@ -44,7 +44,7 @@ interface Props {
   hideLastMark?: boolean;
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
-  /** 双人成棋：? 待猜、★ 真点、♥ 猜中 */
+  /** 搅局：? 待猜、★ 真点、♥ 猜中 */
   duoMarks?: readonly DuoMark[];
 }
 

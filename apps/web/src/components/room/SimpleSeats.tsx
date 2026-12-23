@@ -13,7 +13,7 @@ export interface CornerSeat {
   canRemove: boolean;
   /** 空位能不能加机器人 */
   canBot: boolean;
-  /** 双人成棋的角色：★ 选点，? 猜点 */
+  /** 搅局这一手的角色：★ 出题，? 猜，假 放假点 */
   role?: '★' | '?' | '假';
 }
 
