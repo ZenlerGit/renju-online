@@ -19,9 +19,9 @@
 
 - `scripts/rapfi-wasm/build.sh` 从上游源码编译：Emscripten，单线程，WebAssembly SIMD。上游 250615 的神经网络评估必须有 SIMD 才能编译，所以只有 SIMD 版；浏览器要求 iOS 16.4、安卓 Chrome / WebView 91 起。不支持的设备用简易算法。
 - 大小：`rapfi.js` 88KB、`rapfi.wasm` 1.1MB（gzip 后 340KB）、经典模型 23KB；神经网络权重按规则分开：无禁 10.0MB，有禁手 19.8MB（黑白各一份），合计约 31MB。权重来自 rapfi-networks（CC0）。
-- 下载（`files.ts` 的 `preloadWhenIdle`）：进网站后等页面加载完、浏览器空闲（`requestIdleCallback`）才开始，在后台把所有文件下好，不提示；一个文件下完再下下一个，请求标低优先级，不和页面抢网速。顺序是引擎 → 无禁权重 → 有禁手权重；还没下完就进了某个规则的房间、打开这个规则的复盘或历史对局，这个规则要的文件提到最前面。存进浏览器的 Cache Storage，以后不再下；服务器给 `/rapfi/` 加了一年缓存头。真要算时还没下好就显示下载进度。换引擎版本时改目录名和 `files.ts` 的 `VERSION`。
+- 下载（`files.ts` 的 `preloadWhenIdle`）：进网站后等页面加载完、浏览器空闲（`requestIdleCallback`）才开始，在后台把所有文件下好，不提示；一个文件下完再下下一个，请求标低优先级，不和页面抢网速。顺序是引擎 → 无禁权重 → 有禁手权重；还没下完就进了某个规则的房间、打开这个规则的复盘或历史对局，这个规则要的文件提到最前面。存进浏览器的 Cache Storage，以后不再下；服务器给 `/rapfi/` 加了一年缓存头。真要算时还没下好就显示下载进度。换引擎版本时改目录名和 `native.ts` 的 `ENGINE_VERSION`；安卓 App 里带的引擎要跟着重编、重新打包，没更新的旧 App 会自动用网页版。
 - 运行：一个 Worker 只管一种规则（引擎配置里只列这个规则的权重；列了没下载的文件，引擎会整个不用神经网络），换规则时重开。置换表 64MB，整个引擎约占 130MB 内存。
-- 没做多线程：要整站加 COOP/COEP 跨域隔离响应头，可能影响微信里打开和分享，iOS 微信也不确定能不能用。
+- 三种引擎按顺序选：安卓 App 里带的原生版（`native.ts`，见 [规划-安卓原生引擎.md](规划-安卓原生引擎.md)）→ 多线程网页版（`mainThread.ts`，浏览器要开了跨源隔离）→ 单线程网页版（`rapfi.worker.ts`）。命令和输出都一样，共用 `host.ts`。
 
 ### 实测速度
 
@@ -77,6 +77,7 @@ wasm 比原生慢 3–4 倍（只有 128 位 SIMD、单核）。手机没实测�
 
 - 服务器上的 Rapfi 作为独立进程、通过标准输入输出通信，只在服务器上运行，不向用户分发。
 - 浏览器版 Rapfi 是 GPL-3.0。wasm 下发到用户设备等同于分发：`apps/web/public/rapfi/250615/` 里放了 GPL 正文、`NOTICE.txt`（上游 tag、我们对源码的唯一改动、编译参数）和校验值，编译脚本在仓库里。我们的网页代码通过 Worker 消息和引擎通信，不和引擎链接在一起。见根目录 `THIRD-PARTY-NOTICES.md`。
+- 安卓 App 里带的 Rapfi 是独立的可执行文件，通过标准输入输出通信，由打包工作流现编，GPL 正文和源码出处打包在 APK 的 `assets/engine-license/`，编译脚本 `scripts/rapfi-android/build.sh`。
 - 权重是 CC0，没有限制。
 - 我们的仓库还没有 LICENSE 文件，建议定下来（例如 MIT）。
 
