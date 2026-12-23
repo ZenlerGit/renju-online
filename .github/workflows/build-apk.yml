@@ -8,6 +8,7 @@ on:
     paths:
       - 'android-shell/**'
       - 'scripts/rapfi-android/**'
+      - 'scripts/tts-model/**'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
