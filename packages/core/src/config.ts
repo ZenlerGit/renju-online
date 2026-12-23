@@ -1,5 +1,6 @@
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
+import { DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -63,6 +64,8 @@ export interface GameConfig {
   hostColor?: 'random' | 'black' | 'white';
   /** 简易模式建的房间：开局倒计时、改规则投票时限用后台简易模式的默认值 */
   simple?: boolean;
+  /** 双人成棋的模式；没有就是普通对局 */
+  duo?: DuoMode;
 }
 
 /** 房主随时能改、不用重新准备的开关 */
@@ -105,7 +108,8 @@ export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
   return { ...d, ...raw, clock: { ...d.clock, ...raw.clock } };
 }
 
-export type ConfigPatch = Partial<Omit<GameConfig, 'clock'>> & { clock?: Partial<ClockConfig> };
+/** duo 传 null 是换回普通对局 */
+export type ConfigPatch = Partial<Omit<GameConfig, 'clock' | 'duo'>> & { clock?: Partial<ClockConfig>; duo?: DuoMode | null };
 
 const clampInt = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : fallback;
@@ -144,7 +148,29 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
       incrementSeconds: clampInt(patch.clock.incrementSeconds, 0, MAX_CLOCK_VALUE, base.clock.incrementSeconds),
     };
   }
-  return next;
+  if (isDuoMode(patch.duo)) next.duo = patch.duo;
+  else if (patch.duo === null && next.duo) {
+    delete next.duo;
+    next.silencePlayers = false;
+  }
+  return next.duo ? duoConfig(next, next.duo) : next;
+}
+
+/**
+ * 双人成棋固定的设置：无禁手、步时不限（每一步的倒计时由房间管）、不能请求悔棋、棋手对局中不能说话。
+ * 搅局 2 对 2；三选一对面是一个机器人；同心点对面两个真人或一个机器人。
+ */
+function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
+  const foe = mode === 'stir' ? 2 : mode === 'pick3' ? 1 : c.teamSizes[1] === 1 ? 1 : 2;
+  return {
+    ...c,
+    teamSizes: [2, foe],
+    rule: 'freestyle',
+    opening: 'none',
+    clock: { ...c.clock, moveSeconds: 0, incrementSeconds: 0 },
+    undoLimit: 0,
+    silencePlayers: true,
+  };
 }
 
 /**
@@ -192,7 +218,7 @@ export function ruleChoiceOf(c: { rule: RuleId; opening: OpeningId }): RuleChoic
 /** 房间顶栏、分享文案里的一句话摘要：“RIF · 局时 15 分钟” */
 export function configSummary(c: GameConfig): string {
   const m = c.clock.gameSeconds / 60;
-  return `${ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
+  return `${c.duo ? `双人成棋·${DUO_NAMES[c.duo]}` : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
 }
 
 /** 几对几：“1v1”“2v3” */

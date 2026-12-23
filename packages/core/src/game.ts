@@ -3,6 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
+import { DUO_DIRECT_MOVES, type DuoMove } from './duo/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -19,7 +20,9 @@ export type Roster = [string[], string[]];
 
 export type GameAction =
   /** auto：机器人托管时替这个人下的 */
-  | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true }
+  | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true; duo?: DuoMove }
+  /** 双人成棋的 ↩：不用对方同意，撤回到本队最近一手 */
+  | { type: 'duoUndo'; by: string; team: TeamId; at: number }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
   | { type: 'balancedSeed'; stones: Point[]; at: number }
   /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
@@ -147,7 +150,8 @@ export function currentTurn(state: GameState): Turn | null {
   // 开局阶段由开局规则决定轮到哪支队伍；之后按颜色轮流。队内都由轮到的队员操作（A2）。
   const team = step ? step.team : teamOfStone(state, stone);
   const members = state.roster[team];
-  const seat = state.pointers[team] % members.length;
+  // 双人成棋：前几手是 1 号位（★）下，之后落的子记在 2 号位（?）名下
+  const seat = state.config.duo ? (members.length > 1 && state.pointers[team] >= DUO_DIRECT_MOVES ? 1 : 0) : state.pointers[team] % members.length;
   return step ? { team, seat, userId: members[seat]!, stone, opening: step } : { team, seat, userId: members[seat]!, stone };
 }
 
@@ -243,6 +247,11 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
     }
     case 'undo':
       return applyUndo(state, action, actions, strict);
+    case 'duoUndo':
+      if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+      if (undoCount(state, action.team) === 0) throw new GameError('undo-empty');
+      if (strict) checkTime(state, action.at);
+      return takeBack(state, action.team, action.at, actions);
   }
 }
 
@@ -352,8 +361,12 @@ function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' 
   if (!action.accepted) return { ...state, actions, undoUsed };
 
   if (strict) checkTime(state, action.at);
-  // 撤回到本队最近一手（含）为止；由下那几手的队员重新下。时间不恢复，这段用时记给当前行动方。
-  const n = undoCount(state, action.team);
+  return takeBack({ ...state, undoUsed }, action.team, action.at, actions);
+}
+
+/** 撤回到本队最近一手（含）为止；由下那几手的队员重新下。时间不恢复，这段用时记给当前行动方。 */
+function takeBack(state: GameState, team: TeamId, at: number, actions: GameAction[]): GameState {
+  const n = undoCount(state, team);
   const board = state.board.clone();
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   const removed = state.moves.slice(-n);
@@ -361,15 +374,14 @@ function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' 
     board.remove(m.x, m.y);
     pointers[m.team] -= 1;
   }
-  const remaining = spend(state, currentTurn(state)!.team, action.at);
+  const remaining = spend(state, currentTurn(state)!.team, at);
   return {
     ...state,
     actions,
     board,
     pointers,
     moves: state.moves.slice(0, -n),
-    undoUsed,
-    clock: { remaining, turnStart: action.at },
+    clock: { remaining, turnStart: at },
   };
 }
 

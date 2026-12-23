@@ -8,6 +8,7 @@ import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
+import { DEFAULT_DUO_CONFIG, fixDuoConfig, type DuoConfig } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
@@ -158,6 +159,8 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
+  /** 双人成棋：开放哪些模式、每一步几秒、假点和 ♥ 的个数 */
+  duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
@@ -563,6 +566,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   simple: DEFAULT_SIMPLE_CONFIG,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
+  duo: DEFAULT_DUO_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -610,6 +614,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
+    duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),

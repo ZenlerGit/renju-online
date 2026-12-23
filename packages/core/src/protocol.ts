@@ -1,6 +1,7 @@
 import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Point, Stone } from './board.ts';
+import type { DuoMode, DuoStats, DuoView } from './duo/index.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
@@ -11,7 +12,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
@@ -28,6 +29,12 @@ export type ClientMessage =
   | { t: 'vote'; accept: boolean }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
+  /** 双人成棋：点一个位置（选点、放假点、猜点，由现在的步骤决定）。key 是 DuoView.key */
+  | { t: 'duoPoint'; key: string; x: number; y: number }
+  /** 双人成棋：用道具 */
+  | { t: 'duoPower'; key: string }
+  /** 双人成棋：开局前和队友对调 ★ 和 ? */
+  | { t: 'duoSwap' }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
@@ -195,6 +202,8 @@ export interface GameView {
   undoUsed: readonly [number, number];
   /** 开局阶段落下的子数（这些子不能悔） */
   openingMoves: number;
+  /** 双人成棋的 ♥、道具、默契度 */
+  duo?: DuoStats;
 }
 
 /** 局后摆棋：play 落一子（黑白自动交替），back 退一步，reset 回到终局 */
@@ -301,6 +310,8 @@ export interface RoomView {
   aiCanForward?: boolean;
   /** 是否处于赛博斗蛐蛐模式（开启后背景科技风、禁止真人上座、重加满机器人不再弹窗） */
   cyberMode?: boolean;
+  /** 双人成棋正在走的这一手（每个人看到的不同） */
+  duo?: DuoView;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }
@@ -312,6 +323,8 @@ export interface OpenRoomSummary {
   hostName: string;
   status: 'waiting' | 'playing';
   teamSizes: [number, number];
+  /** 双人成棋的模式；没有就是普通房间 */
+  duo?: DuoMode;
   seated: [number, number];
   rule: RuleId;
   opening: OpeningId;
