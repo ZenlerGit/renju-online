@@ -6,6 +6,7 @@ import { Board, type BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
 import { playBlocked, playResult, playStone } from '../sound.ts';
+import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
@@ -230,9 +231,10 @@ function fivePoints(stones: BoardStone[], stone: Stone, ruleId: RuleId): Point[]
 
 /**
  * AI（防守方）走一步。自己能连五就连；对方冲四只有一个挡点就直接挡（黑棋挡点是禁手时交给引擎）；
- * 其余用 Rapfi 按后台「大师」的计算量找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
+ * 其余用 Rapfi 按后台三手胜防守的计算量和最长秒数找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
+ * usedMs：这道题这一轮里引擎已经用了多久，按「大师」的一盘总时间算剩余时间交给引擎分配。
  */
-async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { nodes: number; seconds: number }, onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
+async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { nodes: number; seconds: number }, usedMs: number, onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
   const toMove: Stone = stones.filter((s) => s.stone === 'black').length > stones.filter((s) => s.stone === 'white').length ? 'white' : 'black';
   const win = fivePoints(stones, toMove, ruleId);
   if (win[0]) return win[0];
@@ -241,7 +243,10 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { node
   const moves = asMoves(stones);
   if (!moves) return null;
   if (engineUsable(ruleId)) {
-    const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
+    // 一盘的时间按「大师」的一盘总时间，交给引擎分配每步；防守一律全力（棋力 100%）
+    const matchSeconds = (await loadSite()).bots.strength[5].matchSeconds;
+    const match = matchSeconds ? { totalMs: matchSeconds * 1000, leftMs: Math.max(1, matchSeconds * 1000 - usedMs) } : undefined;
+    const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, tag: '三手胜·防守', source: 'room' }, onProgress);
     if (cands[0]) return cands[0].move;
   }
   return localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);
@@ -273,6 +278,8 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
   /** 悔棋、重来、换题时加一，正在算的那步作废 */
   const runRef = useRef(0);
   useEffect(() => () => void runRef.current++, []);
+  /** 这一轮里 AI 已经想了多久（重来清零），一盘的剩余时间按它算 */
+  const usedRef = useRef(0);
   // 玩家看题的时候就把引擎下好、启动好
   useEffect(() => warmEngine(ruleId), [ruleId]);
 
@@ -302,14 +309,20 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
     }
     const run = ++runRef.current;
     setThinking('AI 思考中…');
+    // 从引擎开始算才计时，下载、启动引擎的时间不算
+    let started = 0;
     try {
-      const reply = await defenderMove([...base, ...next], ruleId, defend, (pr) => {
+      const reply = await defenderMove([...base, ...next], ruleId, defend, usedRef.current, (pr) => {
         if (run !== runRef.current) return;
         if (pr.kind === 'download') setThinking(`AI 准备中 ${pr.total ? Math.round((pr.loaded / pr.total) * 100) : 0}%`);
         else if (pr.kind === 'init') setThinking('AI 准备中…');
-        else setThinking('AI 思考中…');
+        else {
+          if (!started) started = pr.startedAt;
+          setThinking('AI 思考中…');
+        }
       });
       if (run !== runRef.current) return;
+      if (started) usedRef.current += Date.now() - started;
       setThinking(null);
       if (!reply) {
         setTip('这道题 AI 应对不了，自己摆两边吧');
@@ -342,6 +355,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
   };
   const restart = () => {
     runRef.current++;
+    usedRef.current = 0;
     setThinking(null);
     setResult(null);
     setTip('');

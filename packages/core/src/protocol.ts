@@ -150,7 +150,8 @@ export type ServerMessage =
 
 /**
  * 机器人的一步交给房间里玩家的设备算：服务器只派活和检查交回来的点合不合法。
- * nodes：困难、大师给 Rapfi 的计算量（节点数）；maxMs：最多算多久，到了就用当前最好的。
+ * nodes：困难、大师给 Rapfi 的计算量（节点数）；maxMs：最多算多久，到了就用当前最好的；
+ * match：这个机器人这盘棋总共给引擎多少毫秒、还剩多少，引擎按它分配每步用多久（没有就是不限）；skill：棋力 %（没有就是 100）。
  */
 export interface BotJob {
   id: string;
@@ -159,6 +160,8 @@ export interface BotJob {
   level: BotLevel;
   nodes: number;
   maxMs: number;
+  match?: { totalMs: number; leftMs: number };
+  skill?: number;
 }
 
 export interface MemberView {

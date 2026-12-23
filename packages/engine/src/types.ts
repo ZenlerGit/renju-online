@@ -35,7 +35,8 @@ export interface SuggestResult {
 export interface Engine {
   readonly id: string;
   suggest(pos: Position, opts: { timeMs: number; maxNodes?: number }): Promise<SuggestResult>;
-  analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number }): Promise<Analysis>;
+  /** match：一盘总共给多少毫秒、还剩多少，引擎按它分配每步用多久，不给就是不限；skill：棋力 %，不给就是 100 */
+  analyze(pos: Position, opts: { timeMs: number; nbest: number; maxNodes?: number; match?: { totalMs: number; leftMs: number }; skill?: number }): Promise<Analysis>;
   close(): void;
 }
 

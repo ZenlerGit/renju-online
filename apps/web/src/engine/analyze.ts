@@ -17,6 +17,10 @@ export interface AnalyzeBudget {
   nodes: number;
   /** 最多算几秒，到了就用当前最好的结果 */
   maxSeconds: number;
+  /** 一盘总共给引擎多少毫秒、这盘还剩多少：给了就像五子棋计算器的快棋、慢棋一样由引擎自己分配每步用多久；不给就是不限 */
+  match?: { totalMs: number; leftMs: number };
+  /** 棋力 %（Rapfi 的棋力限制），不给就是 100 全力 */
+  skill?: number;
 }
 
 export type AnalyzeProgress =
@@ -62,9 +66,16 @@ ${weights}
 
 [search]
 aspiration_window = true
-num_iteration_after_mate = 2
+num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
 max_search_depth = 99
+
+[search.timectl]
+match_space = 21.0
+match_space_min = 7.0
+average_branch_factor = 1.7
+advanced_stop_ratio = 0.75
+move_horizon = 64
 `;
 }
 
@@ -90,6 +101,11 @@ function markMultiBroken(): void {
 let lastMode = '未启动';
 /** 最近一次是不是服务器代算的 */
 let lastViaServer = false;
+/** 最近一次本机引擎每秒算多少步（引擎自己报的） */
+let lastSpeed: number | undefined;
+export function lastEngineSpeed(): number | undefined {
+  return lastSpeed;
+}
 let nextId = 1;
 
 /** 当前或最近一次分析使用的引擎模式标记 */
@@ -366,14 +382,17 @@ export function engineCandidates(
           if (m.candidates?.length) latest = m.candidates;
           run?.progress(m.info ?? `第${m.depth}层`);
           onProgress({ kind: 'think', depth: m.depth, startedAt });
-        } else if (m.type === 'done' && m.id === id) finishOk(m.candidates);
+        } else if (m.type === 'done' && m.id === id) {
+          lastSpeed = m.speed;
+          finishOk(m.candidates);
+        }
         else if (m.type === 'error') finishErr(new Error(m.message));
       };
       eng.worker.onerror = (ev) => {
         if (live === eng) live = null;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, stopOnMate: opts.stopOnMate };
+      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, stopOnMate: opts.stopOnMate };
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {

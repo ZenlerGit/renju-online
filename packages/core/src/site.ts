@@ -140,8 +140,12 @@ export interface SiteConfig {
      * 分级门槛（损失超过 mistake 算失误、超过 dubious 算疑问手，走了最佳点且比次优高出 goodGap 算好手），最多挑几手关键手
      */
     gameAnalysis: GameAnalysisConfig;
-    /** 困难、大师（Rapfi，在房间里玩家的设备上算）：算多少步（节点数），最多想几秒 */
-    strength: Record<StrongBotLevel, { nodes: number; maxSeconds: number }>;
+    /**
+     * 困难、大师（Rapfi，在房间里玩家的设备上算），和五子棋计算器的设置一一对应：
+     * nodes 计算量上限（节点数，0 不限）；maxSeconds 每步最多想几秒；matchSeconds 一盘总共给几秒（0 不限），交给引擎自己分配每步；
+     * skill 棋力 %（Rapfi 的棋力限制：低于 100 时少算几层、在前几个好点里随机挑），困难和大师靠它拉开
+     */
+    strength: Record<StrongBotLevel, { nodes: number; maxSeconds: number; matchSeconds: number; skill: number }>;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -548,7 +552,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
-    strength: { 4: { nodes: 75_000, maxSeconds: 10 }, 5: { nodes: 1_700_000, maxSeconds: 30 } },
+    // 照五子棋计算器：困难 = 快棋（每步 7 秒、一盘 3 分钟），大师 = 慢棋（每步 40 秒、一盘 15 分钟），都不限计算量
+    strength: { 4: { nodes: 0, maxSeconds: 7, matchSeconds: 180, skill: 80 }, 5: { nodes: 0, maxSeconds: 40, matchSeconds: 900, skill: 100 } },
   },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
