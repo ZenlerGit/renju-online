@@ -15,7 +15,7 @@ def copyEngineWeights = tasks.register('copyEngineWeights', Copy) {
         into 'engine'
     }
     // GPL 要求随程序附带许可正文和源码出处
-    from('../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt') {
+    from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
         into 'engine-license'
     }
     into engineAssets
