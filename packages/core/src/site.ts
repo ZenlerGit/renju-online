@@ -552,8 +552,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     // 快扫 10 万步：电脑上约 1 秒，手机约 1–3 秒；关键手深算 100 万步，电脑约 10 秒
     gameAnalysis: { scanNodes: 100_000, scanMaxSeconds: 5, deepNodes: 1_000_000, deepMaxSeconds: 30, mistake: 0.2, dubious: 0.1, goodGap: 0.15, keyMoves: 5 },
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
-    // 照五子棋计算器：困难 = 快棋（每步 7 秒、一盘 3 分钟），大师 = 慢棋（每步 40 秒、一盘 15 分钟），都不限计算量
-    strength: { 4: { nodes: 0, maxSeconds: 7, matchSeconds: 180, skill: 80 }, 5: { nodes: 0, maxSeconds: 40, matchSeconds: 900, skill: 100 } },
+    // 照五子棋计算器：困难 = 快棋（每步 7 秒、一盘 3 分钟），大师 = 慢棋（一盘 15 分钟），都不限计算量；大师每步最长收到 15 秒，实时对局等久了难受
+    strength: { 4: { nodes: 0, maxSeconds: 7, matchSeconds: 180, skill: 80 }, 5: { nodes: 0, maxSeconds: 15, matchSeconds: 900, skill: 100 } },
   },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },

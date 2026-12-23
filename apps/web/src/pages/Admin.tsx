@@ -1970,7 +1970,7 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
             <input class="adm-input" type="number" min={0} max={225} value={c.bots.serverAssist.roomMoves ?? 0} onInput={(e) => set((x) => (x.bots.serverAssist.roomMoves = Math.min(225, Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)))))} />
           </Field>
           {([4, 5] as const).map((lv) => (
-            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 每步最长（秒）/ 一盘（分钟）/ 棋力（%）`} hint={lv === 4 ? '在房间里玩家的设备上算，和五子棋计算器的设置一样：困难对应快棋（7 秒、3 分钟），大师对应慢棋（40 秒、15 分钟）。一盘的时间交给引擎自己分配每步，局面稳就早出棋；计算量、一盘填 0 是不限。棋力低于 100% 时引擎少算几层、在前几个好点里随机挑，困难和大师靠它拉开。最短时间看上面「机器人每步最短时间」' : undefined}>
+            <Field key={lv} label={`${BOT_LEVEL_NAMES[lv]}：计算量（万步）/ 每步最长（秒）/ 一盘（分钟）/ 棋力（%）`} hint={lv === 4 ? '在房间里玩家的设备上算。建议困难 7 秒、3 分钟，大师 15 秒、15 分钟；每步太久，对手等着难受。走棋的一方确认必胜就不再多算。一盘的时间交给引擎自己分配每步，局面稳就早出棋；计算量、一盘填 0 是不限。棋力低于 100% 时引擎少算几层、在前几个好点里随机挑，困难和大师靠它拉开。最短时间看上面「机器人每步最短时间」' : undefined}>
               <span class="row" style={{ gap: '6px' }}>
                 <input class="adm-input adm-input-xs" type="number" min={0} max={10000} step={0.5} aria-label={`${BOT_LEVEL_NAMES[lv]}计算量`} value={c.bots.strength[lv].nodes / 10_000} onInput={(e) => set((x) => { const n = Math.round((Number((e.target as HTMLInputElement).value) || 0) * 10_000); x.bots.strength[lv].nodes = n <= 0 ? 0 : Math.min(100_000_000, Math.max(1_000, n)); })} />
                 <input class="adm-input adm-input-xs" type="number" min={1} max={300} step={1} aria-label={`${BOT_LEVEL_NAMES[lv]}最长思考秒数`} value={c.bots.strength[lv].maxSeconds} onInput={(e) => set((x) => (x.bots.strength[lv].maxSeconds = Math.min(300, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
