@@ -19,8 +19,8 @@ import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
-import { debugLoadTiming, debugProbe, enableDebug } from './engine/debug.ts';
-import { EngineDebug } from './components/EngineDebug.tsx';
+import { debugLoadTiming, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
+import { syncEngineDebugPanel } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { Route, Router, Switch } from 'wouter-preact';
 import { useNavLocation } from './nav.ts';
@@ -75,15 +75,13 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
-  // 后台开了「调试模式」才出调试面板、才往服务器发日志
+  // 后台开了「调试模式」、这台设备又在意见反馈里输过暗号：出调试面板、往服务器发日志
   void loadSite().then((s) => {
-    if (!s.bots.debugMode) return;
+    if (!s.bots.debugMode || !deviceDebugOn()) return;
     enableDebug(true);
     // 先测这次打开的速度，测完再做会下载文件的引擎检查，免得互相干扰
     void debugLoadTiming(() => !!runningJob()).then(() => debugProbe());
-    const dbg = document.createElement('div');
-    document.body.appendChild(dbg);
-    render(<EngineDebug />, dbg);
+    syncEngineDebugPanel();
   });
 }
 render(<App />, root);

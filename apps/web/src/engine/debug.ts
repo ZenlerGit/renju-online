@@ -4,9 +4,24 @@ import { movesToString, type Point, type RuleId } from '@renju/core';
 
 /**
  * 引擎调试：每次调 Rapfi 都记下用的是单线程还是多线程、算到第几层、用时、每秒步数，
- * 以及多线程退回单线程的原因。后台「调试模式」开关关着时什么都不做。
+ * 以及多线程退回单线程的原因。后台「调试模式」是总闸；开着时，在意见反馈里输过 DEBUG_CODE 的设备才出面板、才往服务器发日志。
  */
-/** 后台开了「调试模式」才为真（页面取到站点配置后由 main.tsx 打开） */
+/** 在意见反馈里原样输入：这台设备打开调试面板，再输一次关掉；不当反馈发出 */
+export const DEBUG_CODE = '调试模式';
+const DEVICE_KEY = 'renju.debug.device';
+
+/** 这台设备输过暗号（记在本机，直到再输一次） */
+export const deviceDebugOn = (): boolean => localStorage.getItem(DEVICE_KEY) === '1';
+/** 切换这台设备的调试，返回切换后的状态 */
+export function toggleDeviceDebug(): boolean {
+  const on = !deviceDebugOn();
+  if (on) localStorage.setItem(DEVICE_KEY, '1');
+  else localStorage.removeItem(DEVICE_KEY);
+  enableDebug(on);
+  return on;
+}
+
+/** 面板开着才为真 */
 export let ENGINE_DEBUG = false;
 export function enableDebug(on: boolean): void {
   ENGINE_DEBUG = on;
@@ -21,6 +36,8 @@ export interface DebugRun {
   endedAt?: number;
   /** 引擎最近一行输出（层数、评分、用时、步数、速度） */
   info: string;
+  /** 引擎这次的输出，最多留最后 20 行 */
+  log: string[];
   result?: string;
 }
 
@@ -52,15 +69,16 @@ export function debugNote(text: string): void {
   emit();
 }
 
-export function debugRunStart(tag: string, mode: string, nodes: number, maxSeconds: number): { progress(info: string): void; end(result: string, speed?: number): void } | null {
+export function debugRunStart(tag: string, mode: string, nodes: number, maxSeconds: number, nbest?: number): { progress(info: string): void; end(result: string, speed?: number): void } | null {
   if (!ENGINE_DEBUG) return null;
-  const run: DebugRun = { id: nextRun++, tag, mode, budget: `${Math.round(nodes / 1000)}k步 / ${maxSeconds}秒`, startedAt: Date.now(), info: '' };
+  const run: DebugRun = { id: nextRun++, tag, mode, budget: `${Math.round(nodes / 1000)}k步 / ${maxSeconds}秒${nbest ? ` / 前${nbest}个点` : ''}`, startedAt: Date.now(), info: '', log: [] };
   const limitMs = maxSeconds * 1000;
-  state.runs = [run, ...state.runs].slice(0, 6);
+  state.runs = [run, ...state.runs].slice(0, 10);
   emit();
   return {
     progress(info) {
       run.info = info;
+      run.log = [...run.log.slice(-19), info];
       emit();
     },
     end(result, speed) {
@@ -187,4 +205,14 @@ export function debugLoadTiming(analysisRunning: () => boolean): Promise<void> {
     if (document.readyState === 'complete') later();
     else window.addEventListener('load', later, { once: true });
   });
+}
+
+/** 面板上「复制」用：环境、提示和每次计算的记录，整理成纯文本 */
+export function debugText(): string {
+  const lines = [debugEnvLine(), ...state.notes.map((n) => `提示：${n}`)];
+  for (const r of state.runs) {
+    const secs = (((r.endedAt ?? Date.now()) - r.startedAt) / 1000).toFixed(1);
+    lines.push('', `${r.tag} · ${r.mode} · ${r.budget} · ${secs}秒 · ${r.result ?? '计算中'}`, ...r.log);
+  }
+  return lines.join('\n');
 }

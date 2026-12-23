@@ -7,6 +7,8 @@ import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
 import type { Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
+import { DEBUG_CODE, toggleDeviceDebug } from '../engine/debug.ts';
+import { syncEngineDebugPanel } from './EngineDebug.tsx';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用，项和顺序见 core 的 PREF_ITEMS。
@@ -193,10 +195,18 @@ function BlockedList({ blocked, onUnblock }: { blocked: BlockedUser[]; onUnblock
 
 /** 意见反馈：任何玩家都能提交，herz 在管理后台查看（入口在首页） */
 export function FeedbackDialog({ onClose }: { onClose: () => void }) {
+  const site = useSite();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const submit = async () => {
+    if (text.trim() === DEBUG_CODE) {
+      setText('');
+      if (!site.bots.debugMode) return setMsg('后台没有打开调试模式');
+      const on = toggleDeviceDebug();
+      syncEngineDebugPanel();
+      return setMsg(on ? '这台设备已打开调试，再输一次关掉' : '这台设备已关掉调试');
+    }
     setBusy(true);
     setMsg(null);
     try {

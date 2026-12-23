@@ -89,7 +89,7 @@ let nativeFails = 0;
 const nativeUsable = (): boolean => nativeCores() > 0 && nativeFails < 2;
 
 /** multi：引擎不占页面线程，能收「停止」命令（原生版和多线程网页版） */
-type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean };
+type Live = { rule: RuleId; worker: EngineChannel; ready: Promise<void>; mode: string; multi: boolean; /** 调试面板用：实际线程数和记忆表大小 */ detail: string };
 let live: Live | null = null;
 
 /** 多线程版在这台设备上启动失败过：记在本机，引擎版本（ENGINE_REV）变了再重新试 */
@@ -130,7 +130,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
   let dropped = false;
   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
-  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false };
+  const l: Live = { rule, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false, detail: '' };
   const start = async (kind: EngineKind) => {
     const useMulti = kind === 'multi';
     // 多线程版在页面里跑（子线程要靠 <script> 才找得到胶水脚本）；单线程版在后台线程里跑
@@ -146,6 +146,8 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
     const site = await loadSite();
     l.mode = KIND_NAME[kind];
     lastMode = l.mode;
+    const memoryMb = l.multi ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single;
+    l.detail = `${threads}线程 · 记忆表${memoryMb}MB`;
     const scriptName = useMulti ? MULTI_SCRIPT : ENGINE_SCRIPT;
     const wasmName = useMulti ? MULTI_WASM : ENGINE_WASM;
     // 多线程的胶水脚本由 <script> 直接加载，不经缓存；原生版引擎在 App 里，只要模型和权重
@@ -196,7 +198,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       };
       worker.onerror = (ev) => finishErr(new Error(ev.message ? `引擎启动失败：${ev.message}` : '引擎启动失败'));
       const scriptUrl = new URL(ENGINE_DIR + scriptName, window.location.origin).href;
-      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb: l.multi ? site.bots.engineMemoryMb.multi : site.bots.engineMemoryMb.single, threads };
+      const init: ToWorker = { type: 'init', ...(script ? { script } : {}), scriptUrl, wasm, files, config: engineConfig(rule, threads), ruleCode: RULE_CODE[rule]!, memoryMb, threads };
       worker.postMessage(init, [...(wasm ? [wasm] : []), ...Object.values(files)]);
     });
     // 闲着的时候引擎没了（安卓会清理后台进程），下次用时重新启动
@@ -355,7 +357,7 @@ export function engineCandidates(
     const id = nextId++;
     const startedAt = Date.now();
     onProgress({ kind: 'think', depth: 0, startedAt });
-    const run = debugRunStart(opts.tag ?? '引擎', eng.mode, opts.nodes, opts.maxSeconds);
+    const run = debugRunStart(opts.tag ?? '引擎', `${eng.mode} · ${eng.detail}`, opts.nodes, opts.maxSeconds, opts.nbest);
     const candidates = await new Promise<Candidate[]>((ok, fail) => {
       let settled = false;
       let latest: Candidate[] = [];
