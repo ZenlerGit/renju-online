@@ -94,7 +94,7 @@ export function SimpleSeatRow(p: SeatRowProps) {
   );
   const n = p.seats.length;
   return (
-    <div class={`sc-row${p.bottom ? ' bottom' : ' top'}`} data-guide="teams">
+    <div class={`sc-row${p.bottom ? ' bottom' : ' top'}${n > 2 ? ' many' : ''}`} data-guide="teams">
       {n === 1 ? (
         p.bottom ? (
           <>

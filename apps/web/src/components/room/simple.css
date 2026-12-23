@@ -75,6 +75,17 @@
 .s-pill.on { background: #2f5d4a; border-color: #2f5d4a; color: #fff; }
 .s-pill.s-dots { width: 44px; padding: 0; justify-content: center; }
 .s-dot { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #e03131; }
+/* 一队 3 人以上：头像缩小，名字和状态放到头像下面，局时在中间 */
+.sc-row.many { gap: 2px; padding: 4px 8px; min-height: 80px; }
+.sc-row.many .sc-corner, .sc-row.many .sc-corner.right { flex: 1 1 0; flex-direction: column; gap: 3px; text-align: center; }
+.sc-row.many .sc-av { width: 36px; height: 36px; font-size: 16px; }
+.sc-row.many .sc-info, .sc-row.many .sc-corner.right .sc-info { align-items: center; gap: 1px; max-width: 100%; }
+.sc-row.many .sc-info b { font-size: 11px; max-width: 5em; }
+.sc-row.many .sc-chip { font-size: 10px; line-height: 16px; padding: 0 5px; }
+.sc-row.many .sc-bot { height: 24px; padding: 0 6px; font-size: 11px; }
+.sc-row.many .sc-clock { height: 28px; padding: 0 8px; }
+.sc-row.many .sc-clock b { font-size: 14px; }
+.sc-row.many .sc-remove, .sc-row.many .sc-corner.right .sc-remove { left: calc(50% + 10px); right: auto; }
 .room-page.simple-mode { background: #ece3d1; }
 html:has(.room-page.simple-mode) body { background: #ece3d1; }
 .sc-row .sc-corner + .sc-clock + .sc-corner .sc-av, .sc-row .sc-corner:has(+ .sc-clock + .sc-corner) .sc-av { width: 42px; height: 42px; font-size: 18px; }
