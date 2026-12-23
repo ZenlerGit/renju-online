@@ -1,6 +1,7 @@
 import {
   BOT_LEVELS,
   DEFAULT_SITE_CONFIG,
+  fixDuoConfig,
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
@@ -505,7 +506,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -539,6 +540,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.web, after.web)) parts.push('网页功能开关');
   if (!same(before.away, after.away)) parts.push('掉线与托管');
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
+  if (!same(before.duo, after.duo)) parts.push('双人成棋');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');

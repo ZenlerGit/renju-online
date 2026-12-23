@@ -38,6 +38,7 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  type DuoMove,
   type BotJob,
   botLevelOf,
   botNickname,
@@ -71,6 +72,7 @@ import {
   VOTE_COOLDOWN_MS,
   cleanRoomName,
   encodeBoard,
+  duoStats,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，简易模式建的房间看简易模式的；0 = 立即） */
@@ -94,6 +96,7 @@ import type { RoomRow, Store } from './db.ts';
 import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
 import { sharedEngine } from './engine.ts';
+import { DuoFlow } from './duo.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
 export interface Conn {
@@ -259,9 +262,20 @@ export class Room {
   private sitAt = new Map<string, number>();
   /** 服务器重启后恢复对局的时刻：还没回来的人从这时算掉线 */
   private restoredAt = 0;
+  /** 双人成棋正在走的这一手 */
+  private readonly duo: DuoFlow;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
     this.store = store;
+    this.duo = new DuoFlow({
+      game: () => this.game,
+      gameId: () => this.meta?.id ?? '',
+      isOnline: (id) => this.isOnline(id),
+      active: () => this.onlineCount > 0,
+      land: (p, duo) => this.landDuo(p, duo),
+      undo: (by, team) => this.act({ type: 'duoUndo', by, team, at: Date.now() }),
+      changed: () => this.broadcast(),
+    });
     this.id = row.id;
     this.hostId = row.hostId;
     this.config = normalizeConfig(row.config);
@@ -410,7 +424,8 @@ export class Room {
   /** 这个棋手掉线后什么时候开始托管；不用托管（在线、已托管、本队只有他一人）为 null */
   private awayDueAt(id: string): number | null {
     const g = this.game;
-    if (!g || g.result || isBotId(id) || this.auto.has(id)) return null;
+    // 双人成棋：没点的步骤到时间由系统处理，不托管
+    if (!g || g.result || g.config.duo || isBotId(id) || this.auto.has(id)) return null;
     const team = teamOfUser(g, id);
     if (team === null || g.roster[team].length < 2) return null;
     const m = this.members.get(id);
@@ -483,7 +498,7 @@ export class Room {
       return undefined;
     }
     const away = currentSite().away;
-    if (g.roster[team].length < 2 || !(premium ? away.premium : away.manual)) return 'auto-off';
+    if (g.config.duo || g.roster[team].length < 2 || !(premium ? away.premium : away.manual)) return 'auto-off';
     this.auto.set(userId, { level: this.autoLevel(premium ? away.premiumLevel : away.manualLevel), kind: 'manual' });
     this.system(`${this.nick(userId)} 开启了${premium ? '高级' : ''}托管`);
     this.botTurn();
@@ -536,6 +551,8 @@ export class Room {
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat] && row[seat] !== userId) return 'seat-taken';
+    // 三选一的对面只能是机器人
+    if (this.config.duo === 'pick3' && team === 1) return 'bad-request';
     const moved = row[seat] !== userId;
     this.freeSeatOf(userId);
     row[seat] = userId;
@@ -565,8 +582,11 @@ export class Room {
     if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
     // 趣味规则只有简易算法的三档
     if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
+    if (this.config.duo && (this.config.duo === 'stir' || team !== 1)) return 'bad-request';
+    if (this.config.duo && row.some(Boolean)) return 'seat-taken';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
+    this.arrangeDuo();
     this.system(`${this.nick(userId)} 在${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
     this.captainFirst(team);
     return undefined;
@@ -579,7 +599,52 @@ export class Room {
     if (!isBotId(id)) return 'bad-request';
     this.seats[team][seat] = null;
     this.system(`${this.nick(userId)} 移除了${this.side(team)} ${seat + 1} 号位的${this.nick(id!)}`);
+    if (this.config.duo === 'sync') this.arrangeDuo();
     return undefined;
+  }
+
+  /** 双人成棋：和队友对调 ★ 和 ?（开局前） */
+  duoSwap(userId: string): Result {
+    if (this.game) return 'in-game';
+    const at = this.seatOf(userId);
+    if (!this.config.duo || !at) return 'not-seated';
+    const row = this.seats[at.team];
+    for (const id of row) if (id) this.ready.delete(id);
+    row.reverse();
+    return undefined;
+  }
+
+  /**
+   * 双人成棋：把座位摆成这个模式要的样子。搅局 2 对 2 都是真人；三选一对面是一个机器人；
+   * 同心点对面有机器人就是一个座位，没有就是两个。对面要坐机器人时，原来坐那边的人挪到自己人这边的空位。
+   */
+  arrangeDuo(): void {
+    const mode = this.config.duo;
+    if (!mode) return;
+    const human = (id: string | null) => (id && !isBotId(id) ? id : null);
+    const mine = [this.seats[0][0] ?? null, this.seats[0][1] ?? null].map(human);
+    for (const id of this.seats[0].slice(2)) if (human(id)) this.system(`${this.nick(id!)} 回到了观战席`);
+    let foes = this.seats[1].slice(0, 2).map(human);
+    let bot = this.seats[1].find((id) => isBotId(id)) ?? null;
+    if (mode === 'stir') bot = null;
+    if (mode === 'pick3') bot ??= makeBotId(this.duoLevels()[0]!, randomUUID().slice(0, 8));
+    if (bot) {
+      for (const id of foes) {
+        const free = mine.indexOf(null);
+        if (id && free >= 0) mine[free] = id;
+        else if (id) this.system(`${this.nick(id)} 回到了观战席`);
+      }
+      foes = [bot];
+    }
+    this.seats = [mine, bot ? foes : [foes[0] ?? null, foes[1] ?? null]];
+    this.config = { ...this.config, teamSizes: [2, bot ? 1 : 2] };
+    this.persist();
+  }
+
+  /** 双人成棋能用的机器人难度，从低到高 */
+  private duoLevels(): BotLevel[] {
+    const on = botLevelsForRule('freestyle').filter((l) => currentSite().bots.levels.includes(l)).sort((a, b) => a - b);
+    return on.length ? on : [1];
   }
 
   setReady(userId: string, ready: boolean): Result {
@@ -599,6 +664,8 @@ export class Room {
       for (const k of keys as RoomSwitch[]) {
         const on = patch[k] === true;
         if (on === !!this.config[k]) continue;
+        // 双人成棋固定禁言，不然队友能直接说选了哪
+        if (this.config.duo && k === 'silencePlayers') return 'bad-request';
         this.config = { ...this.config, [k]: on };
         changed = true;
         this.system(SWITCH_TEXT[k][on ? 0 : 1]);
@@ -643,6 +710,7 @@ export class Room {
   private patchedConfig(patch: ConfigPatch): GameConfig | ErrorCode {
     const site = currentSite();
     const patched = applyConfigPatch(this.config, patch);
+    if (patched.duo) return patched.duo === this.config.duo || site.duo.modes.includes(patched.duo) ? patched : 'rule-disabled';
     // 换成后台停用的规则不行；原来就是停用规则的房间，不换规则时照常改别的设置
     const ruleChanged = patched.rule !== this.config.rule || patched.opening !== this.config.opening;
     if (ruleChanged && !isRuleComboEnabled(patched, site)) return 'rule-disabled';
@@ -655,7 +723,8 @@ export class Room {
   private applyRules(next: GameConfig, lead: string): void {
     // 在房间里改过设置，就按“全员准备后房主开始”
     this.config = { ...next, autoStart: false };
-    for (const t of [0, 1] as const) this.shrinkSeats(t, this.config.teamSizes[t]);
+    if (this.config.duo) this.arrangeDuo();
+    else for (const t of [0, 1] as const) this.shrinkSeats(t, this.config.teamSizes[t]);
     this.ready.clear(); // 设置变了，所有人重新确认
     this.clearCountdown();
     this.persist();
@@ -946,8 +1015,31 @@ export class Room {
     if (!this.game) return 'game-over';
     // 悔棋、和棋等待回应期间谁都不能落子（时间照走）
     if (this.request && this.request.kind !== 'resign') return 'request-pending';
+    // 双人成棋的真人一方只能走 duoPoint
+    if (this.game.config.duo && !isBotId(userId)) return 'bad-request';
     if (!auto) this.backFromAuto(userId);
     return this.act({ type: 'move', by: userId, x, y, at: Date.now(), ...(auto ? { auto: true as const } : {}) });
+  }
+
+  duoPoint(userId: string, key: string, x: number, y: number): Result {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    return this.game ? this.duo.point(userId, key, x, y) : 'game-over';
+  }
+
+  duoPower(userId: string, key: string): Result {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    return this.game ? this.duo.power(userId, key) : 'game-over';
+  }
+
+  /** 双人成棋的一手揭晓了：写成一条落子记录 */
+  private landDuo(p: Point, duo: DuoMove | undefined): void {
+    this.tick(Date.now());
+    const turn = this.game && currentTurn(this.game);
+    if (!turn) return;
+    const err = this.act({ type: 'move', by: turn.userId, x: p.x, y: p.y, at: Date.now(), ...(duo ? { duo } : {}) });
+    if (err) console.warn(`房间 ${this.id} 双人成棋落子失败：${err}`);
   }
 
   /** 托管中的人自己下了一手：算他回来了，取消托管 */
@@ -1106,6 +1198,7 @@ export class Room {
   aiControl(userId: string, op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber', x?: number, y?: number): Result {
     if (userId !== this.hostId) return 'not-host';
     if (op === 'enterCyber') {
+      if (this.config.duo) return 'bad-request';
       if (!this.cyberMode) {
         this.cyberMode = true;
         this.system('房主开启了赛博斗蛐蛐模式');
@@ -1223,8 +1316,9 @@ export class Room {
     return 'bad-request';
   }
 
-  /** 轮到机器人时向引擎要一步棋。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
+  /** 轮到机器人时向引擎要一步棋（双人成棋轮到真人一方时开始新的一手）。引擎是异步的：结果回来时局面若已变化（悔棋、超时、结束）就作废重来。 */
   private botTurn(): void {
+    this.duo.next();
     const g = this.game;
     if (!g || g.result || !this.meta) return;
     if (this.isAllBotGame() && this.aiPaused) return;
@@ -1549,6 +1643,7 @@ export class Room {
 
   private endGame(): void {
     this.auto.clear();
+    this.duo.stop();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.request = null;
@@ -1569,8 +1664,19 @@ export class Room {
     this.ready.clear();
     this.persist();
     this.system(endText);
+    if (r.kind === 'win') this.duoClimb(r.winner);
     // 对局结束：队内频道、观众频道公开，所有人重新拿一次聊天记录
     for (const m of this.members.values()) m.conn?.send({ t: 'chat', messages: this.chatFor(m.userId), reset: true });
+  }
+
+  /** 三选一闯关：打赢了，对面换成高一档的机器人；输了留在原档 */
+  private duoClimb(winner: TeamId): void {
+    if (this.config.duo !== 'pick3' || winner !== 0) return;
+    const level = botLevelOf(this.seats[1][0]);
+    const up = level === null ? undefined : this.duoLevels().find((l) => l > level);
+    if (up === undefined) return;
+    this.seats[1][0] = makeBotId(up, randomUUID().slice(0, 8));
+    this.system(`下一档：${botNickname(up)}`);
   }
 
   // ---------- 房主管理 ----------
@@ -1758,7 +1864,8 @@ export class Room {
     const hidden = r?.kind === 'resign' ? { ...room, request: null } : room;
     for (const m of this.members.values()) {
       const sees = r?.kind !== 'resign' || (!!this.game && teamOfUser(this.game, m.userId) === r.team);
-      m.conn?.send({ t: 'room', room: sees ? room : hidden });
+      const duo = this.duo.view(m.userId);
+      m.conn?.send({ t: 'room', room: { ...(sees ? room : hidden), ...(duo ? { duo } : {}) } });
     }
   }
 
@@ -1777,6 +1884,7 @@ export class Room {
   /** 解散：通知在线的人，断开连接。房间之后不能再进 */
   dissolve(): void {
     this.clearCountdown();
+    this.duo.stop();
     if (this.voteTimer) clearTimeout(this.voteTimer);
     for (const m of this.members.values()) {
       m.conn?.send({ t: 'closed' });
@@ -1854,6 +1962,7 @@ export class Room {
       hostName: this.nick(this.hostId),
       status: this.status,
       teamSizes: this.config.teamSizes,
+      ...(this.config.duo ? { duo: this.config.duo } : {}),
       seated: [seated(0), seated(1)],
       rule: this.config.rule,
       opening: this.config.opening,
@@ -1879,6 +1988,7 @@ export class Room {
       clock: { remaining: [g.clock.remaining[0], g.clock.remaining[1]], turnStart: g.clock.turnStart },
       undoUsed: g.undoUsed,
       openingMoves: g.openingMoves,
+      ...(g.config.duo ? { duo: duoStats(g.actions, currentSite().duo.hearts) } : {}),
     };
   }
 

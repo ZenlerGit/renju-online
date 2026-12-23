@@ -47,10 +47,11 @@ export class RoomManager {
     const site = currentSite();
     const config = applyConfigPatch(siteDefaultConfig(site), patch);
     if (client === 'minigame') config.client = 'minigame';
-    if (!isRuleComboEnabled(config, site)) return null;
+    if (config.duo ? !site.duo.modes.includes(config.duo) : !isRuleComboEnabled(config, site)) return null;
     // 约战房坐满自动开局：后台关掉时一律不自动开
     if (!site.defaults.autoStartInvite) config.autoStart = false;
-    config.teamSizes = [Math.min(config.teamSizes[0], site.options.maxTeamSize), Math.min(config.teamSizes[1], site.options.maxTeamSize)];
+    // 双人成棋的人数是固定的
+    if (!config.duo) config.teamSizes = [Math.min(config.teamSizes[0], site.options.maxTeamSize), Math.min(config.teamSizes[1], site.options.maxTeamSize)];
     config.undoLimit = Math.min(config.undoLimit, site.options.maxUndo);
     let id: string;
     do id = String(randomInt(100000, 1000000));
@@ -58,6 +59,7 @@ export class RoomManager {
     const row = { id, hostId, config, gamesPlayed: 0, createdAt: Date.now() };
     this.store.insertRoom(row);
     const room = new Room(row, this.store, null);
+    room.arrangeDuo();
     this.rooms.set(id, room);
     return room;
   }
