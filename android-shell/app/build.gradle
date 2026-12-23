@@ -2,6 +2,23 @@ plugins {
     id 'com.android.application'
 }
 
+// 打开的网址。测试时可以换：gradle assembleDebug -PhomeUrl=https://herzking.qd.je:9443/
+def homeUrl = project.findProperty('homeUrl') ?: 'https://herzking.qd.je/'
+
+// 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
+// 权重从网站下载，这里只带校验表
+def engineAssets = layout.buildDirectory.dir('generated/engineAssets')
+def copyEngineFiles = tasks.register('copyEngineFiles', Copy) {
+    from('../../apps/web/public/rapfi/250615/SHA256SUMS') {
+        into 'engine'
+    }
+    // GPL 要求随程序附带许可正文和源码出处
+    from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
+        into 'engine-license'
+    }
+    into engineAssets
+}
+
 android {
     namespace 'je.qd.herzking.renju'
     compileSdk 34
@@ -10,8 +27,27 @@ android {
         applicationId 'je.qd.herzking.renju'
         minSdk 21
         targetSdk 34
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
+        buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
+        manifestPlaceholders = [cleartext: homeUrl.startsWith('http://') ? 'true' : 'false']
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    sourceSets.main.assets.srcDir engineAssets
+
+    // 引擎是可执行文件，要解压到磁盘上才能运行
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += '**/librapfi-engine*.so'
+        }
     }
 
     buildTypes {
@@ -24,6 +60,10 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+}
+
+tasks.named('preBuild') {
+    dependsOn copyEngineFiles
 }
 
 // 纯原生 Java WebView 壳，无需任何 AndroidX 或第三方依赖
