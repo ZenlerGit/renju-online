@@ -202,7 +202,6 @@ export function EndgamePage() {
     }
   }, [screen]);
   const [filter, setFilter] = useState<PracticeFilter>('all');
-  const [practiceSec, setPracticeSec] = useState<number>(60); // 0 = 不限时
   const progressRef = useRef<PuzzleProgress>(emptyPuzzleProgress());
   /** 在错题本里的题 */
   const [bookIds, setBookIds] = useState<Set<string>>(new Set());
@@ -661,7 +660,7 @@ export function EndgamePage() {
   // 倒计时逻辑（只负责每秒递减，不在 state updater 里触发副作用）
   useEffect(() => {
     // 双方落子（对方自动应手）的时候停表，轮到自己想的时候才走
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
       clearTimer();
       return;
     }
@@ -673,7 +672,7 @@ export function EndgamePage() {
 
   // 最后 10 秒复用下棋读秒音
   useEffect(() => {
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || solvedCurrent || boardResult !== null || replyBusy) {
       return;
     }
     if (timeLeft > 0 && timeLeft <= 10) {
@@ -683,15 +682,13 @@ export function EndgamePage() {
 
   // 时间归零时统一结算超时（避免 state updater 副作用与闭包陈旧）
   useEffect(() => {
-    if ((screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
+    if ((screen !== 'challenge' && screen !== 'pk_play') || timeTotal <= 0 || timeLeft > 0 || solvedCurrent || boardResult !== null) {
       return;
     }
     clearTimer();
     setBoardResult('lose');
     if (screen === 'challenge') {
       handleChallengeMistake('超时未完成', timeTotal);
-    } else if (screen === 'practice') {
-      setFlash({ kind: 'err', text: '时间到，本题失败！点「重来」再试，或点「求助」发给朋友。' });
     } else if (screen === 'pk_play') {
       setFlash({ kind: 'err', text: '时间到，跳过进入下一题…' });
       advancePkQuestion(false, '超时');
@@ -823,7 +820,7 @@ export function EndgamePage() {
     if (activePracticeList.length === 0) return;
     const safeIdx = idx % activePracticeList.length;
     setPuzzleIdx(safeIdx);
-    loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', practiceSec);
+    loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', 0);
   };
 
   const openNextPracticePuzzle = () => {
@@ -1275,14 +1272,6 @@ export function EndgamePage() {
               </button>
             ))}
           </div>
-          <div class="eg-filter-row" style={{ alignItems: 'center' }}>
-            <span class="tiny muted" style={{ marginRight: '4px' }}>每题限时：</span>
-            {[0, 60, 45, 30].map((sec) => (
-              <button key={sec} class={`chip${practiceSec === sec ? ' on' : ''}`} type="button" style={{ minHeight: '30px', fontSize: '12px', padding: '0 10px' }} onClick={() => setPracticeSec(sec)}>
-                {sec === 0 ? '不限时' : `${sec}s`}
-              </button>
-            ))}
-          </div>
           {poolLoading ? (
             <div class="eg-preview-note" style={{ textAlign: 'center', padding: '24px' }}>正在加载第 {selectedLevel} 级练习题库…</div>
           ) : filteredNumbers.length === 0 ? (
@@ -1329,7 +1318,6 @@ export function EndgamePage() {
       {screen === 'practice' && (
         <>
           <div class="eg-hud">
-            <CountdownRing left={timeLeft} total={timeTotal} />
             <div class="grow">
               <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
               <div class="tiny muted">
@@ -1389,7 +1377,7 @@ export function EndgamePage() {
               );
             })()}
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
-            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', practiceSec)}>重来</button>
+            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', 0)}>重来</button>
             <button
               class="btn btn-primary"
               type="button"
