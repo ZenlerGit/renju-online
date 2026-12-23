@@ -3,7 +3,8 @@
 # 1. 在旁边的目录（$NEXT）装依赖 → 测试 → 构建，线上目录不动；失败就丢掉，这个提交不再重试，等 main 有新提交。
 # 2. 构建好了先问对局服务有没有进行中的对局（有真人在线的），有就不重启，下一分钟再问；
 #    等没有了，把新目录换到线上目录、重启服务。构建期间 main 又有新提交就重新构建最新的。
-# 3. 每成功部署一次，部署次数加 1，打包时写进网页版本号的最后一位（首页底部显示）。
+# 3. 换上时 deploy/ 里的 systemd 服务和 nginx 配置也一起更新（nginx 配置检查不过就保留原来的）。
+# 4. 每成功部署一次，部署次数加 1，打包时写进网页版本号的最后一位（首页底部显示）。
 # 加 --force 可在没有新提交时也重新部署（新装服务器时用），有对局时照样等。
 set -euo pipefail
 
@@ -97,6 +98,18 @@ for unit in "$APP"/deploy/renju-*.service "$APP"/deploy/renju-*.timer; do
 done
 systemctl daemon-reload
 systemctl enable --now renju-backup.timer >/dev/null 2>&1 || true
+# nginx 配置也随仓库更新：和线上不一样才换，nginx -t 不过就换回原来的并发通知
+NGINX_CONF=/etc/nginx/sites-enabled/renju-online
+if [[ -f "$NGINX_CONF" ]] && ! cmp -s "$APP/deploy/nginx-renju.conf" "$NGINX_CONF"; then
+  cp -a "$NGINX_CONF" "$DATA/nginx-renju.conf.prev"
+  install -m 644 "$APP/deploy/nginx-renju.conf" "$NGINX_CONF"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx
+  else
+    cp -a "$DATA/nginx-renju.conf.prev" "$NGINX_CONF"
+    notify "⚠️ renju-online 新的 nginx 配置没通过 nginx -t，还用原来的（${REMOTE:0:7}）"
+  fi
+fi
 systemctl restart renju-online
 echo "$NUM" > "$COUNT_FILE"
 rm -rf "$APP.old" "$READY_FILE" "$FAILED_FILE"
