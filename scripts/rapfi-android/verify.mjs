@@ -1,13 +1,12 @@
-// 在 arm64 Linux 上直接跑编好的安卓引擎，用网站上的权重算一个局面：检查权重能不能读、多线程有没有效果，打印每秒步数。
-// 用法：node scripts/rapfi-android/verify.mjs [引擎文件…]，不写就跑 arm64 的两份
+// 在 arm64 Linux 上直接跑编好的静态链接引擎，用网站上的权重算一个局面：检查权重能不能读、多线程有没有效果，打印每秒步数。
+// 用法：node scripts/rapfi-android/verify.mjs 引擎文件…
 import { spawn } from 'node:child_process';
 import { chmodSync, cpSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
-const jni = join(root, 'android-shell/app/src/main/jniLibs/arm64-v8a');
-const engines = process.argv.length > 2 ? process.argv.slice(2).map((p) => resolve(p)) : [join(jni, 'librapfi-engine.so'), join(jni, 'librapfi-engine-dotprod.so')];
+const engines = process.argv.slice(2).map((p) => resolve(p));
 const RULES = {
   freestyle: { code: 0, weights: 'weight_file = "mix9svqfreestyle_bsmix.bin.lz4"' },
   renju: { code: 4, weights: 'weight_file_black = "mix9svqrenju_bs15_black.bin.lz4"\nweight_file_white = "mix9svqrenju_bs15_white.bin.lz4"' },
