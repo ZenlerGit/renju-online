@@ -52,7 +52,7 @@ function steps(mode: DuoMode, need: number): Step[] {
     },
     bot ? null : {
       task: { tone: 'fake', icon: '假', title: '轮到你放假点' },
-      who: [['你和队友', '各放一个假点', 'fake'], ['对面一人', '选真点', 'star'], ['对面另一人', WAIT, 'wait']],
+      who: [['你和队友', '各放一个假点', 'fake'], ['对面', '选真点', 'star']],
       text: '对面出题时，你和队友各放一个假点。放得越像要下的地方，越容易骗到。',
       stones: 5,
       tap: { x: 9, y: 5 },
