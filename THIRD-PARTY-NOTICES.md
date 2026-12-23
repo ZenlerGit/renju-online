@@ -15,3 +15,7 @@
 ## 图片识谱
 
 - 移植自半步五子棋打谱（https://github.com/gugujiao953-ship-it/banbu-gomoku ，MIT），见 `apps/web/src/recognize/`。
+
+## 打谱的棋谱读取
+
+- `.lib`（RenLib）的读法和 SGF 语法解析移植自半步五子棋打谱（https://github.com/gugujiao953-ship-it/banbu-gomoku ，MIT，`src/formats.ts`、`src/compact-index.ts`），见 `packages/core/src/kifu/`。
