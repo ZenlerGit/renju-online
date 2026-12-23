@@ -4,6 +4,7 @@
  * 只加字段、不改已有字段的含义；读取时用 normalizeSiteConfig 补齐缺的字段。
  */
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
+import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
 import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -146,6 +147,8 @@ export interface SiteConfig {
      * skill 棋力 %（Rapfi 的棋力限制：低于 100 时少算几层、在前几个好点里随机挑），困难和大师靠它拉开
      */
     strength: Record<StrongBotLevel, { nodes: number; maxSeconds: number; matchSeconds: number; skill: number }>;
+    /** 拟人机器人的性格（给以后的匹配用） */
+    human: HumanProfile;
   };
   texts: {
     /** 首页标题下面一行 */
@@ -554,6 +557,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     // 按原来服务器上的 0.2 秒、5 秒换算成原生 Rapfi 的节点数
     // 照五子棋计算器：困难 = 快棋（每步 7 秒、一盘 3 分钟），大师 = 慢棋（一盘 15 分钟），都不限计算量；大师每步最长收到 15 秒，实时对局等久了难受
     strength: { 4: { nodes: 0, maxSeconds: 7, matchSeconds: 180, skill: 80 }, 5: { nodes: 0, maxSeconds: 15, matchSeconds: 900, skill: 100 } },
+    human: DEFAULT_HUMAN_PROFILE,
   },
   minigame: {
     entries: { vsBot: true, puzzles: false, study: false, rank: false, rules: true },
@@ -605,7 +609,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
-    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } } },
+    bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
     minigame: {
       ...d.minigame,

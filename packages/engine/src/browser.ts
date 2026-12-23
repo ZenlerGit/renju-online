@@ -5,3 +5,4 @@ export * from './simple.ts';
 export * from './local.ts';
 export * from './vcf.ts';
 export * from './check.ts';
+export * from './human.ts';

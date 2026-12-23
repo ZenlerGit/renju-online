@@ -149,7 +149,7 @@ export class RoomClient {
     if (job.id === this.lastJob) return;
     this.lastJob = job.id;
     void computeBotMove(job)
-      .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}) }))
+      .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}), ...(a.ease !== undefined ? { ease: a.ease } : {}) }))
       .catch(() => undefined);
   }
 

@@ -1979,6 +1979,24 @@ function DefaultsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => v
               </span>
             </Field>
           ))}
+          <Field label="拟人：计算量（万步）/ 最长（秒）">
+            <span class="row" style={{ gap: '6px' }}>
+              <input class="adm-input adm-input-xs" type="number" min={0.1} max={1000} step={0.5} aria-label="拟人计算量" value={c.bots.human.nodes / 10_000} onInput={(e) => set((x) => (x.bots.human.nodes = Math.min(10_000_000, Math.max(1_000, Math.round((Number((e.target as HTMLInputElement).value) || 0.1) * 10_000)))))} />
+              <input class="adm-input adm-input-xs" type="number" min={1} max={60} step={1} aria-label="拟人最长思考秒数" value={c.bots.human.maxSeconds} onInput={(e) => set((x) => (x.bots.human.maxSeconds = Math.min(60, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
+            </span>
+          </Field>
+          <Field label="拟人：随意程度（%）/ 最多亏（%）" hint="随意程度越大越爱走次好的点，0 是只走最好的点；胜率比最好的点低过「最多亏」的不走">
+            <span class="row" style={{ gap: '6px' }}>
+              <input class="adm-input adm-input-xs" type="number" min={0} max={100} step={1} aria-label="拟人随意程度" value={Math.round(c.bots.human.looseness * 100)} onInput={(e) => set((x) => (x.bots.human.looseness = Math.min(1, Math.max(0, (Number((e.target as HTMLInputElement).value) || 0) / 100))))} />
+              <input class="adm-input adm-input-xs" type="number" min={0} max={100} step={1} aria-label="拟人最多亏" value={Math.round(c.bots.human.maxLoss * 100)} onInput={(e) => set((x) => (x.bots.human.maxLoss = Math.min(1, Math.max(0, (Number((e.target as HTMLInputElement).value) || 0) / 100))))} />
+            </span>
+          </Field>
+          <Field label="拟人：思考快慢（秒）/ 最长（秒）" hint="显然的手快、难选的手慢，每步还有随机。不会短于上面「机器人每步最短时间」">
+            <span class="row" style={{ gap: '6px' }}>
+              <input class="adm-input adm-input-xs" type="number" min={0} max={30} step={0.5} aria-label="拟人思考快慢秒数" value={c.bots.human.paceSeconds} onInput={(e) => set((x) => (x.bots.human.paceSeconds = Math.min(30, Math.max(0, Number((e.target as HTMLInputElement).value) || 0))))} />
+              <input class="adm-input adm-input-xs" type="number" min={1} max={120} step={1} aria-label="拟人思考最长秒数" value={c.bots.human.paceMaxSeconds} onInput={(e) => set((x) => (x.bots.human.paceMaxSeconds = Math.min(120, Math.max(1, Number((e.target as HTMLInputElement).value) || 1))))} />
+            </span>
+          </Field>
           <Field label="复盘分析计算量（万步）" hint="在玩家自己的手机上算。200 万步：电脑约 20 秒，手机约 20–60 秒；步数一样，快慢手机算出的结果一样">
             <input class="adm-input" type="number" min={1} max={10000} step={10} value={Math.round(c.bots.analysisNodes / 10_000)} onInput={(e) => set((x) => (x.bots.analysisNodes = Math.min(10000, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1))) * 10_000))} />
           </Field>

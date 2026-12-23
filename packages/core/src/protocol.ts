@@ -5,13 +5,14 @@ import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
+import type { HumanProfile } from './human.ts';
 import type { OpeningAction, OpeningErrorCode } from './opening.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
@@ -66,8 +67,8 @@ export type ClientMessage =
   | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber'; x?: number; y?: number }
   /** 点“我还在”：房间闲置解散预告时续期 */
   | { t: 'alive' }
-  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步 */
-  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number }
+  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步；ease 是拟人机器人这手有多显然（0–1），服务器按它定想多久 */
+  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number; ease?: number }
   | { t: 'ping' };
 
 export type ErrorCode =
@@ -162,6 +163,8 @@ export interface BotJob {
   maxMs: number;
   match?: { totalMs: number; leftMs: number };
   skill?: number;
+  /** 拟人机器人的性格：有它就按拟人的方式选点 */
+  human?: HumanProfile;
 }
 
 export interface MemberView {

@@ -42,6 +42,7 @@ import {
   botLevelOf,
   botNickname,
   isBotId,
+  HUMAN_BOT_LEVEL,
   positionFromMoves,
   makeBotId,
   type BotLevel,
@@ -93,6 +94,7 @@ interface FreeBoard {
 import type { RoomRow, Store } from './db.ts';
 import { openingBook } from './openingBook.ts';
 import { currentSite, isRuleComboEnabled } from './site.ts';
+import { decideHuman, humanThinkMs } from '@renju/engine';
 import { sharedEngine } from './engine.ts';
 
 /** 一个 WebSocket 连接在房间眼里的样子。 */
@@ -177,6 +179,9 @@ const BOT_JOB_GRACE_MS = 15_000;
 
 type Result = ErrorCode | undefined;
 
+/** 替机器人算好的一步；ease 是拟人机器人这手有多显然 */
+type BotMove = { move: Point; winrate?: number; ease?: number };
+
 /** 扔道具在聊天里记的那句话 */
 const PROP_VERB: Record<PropKind, string> = {
   rose: '给 {to} 送了一支玫瑰 🌹',
@@ -243,7 +248,7 @@ export class Room {
     sentTo: Set<string>;
     tried: Set<string>;
     timer: NodeJS.Timeout | null;
-    done: (r: { move: Point; winrate?: number }) => void;
+    done: (r: BotMove) => void;
   } | null = null;
   /** 各设备算机器人棋的速度（每秒步数），挑人时快的优先 */
   private helperSpeed = new Map<string, number>();
@@ -556,17 +561,21 @@ export class Room {
     return undefined;
   }
 
-  /** 房主在空座位上添加机器人。机器人始终是“已准备”。 */
+  /** 房主在空座位上添加机器人。机器人始终是“已准备”。拟人的不在可选难度里，玩家加不了，留给匹配调用 */
   addBot(userId: string, team: TeamId, seat: number, level: BotLevel): Result {
     if (!this.canManage(userId, team)) return 'not-host';
     if (this.game) return 'in-game';
     const row = this.seats[team];
     if (!Number.isInteger(seat) || seat < 0 || seat >= row.length) return 'bad-request';
     if (row[seat]) return 'seat-taken';
-    const site = currentSite();
-    if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
-    // 趣味规则只有简易算法的三档
-    if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
+    if (level === HUMAN_BOT_LEVEL) {
+      if (!getRule(this.config.rule).strongEngine) return 'bot-level-off';
+    } else {
+      const site = currentSite();
+      if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
+      // 趣味规则只有简易算法的三档
+      if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
+    }
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
     this.system(`${this.nick(userId)} 在${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
@@ -1257,7 +1266,7 @@ export class Room {
     // 开局阶段：有禁手按漱星阁开局知识库交换、打点、选点，书里没有的按规则自动摆（不调用引擎）
     // 先让出事件循环：刚才那一手（真人或上一个机器人）的广播先发出去，再开始算。
     // 简易 AI 是同步计算的，不让开的话要等机器人算完，大家才看到上一手。
-    const think: Promise<{ move: Point } | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<{ move: Point } | { opening: OpeningAction }> | { move: Point } | { opening: OpeningAction } =>
+    const think: Promise<BotMove | { opening: OpeningAction }> = new Promise<void>((r) => setTimeout(r, BOT_YIELD_MS)).then((): Promise<BotMove> | BotMove | { opening: OpeningAction } =>
       openingBookMove
         ? { move: openingBookMove }
         : g.opening && turn.opening
@@ -1267,7 +1276,9 @@ export class Room {
     think
       .then(async (res) => {
         // 算得再快也等到后台配的最短时间，留给人看清
-        const wait = currentSite().bots.minMoveMs - (Date.now() - started);
+        // 拟人机器人按这手难不难另外想一会儿；开局摆子不用算，当作比较显然
+        const pace = level === HUMAN_BOT_LEVEL ? humanThinkMs(('ease' in res ? res.ease : undefined) ?? 0.5, currentSite().bots.human, maxTimeMs) : 0;
+        const wait = Math.max(currentSite().bots.minMoveMs, pace) - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (this.botThinking !== key) return;
         if (this.isAllBotGame() && this.aiPaused) {
@@ -1288,19 +1299,21 @@ export class Room {
       });
   }
 
-  /** 困难、大师给 Rapfi 的计算量、每步最长时间、一盘的剩余时间和棋力；计时紧时每步不超过 maxTimeMs */
-  private botBudget(level: BotLevel, maxTimeMs: number | undefined, userId: string): Pick<BotJob, 'nodes' | 'maxMs' | 'match' | 'skill'> {
-    const st = level >= 4 ? currentSite().bots.strength[level as 4 | 5] : null;
-    const cap = st ? st.maxSeconds * 1000 : 10_000;
-    const maxMs = Math.round(Math.max(100, Math.min(cap, maxTimeMs ?? Infinity)));
-    if (!st) return { nodes: 0, maxMs };
+  /** 困难、大师给 Rapfi 的计算量、每步最长时间、一盘的剩余时间和棋力，拟人给它的性格；计时紧时每步不超过 maxTimeMs */
+  private botBudget(level: BotLevel, maxTimeMs: number | undefined, userId: string): Pick<BotJob, 'nodes' | 'maxMs' | 'match' | 'skill' | 'human'> {
+    const { strength, human } = currentSite().bots;
+    const limit = (seconds: number) => Math.round(Math.max(100, Math.min(seconds * 1000, maxTimeMs ?? Infinity)));
+    if (level === HUMAN_BOT_LEVEL) return { nodes: human.nodes, maxMs: limit(human.maxSeconds), human };
+    if (level !== 4 && level !== 5) return { nodes: 0, maxMs: limit(10) };
+    const st = strength[level];
+    const maxMs = limit(st.maxSeconds);
     const totalMs = st.matchSeconds * 1000;
     const used = this.botEngineMs.get(`${this.meta?.id}|${userId}`) ?? 0;
     return { nodes: st.nodes, maxMs, skill: st.skill, ...(totalMs ? { match: { totalMs, leftMs: Math.max(1, totalMs - used) } } : {}) };
   }
 
   /** 让引擎算一步，并把这一步用掉的时间记到这个机器人这一局的账上 */
-  private async askEngine(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+  private async askEngine(key: string, bot: string, job: BotJob): Promise<BotMove> {
     const started = Date.now();
     const res = await this.askServerOrHelpers(key, bot, job);
     const gameId = this.meta?.id;
@@ -1316,12 +1329,20 @@ export class Room {
    * 后台开了「房间机器人服务器代算」、房间里没有任何多线程设备、且这一步在前 N 手内（N 为 0 不限）时，用服务器的引擎算；
    * 否则派给房间里玩家的设备。服务器算不出来就改派给设备。
    */
-  private async askServerOrHelpers(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+  private async askServerOrHelpers(key: string, bot: string, job: BotJob): Promise<BotMove> {
     const sa = currentSite().bots.serverAssist;
     const online = [...this.members.values()].filter((m) => m.conn && !isBotId(m.userId));
     const useServer = sa.room && job.level >= 4 && getRule(job.rule).strongEngine && !online.some((m) => m.multi) && (sa.roomMoves === 0 || job.moves.length < sa.roomMoves);
     if (useServer) {
       try {
+        if (job.human) {
+          const d = await decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, async (rule, moves, o) => {
+            const a = await sharedEngine().analyze(positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes });
+            if (a.engine === 'simple') throw new Error('服务器上的 Rapfi 用不了');
+            return a.candidates;
+          });
+          if (d) return d;
+        }
         const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill });
         const best = a.candidates[0];
         if (best && a.engine !== 'simple') return { move: best.move, winrate: best.winrate };
@@ -1333,7 +1354,7 @@ export class Room {
   }
 
   /** 把机器人的这一步派给房间里玩家的设备算；先交回、合法的那个用上 */
-  private askHelpers(key: string, bot: string, job: BotJob): Promise<{ move: Point; winrate?: number }> {
+  private askHelpers(key: string, bot: string, job: BotJob): Promise<BotMove> {
     this.clearBotJob();
     return new Promise((done) => {
       this.botJob = { job, key, bot, sentTo: new Set(), tried: new Set(), timer: null, done };
@@ -1394,7 +1415,7 @@ export class Room {
   }
 
   /** 玩家设备交回替机器人算的一步：只收派给他的、这一手的、合法的点 */
-  botResult(userId: string, id: string, x: number, y: number, winrate?: number, speed?: number): Result {
+  botResult(userId: string, id: string, x: number, y: number, winrate?: number, speed?: number, ease?: number): Result {
     const bj = this.botJob;
     const g = this.game;
     if (!bj || bj.job.id !== id || !bj.sentTo.has(userId) || !g || !this.meta) return undefined;
@@ -1412,7 +1433,7 @@ export class Room {
     if (typeof winrate === 'number' && winrate >= 0 && winrate <= 1) this.botWinrate.set(bj.bot, winrate);
     else this.botWinrate.delete(bj.bot);
     this.clearBotJob();
-    bj.done({ move: { x, y } });
+    bj.done({ move: { x, y }, ...(ease !== undefined && ease >= 0 && ease <= 1 ? { ease } : {}) });
     return undefined;
   }
 

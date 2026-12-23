@@ -18,6 +18,7 @@ import {
   DEFAULT_RULE_GROUPS,
   COMMON_PHRASE_GROUP,
   type RuleGroupItem,
+  type HumanProfile,
   defaultConfig,
   normalizeSiteConfig,
   fixRoomBar,
@@ -410,8 +411,22 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(isInt(skill, 1, 100), '机器人棋力要在 1% 到 100% 之间');
       strength[lv] = { nodes, maxSeconds, matchSeconds, skill };
     }
+    const hp = { ...DEFAULT_SITE_CONFIG.bots.human, ...(isObj(b.human) ? b.human : {}) } as Record<string, unknown>;
+    const inRange = (v: unknown, lo: number, hi: number) => typeof v === 'number' && v >= lo && v <= hi;
+    need(isInt(hp.nodes, 1_000, 10_000_000), '拟人机器人计算量要在 1000 到 1000 万步之间');
+    need(inRange(hp.maxSeconds, 1, 60), '拟人机器人最长思考时间要在 1 到 60 秒之间');
+    need(isInt(hp.nbest, 1, 10), '拟人机器人候选点数量要在 1 到 10 个之间');
+    need(inRange(hp.looseness, 0, 1), '拟人机器人随意程度要在 0 到 100% 之间');
+    need(inRange(hp.maxLoss, 0, 1), '拟人机器人最多亏要在 0 到 100% 之间');
+    need(inRange(hp.paceSeconds, 0, 30), '拟人机器人思考快慢要在 0 到 30 秒之间');
+    need(inRange(hp.paceMaxSeconds, 1, 120), '拟人机器人思考最长要在 1 到 120 秒之间');
+    const human: HumanProfile = {
+      nodes: hp.nodes as number, maxSeconds: hp.maxSeconds as number, nbest: hp.nbest as number,
+      looseness: hp.looseness as number, maxLoss: hp.maxLoss as number,
+      paceSeconds: hp.paceSeconds as number, paceMaxSeconds: hp.paceMaxSeconds as number,
+    };
     const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
-    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
+    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength, human };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;

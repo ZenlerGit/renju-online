@@ -602,7 +602,7 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'botResult':
         if (typeof msg.id !== 'string') return fail('bad-request');
-        err = room.botResult(userId, msg.id, Number(msg.x), Number(msg.y), typeof msg.winrate === 'number' ? msg.winrate : undefined, typeof msg.speed === 'number' ? msg.speed : undefined);
+        err = room.botResult(userId, msg.id, Number(msg.x), Number(msg.y), typeof msg.winrate === 'number' ? msg.winrate : undefined, typeof msg.speed === 'number' ? msg.speed : undefined, typeof msg.ease === 'number' ? msg.ease : undefined);
         if (!err) return;
         break;
       case 'aiControl':
