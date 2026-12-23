@@ -38,7 +38,8 @@ export function useSite(): SiteConfig {
   const [site, setSite] = useState<SiteConfig>(cached ?? DEFAULT_SITE_CONFIG);
   useEffect(() => {
     listeners.add(setSite);
-    void loadSite();
+    // 配置可能在这次渲染之后、开始监听之前就到了，所以拿到后自己也设一次
+    void loadSite().then(setSite);
     return () => void listeners.delete(setSite);
   }, []);
   return site;
