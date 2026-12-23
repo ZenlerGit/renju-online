@@ -1,0 +1,17 @@
+/* 打谱学习 */
+.kifu-list { gap: 10px; }
+.kifu-import { min-height: 52px; font-size: 17px; }
+.kifu-hint { text-align: center; }
+.kifu-error { color: #c2272d; font-size: 14px; }
+.kifu-item { display: flex; align-items: center; }
+.kifu-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kifu-item-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kifu-item-del { width: 44px; height: 44px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+.kifu-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.kifu-status { display: flex; gap: 10px; align-items: baseline; min-height: 20px; }
+.kifu-num-icon { font-size: 14px; font-weight: 800; line-height: 18px; }
+.kifu-comment { padding: 10px 12px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; max-height: 30vh; overflow: auto; }
+.kifu-comment-body { white-space: pre-wrap; word-break: break-word; }
+.kifu-note { display: flex; gap: 8px; padding: 8px 10px; align-items: flex-start; }
+.kifu-note-icon { font-size: 16px; line-height: 24px; color: var(--muted); }
+.kifu-note textarea { flex: 1; min-width: 0; border: none; background: transparent; resize: vertical; font: inherit; font-size: 14px; line-height: 1.5; color: inherit; outline: none; }

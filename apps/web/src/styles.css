@@ -1106,6 +1106,7 @@ html, body { overflow-x: clip; }
 .tile-art-sm i { width: 13px; height: 13px; }
 .tile-practice-study { background: linear-gradient(150deg, var(--accent), #1f3f32); }
 .tile-practice-endgame { background: linear-gradient(150deg, #6e4a27, #483018); }
+.tile-practice-kifu { background: linear-gradient(150deg, #2f4f7a, #1c3050); }
 .tile-practice-icon { position: absolute; right: 20px; top: 18px; color: rgba(255, 255, 255, 0.22); pointer-events: none; }
 .tile-practice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
