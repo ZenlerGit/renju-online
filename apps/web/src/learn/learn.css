@@ -86,3 +86,8 @@
 .ln-count button.ln-count-name { flex: 1; width: auto; padding: 0; background: none; color: inherit; font: inherit; font-size: 15px; white-space: nowrap; text-align: left; opacity: 1; }
 .ln-count .ln-count-name[aria-pressed='true'] { text-decoration: underline; text-underline-offset: 4px; }
 .ln-count b { min-width: 16px; text-align: center; }
+
+/* 学习首页的两个模块 */
+.ln-mods { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.ln-mods .card { display: flex; flex-direction: column; gap: 4px; padding: 22px 14px; text-align: center; font-size: 17px; }
+.ln-mods small { color: var(--muted); font-size: 12px; }
