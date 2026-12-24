@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { funCode, parseFunCode } from '@renju/core';
 import { CodeDialog } from '../../components/Study.tsx';
 import { Presence } from '../../components/Presence.tsx';
-import { goBack } from '../../nav.ts';
+import { up } from '../../nav.ts';
 import { PageHead } from '../parts.tsx';
 import { FunTry } from './FunTry.tsx';
 
@@ -14,7 +14,7 @@ export function FunStudy({ initial, lead }: { initial: string; lead: ComponentCh
   const code = pos ? funCode(pos) : '';
   return (
     <div class="page">
-      <PageHead title="复盘推演" onBack={() => goBack('/practice')} />
+      <PageHead title="复盘推演" onBack={() => up('/practice')} />
       <div class="pz-body">
         <div class="pz-row pz-wrap">{lead}</div>
         {pos ? <FunTry key={code} pos={pos} noAnswer /> : null}

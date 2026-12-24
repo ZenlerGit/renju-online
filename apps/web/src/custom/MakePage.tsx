@@ -6,7 +6,7 @@ import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
 import { getNickname, hasChosenNickname } from '../identity.ts';
-import { go, goBack, setSearch, useSearch } from '../nav.ts';
+import { go, up, setSearch, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
@@ -33,7 +33,7 @@ export function MakePage() {
   );
   return (
     <div class="page">
-      <PageHead title="出题" onBack={() => goBack('/plaza')} />
+      <PageHead title="出题" onBack={() => up('/plaza')} />
       <div class="pz-body">
         <div class="pz-filters">
           <div class="pz-group" role="group" aria-label="题型">

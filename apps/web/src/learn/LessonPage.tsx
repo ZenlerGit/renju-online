@@ -45,7 +45,7 @@ export function LessonPage({ id }: { id: string }) {
   if (!file) {
     return (
       <div class="page ln">
-        <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button></header>
+        <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/basics')}>‹</button></header>
         <p class="ln-empty">{error}</p>
       </div>
     );
@@ -205,14 +205,14 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
   if (phase === 'end') {
     return (
       <div class="page ln">
-        <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button><b class="grow">{file.title}</b></header>
+        <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/basics')}>‹</button><b class="grow">{file.title}</b></header>
         <div class="ln-end">
           <span class="ln-done" aria-label="学完了">✓</span>
           {file.recap?.map((r) => <p key={r}>{r}</p>)}
         </div>
         <footer class="ln-foot">
           <button type="button" class="btn" onClick={() => { setPhase('talk'); setReply(null); setN(0); }}>再来一遍</button>
-          <button type="button" class="btn btn-primary grow" onClick={() => (next ? go(`/learn/c/${next}`, true) : up('/learn'))}>{next ? '下一课' : '完成'}</button>
+          <button type="button" class="btn btn-primary grow" onClick={() => (next ? go(`/learn/c/${next}`, true) : up('/learn/basics'))}>{next ? '下一课' : '完成'}</button>
         </footer>
       </div>
     );
@@ -224,7 +224,7 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
   return (
     <div class="page ln">
       <header class="ln-top">
-        <button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button>
+        <button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/basics')}>‹</button>
         <div class="ln-bar" role="progressbar" aria-valuenow={n + 1} aria-valuemax={slides.length} aria-label={main.ask ? '提问' : file.steps[main.step]!.part}>
           {parts.map((size, i) => {
             const first = parts.slice(0, i).reduce((a, b) => a + b, 0);

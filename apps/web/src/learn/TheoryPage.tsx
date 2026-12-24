@@ -11,7 +11,7 @@ export function TheoryPage() {
   useEffect(() => void loadIndex().then((i) => (i.theory ? getJson<TheoryCard[]>(`/learndata/${i.theory}`) : [])).then(setAll, () => undefined), []);
   return (
     <div class="page ln">
-      <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button><b class="grow">名词</b></header>
+      <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/basics')}>‹</button><b class="grow">名词</b></header>
       <div class="ln-theory">
         {[...new Set(all.map((t) => t.group))].map((g) => (
           <section key={g}>

@@ -51,7 +51,7 @@ import { canonicalPositionKey } from '../engine/symmetry.ts';
 import { AnalysisHistoryModal } from '../components/AnalysisHistoryModal.tsx';
 import { myGames, StoreFullError } from '../store/index.ts';
 import { Link } from 'wouter-preact';
-import { goBack } from '../nav.ts';
+import { up } from '../nav.ts';
 import { track } from '../track.ts';
 
 type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
@@ -497,7 +497,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <button type="button" class="gp-brand bold" onClick={() => goBack('/practice')}>‹ 返回</button>
+        <button type="button" class="gp-brand bold" onClick={() => up('/practice')}>‹ 返回</button>
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <div class="gp-topbar-actions">
           <HomeSettings />

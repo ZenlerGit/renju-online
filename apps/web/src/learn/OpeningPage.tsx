@@ -76,7 +76,7 @@ export function OpeningPage({ id }: { id: string }) {
   }, [drill?.over]);
 
   const top = (
-    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button><b class="grow">{card?.title}</b></header>
+    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{card?.title}</b></header>
   );
   if (!tree || error) return <div class="page ln">{top}<p class="ln-empty">{error}</p></div>;
 

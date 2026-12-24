@@ -2,9 +2,8 @@
  * 全站跳转：路由用开源的 wouter-preact（网址、浏览器历史、<Link>），换页动画用浏览器原生的视图过渡（View Transitions）。
  * 站内所有跳转都走这里：
  * - go()：往里走，历史里记上来处；手机返回手势和左上角返回都退回这里。
- * - up()：回上一层。上一条历史就是它时退一步，不是（比如直接打开的链接）就原地换成它。
- *   上一层可以传函数，轮到这一步时按当时的网址算；算出 null 表示已经到顶，按 goBack() 离开。
- * - goBack()：离开当前页。从站内来的退回来处，直接打开的去 fallback。
+ * - up()：返回，从哪来回哪去。从站内来的退回来处；直接打开的链接没有来处，原地换成 target（这一页的上一层）。
+ *   target 可以传函数，轮到这一步时按当时的网址算；算出 null 表示已经到顶，去 fallback。
  * 跳转排队一个一个做：每一步都按做的那一刻的位置判断，连点返回也是一层一层退。
  * 进房间（/r/xxxxxx）不走这里，用整页打开：微信转发的是最初打开的网址。
  */
@@ -73,25 +72,21 @@ export function go(url: string, replace = false): void {
   run('in', () => push(url, replace));
 }
 
-function leave(fallback: string): void | Promise<void> {
-  if ((state()?.depth ?? 0) > 0) return back();
-  let fromSite = false;
+/** 这一页是从站内来的：站内跳过来，或者从站内整页打开（比如从房间出来） */
+function fromSite(): boolean {
+  if ((state()?.depth ?? 0) > 0) return true;
   try {
-    fromSite = !!document.referrer && new URL(document.referrer).origin === location.origin;
+    return !!document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1;
   } catch {
-    /* 没有来处 */
+    return false;
   }
-  if (fromSite && history.length > 1) return back();
-  push(fallback, true);
 }
 
 export function up(target: string | (() => string | null), fallback = '/'): void {
   run('out', () => {
+    if (fromSite()) return back();
     const url = typeof target === 'string' ? target : target();
-    if (url === null) return leave(fallback);
-    const cur = state();
-    if (cur && cur.depth > 0 && cur.from === url) return back();
-    push(url, true);
+    push(url ?? fallback, true);
   });
 }
 
@@ -99,10 +94,6 @@ export function up(target: string | (() => string | null), fallback = '/'): void
 export function setSearch(params: Record<string, string>): void {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
   navigate(location.pathname + (q ? `?${q}` : ''), { replace: true, state: history.state });
-}
-
-export function goBack(fallback: string): void {
-  run('out', () => leave(fallback));
 }
 
 /** 给 wouter 的 <Router hook>：<Link> 和 useLocation 的跳转也走 go() */

@@ -3,7 +3,7 @@ import { movesFromString, type CustomPuzzle, type PuzzleAnswer } from '@renju/co
 import { Link } from 'wouter-preact';
 import { Board } from '../components/Board.tsx';
 import { markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
-import { goBack } from '../nav.ts';
+import { up } from '../nav.ts';
 import { getAnswer, markSeen, rememberDone } from './api.ts';
 import { VctResult } from './VctPages.tsx';
 import { bookInfo, Empty, LikeButton, lineStones, ownSteps, PageHead, puzzleStones, TagView, timeText, VERDICT_TAG } from './parts.tsx';
@@ -37,7 +37,7 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
   }, [aid]);
 
   const mine = data?.answer.mine ?? true;
-  const back = () => goBack(mine ? '/me/puzzles?tab=sent' : `/p/${id}/answers`);
+  const back = () => up(mine ? '/me/puzzles?tab=sent' : `/p/${id}/answers`);
   if (!data) {
     return (
       <div class="page">

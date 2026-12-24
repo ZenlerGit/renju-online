@@ -6,7 +6,7 @@ import { NickDialog } from '../components/NicknameGate.tsx';
 import { dropFromWrongBook, loadPuzzleProgress, markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
 import { hasChosenNickname } from '../identity.ts';
 import { getMode } from '../mode.ts';
-import { goBack } from '../nav.ts';
+import { up } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { getPuzzle, PuzzleError, rememberDone, sendAnswer } from './api.ts';
 import { CodeButton } from './CodeButton.tsx';
@@ -45,7 +45,7 @@ export function PlayPage({ id }: { id: string }) {
     void loadPuzzleProgress().then((p) => setInBook(p.wrong.some((x) => x.id === `p:${id}`)));
   }, [id]);
 
-  const back = () => goBack(getMode(site) === 'simple' ? '/' : '/plaza');
+  const back = () => up(getMode(site) === 'simple' ? '/' : '/plaza');
   if (!data) {
     return (
       <div class="page">

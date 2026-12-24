@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CustomPuzzle } from '@renju/core';
 import { Link } from 'wouter-preact';
-import { goBack, setSearch, useSearch } from '../nav.ts';
+import { up, setSearch, useSearch } from '../nav.ts';
 import { getLocal, listPuzzles } from './api.ts';
 import { Empty, PageHead, PlazaCard } from './parts.tsx';
 
@@ -75,7 +75,7 @@ export function PlazaPage() {
   );
   return (
     <div class="page">
-      <PageHead title="题目广场" onBack={() => goBack('/practice')} />
+      <PageHead title="题目广场" onBack={() => up('/practice')} />
       <div class="pz-body">
         <div class="pz-seg" role="group" aria-label="排序">
           {([['', '最新'], ['hot', '点赞最多']] as const).map(([k, name]) => (
