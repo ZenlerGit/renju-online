@@ -24,6 +24,11 @@ export function FeaturesForm({ c, set }: FormProps) {
           ))}
         </div>
       </Card>
+      <Card title="安卓 App" note="旧版 App 打开时，版本号低于这里的就弹不能关的「请更新」。0 = 不强制。">
+        <div class="adm-form">
+          <Num label="最低版本号" value={c.app.minVersion} lo={0} hi={99999} onChange={(v) => set((x) => (x.app.minVersion = v))} />
+        </div>
+      </Card>
       <Card title="微信小游戏" note="只影响小游戏，网页版不受影响。">
         <div class="adm-form">
           <Field label="首页入口" wide group>

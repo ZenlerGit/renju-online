@@ -20,6 +20,7 @@ if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
+import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
 import { debugLoadTiming, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
@@ -45,6 +46,7 @@ const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPag
 function App() {
   usePrefSync(useSite());
   return (
+    <AppUpdateGate>
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
@@ -73,6 +75,7 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    </AppUpdateGate>
   );
 }
 

@@ -172,6 +172,8 @@ export interface SiteConfig {
   minigame: MinigameConfig;
   /** 网页版功能开关 */
   web: { features: Record<WebFeature, boolean> };
+  /** 安卓 App 的最低版本号（build 的 versionCode）：低于它的旧 App 打开就弹不能关的「请更新」；0 = 不强制 */
+  app: { minVersion: number };
   /** 掉线与托管 */
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
@@ -632,6 +634,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
@@ -687,6 +690,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
+    app: { minVersion: typeof r.app?.minVersion === 'number' && r.app.minVersion >= 0 ? Math.floor(r.app.minVersion) : d.app.minVersion },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     duo: fixDuoConfig(r.duo),
