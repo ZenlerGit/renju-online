@@ -7,6 +7,7 @@ import {
   NEWS_COLORS,
   QUICK_ICONS,
   QUICK_MAX,
+  fixLink,
   homeImageUrl,
   selectableRules,
   type CarouselItem,
@@ -79,7 +80,7 @@ function Status({ text, kind }: { text: string; kind: 'on' | 'wait' | 'off' }) {
 
 /** 「点了去哪」：先选类型，站内页面再选是哪页，有参数的再选参数 */
 function LinkEditor({ site, value, onChange, news }: { site: SiteConfig; value: HomeLink; onChange: (l: HomeLink) => void; news: NewsItem[] | null }) {
-  const kinds: [HomeLink['kind'], string][] = [['page', '站内页面'], ['news', '某条资讯'], ['url', '站外链接']];
+  const kinds: [HomeLink['kind'], string][] = [['page', '站内页面'], ['path', '站内网址'], ['news', '某条资讯'], ['url', '站外链接']];
   const targets = Object.entries(HOME_TARGETS).map(([k, t]) => [k as HomeTarget, t.name] as [HomeTarget, string]);
   const rules = selectableRules(site);
   return (
@@ -88,7 +89,7 @@ function LinkEditor({ site, value, onChange, news }: { site: SiteConfig; value: 
         label="跳转类型"
         value={value.kind}
         options={kinds}
-        onChange={(k) => onChange(k === 'page' ? { kind: 'page', target: 'battle' } : k === 'news' ? { kind: 'news', id: news?.[0]?.id ?? '' } : { kind: 'url', url: 'https://' })}
+        onChange={(k) => onChange(k === 'page' ? { kind: 'page', target: 'battle' } : k === 'path' ? { kind: 'path', path: '/' } : k === 'news' ? { kind: 'news', id: news?.[0]?.id ?? '' } : { kind: 'url', url: 'https://' })}
       />
       {value.kind === 'page' ? (
         <>
@@ -101,7 +102,31 @@ function LinkEditor({ site, value, onChange, news }: { site: SiteConfig; value: 
               onChange={(rule) => onChange({ kind: 'page', target: value.target, ...(rule ? { params: { rule } } : {}) })}
             />
           ) : null}
+          {HOME_TARGETS[value.target].params.includes('code' as never) ? (
+            <input
+              class="adm-input"
+              aria-label="局面代码"
+              placeholder="局面代码，可不填"
+              value={value.params?.code ?? ''}
+              onInput={(e) => {
+                const code = (e.target as HTMLInputElement).value.trim();
+                onChange({ kind: 'page', target: value.target, ...(code ? { params: { code } } : {}) });
+              }}
+            />
+          ) : null}
         </>
+      ) : null}
+      {value.kind === 'path' ? (
+        <input
+          class="adm-input"
+          aria-label="站内网址"
+          placeholder="打开那一页，把网址粘进来"
+          value={value.path}
+          onInput={(e) => {
+            const v = (e.target as HTMLInputElement).value.trim();
+            onChange({ kind: 'path', path: v.startsWith(location.origin) ? v.slice(location.origin.length) || '/' : v });
+          }}
+        />
       ) : null}
       {value.kind === 'news' ? (
         <Select label="哪条资讯" value={value.id} options={(news ?? []).map((n) => [n.id, n.title] as [string, string])} onChange={(id) => onChange({ kind: 'news', id })} />
@@ -109,6 +134,7 @@ function LinkEditor({ site, value, onChange, news }: { site: SiteConfig; value: 
       {value.kind === 'url' ? (
         <input class="adm-input" aria-label="站外链接" placeholder="https://…" value={value.url} onInput={(e) => onChange({ kind: 'url', url: (e.target as HTMLInputElement).value.trim() })} />
       ) : null}
+      {fixLink(value) ? null : <span class="adm-err">这个去处打不开</span>}
     </div>
   );
 }
@@ -405,6 +431,9 @@ export function HomeNewsForm({ c, set, notices }: FormProps & { notices: Notices
     setItems(list);
     void call<{ items: NewsItem[] }>('POST', '/api/manage/news/order', { ids: list.map((x) => x.id) }).then((r) => r.status === 401 && notices.onOut());
   };
+  /** 跳转没填对就先不让存 */
+  const shownLink = edit?.open === 'link' ? edit.link : edit?.button?.link;
+  const badLink = !!shownLink && !fixLink(shownLink);
   const catName = (k: string) => cats.find((x) => x.key === k)?.name ?? k;
 
   return (
@@ -507,7 +536,7 @@ export function HomeNewsForm({ c, set, notices }: FormProps & { notices: Notices
             </Field>
           </div>
           <div class="adm-card-foot flat">
-            <button class="adm-btn adm-btn-primary" disabled={busy || !edit.title.trim()} onClick={() => void save()}>
+            <button class="adm-btn adm-btn-primary" disabled={busy || !edit.title.trim() || badLink} onClick={() => void save()}>
               {busy ? '保存中…' : '存这条'}
             </button>
             <button class="adm-btn" onClick={() => setEdit(null)}>取消</button>

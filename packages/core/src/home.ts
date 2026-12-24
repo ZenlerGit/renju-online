@@ -14,22 +14,34 @@ export type HomePicture = { kind: 'board'; code: string } | { kind: 'image'; fil
 
 /** 站内能跳去的页面：后台下拉和前端跳转都只认这张表 */
 export const HOME_TARGETS = {
+  home: { name: '首页', path: '/', params: [] },
   battle: { name: '好友对战', path: '/battle', params: [] },
   create: { name: '建房（可预选规则）', path: '/battle?create=1', params: ['rule'] },
   join: { name: '加入房间（输房间号）', path: '/battle?join=1', params: [] },
   endgame: { name: '残局主页', path: '/endgame', params: [] },
+  vcf: { name: '残局 · VCF 练习', path: '/endgame?s=vcf_practice', params: [] },
+  sanshou: { name: '残局 · 三手胜', path: '/endgame?s=sanshou', params: [] },
   plaza: { name: '题目广场', path: '/plaza', params: [] },
   customPuzzle: { name: '自己出题', path: '/p/new', params: [] },
-  study: { name: '复盘推演', path: '/study', params: [] },
+  study: { name: '复盘推演（可带局面）', path: '/study', params: ['code'] },
   practice: { name: '练习 tab', path: '/practice', params: [] },
+  learn: { name: '学习 tab', path: '/learn', params: [] },
+  learnBasics: { name: '学习 · 基础知识', path: '/learn/basics', params: [] },
+  learnBook: { name: '学习 · 棋谱学习', path: '/learn/book', params: [] },
   me: { name: '我的 tab', path: '/me', params: [] },
+  records: { name: '我的 · 战绩', path: '/me/records', params: [] },
+  games: { name: '我的 · 我的棋谱', path: '/me/games', params: [] },
+  favorites: { name: '我的 · 收藏', path: '/me/favorites', params: [] },
+  wrongBook: { name: '我的 · 错题本', path: '/me/puzzles', params: [] },
+  myPuzzles: { name: '我的 · 我出的题', path: '/me/puzzles?tab=mine', params: [] },
   news: { name: '资讯列表', path: '/news', params: [] },
 } as const satisfies Record<string, { name: string; path: string; params: readonly string[] }>;
 export type HomeTarget = keyof typeof HOME_TARGETS;
 
-/** 「点了去哪」：站内页面（带参数）、某条资讯、站外链接（只许 https） */
+/** 「点了去哪」：站内页面（带参数）、站内任意网址（某一课、某道题、某个房间）、某条资讯、站外链接（只许 https） */
 export type HomeLink =
   | { kind: 'page'; target: HomeTarget; params?: Record<string, string> }
+  | { kind: 'path'; path: string }
   | { kind: 'news'; id: string }
   | { kind: 'url'; url: string };
 
@@ -205,6 +217,11 @@ export function fixPicture(x: unknown): HomePicture | null {
   return null;
 }
 
+/** 站内网址：/ 开头，不收后台、调试台和接口的 */
+const SITE_PATH = /^\/(?![/\\]|(?:manage|debug|api)(?![\w-]))[^\s\\]*$/;
+/** 带的参数最长多少字 */
+const PARAM_MAX: Record<string, number> = { code: 700 };
+
 /** 认不出的跳转返回 null（条目跟着丢掉或不跳） */
 export function fixLink(x: unknown): HomeLink | null {
   if (!isObj(x)) return null;
@@ -212,9 +229,10 @@ export function fixLink(x: unknown): HomeLink | null {
     const target = x.target as HomeTarget;
     const allowed: readonly string[] = HOME_TARGETS[target].params;
     const params: Record<string, string> = {};
-    if (isObj(x.params)) for (const k of allowed) if (typeof x.params[k] === 'string' && x.params[k]) params[k] = (x.params[k] as string).slice(0, 40);
+    if (isObj(x.params)) for (const k of allowed) if (typeof x.params[k] === 'string' && x.params[k]) params[k] = (x.params[k] as string).trim().slice(0, PARAM_MAX[k] ?? 40);
     return Object.keys(params).length ? { kind: 'page', target, params } : { kind: 'page', target };
   }
+  if (x.kind === 'path' && typeof x.path === 'string' && x.path.length <= 800 && SITE_PATH.test(x.path)) return { kind: 'path', path: x.path };
   if (x.kind === 'news' && typeof x.id === 'string' && ID.test(x.id)) return { kind: 'news', id: x.id };
   if (x.kind === 'url' && typeof x.url === 'string' && /^https:\/\/[^\s]+$/.test(x.url)) return { kind: 'url', url: x.url.slice(0, 500) };
   return null;

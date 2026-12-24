@@ -11,5 +11,8 @@ export function openHomeLink(link: HomeLink, from: { slot: 'carousel' | 'quick' 
     window.open(link.url, '_blank', 'noopener');
     return;
   }
-  go(link.kind === 'news' ? `/news/${link.id}` : homePagePath(link));
+  const to = link.kind === 'news' ? `/news/${link.id}` : link.kind === 'path' ? link.path : homePagePath(link);
+  // 进房间用整页打开
+  if (to.startsWith('/r/')) location.href = to;
+  else go(to);
 }

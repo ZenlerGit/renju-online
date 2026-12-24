@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOME_CONFIG, homePagePath, homeVisible, normalizeHome, normalizeNewsInput, normalizeSiteConfig, parseNewsBody } from '../src/index.ts';
+import { DEFAULT_HOME_CONFIG, fixLink, homePagePath, homeVisible, normalizeHome, normalizeNewsInput, normalizeSiteConfig, parseNewsBody } from '../src/index.ts';
 
 describe('首页设置', () => {
   it('没存过用出厂的，旧站点配置也补上', () => {
@@ -38,6 +38,13 @@ describe('首页设置', () => {
   it('站内地址带上参数', () => {
     expect(homePagePath({ kind: 'page', target: 'create', params: { rule: 'renju' } })).toBe('/battle?create=1&rule=renju');
     expect(homePagePath({ kind: 'page', target: 'endgame' })).toBe('/endgame');
+  });
+
+  it('站内网址：收站内的页面，不收站外、后台和接口', () => {
+    for (const path of ['/', '/learn/c/l-base-1', '/p/12345678', '/plaza?kind=vct&rule=renju', '/r/123456', '/me/games']) expect(fixLink({ kind: 'path', path })).toEqual({ kind: 'path', path });
+    for (const path of ['', 'learn', '//evil.com', '/\\evil.com', '/manage', '/manage?p=home', '/debug/room', '/api/site', '/a b', 'https://x.com/', 'javascript:alert(1)']) expect(fixLink({ kind: 'path', path })).toBeNull();
+    const code = 'h8i9'.repeat(40);
+    expect(fixLink({ kind: 'page', target: 'study', params: { code } })).toEqual({ kind: 'page', target: 'study', params: { code } });
   });
 
   it('资讯：没标题不收，看正文但没跳转就看正文', () => {
