@@ -45,3 +45,7 @@
 .pz-make { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
 .pz-body > .pz-card-link { flex: none; }
 .pz-body:has(> .pz-dock) { padding-bottom: 0; }
+
+/* 趣味 VCF：棋盘格子太小时左右滑动 */
+.pz-scroll { overflow-x: auto; }
+.pz-size { width: 72px; text-align: center; }

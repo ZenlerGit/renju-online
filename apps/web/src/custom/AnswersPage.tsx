@@ -5,7 +5,7 @@ import { BoardThumb } from '../components/BoardThumb.tsx';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { go, up, useSearch } from '../nav.ts';
 import { getPuzzle, listAnswers, PuzzleError, setPuzzleOpen } from './api.ts';
-import { Empty, moveCount, PageHead, puzzleStones, ruleName, sideName, stoneName, TagView, timeText, VERDICT_TAG } from './parts.tsx';
+import { Empty, moveCount, PageHead, puzzleSize, puzzleStones, ruleName, sideName, stoneName, TagView, timeText, VERDICT_TAG } from './parts.tsx';
 
 const TABS: [PuzzleVerdict, 'pending' | 'ok' | 'wrong', string][] = [['', 'pending', '待批改'], ['ok', 'ok', '对'], ['wrong', 'wrong', '错']];
 
@@ -100,11 +100,11 @@ export function AnswersPage({ id }: { id: string }) {
       </PageHead>
       <div class="pz-body">
         <div class="pz-head-info">
-          <span><BoardThumb stones={puzzleStones(puzzle)} /></span>
+          <span><BoardThumb stones={puzzleStones(puzzle)} size={puzzleSize(puzzle)} /></span>
           <div class="stack small">
             <span class="muted">{sideName(puzzle.side)} · {ruleName(puzzle.rule)} · {timeText(puzzle.publishedAt)}</span>
             {puzzle.note ? <span>{puzzle.note}</span> : null}
-            <span class="bold">♡ {puzzle.likes}　答 {total}</span>
+            <span class="bold">♡ {puzzle.likes}{puzzle.board ? null : `　答 ${total}`}</span>
           </div>
         </div>
         {msg ? <div class="pz-note" role="status">{msg}</div> : null}
@@ -121,7 +121,7 @@ export function AnswersPage({ id }: { id: string }) {
           <Empty text="加载中…" />
         ) : !total ? (
           <>
-            <Empty text="还没有人作答" />
+            {puzzle.board ? <Link href={`/p/${id}`} class="btn btn-block">自己试一遍</Link> : <Empty text="还没有人作答" />}
             {puzzle.status === 'open' ? <button type="button" class="btn btn-accent btn-block" onClick={() => void copy()}>复制分享链接</button> : null}
           </>
         ) : !answers.length ? (

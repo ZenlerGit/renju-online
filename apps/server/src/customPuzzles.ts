@@ -3,9 +3,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   CUSTOM_PUZZLE_ID,
   beijingDay,
+  checkFunPosition,
   checkPuzzleMoves,
   checkPuzzlePosition,
+  funMoves,
   movesToString,
+  parseFunCode,
   parsePositionCode,
   positionKey,
   toCoord,
@@ -110,6 +113,7 @@ export class CustomPuzzleService {
         sort: q.get('sort') === 'hot' ? 'hot' : 'new',
         side: side === 'black' || side === 'white' ? side : undefined,
         rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
+        fun: q.get('fun') === '1',
         offset,
         limit: size + 1,
       });
@@ -180,6 +184,7 @@ export class CustomPuzzleService {
       if (this.likeLimiter.hit(`${uid}:${row.id}`)) this.puzzles.like(row.id);
       return { likes: this.puzzles.get(row.id)!.likes };
     }
+    if (row.board) throw new Refuse(400, '趣味题走完就知道对错，不用交答案');
     const site = currentSite().customPuzzle;
     const old = this.puzzles.answersOf(row.id, uid);
     if (old.some((a) => !a.verdict)) throw new Refuse(409, '上一份答案还没批改');
@@ -203,20 +208,26 @@ export class CustomPuzzleService {
     const { rule, side } = body;
     if (rule !== 'freestyle' && rule !== 'renju') throw new Refuse(400, '请选有禁或无禁');
     if (side !== 'black' && side !== 'white') throw new Refuse(400, '请选黑先或白先');
-    const pos = typeof body.code === 'string' && body.code.length <= 1200 ? parsePositionCode(body.code) : null;
+    const code = typeof body.code === 'string' ? body.code : '';
+    const fun = parseFunCode(code);
+    const pos = fun ?? (code.length <= 1200 ? parsePositionCode(code) : null);
     if (!pos) throw new Refuse(400, '局面不对');
-    const bad = checkPuzzlePosition(pos);
+    const bad = fun ? checkFunPosition(fun, rule, side) : checkPuzzlePosition(pos);
     if (bad) throw new Refuse(400, bad);
     const title = text(body.title, site.titleMax, '标题');
     const note = text(body.note, site.noteMax, '描述');
     const now = Date.now();
     if (this.puzzles.countSince(uid, Date.parse(`${beijingDay(now)}T00:00:00+08:00`)) >= site.perDay) throw new Refuse(429, `每天最多出 ${site.perDay} 道题，明天再来`);
-    const posKey = positionKey(side, pos.black.map((x) => toCoord(x)), pos.white.map((x) => toCoord(x)));
+    const write = (list: readonly Point[]) => (fun ? funMoves([...list].sort((a, b) => a.y - b.y || a.x - b.x), fun.size) : movesToString(list));
+    const board = fun ? `${fun.size.w}x${fun.size.h}` : '';
+    const black = write(pos.black);
+    const white = write(pos.white);
+    const posKey = fun ? `${side}:${board}:${black}/${white}` : positionKey(side, pos.black.map((x) => toCoord(x)), pos.white.map((x) => toCoord(x)));
     this.refuseRepeat(posKey, rule);
     let id = '';
     do id = String(randomInt(10_000_000, 100_000_000));
     while (this.puzzles.get(id));
-    this.puzzles.insert({ id, authorId: uid, rule, side, black: movesToString(pos.black), white: movesToString(pos.white), posKey, title, note, at: now });
+    this.puzzles.insert({ id, authorId: uid, rule, side, board, black, white, posKey, title, note, at: now });
     return { id };
   }
 

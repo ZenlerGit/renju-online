@@ -48,6 +48,8 @@ export interface CustomPuzzle {
   mine: boolean;
   rule: PuzzleRule;
   side: Stone;
+  /** 趣味题的棋盘大小，如 24x13；普通题是空字符串（15 路） */
+  board: string;
   black: string;
   white: string;
   title: string;

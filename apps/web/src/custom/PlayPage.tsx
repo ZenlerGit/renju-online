@@ -9,6 +9,7 @@ import { getMode } from '../mode.ts';
 import { goBack } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { getPuzzle, PuzzleError, rememberDone, sendAnswer } from './api.ts';
+import { FunPlay } from './FunPlay.tsx';
 import { bookInfo, Empty, LikeButton, ownSteps, PageHead, puzzleStones, ruleName, sideName, stoneName } from './parts.tsx';
 
 /** 做题：按顺序点自己一方的棋，一次交完整答案，等出题人批改 */
@@ -52,6 +53,7 @@ export function PlayPage({ id }: { id: string }) {
   }
 
   const { puzzle, answers } = data;
+  if (puzzle.board) return <FunPlay puzzle={puzzle} onBack={back} />;
   const last = answers[0];
   /** 现在为什么不能作答；能作答是空的 */
   const closed = puzzle.mine
