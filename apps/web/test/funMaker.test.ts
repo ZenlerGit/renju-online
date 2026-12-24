@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { funJudge, otherStone, type Point } from '@renju/core';
+import { funJudge, funSolved, otherStone, type Point } from '@renju/core';
 import { cutText, inkToCells, pack, splitLines, type Ink } from '../src/custom/fun/glyph.ts';
-import { FunSolver, makeFun, type FunBest } from '../src/custom/fun/maker.ts';
+import { FunSolver, makeFun, solveFun, type FunBest } from '../src/custom/fun/maker.ts';
 
 const ink = (w: number, h: number, on: (x: number, y: number) => boolean): Ink => ({ w, h, data: Uint8Array.from({ length: w * h }, (_, i) => (on(i % w, Math.floor(i / w)) ? 1 : 0)) });
 /** 「520」 */
@@ -84,6 +84,12 @@ describe('自动出题', () => {
     }
     expect(won).toBe(true);
     expect((r.path.length + 1) >> 1).toBe(b!.moves);
+
+    const pos = { size, black, white };
+    const answer = solveFun(pos)!;
+    expect(funSolved(pos, 'renju', 'black', answer)).toBe(true);
+    expect(funSolved(pos, 'renju', 'black', answer.slice(0, -1))).toBe(false);
+    expect(solveFun({ size, black: black.slice(0, 2), white: [] })).toBeNull();
   }, 30_000);
 
   it('禁手判得和游戏规则一样（随机局面对照）', () => {

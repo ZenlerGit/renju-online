@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
+import { Link } from 'wouter-preact';
 import { applyPuzzleSolved, applyPuzzleWrong, dropFromWrongBook, loadPuzzleProgress, normalizePuzzleDay, putInWrongBook, savePuzzleProgress, type PuzzleInfo } from '../endgame/progress.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
 import {
@@ -1117,6 +1118,15 @@ export function EndgamePage() {
             </span>
             <span class="eg-pk-go">进入</span>
           </button>
+
+          <Link class="eg-pk-entry eg-fun-entry" href="/p/fun">
+            <span class="eg-pk-icon" aria-hidden="true">字</span>
+            <span class="grow">
+              <span class="eg-pk-name">趣味 VCF 生成</span>
+              <span class="eg-pk-sub">输入几个字，自动摆成一道冲四残局</span>
+            </span>
+            <span class="eg-pk-go">生成</span>
+          </Link>
 
           <div class="eg-sec-head">
             <span class="eg-sec-title">练习题</span>

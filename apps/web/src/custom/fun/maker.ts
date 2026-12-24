@@ -1,4 +1,4 @@
-import type { BoardSize, Point, Stone } from '@renju/core';
+import type { BoardSize, FunPosition, Point, Stone } from '@renju/core';
 
 /**
  * 趣味 VCF 出题：棋子的位置定死，只配黑白，让黑先（有禁）只剩一种连续冲四的杀法，再尽量用上更多棋子。
@@ -378,4 +378,13 @@ export function makeFun(size: BoardSize, points: readonly Point[], onBest: (b: F
     const start = Date.now();
     for (let t = 0; t < ROUND && !stop(); t = Date.now() - start) cur = step(cur, 0.3 + 2.2 * (1 - t / ROUND), true, cells);
   }
+}
+
+/** 黑先、有禁的一条连续冲四杀法，黑白交替；没有或太复杂算不完返回 null */
+export function solveFun({ size, black, white }: FunPosition): Point[] | null {
+  const v = new FunSolver(size);
+  for (const p of black) v.put(p.y * size.w + p.x, BLACK);
+  for (const p of white) v.put(p.y * size.w + p.x, WHITE);
+  const { path } = v.solve(200_000, 0);
+  return path.length ? path.map((c) => ({ x: c % size.w, y: Math.floor(c / size.w) })) : null;
 }

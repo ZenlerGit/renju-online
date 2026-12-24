@@ -46,7 +46,7 @@
 .pz-body > .pz-card-link { flex: none; }
 .pz-body:has(> .pz-dock) { padding-bottom: 0; }
 
-/* 趣味 VCF：棋盘格子太小时左右滑动 */
-.pz-scroll { overflow-x: auto; }
+/* 趣味 VCF：棋盘外框里能放大、拖动 */
+.pz-zoom { overflow: auto; touch-action: pan-x pan-y; border-radius: 6px; flex: none; }
 .pz-size { width: 72px; text-align: center; }
 .pz-row > .pz-go { flex: none; padding: 0 16px; }
