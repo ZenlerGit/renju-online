@@ -50,7 +50,7 @@ export function FunPage() {
     job.current = null;
   };
   useEffect(() => {
-    document.title = '趣味 VCF 生成 · 五子棋多人混战';
+    document.title = '趣味 VCF 生成 · 群弈五子棋';
     return kill;
   }, []);
 

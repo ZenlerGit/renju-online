@@ -12,7 +12,7 @@
 
 ## 1. 项目
 
-- 五子棋多人联机网站“五子棋多人混战”，线上域名 `herzking.qd.je`。
+- 五子棋多人联机网站“群弈五子棋”，线上域名 `herzking.qd.je`。
 - 仓库 `https://github.com/ZenlerGit/renju-online`，main 分支；本地 `D:\zProject\renju-online`。
 - npm workspaces：`packages/core`（规则、协议、站点配置）、`packages/engine`、`apps/server`（Node + ws + SQLite）、`apps/web`（Preact + Vite）。
 - 检查：`npx vitest run`（现 212 个，悔棋那个 e2e 偶尔因时序失败，重跑即过）、`npm run typecheck`、`npm run build`。

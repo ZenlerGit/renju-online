@@ -16,7 +16,7 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
   const [err, setErr] = useState('');
 
   useEffect(() => {
-    document.title = '答案 · 五子棋多人混战';
+    document.title = '答案 · 群弈五子棋';
     getAnswer(aid).then(
       (d) => {
         const a = d.answer;

@@ -46,7 +46,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
       <header class="row" style={{ gap: '12px', padding: '4px 0 2px' }}>
         <Logo />
         <div class="stack grow" style={{ gap: 0, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontSize: '21px', whiteSpace: 'nowrap' }}>五子棋多人混战</h1>
+          <h1 style={{ margin: 0, fontSize: '21px', whiteSpace: 'nowrap' }}>群弈五子棋</h1>
           <span class="small muted">{site.texts.slogan}</span>
         </div>
         <HomeSettings />

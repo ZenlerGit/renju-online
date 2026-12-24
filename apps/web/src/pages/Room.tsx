@@ -492,7 +492,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [myTurn]);
 
   // 标题始终是邀请文案，对局中也不变：在微信里点“···”分享时，卡片标题就取它。轮到谁靠提示音和棋盘上方的提示条
-  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 五子棋多人混战`;
+  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 群弈五子棋`;
   useEffect(() => {
     document.title = titleBase;
   }, [titleBase]);

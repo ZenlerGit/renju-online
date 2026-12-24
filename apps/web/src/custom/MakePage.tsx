@@ -41,7 +41,7 @@ export function MakePage() {
   const stones = hist.steps[hist.at]!;
 
   useEffect(() => {
-    document.title = '出题 · 五子棋多人混战';
+    document.title = '出题 · 群弈五子棋';
   }, []);
 
   const put = (next: BoardStone[]) => {

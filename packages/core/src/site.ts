@@ -637,7 +637,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     watermark: '赫兹出品 · 必属精品',
     announcement: {
       version: 1,
-      title: '欢迎来到五子棋多人混战',
+      title: '欢迎来到群弈五子棋',
       body: '和朋友联机下五子棋：建个房间把链接发出去，对方点开就能坐下。\n支持禁手和多种开局规则、多人组队、加 AI、观战和复盘。',
     },
   },

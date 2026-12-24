@@ -695,7 +695,7 @@ setInterval(() => {
 }, 60 * 60_000);
 
 server.listen(PORT, HOST, () => {
-  console.log(`五子棋多人混战服务已启动：http://${HOST}:${PORT}`);
+  console.log(`群弈五子棋服务已启动：http://${HOST}:${PORT}`);
 });
 
 // ---------- 本机控制接口：数据目录里的 unix socket，外网访问不到 ----------

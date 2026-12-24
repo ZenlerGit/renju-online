@@ -19,7 +19,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
   const back = () => up(list);
 
   useEffect(() => {
-    document.title = '批改 · 五子棋多人混战';
+    document.title = '批改 · 群弈五子棋';
     getAnswer(aid).then(
       (d) => {
         // 批过的、不是自己出的题，都去看结果

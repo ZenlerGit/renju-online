@@ -127,7 +127,7 @@ export function BattleTab({ site, creating, error, onOpenCreate, onOpenDuo, onJo
         </header>
       ) : (
         <header class="bt-head">
-          <span class="bt-logo">五子棋多人混战</span>
+          <span class="bt-logo">群弈五子棋</span>
           <span class="grow" />
           <span class="bt-plate dark">完整模式</span>
           <span class="bt-gear"><HomeSettings /></span>
