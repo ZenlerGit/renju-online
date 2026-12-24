@@ -28,6 +28,6 @@ ffmpeg -y -i master.mp4 -i sound.wav -vf "scale=in_range=full:out_range=tv:in_co
 
 ## HTML 现场播放版（`live/`）
 
-不出视频，浏览器直接画，全长 3.25 秒。`scene.js` 里的 `V` 是标志成形以后的节奏；四下落子在 0.2、0.44、0.68、0.92 秒，隔四拍正好是 1.88 秒的扭动和「叮」。`sound.js` 里 `TUNES` 是三种落子旋律，`DINGS` 是三种「叮」，全部用代码合成。
+不出视频，浏览器直接画，全长 3.25 秒。`scene.js` 里的 `V` 是标志成形以后的节奏；四下落子在 0.2、0.44、0.68、0.92 秒，隔四拍正好是 1.88 秒的扭动和「叮」。`sound.js` 里 旋律（上扬）和「叮」（两声连）已定，`TIMBRES` 是落子的六种音色，待选；全部用代码合成。
 
 运行时把 `three` 包 `build/` 里的 `three.module.min.js`、`three.core.min.js` 和 `examples/jsm/environments/RoomEnvironment.js`（里面的 `from 'three'` 改成 `from './three.module.min.js'`）放到同一个目录，再用任意静态服务器打开 `index.html`。
