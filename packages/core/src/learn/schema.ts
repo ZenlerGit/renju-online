@@ -14,8 +14,9 @@ const text = z.string().trim().min(1).max(300);
 export const TONES = ['gold', 'red', 'blue', 'green', 'grey'] as const;
 const tone = z.enum(TONES).optional();
 
+const line = z.strictObject({ on: coords, tone, label: z.string().max(8).optional(), thin: z.literal(true).optional() });
 const marks = z.strictObject({
-  lines: z.array(z.strictObject({ on: coords, tone, label: z.string().max(8).optional(), thin: z.literal(true).optional() })).optional(),
+  lines: z.array(line).optional(),
   dots: z.array(z.strictObject({ at: coords, tone, label: z.string().max(4).optional() })).optional(),
   crosses: coords.optional(),
   arrows: z.array(z.strictObject({ from: coords, to: coords, tone })).optional(),
@@ -34,6 +35,8 @@ const ask = z.discriminatedUnion('kind', [
     ...askBase,
     good: coords,
     also: coords.optional(),
+    /** 一样对的点，各有各的讲法 */
+    fine: z.array(z.strictObject({ at: coords, then: beats })).optional(),
     bad: z.array(z.strictObject({ at: coords, then: beats })).optional(),
     rest: z.union([z.literal('win'), beats]).optional(),
     unsure: coords.optional(),
@@ -42,6 +45,8 @@ const ask = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('all'), ...askBase, points: coords }),
   /** 选一个 */
   z.strictObject({ kind: z.literal('choose'), ...askBase, options: z.array(z.strictObject({ text: z.string().trim().min(1).max(30), ok: z.literal(true).optional() })).min(2).max(6) }),
+  /** 数一数各有几个；lines 是答完画出来的那几条 */
+  z.strictObject({ kind: z.literal('count'), ...askBase, rows: z.array(z.strictObject({ name: z.string().trim().min(1).max(8), n: z.number().int().min(0).max(9), lines: z.array(line).optional() })).min(1).max(6) }),
 ]);
 
 const source = z.array(z.strictObject({ from: z.enum(['own', 'game', 'lib', 'book', 'app']), name: z.string().max(80), by: z.string().max(80).optional(), use: z.enum(['ok', 'ask', 'no']) })).min(1);

@@ -61,6 +61,8 @@ export function answerPoint(slide: Slide, ask: Extract<Ask, { kind: 'point' }>, 
     };
   };
   if (has(learnPoints(ask.good), p)) return tell(true, ask.right ?? [{ say: LEARN_PHRASES.right }]);
+  const fine = ask.fine?.find((f) => has(learnPoints(f.at), p));
+  if (fine) return tell(true, fine.then);
   if (has(learnPoints(ask.also), p)) return tell(true, [{ say: LEARN_PHRASES.also }]);
   if (has(learnPoints(ask.unsure), p)) return tell(false, [{ say: LEARN_PHRASES.unsure }]);
   const bad = ask.bad?.find((b) => has(learnPoints(b.at), p));
@@ -69,7 +71,7 @@ export function answerPoint(slide: Slide, ask: Extract<Ask, { kind: 'point' }>, 
   return tell(false, ask.rest ?? ask.wrong ?? [{ say: LEARN_PHRASES.unsure }]);
 }
 
-/** 选择题、找点题的结果 */
+/** 选择题、找点题、数一数的结果 */
 export function answerRest(slide: Slide, ask: Ask, ok: boolean, marks: Marks): Answer {
   const start = [...slide.base, ...slide.drops];
   const beats = (ok ? ask.right : ask.wrong) ?? [{ say: ok ? LEARN_PHRASES.right : ask.kind === 'all' ? LEARN_PHRASES.missed : LEARN_PHRASES.wrong }];

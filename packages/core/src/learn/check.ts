@@ -80,7 +80,7 @@ function checkBeats(beats: readonly Beat[], from: readonly LearnStone[], where: 
     stones = [...base, ...drops];
     const twice = repeated(stones);
     if (twice) out.errors.push(`${here}：${twice} 上已经有子了`);
-    if (b.pos?.startsWith('b:') && !base.length) out.errors.push(`${here}：局面读不出来`);
+    if (b.pos?.startsWith('b:') && b.pos !== 'b:;w:' && !base.length) out.errors.push(`${here}：局面读不出来`);
     if (b.marks) checkMarks(b.marks, stones, here, out);
     if (/(?:[A-O]\d+[^A-O，。！？；：]{0,3}){4}/.test(b.say)) out.warns.push(`${here}：一口气念 4 个以上坐标，听不清，最好拆开`);
   });
@@ -112,9 +112,18 @@ function checkLesson(l: Lesson, out: CheckedItem): void {
       if (ask.wrong) checkBeats(ask.wrong, start, `${here}答错`, out);
       return;
     }
+    if (ask.kind === 'count') {
+      for (const r of ask.rows) {
+        checkMarks({ lines: r.lines }, start, `${here}${r.name}`, out);
+        if (r.lines && r.lines.length !== r.n) out.errors.push(`${here}：${r.name} 写了 ${r.n} 个，画了 ${r.lines.length} 条`);
+      }
+      if (ask.right) checkBeats(ask.right, start, `${here}答对`, out);
+      if (ask.wrong) checkBeats(ask.wrong, start, `${here}答错`, out);
+      return;
+    }
     const good = learnPoints(ask.good);
     if (good.length !== 1) out.errors.push(`${here}：good 只能写一个点，其他的写进 also`);
-    const wins = [...good, ...learnPoints(ask.also)];
+    const wins = [...good, ...learnPoints(ask.also), ...(ask.fine ?? []).flatMap((f) => learnPoints(f.at))];
     const listed = [...wins, ...learnPoints(ask.unsure), ...(ask.bad ?? []).flatMap((b) => learnPoints(b.at))];
     const twice = repeated(listed);
     if (twice) out.errors.push(`${here}：${twice} 在答案里写了两次`);
@@ -122,7 +131,7 @@ function checkLesson(l: Lesson, out: CheckedItem): void {
     for (const p of listed) if (!board.isEmpty(p.x, p.y)) out.errors.push(`${here}：答案 ${key(p)} 上已经有子了`);
     for (const p of wins) if (board.isEmpty(p.x, p.y) && rule.forbidden(board, p.x, p.y, side)) out.errors.push(`${here}：答案 ${key(p)} 是禁手`);
     if (ask.right) after(good[0]!, ask.right, '答对');
-    for (const b of ask.bad ?? []) for (const p of learnPoints(b.at)) after(p, b.then, `点 ${key(p)}`);
+    for (const b of [...(ask.fine ?? []), ...(ask.bad ?? [])]) for (const p of learnPoints(b.at)) after(p, b.then, `点 ${key(p)}`);
     if (Array.isArray(ask.rest)) {
       // 剩下的点每个都摆一遍：对方的应手撞上了学员的子，这句话就不能用在这个点上
       const known = new Set(listed.map(key));

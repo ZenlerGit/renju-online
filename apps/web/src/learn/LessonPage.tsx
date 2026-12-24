@@ -75,6 +75,9 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
   const [stones, setStones] = useState<LearnStone[]>([]);
   const [settled, setSettled] = useState(false);
   const [picked, setPicked] = useState<Point[]>([]);
+  /** 数一数：每行填了几个；答完以后只看哪一行的线，-1 是全看 */
+  const [filled, setFilled] = useState<number[]>([]);
+  const [seeing, setSeeing] = useState(-1);
   const [ripple, setRipple] = useState<{ p: Point; ok: boolean; n: number } | null>(null);
   const [voice, setVoice] = useState(voiceOn);
   const [term, setTerm] = useState<TheoryCard | null>(null);
@@ -93,7 +96,8 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
     if (reply && reply.m < reply.slides.length - 1) {
       if (live.current) setReply({ ...reply, m: reply.m + 1 });
     } else if (reply) {
-      if (reply.ok && live.current) forward();
+      // 数一数答完停下来，好一种一种对照着看
+      if (reply.ok && live.current && ask?.kind !== 'count') forward();
       else setPhase('after');
     } else if (ask) setPhase('ask');
     else if (live.current) forward();
@@ -135,6 +139,7 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
   useEffect(() => {
     misses.current = 0;
     setPicked([]);
+    setFilled(ask?.kind === 'count' ? ask.rows.map(() => 0) : []);
     setNote('');
   }, [n]);
   useEffect(() => {
@@ -191,6 +196,12 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
     answer(answerRest(main, ask, ok, { ...(good ? { dots: [{ at: ask.points, tone: 'green' as const }] } : {}), ...(extra ? { crosses: extra } : {}) }));
   };
 
+  const checkCount = () => {
+    if (ask?.kind !== 'count') return;
+    setSeeing(-1);
+    answer(answerRest(main, ask, ask.rows.every((r, i) => r.n === filled[i]), {}));
+  };
+
   if (phase === 'end') {
     return (
       <div class="page ln">
@@ -209,7 +220,7 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
 
   const hint = asking && ask?.kind === 'point' && misses.current >= 2;
   const parts = file.steps.map((_, i) => slides.filter((s) => s.step === i).length);
-  const side = ask && ask.kind !== 'choose' ? askSide(ask, [...main.base, ...main.drops]) : null;
+  const side = ask && ask.kind !== 'choose' && ask.kind !== 'count' ? askSide(ask, [...main.base, ...main.drops]) : null;
   return (
     <div class="page ln">
       <header class="ln-top">
@@ -225,25 +236,46 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
       <div class={`ln-stage${reply && !reply.ok ? ' bad' : ''}`}>
         <div class="ln-cam" style={{ transform: camera(file.steps[main.step]!.cam) }}>
           <Board stones={stones} onPick={asking ? pick : undefined} winLine={settled ? fiveOf(stones) : undefined} hideLastMark={!slide.drops.length && !reply} />
-          <MarkLayer marks={{ ...(settled ? slide.marks : {}), ...(hint && ask?.kind === 'point' ? { dots: [{ at: ask.good, tone: 'green' as const }] } : {}) }} picked={asking ? picked : []} ripple={reply ? ripple : null} />
+          <MarkLayer marks={{ ...(settled ? slide.marks : {}), ...(reply && ask?.kind === 'count' ? { lines: ask.rows.flatMap((r, i) => (seeing === -1 || seeing === i ? (r.lines ?? []) : [])) } : {}), ...(hint && ask?.kind === 'point' ? { dots: [{ at: ask.good, tone: 'green' as const }] } : {}) }} picked={asking ? picked : []} ripple={reply ? ripple : null} />
         </div>
       </div>
       <div class="ln-say" aria-live="polite">
         {asking && side ? <span class={`ln-turn ${side}`} aria-label={side === 'black' ? '轮到黑棋' : '轮到白棋'} /> : null}
         <p><TermText text={note || (asking && ask?.text) || slide.say} terms={file.terms} onPick={(t) => { if (playing) toggle(); setTerm(t); }} /></p>
       </div>
+      {ask?.kind === 'count' && (asking || reply) ? (
+        <div class="ln-count">
+          {ask.rows.map((r, i) => (
+            <div key={r.name} class={reply ? (filled[i] === r.n ? 'ok' : 'bad') : ''}>
+              <button type="button" class="ln-count-name" disabled={!reply} aria-pressed={seeing === i} onClick={() => setSeeing(seeing === i ? -1 : i)}>{r.name}</button>
+              {reply ? <span>{filled[i] === r.n ? `✓ ${r.n}` : `${filled[i]} → ${r.n}`}</span> : (
+                <>
+                  <button type="button" aria-label={`${r.name} 减一`} disabled={!filled[i]} onClick={() => setFilled(filled.map((v, k) => (k === i ? v - 1 : v)))}>−</button>
+                  <b>{filled[i]}</b>
+                  <button type="button" aria-label={`${r.name} 加一`} disabled={filled[i] === 9} onClick={() => setFilled(filled.map((v, k) => (k === i ? v + 1 : v)))}>+</button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <footer class="ln-foot">
         {asking && ask?.kind === 'choose' ? (
           <div class="ln-options">
             {ask.options.map((o) => <button key={o.text} type="button" class="btn" onClick={() => answer(answerRest(main, ask, !!o.ok, main.marks))}>{o.text}</button>)}
           </div>
         ) : phase === 'after' && reply && !reply.ok ? (
-          <button type="button" class="btn btn-primary grow" onClick={retry}>再试一次</button>
+          <>
+            <button type="button" class="btn btn-primary grow" onClick={retry}>再试一次</button>
+            <button type="button" class="btn ln-nav" aria-label="下一句" onClick={() => jump(1)}>›</button>
+          </>
         ) : (
           <>
             <button type="button" class="btn ln-nav" aria-label="上一句" disabled={n === 0 && !reply} onClick={() => jump(-1)}>‹</button>
             {asking && ask?.kind === 'all' ? (
               <button type="button" class="btn btn-primary grow" disabled={!picked.length} onClick={checkAll}>选好了</button>
+            ) : asking && ask?.kind === 'count' ? (
+              <button type="button" class="btn btn-primary grow" onClick={checkCount}>数好了</button>
             ) : (
               <button type="button" class="btn grow" aria-label={playing ? '暂停' : '播放'} disabled={asking} onClick={toggle}>{asking ? '点棋盘' : playing ? '❚❚' : '▶'}</button>
             )}
