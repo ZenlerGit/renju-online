@@ -41,7 +41,7 @@ describe('identity account helpers', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('ensureAccount(true) refreshes key without reusing old userId', async () => {
+  it('ensureAccount(true) 带着本机编号重新注册，以服务端给的编号为准', async () => {
     store.set('renju.userId', 'old-user-12345');
     store.set('renju.deviceKey', 'old-key-12345678');
     const fetchMock = vi.fn().mockResolvedValue({
@@ -57,7 +57,7 @@ describe('identity account helpers', () => {
     expect(getUserId()).toBe('new-user-67890');
     expect(getDeviceKey()).toBe('new-key-87654321');
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
-    expect(body).toEqual({});
+    expect(body).toEqual({ userId: 'old-user-12345' });
   });
 
   it('syncProfile posts nickname and avatar when deviceKey exists', async () => {

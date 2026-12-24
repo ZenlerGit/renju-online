@@ -3,6 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { isSeededOpening, normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
+import { duoDirect, duoSeats, type DuoMove } from './duo/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -19,7 +20,9 @@ export type Roster = [string[], string[]];
 
 export type GameAction =
   /** auto：机器人托管时替这个人下的 */
-  | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true }
+  | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true; duo?: DuoMove }
+  /** 搅局：猜点的人到时间没点，判负 */
+  | { type: 'duoTimeout'; team: TeamId; at: number }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
   | { type: 'balancedSeed'; stones: Point[]; at: number }
   /** 开局阶段的操作（摆子、交换、打点、选点），见 opening.ts */
@@ -147,7 +150,9 @@ export function currentTurn(state: GameState): Turn | null {
   // 开局阶段由开局规则决定轮到哪支队伍；之后按颜色轮流。队内都由轮到的队员操作（A2）。
   const team = step ? step.team : teamOfStone(state, stone);
   const members = state.roster[team];
-  const seat = state.pointers[team] % members.length;
+  const n = state.pointers[team];
+  // 搅局落的子记在猜的人名下；开头几手直接下的记在自己名下
+  const seat = state.config.duo && members.length > 1 ? duoSeats(n)[duoDirect(state.config.duo, n) ? 0 : 1] : n % members.length;
   return step ? { team, seat, userId: members[seat]!, stone, opening: step } : { team, seat, userId: members[seat]!, stone };
 }
 
@@ -157,11 +162,11 @@ export function teamOfUser(state: GameState, userId: string): TeamId | null {
   return null;
 }
 
-/** 当前行动方的超时时刻：步时和局时先到的那个（步时不限就只看局时）。对局结束返回 null。 */
+/** 当前行动方的超时时刻：步时和局时先到的那个（步时不限就只看局时；搅局的步时由房间管，也只看局时）。对局结束返回 null。 */
 export function clockDeadline(state: GameState): { team: TeamId; at: number } | null {
   const turn = currentTurn(state);
   if (!turn) return null;
-  const move = state.config.clock.moveSeconds;
+  const move = state.config.duo ? 0 : state.config.clock.moveSeconds;
   const bank = state.clock.remaining[turn.team];
   const limit = move ? Math.min(move * 1000, bank) : bank;
   return { team: turn.team, at: state.clock.turnStart + Math.max(0, limit) };
@@ -222,6 +227,8 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       const remaining = spend(state, action.team, deadline.at);
       return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     }
+    case 'duoTimeout':
+      return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     case 'away':
       return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'away' } };
     case 'substitute': {
@@ -352,8 +359,12 @@ function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' 
   if (!action.accepted) return { ...state, actions, undoUsed };
 
   if (strict) checkTime(state, action.at);
-  // 撤回到本队最近一手（含）为止；由下那几手的队员重新下。时间不恢复，这段用时记给当前行动方。
-  const n = undoCount(state, action.team);
+  return takeBack({ ...state, undoUsed }, action.team, action.at, actions);
+}
+
+/** 撤回到本队最近一手（含）为止；由下那几手的队员重新下。时间不恢复，这段用时记给当前行动方。 */
+function takeBack(state: GameState, team: TeamId, at: number, actions: GameAction[]): GameState {
+  const n = undoCount(state, team);
   const board = state.board.clone();
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   const removed = state.moves.slice(-n);
@@ -361,15 +372,14 @@ function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' 
     board.remove(m.x, m.y);
     pointers[m.team] -= 1;
   }
-  const remaining = spend(state, currentTurn(state)!.team, action.at);
+  const remaining = spend(state, currentTurn(state)!.team, at);
   return {
     ...state,
     actions,
     board,
     pointers,
     moves: state.moves.slice(0, -n),
-    undoUsed,
-    clock: { remaining, turnStart: action.at },
+    clock: { remaining, turnStart: at },
   };
 }
 

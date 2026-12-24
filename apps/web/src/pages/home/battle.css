@@ -40,6 +40,10 @@ html:has(.bt-dark) body { background: #23382f; }
 .bt-create:disabled { opacity: .7; }
 .bt-join { flex: 1; border: 1.5px solid var(--bt-line); background: var(--bt-join); color: inherit; }
 .bt-join small { color: var(--bt-sub); }
+.bt-duo { margin-top: 10px; width: 100%; min-height: 60px; padding: 0 16px; display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--bt-line); border-radius: 18px; background: var(--bt-join); color: inherit; font: inherit; text-align: left; }
+.bt-duo span { font-size: 22px; }
+.bt-duo b { flex: 1; font-size: 17px; font-weight: 800; }
+.bt-duo small { font-size: 12px; color: var(--bt-sub); }
 .bt-recent { margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--bt-sub); }
 .bt-recent a { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid var(--bt-line); color: var(--bt-text); font-size: 13px; display: flex; align-items: center; text-decoration: none; max-width: 9em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bt-sec { margin-top: 20px; display: flex; align-items: baseline; justify-content: space-between; }

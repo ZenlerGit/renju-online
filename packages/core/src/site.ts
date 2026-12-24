@@ -11,6 +11,7 @@ import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
@@ -56,6 +57,8 @@ export interface SiteRule {
   showForbidden: boolean;
   /** 图解的出厂版本（见 RULE_STEPS_VERSION）；比出厂低就换成出厂图解 */
   stepsVersion?: number;
+  /** 双人成棋的模式：这几条不存在后台规则列表里，由 duoRules 按后台「双人成棋」开着的模式生成 */
+  duo?: DuoMode;
 }
 
 export type HostColor = 'random' | 'black' | 'white';
@@ -171,6 +174,8 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
+  /** 搅局：开放哪些模式、默认的局时步时、假点和 ♥ 的个数 */
+  duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
@@ -626,6 +631,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   edgePoints: DEFAULT_EDGE_POINTS,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
+  duo: DEFAULT_DUO_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
@@ -672,6 +678,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
+    duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
@@ -758,8 +765,14 @@ export interface RuleMethod {
   rules: SiteRule[];
 }
 
-export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId }): string {
+export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId; duo?: DuoMode }): string {
+  if (r.duo) return 'duo';
   return getRule(r.rule).strongEngine ? openingMethod(r.opening) : `rule:${r.key}`;
+}
+
+/** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
+export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
 }
 
 export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
@@ -768,14 +781,15 @@ export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
     const key = ruleMethodKey(r);
     const m = out.find((x) => x.key === key);
     if (m) { m.rules.push(r); continue; }
-    const def = OPENING_METHODS.find((x) => x.key === key);
+    const def = key === 'duo' ? { name: '双人成棋', sub: '模式' } : OPENING_METHODS.find((x) => x.key === key);
     out.push({ key, name: def?.name ?? r.name, sub: def?.sub ?? '玩法', rules: [r] });
   }
   return out;
 }
 
-/** 第三层选项的名字：AI 随机写「先下 5 手」，其余用规则名 */
-export function ruleOptionName(r: { name: string; opening: OpeningId }): string {
+/** 第三层选项的名字：AI 随机写「先下 5 手」，双人成棋写模式，其余用规则名 */
+export function ruleOptionName(r: { name: string; opening: OpeningId; duo?: DuoMode }): string {
+  if (r.duo) return DUO_OPTION_NAMES[r.duo];
   const n = randomMoves(r.opening);
   return n ? `先下 ${n} 手` : r.name;
 }

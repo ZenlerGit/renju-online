@@ -408,7 +408,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'in-game': '对局进行中，不能这样做',
   'room-full': '房间人数已满',
   banned: '你已被房主请出这个房间',
-  'players-silenced': '对局中房主关闭了棋手聊天',
+  'players-silenced': '对局中棋手不能聊天',
   'not-your-turn': '还没轮到你',
   occupied: '这里已经有棋子了',
   'out-of-board': '超出棋盘',
@@ -572,6 +572,15 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       case 'move':
         err = room.move(userId, Number(msg.x), Number(msg.y));
+        break;
+      case 'duoPoint':
+        err = room.duoPoint(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        break;
+      case 'duoAim':
+        err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        break;
+      case 'duoPower':
+        err = room.duoPower(userId, String(msg.key));
         break;
       case 'resign':
         err = room.resign(userId);

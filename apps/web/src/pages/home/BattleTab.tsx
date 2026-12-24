@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { decodeBoard, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
+import { decodeBoard, DUO_NAMES, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
 import { getAvatar, getNickname, getRecentRooms } from '../../identity.ts';
 import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
@@ -42,7 +42,7 @@ function useOpenRooms(): OpenRoomSummary[] | null {
 function RoomCard({ r }: { r: OpenRoomSummary }) {
   const total = r.teamSizes[0] + r.teamSizes[1];
   const playing = r.status === 'playing';
-  const rule = getRule(r.rule).name;
+  const rule = r.duo ? DUO_NAMES[r.duo] : `${r.teamSizes[0]}v${r.teamSizes[1]} · ${getRule(r.rule).name}`;
   return (
     <a href={`/r/${r.id}`} class="bt-room">
       <span class="bt-room-board">
@@ -50,7 +50,7 @@ function RoomCard({ r }: { r: OpenRoomSummary }) {
       </span>
       <span class="bt-room-mid">
         <b>{r.name || (r.hostName ? `${r.hostName}的房间` : `房间 ${r.id}`)}</b>
-        <span class="bt-room-rule">{r.teamSizes[0]}v{r.teamSizes[1]} · {rule}</span>
+        <span class="bt-room-rule">{rule}</span>
         <span class={`bt-room-st${playing ? ' on' : ''}`}>
           <i aria-hidden="true" />
           {playing ? `对局中 · 第 ${r.moveCount} 手` : `等待中 · ${r.seated[0] + r.seated[1]}/${total} 人`}
@@ -94,7 +94,7 @@ function JoinDialog({ onClose, onJoin }: { onClose: () => void; onJoin: (id: str
 }
 
 /** 首页对战页：简易模式和完整模式同一套样子，顶栏和切换按钮不同（见 docs/规划-简易与完整模式界面.md 第二节） */
-export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: { site: SiteConfig; creating: boolean; error: string; onOpenCreate: () => void; onJoinRoom: (roomId: string, byId?: boolean) => void }) {
+export function BattleTab({ site, creating, error, onOpenCreate, onOpenDuo, onJoinRoom }: { site: SiteConfig; creating: boolean; error: string; onOpenCreate: () => void; onOpenDuo: () => void; onJoinRoom: (roomId: string, byId?: boolean) => void }) {
   const mode = useMode(site);
   const simple = mode === 'simple';
   const rooms = useOpenRooms();
@@ -175,6 +175,13 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
           </span>
         </button>
       </div>
+      {site.duo.modes.length ? (
+        <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
+          <span aria-hidden="true">👥</span>
+          <b>趣味玩法</b>
+          <small>搅局：两人合下一方，真假点猜着下</small>
+        </button>
+      ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
 
       {recent.length ? (

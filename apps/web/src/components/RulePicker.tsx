@@ -1,30 +1,26 @@
 /**
  * 选规则（建房弹窗、房间里改规则共用）：三层。
- * 第一层分组（有禁 / 无禁 / 趣味），第二层开局方式，同一方式下不止一条规则时第三层再选（AI 随机的手数、比赛规则）。
+ * 第一层分组（有禁 / 无禁 / 趣味），第二层开局方式，同一方式下不止一条规则时第三层再选（AI 随机的手数、比赛规则、双人成棋的模式）。
+ * 规则按 key 选：双人成棋的几条规则和无禁手是同一个规则 + 开局，只靠 key 区分。
  * 边角显示一块小棋盘标出黑第一手能下的点；指定可以打开面板勾选 26 种开局。
  */
 import { createPortal } from 'preact/compat';
 import { useState } from 'preact/hooks';
-import { PICK_IDS, STANDARD_OPENING_LABELS, groupedRules, ruleMethodKey, ruleMethods, ruleOptionName, type OpeningId, type Point, type RuleId, type SiteConfig, type SiteRule } from '@renju/core';
+import { PICK_IDS, STANDARD_OPENING_LABELS, groupedRules, ruleMethodKey, ruleMethods, ruleOptionName, type Point, type SiteConfig, type SiteRule } from '@renju/core';
 import { Pick } from './Pick.tsx';
 import { RuleHelpButton } from './RuleHelp.tsx';
 
-export interface RuleValue {
-  rule: RuleId;
-  opening: OpeningId;
-  picks?: string[];
-}
-
-export function RulePicker({ site, rules, value, onChange }: { site: SiteConfig; rules: SiteRule[]; value: RuleValue; onChange: (v: RuleValue) => void }) {
+/** value 是选中规则的 key；picks 是指定开局勾选的（没有就是全选） */
+export function RulePicker({ site, rules, value, picks: rawPicks, onPick, onPicks }: { site: SiteConfig; rules: SiteRule[]; value: string; picks?: string[]; onPick: (r: SiteRule) => void; onPicks: (p: string[]) => void }) {
   const [sheet, setSheet] = useState(false);
   const groups = groupedRules(site, rules);
-  const choice = rules.find((r) => r.rule === value.rule && r.opening === value.opening) ?? rules[0];
+  const choice = rules.find((r) => r.key === value) ?? rules[0];
   if (!choice) return null;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0]!;
   const methods = ruleMethods(group.rules);
   const method = methods.find((m) => m.key === ruleMethodKey(choice)) ?? methods[0]!;
-  const pickRule = (r: SiteRule | undefined) => r && onChange({ rule: r.rule, opening: r.opening, picks: value.picks });
-  const picks = value.picks?.length ? value.picks : PICK_IDS;
+  const pickRule = (r: SiteRule | undefined) => r && onPick(r);
+  const picks = rawPicks?.length ? rawPicks : PICK_IDS;
   const edge = choice.opening === 'edge' ? site.edgePoints[choice.rule === 'renju' ? 'renju' : 'freestyle'] : null;
   return (
     <>
@@ -32,7 +28,7 @@ export function RulePicker({ site, rules, value, onChange }: { site: SiteConfig;
         <span class="cs-label">规则</span>
         <Pick label="规则分类" value={group.key} options={groups.map((g) => [g.key, g.name])} onChange={(k) => pickRule(groups.find((g) => g.key === k)?.rules[0])} wide />
         <Pick label="开局方式" value={method.key} options={methods.map((m) => [m.key, m.name])} onChange={(k) => pickRule(methods.find((m) => m.key === k)?.rules[0])} wide />
-        <RuleHelpButton ruleKey={choice.key} />
+        {choice.duo ? null : <RuleHelpButton ruleKey={choice.key} />}
       </div>
       {method.rules.length > 1 ? (
         <div class="cs-row">
@@ -55,7 +51,7 @@ export function RulePicker({ site, rules, value, onChange }: { site: SiteConfig;
           <span class="small muted">黑第一手只能下在绿点，之后随便下。</span>
         </div>
       ) : null}
-      {sheet ? <PickSheet picks={picks} onClose={() => setSheet(false)} onChange={(p) => onChange({ ...value, picks: p })} /> : null}
+      {sheet ? <PickSheet picks={picks} onClose={() => setSheet(false)} onChange={onPicks} /> : null}
     </>
   );
 }

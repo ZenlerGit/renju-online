@@ -1,6 +1,7 @@
 import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Point, Stone } from './board.ts';
+import type { DuoMode, DuoStats, DuoView } from './duo/index.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
@@ -29,6 +30,12 @@ export type ClientMessage =
   | { t: 'vote'; accept: boolean }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
+  /** 搅局：点一个位置（选点、放假点、猜点，由现在的步骤决定）。key 是 DuoView.key */
+  | { t: 'duoPoint'; key: string; x: number; y: number }
+  /** 搅局：放假点时先点了哪里（还没确定），只给队友看 */
+  | { t: 'duoAim'; key: string; x: number; y: number }
+  /** 搅局：用 🛡️ */
+  | { t: 'duoPower'; key: string }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
@@ -201,6 +208,8 @@ export interface GameView {
   undoUsed: readonly [number, number];
   /** 开局阶段落下的子数（这些子不能悔） */
   openingMoves: number;
+  /** 搅局的 ♥、🛡️、默契度 */
+  duo?: DuoStats;
 }
 
 /** 局后摆棋：play 落一子（黑白自动交替），back 退一步，reset 回到终局 */
@@ -307,6 +316,8 @@ export interface RoomView {
   aiCanForward?: boolean;
   /** 是否处于赛博斗蛐蛐模式（开启后背景科技风、禁止真人上座、重加满机器人不再弹窗） */
   cyberMode?: boolean;
+  /** 搅局正在走的这一手（每个人看到的不同） */
+  duo?: DuoView;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }
@@ -318,6 +329,8 @@ export interface OpenRoomSummary {
   hostName: string;
   status: 'waiting' | 'playing';
   teamSizes: [number, number];
+  /** 搅局的模式；没有就是普通房间 */
+  duo?: DuoMode;
   seated: [number, number];
   rule: RuleId;
   opening: OpeningId;

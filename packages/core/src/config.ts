@@ -1,6 +1,7 @@
 import type { Point } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -109,6 +110,8 @@ export interface GameConfig {
   hostColor?: 'random' | 'black' | 'white';
   /** 简易模式建的房间：开局倒计时、改规则投票时限用后台简易模式的默认值 */
   simple?: boolean;
+  /** 搅局的模式；没有就是普通对局 */
+  duo?: DuoMode;
 }
 
 /** 房主随时能改、不用重新准备的开关 */
@@ -145,14 +148,17 @@ export function defaultConfig(): GameConfig {
   };
 }
 
-/** 补齐旧版本存下的设置里缺少的字段；旧的平衡开局（balancedFree / balancedRenju）读成 AI 随机 5 手。 */
+/** 补齐旧版本存下的设置里缺少的字段；旧的平衡开局（balancedFree / balancedRenju）读成 AI 随机 5 手，不认识的搅局模式当普通对局。 */
 export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
   const d = defaultConfig();
   const opening: OpeningId = raw.opening === undefined ? d.opening : OPENING_IDS.includes(raw.opening) ? raw.opening : 'random5';
-  return { ...d, ...raw, opening, clock: { ...d.clock, ...raw.clock } };
+  const duo = isDuoMode(raw.duo) ? raw.duo : undefined;
+  const clock = { ...d.clock, ...raw.clock };
+  return { ...d, ...raw, opening, clock: duo ? duoClock(clock) : clock, duo };
 }
 
-export type ConfigPatch = Partial<Omit<GameConfig, 'clock'>> & { clock?: Partial<ClockConfig> };
+/** duo 传 null 是换回普通对局 */
+export type ConfigPatch = Partial<Omit<GameConfig, 'clock' | 'duo'>> & { clock?: Partial<ClockConfig>; duo?: DuoMode | null };
 
 const clampInt = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : fallback;
@@ -192,7 +198,32 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
       incrementSeconds: clampInt(patch.clock.incrementSeconds, 0, MAX_CLOCK_VALUE, base.clock.incrementSeconds),
     };
   }
-  return next;
+  if (isDuoMode(patch.duo)) next.duo = patch.duo;
+  else if (patch.duo === null && next.duo) {
+    delete next.duo;
+    next.opening = 'none';
+    next.silencePlayers = false;
+  }
+  return next.duo ? duoConfig(next, next.duo) : next;
+}
+
+/** 搅局的步时是每一步（放真假点、猜）各自的时间，不能不限；不加时 */
+const duoClock = (c: ClockConfig): ClockConfig => ({ gameSeconds: c.gameSeconds, moveSeconds: c.moveSeconds || DEFAULT_DUO_CONFIG.moveSeconds, incrementSeconds: 0 });
+
+/**
+ * 搅局固定的设置：无禁手、不能请求悔棋、棋手对局中不能说话。
+ * 2 对 2 从空棋盘开始；打机器人从随机平衡开局开始。
+ */
+function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
+  return {
+    ...c,
+    teamSizes: [2, mode === 'stir' ? 2 : 1],
+    rule: 'freestyle',
+    opening: mode === 'stir' ? 'none' : 'random5',
+    clock: duoClock(c.clock),
+    undoLimit: 0,
+    silencePlayers: true,
+  };
 }
 
 /** 规则分组；趣味规则只能用简易 AI 的难度 */
@@ -247,7 +278,7 @@ export function ruleChoiceOf(c: { rule: RuleId; opening: OpeningId }): RuleChoic
 /** 房间顶栏、分享文案里的一句话摘要：“RIF · 局时 15 分钟” */
 export function configSummary(c: GameConfig): string {
   const m = c.clock.gameSeconds / 60;
-  return `${ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
+  return `${c.duo ? DUO_NAMES[c.duo] : ruleChoiceOf(c).name} · 局时 ${Number.isInteger(m) ? m : m.toFixed(1)} 分钟`;
 }
 
 /** 几对几：“1v1”“2v3” */

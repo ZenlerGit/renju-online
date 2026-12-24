@@ -769,7 +769,7 @@ html, body { overflow-x: clip; }
 .rc-nm { font-family: 'Noto Serif SC', 'Songti SC', serif; font-size: 22px; font-weight: 900; line-height: 1.3; margin: 2px 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-nm.sm { font-size: 18px; }
 .rc-hint { font-size: 11.5px; color: var(--muted); margin-top: 6px !important; line-height: 1.45; }
-.rk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.rk { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 8px; }
 .rk-i { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 10px; font-size: 10.5px; color: var(--muted); background: color-mix(in srgb, var(--chip) 80%, transparent); }
 .rk-i b { font-size: 13.5px; color: var(--ink); white-space: nowrap; }
 .rk-i.chg { background: rgba(240, 195, 106, 0.5); }

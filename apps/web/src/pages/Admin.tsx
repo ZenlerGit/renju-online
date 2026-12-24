@@ -35,6 +35,7 @@ import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
 import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
+import { DuoCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
@@ -313,6 +314,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
           {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
           {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
+          {page.id === 'rules' && !editingRule ? <DuoCard {...form} /> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}
