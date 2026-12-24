@@ -388,7 +388,7 @@ export function avatarImage(avatar: string | undefined | null): string | null {
 export const AVATAR_MAX_BYTES = 48 * 1024;
 
 /** 互动道具（动画在网页里，这里只同步“谁扔给谁、扔的什么”） */
-export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng'] as const;
+export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng', 'bird'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
 /** 每人扔道具的最短间隔 */
 export const PROP_INTERVAL_MS = 3000;
