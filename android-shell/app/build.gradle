@@ -11,6 +11,8 @@ def appScheme = testUrl ? 'qunyitest' : 'qunyi'
 
 // 固定签名：GitHub Actions 从 Secrets 里取（见 .github/workflows/build-apk.yml）；没配就用 Gradle 默认的调试签名，每台机器不一样
 def keystoreFile = System.getenv('RENJU_KEYSTORE_FILE')
+// 打包时由 GitHub Actions 传 -PversionCodeOverride（每次 +1，覆盖安装要求只增不减）；本地不传就是 6
+def versionCodeOverride = project.hasProperty('versionCodeOverride') ? Integer.parseInt(project.property('versionCodeOverride').toString()) : 6
 
 // 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
 // 权重从网站下载，这里只带校验表
@@ -34,8 +36,7 @@ android {
         applicationId 'je.qd.herzking.renju'
         minSdk 21
         targetSdk 34
-        // 打包时由 GitHub Actions 传 -PversionCodeOverride（每次 +1，覆盖安装要求只增不减）；本地不传就是 6
-        versionCode (project.findProperty('versionCodeOverride') ?: '6').toInteger()
+        versionCode versionCodeOverride
         versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
         buildConfigField 'String', 'APP_SCHEME', "\"${appScheme}\""
