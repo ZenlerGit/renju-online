@@ -28,7 +28,7 @@ import {
   SPLASH_KINDS,
   SPLASH_URL,
   splashExt,
-  splashForApp,
+  splashFor,
 } from '@renju/core';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
@@ -81,6 +81,8 @@ const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_F
 /** 后台上传的首页配图（轮播、快捷入口、资讯封面） */
 const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'home-images');
 /** 后台上传的 App 开屏文件 */
+/** 自带的开屏动画，跟着仓库走 */
+const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
@@ -386,12 +388,12 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
-    // 安卓 App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次
-    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashForApp(currentSite().splash, Date.now()));
+    // App 和网页每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次
+    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor(url.searchParams.get('for') === 'web' ? 'web' : 'app', currentSite().splash, Date.now()));
     const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
     if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
       try {
-        const bytes = await readFile(join(SPLASH_DIR, splashFile));
+        const bytes = await readFile(join(BUILTIN_SPLASH_DIR, splashFile)).catch(() => readFile(join(SPLASH_DIR, splashFile)));
         res.writeHead(200, { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return void res.end(bytes);
       } catch {

@@ -1,20 +1,24 @@
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-const q = new URLSearchParams(location.search), W = +q.get('w') || 864, H = +q.get('h') || 1920, SUB = +q.get('sub') || 6;
-export const FPS = 30, DUR = 3;
+import * as THREE from './three.module.min.js';
+import { RoomEnvironment } from './RoomEnvironment.js';
+const phone = matchMedia('(pointer: coarse)').matches, qs_ = new URLSearchParams(location.search), W = +qs_.get('w') || (phone ? 540 : 720), H = Math.round(W / 0.45), SUB = +qs_.get('sub') || 1;
+/** 收尾标志上方留的状态栏高度：App 里画到状态栏底下，网页没有状态栏（?top=0） */
+const TOP = +(qs_.get('top') ?? 34);
+export const FPS = 60;
+/** 标志 1.4 秒成形以后的节奏，单位秒：标语、名字推标志、扭一下（同时「叮」）、收到左上角 */
+export const V = { dur: 3.25, slogan: 1.42, name0: 1.52, push: 0.38, twist: 1.88, home: 2.65, homeDur: 0.5 };
 const INK = 0x1c1b19, CREAM = 0xfbf8f1, AMBER = 0xf0a23a;
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + (b - a) * rnd();
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), seg = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, k) => a + (b - a) * k;
 const smooth = (x) => x * x * (3 - 2 * x), out3 = (x) => 1 - (1 - x) ** 3, back = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
-/** 最后一个人落子、换成平面标志、红圈弹出、出名字、跳一下、缩到左上角的时间 */
-const LAST = 0.92, FLAT0 = 1.28, FLAT1 = 1.4, RING = 1.46, NAME = 1.84, HOP = 2.18, HOME = 2.5;
+/** 最后一个人落子、换成平面标志的时间 */
+const LAST = 0.92, FLAT0 = 1.28, FLAT1 = 1.4;
 
 const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 r.setSize(W, H, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x120f0c); scene.fog = new THREE.Fog(0x2a1509, 60, 190);
 scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32;
 const cam = new THREE.PerspectiveCamera(50, W / H, 0.5, 4000);
-const sun = new THREE.SpotLight(0xffe0b0, 52000, 0, 0.62, 0.7, 2); sun.position.set(-62, 105, 48); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.camera.near = 40; sun.shadow.camera.far = 240; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = 5; scene.add(sun, sun.target);
+const sun = new THREE.SpotLight(0xffe0b0, 52000, 0, 0.62, 0.7, 2); sun.position.set(-62, 105, 48); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.near = 40; sun.shadow.camera.far = 240; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = 5; scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0xffd9b0, 0.4); rim.position.set(60, 40, -80); scene.add(rim);
 scene.add(new THREE.HemisphereLight(0xffe9cc, 0x4a2c14, 0.75));
 
@@ -24,7 +28,7 @@ const slab = (s, rad, h, mat, y) => { const g = new THREE.ExtrudeGeometry(rounde
 slab(100, 22, 7, new THREE.MeshStandardMaterial({ color: 0x24221f, roughness: 0.42, metalness: 0.1 }), -8.1);
 slab(84, 14, 1.2, new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.6 }), -1.75);
 {
-  const S = 8192, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), k = S / 84; x.fillStyle = '#573a22'; x.fillRect(0, 0, S, S);
+  const S = 4096, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), k = S / 84; x.fillStyle = '#573a22'; x.fillRect(0, 0, S, S);
   for (let i = 0; i < 900; i++) { const y = rnd() * S, a = rr(4, 40), f = rr(0.0003, 0.0012), ph = rnd() * 9; x.strokeStyle = rnd() < 0.5 ? `rgba(40,20,6,${rr(0.04, 0.16)})` : `rgba(214,150,86,${rr(0.02, 0.09)})`; x.lineWidth = rr(1, 9); x.beginPath(); for (let u = 0; u <= S; u += 128) x.lineTo(u, y + Math.sin(u * f + ph) * a + Math.sin(u * f * 3.1 + ph) * a * 0.3); x.stroke(); }
   x.scale(k, k); x.translate(-8, -8); x.strokeStyle = '#d9b277'; x.lineWidth = 0.55; for (let i = 0; i < 9; i++) { const v = 16 + i * 8.5; x.beginPath(); x.moveTo(16, v); x.lineTo(84, v); x.moveTo(v, 16); x.lineTo(v, 84); x.stroke(); } x.lineWidth = 1.5; x.strokeRect(16, 16, 68, 68); x.fillStyle = '#d9b277'; for (const [a, b] of [[33, 33], [67, 33], [33, 67], [50, 50]]) { x.beginPath(); x.arc(a, b, 1.5, 0, 7); x.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; const g = new THREE.ShapeGeometry(rounded(83, 13.5), 32); const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 84 + 0.5, p.getY(i) / 84 + 0.5);
@@ -69,7 +73,7 @@ function burst(p, at, color, big, soft) {
   });
 }
 /** 四个人各站一边，按顺序轮流：[谁, 什么时候, 落哪几颗] */
-const BEATS = [[0, 0.2, [[41.5, 41.5], [41.5, 33], [33, 50], [16, 33], [16, 41.5], [24.5, 50]]], [1, 0.45, [[75.5, 50], [67, 41.5], [75.5, 41.5], [84, 41.5], [58.5, 41.5]]], [2, 0.69, [[41.5, 58.5], [41.5, 50], [41.5, 67], [16, 67], [16, 58.5], [16, 50]]], [3, LAST, [[67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]]]];
+const BEATS = [[0, 0.2, [[41.5, 41.5], [41.5, 33], [33, 50], [16, 33], [16, 41.5], [24.5, 50]]], [1, 0.44, [[75.5, 50], [67, 41.5], [75.5, 41.5], [84, 41.5], [58.5, 41.5]]], [2, 0.68, [[41.5, 58.5], [41.5, 50], [41.5, 67], [16, 67], [16, 58.5], [16, 50]]], [3, LAST, [[67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]]]];
 const SIZE = 2.9, men = [[0, -46.5], [46.5, 0], [0, 46.5], [-46.5, 0]].map(([x, z], i) => { const m = person(i % 2 ? M.amberCloth : M.creamCloth, [1, 2, 3, 0][i]); m.g.position.set(x, 0, z); m.yaw = Math.atan2(-x, -z); m.home = new THREE.Vector3(x, 0, z); m.beats = BEATS.filter((b) => b[0] === i).map((b) => b[1]); return m; });
 men.forEach((m, i) => { const held = mesh(G.stone, i % 2 ? M.amber : M.cream); scene.add(held); acts.push((t) => {
   let arm = 0.55, lean = 0, hop = Math.abs(Math.sin(t * 9 + i)) * 0.35, h = 0;
@@ -97,46 +101,52 @@ function camera(t) {
 }
 
 // ---- 多次曝光叠成运动模糊，再调色 ----
-const rtS = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }), rtA = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType });
+const rtS = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }), rtA = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType });
 const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); quad.frustumCulled = false; qs.add(quad);
 const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const addM = new THREE.ShaderMaterial({ uniforms: { m: { value: rtS.texture }, k: { value: 1 / SUB } }, vertexShader: vs, fragmentShader: 'uniform sampler2D m;uniform float k;varying vec2 v;void main(){gl_FragColor=vec4(min(texture2D(m,v).rgb,vec3(6.))*k,1.);}', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false });
 const outM = new THREE.ShaderMaterial({ uniforms: { m: { value: rtA.texture }, vg: { value: 1 }, ex: { value: 1.05 } }, vertexShader: vs, depthTest: false, fragmentShader: `uniform sampler2D m;uniform float vg,ex;varying vec2 v;
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec3 c=texture2D(m,v).rgb*ex;c=aces(c*.8);vec2 d=(v-.5)*vec2(1.,1.15);c*=mix(1.,1.-smoothstep(.25,.8,length(d))*.55,vg);c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,1.);}` });
-const cv = document.getElementById('out'); cv.width = W; cv.height = H; cv.style.height = '100vh'; const cx = cv.getContext('2d');
-const icon = new Image(); icon.src = 'data:image/svg+xml,' + encodeURIComponent((await (await fetch('/hz-icon.svg')).text()).replace(/<circle[^>]*stroke="#FF6B4F"[^>]*\/>/, '')); await icon.decode(); await document.fonts.load('900 100px NS', '群弈五子棋赫兹出品必属精'); await document.fonts.load('700 40px NS', '赫兹出品 · 必属精品');
+const cv = document.getElementById('film'); cv.width = W; cv.height = H; const cx = cv.getContext('2d');
+const FONT = 'NS, "PingFang SC", "Microsoft YaHei", sans-serif';
+const icon = new Image(); icon.src = 'data:image/svg+xml,' + encodeURIComponent((await (await fetch('./hz-icon.svg')).text()).replace(/<circle[^>]*stroke="#FF6B4F"[^>]*\/>/, '')); await icon.decode(); await document.fonts.load('900 100px NS', '群弈五子棋赫兹出品必属精'); await document.fonts.load('700 40px NS', '赫兹出品 · 必属精品');
 const px = W * 0.66, ix = (W - px) / 2, iy = H / 2 - DROP * (px / 100) - px / 2, U = W / 1080;
 const bg = document.createElement('canvas'); bg.width = W; bg.height = H; { const x = bg.getContext('2d'), g = x.createRadialGradient(W / 2, iy + px / 2, 0, W / 2, iy + px / 2, H * 0.62); g.addColorStop(0, '#4a3826'); g.addColorStop(0.45, '#2a2019'); g.addColorStop(1, '#14110e'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
-/** 主页左上角的标志和名字（网页像素，412 宽的手机）；开屏连状态栏一起盖住，所以往下多 34（各种手机状态栏的中间值）*/
-const HU = W / 412, HOME_ICON = { x: 16 + 15, y: 21 + 15 + 34, s: 30 }, HOME_TEXT = { x: 54, size: 21, gap: 1 };
-const spring = (x, a, f = 30, d = 9) => (x <= 0 ? 0 : a * Math.exp(-x * d) * Math.sin(x * f)), io = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
-const rr2 = (x, y, w, r) => { cx.beginPath(); cx.roundRect(x - w / 2, y - w / 2, w, w, r); };
+/** 主页左上角的标志和名字（网页像素，412 宽的手机）；开屏连状态栏一起盖住，所以往下多 TOP（34 是各种手机状态栏的中间值）*/
+const HU = W / 412, HOME_ICON = { x: 16 + 15, y: 21 + 15 + TOP, s: 30 }, HOME_TEXT = { x: 54, size: 21, gap: 1 };
+const io = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 function flat(t) {
-  const show = smooth(seg(t, FLAT0, FLAT1)); if (!show) return; const S = io(seg(t, HOME, HOME + 0.42)), L = out3(seg(t, NAME, NAME + 0.26)), cy0 = iy + px / 2, big = W * 0.2, fs = W * 0.112;
-  cx.globalAlpha = show; cx.drawImage(bg, 0, 0);
-  // 一组「标志 + 名字」：先在中间一个大标志，再缩小左移让出名字，最后整组收到左上角
-  cx.font = `900 ${fs}px NS`; cx.letterSpacing = '0px'; const name = [...'群弈五子棋'], cw = fs * 1.05, gap = W * 0.035, total = big + gap + cw * 5, ax = (W - total) / 2 + big / 2;
-  const hop = Math.sin(seg(t, HOP, HOP + 0.2) * Math.PI) * H * 0.028, sq = spring(t - HOP - 0.2, 0.09, 34, 11), pop = spring(t - RING, 0.13);
-  const x = mix(mix(W / 2, ax, L), HOME_ICON.x * HU, S), y = mix(cy0 - hop, HOME_ICON.y * HU, S), size = mix(mix(px, big, L), HOME_ICON.s * HU, S);
-  // 红圈弹出时，标志边上荡开一圈光
-  const w = seg(t, RING, RING + 0.34); if (w > 0 && w < 1) { cx.globalAlpha = (1 - w) ** 1.5; cx.strokeStyle = '#FFC861'; cx.lineWidth = mix(16, 2, w) * U; const g = size * mix(1, 1.34, out3(w)); rr2(x, y, g, g * 0.22); cx.stroke(); }
-  // 名字：从标志后面一个个弹出来
-  const words = (nameColor, sloganColor) => { name.forEach((c, i) => { const u = seg(t, NAME + 0.05 + i * 0.035, NAME + 0.23 + i * 0.035); if (!u) return; const f = mix(fs, HOME_TEXT.size * HU, S), step = mix(cw, (HOME_TEXT.size + HOME_TEXT.gap) * HU, S), left = mix(ax + big / 2 + gap, HOME_TEXT.x * HU, S), jump = Math.sin(seg(t, HOP + 0.03 + i * 0.022, HOP + 0.23 + i * 0.022) * Math.PI) * H * 0.028; const k = back(u); cx.save(); cx.globalAlpha = clamp(u * 2.5); cx.fillStyle = nameColor; cx.font = `900 ${f}px NS`; cx.textAlign = 'center'; cx.translate(left + step * i + f / 2 - (1 - k) * f * 0.9, (S ? y : cy0 - jump) + f * 0.36); cx.scale(k, k); cx.fillText(c, 0, 0); cx.restore(); });
-    // 标语：红圈一出来就在底下，一直到最后
-    const b = out3(seg(t, RING, RING + 0.28)), y2 = cy0 + px / 2 + 190 * U + (1 - b) * 40 * U; cx.save(); cx.textAlign = 'center'; cx.globalAlpha = b * (1 - seg(t, 2.8, 2.95)); cx.fillStyle = sloganColor; cx.font = `700 ${50 * U}px NS`; cx.letterSpacing = `${8 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 4 * U, y2); const lw = 70 * U * b, lg = 310 * U; cx.fillRect(W / 2 - lg - lw, y2 - 19 * U, lw, 3 * U); cx.fillRect(W / 2 + lg, y2 - 19 * U, lw, 3 * U); cx.restore();
+  const show = smooth(seg(t, FLAT0, FLAT1)); if (!show) return;
+  const S = io(seg(t, V.home, V.home + V.homeDur)), L = smooth(seg(t, V.name0, V.name0 + V.push)), cy0 = iy + px / 2, big = W * 0.2, fs = W * 0.112;
+  cx.globalAlpha = show; cx.drawImage(bg, 0, 0); cx.letterSpacing = '0px';
+  const name = [...'群弈五子棋'], cw = fs * 1.05, gap = W * 0.035, ax = (W - (big + gap + cw * 5)) / 2 + big / 2;
+  // 名字从屏幕右边滑进来，碰到标志以后贴着它一路推到左边，标志边退边变小
+  const touch = W / 2 + px / 2 + gap, nameX = mix(W * 1.02, ax + big / 2 + gap, L), P = clamp((touch - nameX) / (touch - ax - big / 2 - gap)), s0 = mix(px, big, P), x0 = P > 0 ? nameX - gap - s0 / 2 : W / 2;
+  const x = mix(x0, HOME_ICON.x * HU, S), y = mix(cy0, HOME_ICON.y * HU, S), size = mix(s0, HOME_ICON.s * HU, S);
+  // 整组扭一下：左右晃两下，越来越小
+  const tw = t - V.twist, rot = tw > 0 ? 0.085 * Math.exp(-tw * 5.2) * Math.sin(tw * 19) * (1 - S) : 0, sc = 1 + (tw > 0 ? 0.07 * Math.exp(-tw * 6) * Math.sin(Math.min(tw * 9, Math.PI)) : 0);
+  const twist = () => { cx.translate(W / 2, cy0); cx.rotate(rot); cx.scale(sc, sc); cx.translate(-W / 2, -cy0); };
+  const words = (nameColor, sloganColor) => {
+    cx.save(); twist(); cx.textAlign = 'center'; cx.fillStyle = nameColor; const f = mix(fs, HOME_TEXT.size * HU, S), step = mix(cw, (HOME_TEXT.size + HOME_TEXT.gap) * HU, S), left = mix(nameX, HOME_TEXT.x * HU, S); cx.font = `900 ${f}px ${FONT}`;
+    if (L > 0) name.forEach((c, i) => { cx.globalAlpha = show; cx.fillText(c, left + step * i + f / 2, y + f * 0.36); }); cx.restore();
+    const b = out3(seg(t, V.slogan, V.slogan + 0.4)), y2 = cy0 + px / 2 + 190 * U + (1 - b) * 40 * U, end = V.home + V.homeDur; cx.save(); cx.textAlign = 'center'; cx.globalAlpha = b * (1 - seg(t, end - 0.2, end)); cx.fillStyle = sloganColor; cx.font = `700 ${50 * U}px ${FONT}`; cx.letterSpacing = `${8 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 4 * U, y2); const lw = 70 * U * b, lg = 310 * U; cx.fillRect(W / 2 - lg - lw, y2 - 19 * U, lw, 3 * U); cx.fillRect(W / 2 + lg, y2 - 19 * U, lw, 3 * U); cx.restore();
   };
-  words('#FBF8F1', '#E0BC80'); const wipe = seg(t, HOME - 0.02, HOME + 0.26); if (wipe > 0) { cx.save(); cx.globalAlpha = 1; cx.beginPath(); cx.arc(mix(ax, HOME_ICON.x * HU, S), mix(cy0, HOME_ICON.y * HU, S), H * 1.05 * wipe ** 1.6, 0, 7); cx.clip(); cx.fillStyle = '#F5F2EB'; cx.fillRect(0, 0, W, H); words('#1C1B19', '#8C6834'); cx.restore(); }
-  cx.save(); cx.globalAlpha = show; cx.translate(x, y); cx.scale(1 + pop - sq, 1 + pop * 0.9 + sq); cx.shadowColor = `rgba(0,0,0,${0.45 * (1 - S)})`; cx.shadowBlur = 60 * U; cx.shadowOffsetY = 20 * U; cx.drawImage(icon, -size / 2, -size / 2, size, size); cx.shadowColor = 'transparent';
-  const q = seg(t, RING - 0.05, RING + 0.1); if (q > 0) { const rx = 0.34 * size, ry = 0.17 * size; cx.globalAlpha = q; cx.strokeStyle = '#FF6B4F'; cx.lineWidth = 0.017 * size * mix(2.4, 1, q); cx.beginPath(); cx.arc(rx, ry, 0.063 * size * mix(3.2, 1, out3(q)), 0, 7); cx.stroke(); const fl = 1 - seg(t, RING, RING + 0.3); if (fl > 0) { const rad = size * 0.3, g = cx.createRadialGradient(rx, ry, 0, rx, ry, rad); g.addColorStop(0, 'rgba(255,240,200,.95)'); g.addColorStop(0.3, 'rgba(255,150,90,.5)'); g.addColorStop(1, 'rgba(255,110,79,0)'); cx.globalAlpha = fl; cx.fillStyle = g; cx.fillRect(rx - rad, ry - rad, rad * 2, rad * 2); } }
-  cx.restore();
-  cx.globalAlpha = 1;
+  words('#FBF8F1', '#E0BC80');
+  // 底色从标志处一圈扩开，变成主页的米白，圈里的字换成深色
+  const wipe = seg(t, V.home - 0.02, V.home + V.homeDur * 0.7); if (wipe > 0) { cx.save(); cx.globalAlpha = 1; cx.beginPath(); cx.arc(x, y, H * 1.05 * wipe ** 1.6, 0, 7); cx.clip(); cx.fillStyle = '#F5F2EB'; cx.fillRect(0, 0, W, H); words('#1C1B19', '#8C6834'); cx.restore(); }
+  cx.save(); twist(); cx.translate(x, y); cx.globalAlpha = show; cx.shadowColor = `rgba(0,0,0,${0.45 * (1 - S)})`; cx.shadowBlur = 60 * U; cx.shadowOffsetY = 20 * U; cx.drawImage(icon, -size / 2, -size / 2, size, size); cx.shadowColor = 'transparent';
+  // 扭的时候红圈才套上最后一颗子，亮一下
+  const q = seg(tw, -0.02, 0.18); if (q > 0) { const rx = 0.34 * size, ry = 0.17 * size; cx.globalAlpha = q; cx.strokeStyle = '#FF6B4F'; cx.lineWidth = 0.017 * size * mix(2.4, 1, q); cx.beginPath(); cx.arc(rx, ry, 0.063 * size * mix(3.4, 1, out3(q)), 0, 7); cx.stroke(); const fl = 1 - seg(tw, 0, 0.45); if (fl > 0) { const rad = size * 0.42, g = cx.createRadialGradient(rx, ry, 0, rx, ry, rad); g.addColorStop(0, 'rgba(255,240,200,.95)'); g.addColorStop(0.3, 'rgba(255,150,90,.5)'); g.addColorStop(1, 'rgba(255,110,79,0)'); cx.globalAlpha = fl; cx.fillStyle = g; cx.fillRect(rx - rad, ry - rad, rad * 2, rad * 2); } }
+  cx.restore(); cx.globalAlpha = 1;
 }
-window.near = () => [];
-window.TOTAL = Math.round(DUR * FPS);
-window.draw = (t, sub = SUB) => {
-  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / FPS)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 0.9, 1.25)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
+export const draw = (t, sub = SUB) => {
+  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / 30)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 0.9, 1.25)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
   outM.uniforms.vg.value = 1 - seg(t, 0.9, 1.25) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.07)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
 };
-window.shot = (t, sub, type = 'image/jpeg') => { window.draw(t, sub); return cv.toDataURL(type, 0.95); };
+window.shot = (t, sub) => { draw(t, sub); return cv.toDataURL("image/jpeg", 0.9); };
+/** 落子的时间，给声音用 */
+export const HITS = BEATS.map((b) => b[1]);
+// 先整段画一遍，把显卡要用的都备好，放的时候才不卡；扭动那段画密一点
+let warm = 0; for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : Math.abs(t - V.twist - 0.2) < 0.25 ? 0.0167 : 0.05) { draw(t); if (++warm % 6 === 0) await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
 window.ready = true;

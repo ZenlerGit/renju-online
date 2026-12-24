@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
-import { SPLASH_FITS, SPLASH_KINDS, SPLASH_LIMITS, splashExt, splashFileUrl, type SplashFit, type SplashItem } from '@renju/core';
+import { SPLASH_BUILTIN, SPLASH_FITS, SPLASH_KINDS, SPLASH_LIMITS, builtinSplash, isBuiltinSplash, splashExt, splashFileUrl, splashNow, splashOnWeb, type SplashFit, type SplashItem } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { newId, Status, Times, when } from './HomeForms.tsx';
 import { Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices } from './kit.tsx';
 
-/** 后台「内容 → 开屏」：安卓 App 打开时放什么（docs/规划-安卓开屏.md） */
+/** 后台「内容 → 开屏」：App 和网页打开时放什么（docs/规划-安卓开屏.md） */
 
 async function upload(f: File, n: Notices): Promise<string | null> {
   if (f.size > SPLASH_LIMITS.bytes) {
@@ -61,12 +61,15 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
   const [open, setOpen] = useState<string | null>(null);
   const up = (i: number, f: (x: SplashItem) => void) => set((x) => f(x.splash.items[i]!));
   const now = Date.now();
-  const first = items.find((x) => x.enabled && !(x.startAt && x.startAt > now) && !(x.endAt && x.endAt <= now));
+  const firstApp = splashNow(items.filter((x) => x.app), now);
+  const firstWeb = splashNow(items.filter((x) => x.web), now);
   return (
-    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="App 放最上面那条正在上架的，都没有就放自带的。玩家打开一次 App 会下好新的，再下次打开看到。">
+    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="各放开着的里面最上面那条。App 里只放 App 的，不会放两次；网页打开首页才放。换了以后，玩家先打开一次下好，再下次看到。">
       <div class="adm-home-list">
         {items.map((it, i) => {
           const st = when(it.startAt, it.endAt);
+          const on = [it === firstApp && 'App', it === firstWeb && '网页'].filter(Boolean).join('、');
+          const builtin = isBuiltinSplash(it.file);
           return (
             <div key={it.id} class="adm-home-item" data-sort-row>
               <div class="adm-home-row">
@@ -74,22 +77,31 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
                 <Preview it={it} />
                 <span class="adm-home-main">
                   <b>{it.name || '没起名'}</b>
-                  <span class="adm-hint">{SPLASH_KINDS[splashExt(it.file)].name}</span>
+                  <span class="adm-hint">{builtin ? `自带 · ${SPLASH_BUILTIN.find((x) => x.file === it.file)!.sound}` : SPLASH_KINDS[splashExt(it.file)].name}</span>
                 </span>
-                <Status {...(!it.enabled ? { text: '已下架', kind: 'off' as const } : it === first ? { text: '正在放', kind: 'on' as const } : st.kind === 'on' ? { text: '排队', kind: 'wait' as const } : st)} />
-                <Toggle on={it.enabled} label="上架" onChange={(v) => up(i, (x) => (x.enabled = v))} />
+                <Status {...(!it.app && !it.web ? { text: '已关', kind: 'off' as const } : on ? { text: `${on}在放`, kind: 'on' as const } : st.kind === 'on' ? { text: '排队', kind: 'wait' as const } : st)} />
                 <button class="adm-btn adm-btn-sm" aria-expanded={open === it.id} onClick={() => setOpen(open === it.id ? null : it.id)}>
                   {open === it.id ? '收起' : '编辑'}
                 </button>
+              </div>
+              <div class="adm-splash-where">
+                <label>App <Toggle on={it.app} label="App 里放" onChange={(v) => up(i, (x) => (x.app = v))} /></label>
+                {splashOnWeb(it.file) ? <label>网页 <Toggle on={it.web} label="网页里放" onChange={(v) => up(i, (x) => (x.web = v))} /></label> : <span class="adm-hint">网页放不了 Lottie</span>}
               </div>
               {open === it.id ? (
                 <div class="adm-form adm-home-edit">
                   <Field label="名字" hint="只在后台看">
                     <input class="adm-input" maxLength={SPLASH_LIMITS.name} value={it.name} onInput={(e) => up(i, (x) => (x.name = e.currentTarget.value))} />
                   </Field>
-                  <Field label="文件" group>
-                    <PickFile text="换文件" notices={notices} onFile={(file) => up(i, (x) => (x.file = file))} />
-                  </Field>
+                  {builtin ? (
+                    <Field label="落子声" hint="只有 App 出声，浏览器只能静音放">
+                      <Select label="落子声" value={it.file} options={SPLASH_BUILTIN.map((x): [string, string] => [x.file, x.sound])} onChange={(v) => up(i, (x) => (x.file = v))} />
+                    </Field>
+                  ) : (
+                    <Field label="文件" group>
+                      <PickFile text="换文件" notices={notices} onFile={(file) => up(i, (x) => ((x.file = file), (x.web &&= splashOnWeb(file))))} />
+                    </Field>
+                  )}
                   <Field label="放多久" hint="动画和视频放完就结束，最多放这么久">
                     <Num label="放多久" value={it.seconds} lo={SPLASH_LIMITS.minSeconds} hi={SPLASH_LIMITS.maxSeconds} step={0.5} unit="秒" onChange={(v) => up(i, (x) => (x.seconds = v))} />
                   </Field>
@@ -112,17 +124,29 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
       </div>
       <div class="adm-card-foot flat">
         {items.length < SPLASH_LIMITS.items ? (
+          <>
+          <button
+            class="adm-btn adm-btn-sm"
+            onClick={() => {
+              const it = { ...builtinSplash(newId('s')), app: false, web: false };
+              set((x) => x.splash.items.unshift(it));
+              setOpen(it.id);
+            }}
+          >
+            ＋ 自带的 3D 落子
+          </button>
           <PickFile
             text="＋ 传一个"
             notices={notices}
             onFile={(file, name) => {
               const id = newId('s');
-              set((x) => x.splash.items.unshift({ id, name, enabled: false, file, seconds: ['png', 'jpg', 'webp'].includes(splashExt(file)) ? 3 : SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
+              set((x) => x.splash.items.unshift({ id, name, app: false, web: false, file, seconds: ['png', 'jpg', 'webp'].includes(splashExt(file)) ? 3 : SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
               setOpen(id);
             }}
           />
+          </>
         ) : null}
-        <span class="adm-hint">图片、动图、MP4（没有声音）、Lottie，最大 2 MB。竖屏 1080×2400 左右，重要的内容放中间。</span>
+        <span class="adm-hint">图片、动图、MP4、Lottie，最大 2 MB。视频的声音只有 App 放得出。竖屏 1080×2400 左右，重要的内容放中间。</span>
       </div>
     </Card>
   );

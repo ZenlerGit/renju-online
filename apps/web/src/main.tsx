@@ -4,9 +4,12 @@ import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
 import { trackedMode } from './track.ts';
+import { webSplash } from './splash.ts';
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
+
+webSplash();
 
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
 if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();

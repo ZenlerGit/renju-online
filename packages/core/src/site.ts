@@ -639,7 +639,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   simple: DEFAULT_SIMPLE_CONFIG,
   edgePoints: DEFAULT_EDGE_POINTS,
   home: DEFAULT_HOME_CONFIG,
-  splash: { items: [] },
+  splash: normalizeSplash(undefined),
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   duo: DEFAULT_DUO_CONFIG,

@@ -49,7 +49,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
     name: '内容',
     pages: [
       { id: 'home', name: '首页', desc: '轮播大图、快捷入口、资讯：排顺序、上下架、点了去哪', saves: true, tabs: [{ id: 'carousel', name: '轮播大图' }, { id: 'quick', name: '快捷入口' }, { id: 'news', name: '资讯' }] },
-      { id: 'splash', name: '开屏', desc: '安卓 App 打开时放的图片、动画、视频', saves: true },
+      { id: 'splash', name: '开屏', desc: 'App 和网页打开时放的动画、视频、图片', saves: true },
       { id: 'chat', name: '聊天与特效', desc: '特效总开关，快捷短语和语音', saves: true },
       { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报', saves: true },
       { id: 'features', name: '功能开关', desc: '网页版和小游戏显示哪些入口', saves: true },

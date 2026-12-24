@@ -1,7 +1,7 @@
 /**
- * 安卓 App 的开屏：后台「内容 → 开屏」里传文件、排顺序、定时上下架，存在站点配置 `splash` 里。
- * App 每次打开在后台拉 SPLASH_URL，把文件下到手机上，下次打开放排在最前面、正在上架的那一条；一条都没有就放 App 自带的。
- * 规格见 docs/规划-安卓开屏.md，放的那一头在 android-shell 的 Splash.java、SplashStore.java。
+ * 开屏：后台「内容 → 开屏」里选动画或传文件、排顺序、定时上下架，App 和网页各有一个开关，存在站点配置 `splash` 里。
+ * App 和网页都一样：每次打开在后台拉 SPLASH_URL（网页带 ?for=web），把文件下好，下次打开放自己那份里排最前面、正在上架的那一条。
+ * 规格见 docs/规划-安卓开屏.md，放的那一头在 android-shell 的 Splash.java、SplashStore.java 和网页的 apps/web/src/splash.ts。
  */
 
 /** 文件扩展名就是类型 */
@@ -20,7 +20,7 @@ export type SplashExt = keyof typeof SPLASH_KINDS;
 export const SPLASH_FITS = { cover: '铺满屏幕，边上会裁掉', contain: '完整显示，空的地方用底色' } as const;
 export type SplashFit = keyof typeof SPLASH_FITS;
 
-/** App 放一条要知道的 */
+/** 放一条要知道的 */
 export interface SplashPlay {
   /** 服务端文件名：内容 SHA-256 的前 16 位 + 扩展名，App 下完按它核对 */
   file: string;
@@ -39,7 +39,10 @@ export interface SplashItem extends SplashPlay {
   id: string;
   /** 只在后台看 */
   name: string;
-  enabled: boolean;
+  /** 在安卓 App 里放 */
+  app: boolean;
+  /** 在网页里放（微信、手机和电脑浏览器）；App 里打开的网页不放，免得放两次 */
+  web: boolean;
 }
 
 export interface SplashConfig {
@@ -50,8 +53,21 @@ export const SPLASH_LIMITS = { items: 10, name: 20, minSeconds: 1, maxSeconds: 1
 export const SPLASH_FILE = /^[0-9a-f]{16}\.(png|jpg|webp|gif|mp4|json|lottie)$/;
 export const SPLASH_URL = '/api/home/splash';
 
+/** 自带的动画，文件在仓库 data/splash/，用 design/splash/ 导出。画面一样、落子声不一样；网页放不出声，用单独一份没声音的 */
+export const SPLASH_BUILTIN = [
+  { file: '4fa89f8db596063f.mp4', sound: '软木琴' },
+  { file: 'a620851b537f2d9b.mp4', sound: '木鱼' },
+  { file: 'e8fcf20fd8bafad6.mp4', sound: '轻落子' },
+] as const;
+const BUILTIN_WEB = 'f7da12d5bb42bfe3.mp4';
+export const isBuiltinSplash = (file: string): boolean => SPLASH_BUILTIN.some((x) => x.file === file);
+export const builtinSplash = (id: string): SplashItem => ({ id, name: '3D 落子', app: true, web: true, file: SPLASH_BUILTIN[0].file, seconds: SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null });
+
 export const splashFileUrl = (file: string): string => `${SPLASH_URL}/${file}`;
 export const splashExt = (file: string): SplashExt => file.slice(file.indexOf('.') + 1) as SplashExt;
+
+/** 网页放不了 Lottie */
+export const splashOnWeb = (file: string): boolean => !['json', 'lottie'].includes(splashExt(file));
 
 const time = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.round(x) : null);
 
@@ -63,7 +79,8 @@ function fixItem(x: unknown): SplashItem | null {
   return {
     id: r.id,
     name: typeof r.name === 'string' ? r.name.trim().slice(0, SPLASH_LIMITS.name) : '',
-    enabled: r.enabled === true,
+    app: r.app === true,
+    web: r.web === true && splashOnWeb(r.file),
     file: r.file,
     seconds: Math.min(SPLASH_LIMITS.maxSeconds, Math.max(SPLASH_LIMITS.minSeconds, Math.round(s * 2) / 2)),
     skippable: r.skippable !== false,
@@ -74,22 +91,25 @@ function fixItem(x: unknown): SplashItem | null {
   };
 }
 
-/** 补齐、截断、丢掉认不出的；没存过就是空的 */
+/** 补齐、截断、丢掉认不出的；没存过就放自带的 */
 export function normalizeSplash(raw: unknown): SplashConfig {
   const items = (raw as { items?: unknown } | null | undefined)?.items;
-  if (!Array.isArray(items)) return { items: [] };
+  if (!Array.isArray(items)) return { items: [builtinSplash('s-3d')] };
   const good = items.map(fixItem).filter((x): x is SplashItem => !!x);
   return { items: good.filter((x, i) => good.findIndex((y) => y.id === x.id) === i).slice(0, SPLASH_LIMITS.items) };
 }
 
-/** 给 App 的：按顺序，去掉没上架和已经下架的；还没到上架时间的也给，App 提前下好、到点自己换 */
-export function splashForApp(c: SplashConfig, now: number): { items: SplashPlay[] } {
+/** 给 App 或网页的：按顺序，去掉没上架和已经下架的；还没到上架时间的也给，提前下好、到点自己换 */
+export function splashFor(where: 'app' | 'web', c: SplashConfig, now: number): { items: SplashPlay[] } {
   return {
     items: c.items
-      .filter((x) => x.enabled && !(x.endAt && x.endAt <= now))
-      .map(({ file, seconds, skippable, fit, color, startAt, endAt }) => ({ file, seconds, skippable, fit, color, startAt, endAt })),
+      .filter((x) => x[where] && !(x.endAt && x.endAt <= now))
+      .map(({ file, seconds, skippable, fit, color, startAt, endAt }) => ({ file: where === 'web' && isBuiltinSplash(file) ? BUILTIN_WEB : file, seconds, skippable, fit, color, startAt, endAt })),
   };
 }
+
+/** 现在该放哪条：第一个到了时间、还没下架的 */
+export const splashNow = <T extends Pick<SplashPlay, 'startAt' | 'endAt'>>(items: readonly T[], now: number): T | undefined => items.find((x) => !(x.startAt && x.startAt > now) && !(x.endAt && x.endAt <= now));
 
 /** 按文件内容认类型；认不出或 App 放不了的返回原因 */
 export function splashKind(b: Uint8Array): { ext: SplashExt } | { error: string } {

@@ -23,7 +23,7 @@
 | [docs/规划-安卓原生引擎.md](docs/规划-安卓原生引擎.md) | 安卓 App 里带原生多线程 Rapfi：编译、壳上的桥、网页怎么接、实测和没验证的 |
 | [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；第一版已写好，开头写了怎么用、哪些没做 |
 | [docs/规划-自己出题.md](docs/规划-自己出题.md) | 玩家自己出残局：出题、作答、人工批改、题目广场、「我的 → 残局」；两张表、接口和拆好的任务 |
-| [docs/规划-安卓开屏.md](docs/规划-安卓开屏.md) | App 开屏：后台怎么换、支持的格式、打包步骤；网页开屏和微信分享的分析 |
+| [docs/规划-安卓开屏.md](docs/规划-安卓开屏.md) | App 和网页的开屏：后台怎么换、支持的格式、App 打包步骤；微信分享的分析 |
 | [docs/规划-首页推广位.md](docs/规划-首页推广位.md) | 新首页：轮播大图（Embla）、快捷入口、资讯，三块后台可配（站点配置 `home` 和 news 表）；对战挪到「好友对战」tab；全站品牌配色和模式木牌 |
 
 ## 目录地图
@@ -34,7 +34,7 @@
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
 | `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts` |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
-| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库 |
+| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库，`splash/` 自带的开屏动画 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
 | `scripts/learn` | 学习包工具：检查、配语音、把本机开局库导出成学习包（用法见 [规划-学习模块.md](docs/规划-学习模块.md)） |
 | `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
