@@ -307,6 +307,7 @@ final class Splash {
         name.setTextSize(24);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setLetterSpacing(0.12f);
+        name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(18), 0, 0);
         box.addView(name);
         root.addView(box, match());
