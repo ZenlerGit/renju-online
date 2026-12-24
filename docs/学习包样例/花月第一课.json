@@ -197,7 +197,18 @@
       "kind": "point",
       "good": "k7",
       "also": "f10g9k6k4l7l3m6i5f8",
-      "rest": { "reply": "i5" }
+      "rest": [
+       {
+        "say": "白 I5 成活四，黑挡不住。",
+        "drop": "wi5",
+        "marks": {
+         "lines": [
+          { "on": "g7h6i5j4", "tone": "red" }
+         ]
+        }
+       }
+      ],
+      "unsure": "k3"
      }
     },
     {
@@ -244,11 +255,13 @@
    "recap": [
     "一直活三逼白挡，最后做出四三"
    ],
-   "source": {
-    "from": "own",
-    "name": "花月第一课",
-    "use": "ok"
-   }
+   "source": [
+    {
+     "from": "own",
+     "name": "花月第一课",
+     "use": "ok"
+    }
+   ]
   },
   {
    "kind": "theory",
@@ -261,11 +274,13 @@
     "跳活三"
    ],
    "group": "进攻",
-   "source": {
-    "from": "own",
-    "name": "名词表",
-    "use": "ok"
-   }
+   "source": [
+    {
+     "from": "own",
+     "name": "名词表",
+     "use": "ok"
+    }
+   ]
   },
   {
    "kind": "theory",
@@ -277,11 +292,13 @@
     "冲四活三"
    ],
    "group": "进攻",
-   "source": {
-    "from": "own",
-    "name": "名词表",
-    "use": "ok"
-   }
+   "source": [
+    {
+     "from": "own",
+     "name": "名词表",
+     "use": "ok"
+    }
+   ]
   }
  ]
 }
