@@ -203,7 +203,8 @@ interface FeedbackRow {
 }
 
 /** 意见反馈：任何玩家都能提交和看到大家的反馈，后台可以隐藏单条（入口在首页） */
-export function FeedbackDialog({ onClose }: { onClose: () => void }) {
+/** unlock：为了解锁学习里的哪一把锁提的（键和名字） */
+export function FeedbackDialog({ onClose, unlock }: { onClose: () => void; unlock?: { key: string; label: string } }) {
   const site = useSite();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -229,12 +230,12 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
     setMsg(null);
     try {
       await ensureAccount();
-      const post = () => fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      const post = () => fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text, ...(unlock ? { unlock: unlock.key } : {}) }) });
       let res = await post();
       // 服务器不认识本机的账号：换一个新的再交，不然采纳了也对不上人
       if (res.status === 401 && (await ensureAccount(true))) res = await post();
       if (res.ok) {
-        setMsg('谢谢，已收到');
+        setMsg(unlock ? '谢谢，已收到，审核后自动解锁' : '谢谢，已收到');
         setText('');
         void loadList();
       } else setMsg(res.status === 429 ? '提交太频繁，过一会再来' : '没提交成功，请检查内容（1–500 字）');
@@ -248,7 +249,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
     <div class="overlay" onClick={onClose}>
       <div class="sheet" onClick={(e) => e.stopPropagation()}>
         <span class="bold" style={{ fontSize: '17px' }}>意见反馈</span>
-        <span class="small muted">有什么想说的，直接写。最多 500 字。</span>
+        <span class="small muted">{unlock ? `申请解锁「${unlock.label}」。` : ''}有什么想说的，直接写。最多 500 字。</span>
         <textarea class="input" rows={6} maxLength={500} value={text} onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} aria-label="意见内容" />
         <span class="tiny muted">{Array.from(text).length}/500 · 提交后所有人都能看到，别写手机号、微信号、住址等个人信息</span>
         {msg ? <span class="small">{msg}</span> : null}

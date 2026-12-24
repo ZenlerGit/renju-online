@@ -23,6 +23,7 @@ import {
   type ConfigPatch,
   type ErrorCode,
   type ServerMessage,
+  SHELF_KEY,
 } from '@renju/core';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
@@ -254,11 +255,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
       if (req.headers['x-device-key'] && !account.authUserId(req)) return json(res, 401, { error: 'bad-key' });
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown; unlock?: unknown };
       const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
       if (!text || Array.from(text).length > FEEDBACK_MAX) return json(res, 400, { error: 'bad-request' });
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
-      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now() });
+      const unlock = typeof body.unlock === 'string' && SHELF_KEY.test(body.unlock) ? body.unlock : null;
+      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now(), unlock });
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
