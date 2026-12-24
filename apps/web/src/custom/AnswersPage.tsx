@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type CustomPuzzle, type PuzzleAnswer, type PuzzleVerdict } from '@renju/core';
+import { leafPaths, PUZZLE_KIND_NAMES, PUZZLE_VERDICTS, type CustomPuzzle, type PuzzleAnswer, type PuzzleVerdict } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { go, up, useSearch } from '../nav.ts';
+import { readTree } from './VctPages.tsx';
 import { getPuzzle, listAnswers, PuzzleError, setPuzzleOpen } from './api.ts';
-import { Empty, moveCount, PageHead, puzzleStones, ruleName, sideName, stoneName, TagView, timeText, VERDICT_TAG } from './parts.tsx';
+import { Empty, moveCount, PageHead, puzzleSize, puzzleStones, ruleName, sideName, stoneName, TagView, timeText, VERDICT_TAG } from './parts.tsx';
 
-const TABS: [PuzzleVerdict, 'pending' | 'ok' | 'wrong', string][] = [['', 'pending', '待批改'], ['ok', 'ok', '对'], ['wrong', 'wrong', '错']];
+type Counts = Record<'pending' | 'ok' | 'partial' | 'mixed' | 'wrong', number>;
+const TABS: [PuzzleVerdict, keyof Counts, string][] = [['', 'pending', '待批改'], ['ok', 'ok', '全对'], ['partial', 'partial', '缺分支'], ['mixed', 'mixed', '有分支错'], ['wrong', 'wrong', '错']];
 
 /** 我出的一道题：题目、赞和答的数字、收到的答案；右上角下架、重新发布、复制链接 */
 export function AnswersPage({ id }: { id: string }) {
   const v = new URLSearchParams(useSearch()).get('v');
-  const verdict: PuzzleVerdict = v === 'ok' || v === 'wrong' ? v : '';
+  const verdict: PuzzleVerdict = PUZZLE_VERDICTS.find((x) => x === v) ?? '';
   const [puzzle, setPuzzle] = useState<CustomPuzzle | null>(null);
-  const [counts, setCounts] = useState({ pending: 0, ok: 0, wrong: 0 });
+  const [counts, setCounts] = useState<Counts>({ pending: 0, ok: 0, partial: 0, mixed: 0, wrong: 0 });
   const [answers, setAnswers] = useState<PuzzleAnswer[] | null>(null);
   const [more, setMore] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -28,7 +30,7 @@ export function AnswersPage({ id }: { id: string }) {
     getPuzzle(id).then((d) => {
       if (!d.puzzle.mine) return go(`/p/${id}`, true);
       setPuzzle(d.puzzle);
-      document.title = `${d.puzzle.title} · 五子棋多人混战`;
+      document.title = `${d.puzzle.title} · 群弈五子棋`;
     }, fail);
   }, [id]);
   const load = async (offset: number) => {
@@ -81,7 +83,9 @@ export function AnswersPage({ id }: { id: string }) {
       </div>
     );
   }
-  const total = counts.pending + counts.ok + counts.wrong;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  // VCF 题系统判，没有待批改、缺分支这些
+  const tabs = puzzle.kind === 'vct' ? TABS : TABS.filter(([, name]) => name === 'ok' || name === 'wrong' || counts[name]);
   return (
     <div class="page">
       <PageHead title={puzzle.title} onBack={back}>
@@ -100,17 +104,17 @@ export function AnswersPage({ id }: { id: string }) {
       </PageHead>
       <div class="pz-body">
         <div class="pz-head-info">
-          <span><BoardThumb stones={puzzleStones(puzzle)} /></span>
+          <span><BoardThumb stones={puzzleStones(puzzle)} size={puzzleSize(puzzle)} /></span>
           <div class="stack small">
-            <span class="muted">{sideName(puzzle.side)} · {ruleName(puzzle.rule)} · {timeText(puzzle.publishedAt)}</span>
+            <span class="muted">{puzzle.board ? '趣味 VCF' : PUZZLE_KIND_NAMES[puzzle.kind]} · {sideName(puzzle.side)} · {ruleName(puzzle.rule)} · {timeText(puzzle.publishedAt)}</span>
             {puzzle.note ? <span>{puzzle.note}</span> : null}
-            <span class="bold">♡ {puzzle.likes}　答 {total}</span>
+            <span class="bold">♡ {puzzle.likes}{puzzle.board ? null : `　答 ${total}`}</span>
           </div>
         </div>
         {msg ? <div class="pz-note" role="status">{msg}</div> : null}
         {total || answers === null ? (
           <div class="pz-row">
-            {TABS.map(([key, name, label]) => (
+            {tabs.map(([key, name, label]) => (
               <button key={name} type="button" class={`chip${verdict === key ? ' on' : ''}`} aria-pressed={verdict === key} onClick={() => go(`/p/${id}/answers${key ? `?v=${key}` : ''}`, true)}>
                 {label} {counts[name]}
               </button>
@@ -121,7 +125,7 @@ export function AnswersPage({ id }: { id: string }) {
           <Empty text="加载中…" />
         ) : !total ? (
           <>
-            <Empty text="还没有人作答" />
+            {puzzle.board ? <Link href={`/p/${id}`} class="btn btn-block">自己试一遍</Link> : <Empty text="还没有人作答" />}
             {puzzle.status === 'open' ? <button type="button" class="btn btn-accent btn-block" onClick={() => void copy()}>复制分享链接</button> : null}
           </>
         ) : !answers.length ? (
@@ -132,7 +136,7 @@ export function AnswersPage({ id }: { id: string }) {
               <AvatarCircle avatar={a.avatar} name={a.nickname} />
               <span class="pz-card-text">
                 <span class="bold pz-one-line">{a.nickname}</span>
-                <span class="tiny muted">{stoneName(puzzle.side)} {moveCount(a.moves)} 手 · {timeText(a.createdAt)}</span>
+                <span class="tiny muted">{puzzle.kind === 'vct' ? `${leafPaths(readTree(a.moves)).length} 支${a.opened ? '' : ' · 新'}` : `${stoneName(puzzle.side)} ${moveCount(a.moves)} 手`} · {timeText(a.createdAt)}</span>
               </span>
               <TagView tag={a.verdict ? VERDICT_TAG[a.verdict] : { text: '去批改', kind: 'wait' }} />
             </Link>

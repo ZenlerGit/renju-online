@@ -5,25 +5,30 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
  * 单线程版放在后台线程（rapfi.worker.ts）里跑，因为它一算就占住线程；
  * 多线程版照「五子棋计算器」的做法放在页面里跑（engine/mainThread.ts）：它的 main() 本来就在自己的子线程里，
  * 命令送进去立刻返回，搜索在子线程里算，不会卡界面；子线程也只有在页面里才能找到胶水脚本的地址。
+ * 安卓 App 里的原生版（engine/native.ts）同样在页面里收发，命令和输出一样。
  */
 
 export type ToWorker =
-  | { type: 'init'; script?: string; scriptUrl?: string; wasm: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; stopOnMate?: boolean }
+  | { type: 'init'; script?: string; scriptUrl?: string; wasm?: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number }
   | { type: 'stop' };
 
 export type FromWorker =
   | { type: 'ready' }
   | { type: 'error'; message: string }
-  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[] }
-  | { type: 'done'; id: number; candidates: Candidate[]; earlyMate?: boolean; speed?: number };
+  /** 算完一层发一次。candidates 好的在前；sure：连着几层都是必胜（1）或必败（-1），可以认定了 */
+  | { type: 'progress'; id: number; depth: number; info?: string; candidates?: Candidate[]; sure?: 1 | -1 }
+  | { type: 'done'; id: number; candidates: Candidate[]; speed?: number };
+
+/** 第一次看到必胜或必败后，再算几层还是一样才认定 */
+const SURE_LAYERS = 2;
 
 export interface RapfiModule {
   sendCommand(cmd: string): void;
   terminate?(): void;
 }
 export interface RapfiArgs {
-  wasmBinary: ArrayBuffer;
+  wasmBinary?: ArrayBuffer;
   /** 引擎找 wasm 文件的地址；这版胶水脚本不读 wasmBinary，要从这里拿 */
   locateFile?: (path: string) => string;
   preRun: ((m: { FS: { writeFile(path: string, data: Uint8Array | string): void } }) => void)[];
@@ -44,10 +49,9 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   let lines: string[] = [];
   let errLines: string[] = [];
   let current = -1;
-  let stopOnMate = false;
-  let lastMateSign = 0;
-  let mateStreak = 0;
-  let earlyMate = false;
+  /** 最近一层是必胜 1、必败 -1 还是没分出来 0，以及从第几层开始的 */
+  let mateSign: 1 | -1 | 0 = 0;
+  let mateSince = 0;
 
   function finishAnalyze() {
     if (current < 0) return;
@@ -67,7 +71,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       const tail = [...errLines, ...lines].slice(-6).join(' | ');
       return post({ type: 'error', message: tail ? `引擎未返回结果：${tail}` : '引擎未返回结果（stdout/stderr 为空）' });
     }
-    post({ type: 'done', id, candidates, earlyMate, speed });
+    post({ type: 'done', id, candidates, speed });
   }
 
   function onLine(line: string) {
@@ -78,26 +82,23 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       return post({ type: 'error', message: `引擎报错：${line.trim()}` });
     }
     // MESSAGE Depth 15-22 | Eval -393 | Time 1708ms | ...
-    const m = /^MESSAGE Depth (\d+)/.exec(line);
+    const m = /^MESSAGE Depth (\d+)-\d+ \| Eval (\S+)/.exec(line);
     if (m) {
-      const candidates = parseCandidates(lines);
-      post({ type: 'progress', id: current, depth: Number(m[1]), info: line.replace(/^MESSAGE\s*/, ''), ...(candidates.length > 0 ? { candidates } : {}) });
-      if (stopOnMate && !earlyMate) {
-        const mm = /\|\s*Eval\s*([+-]?)M\d+/i.exec(line);
-        if (mm) {
-          const sign = mm[1] === '-' ? -1 : 1;
-          if (sign === lastMateSign) mateStreak += 1;
-          else {
-            lastMateSign = sign;
-            mateStreak = 1;
-          }
-          // 只做标记：杀棋确认要多算几层（config.toml 的 num_iteration_after_mate，和五子棋计算器一样 24），引擎自己按时间或层数停
-          if (mateStreak >= 2) earlyMate = true;
-        } else {
-          lastMateSign = 0;
-          mateStreak = 0;
-        }
+      const depth = Number(m[1]);
+      const sign = m[2]!.startsWith('+M') ? 1 : m[2]!.startsWith('-M') ? -1 : 0;
+      if (sign !== mateSign) {
+        mateSign = sign;
+        mateSince = depth;
       }
+      const candidates = parseCandidates(lines).sort((x, y) => y.eval - x.eval);
+      post({
+        type: 'progress',
+        id: current,
+        depth,
+        info: line.replace(/^MESSAGE\s*/, ''),
+        ...(candidates.length > 0 ? { candidates } : {}),
+        ...(mateSign && depth - mateSince >= SURE_LAYERS ? { sure: mateSign } : {}),
+      });
       return;
     }
     // 最终落点行（"x,y"）到了才算搜完：单线程在 sendCommand 里同步到达，多线程过一会儿才到
@@ -105,11 +106,11 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   }
 
   function start(Rapfi: RapfiFactory, msg: Extract<ToWorker, { type: 'init' }>) {
-    const wasmUrl = URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
+    const wasmUrl = msg.wasm && URL.createObjectURL(new Blob([msg.wasm], { type: 'application/wasm' }));
     Rapfi({
       wasmBinary: msg.wasm,
       // 只有单线程版（脚本是整段传进来的，胶水脚本不知道自己的地址）要这样；多线程版按自己的地址找，不动
-      ...(msg.script ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
+      ...(msg.script && wasmUrl ? { locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) } : {}),
       preRun: [
         (m) => {
           for (const [name, buf] of Object.entries(msg.files)) m.FS.writeFile('/' + name, new Uint8Array(buf));
@@ -167,10 +168,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       lines = [];
       errLines = [];
       current = msg.id;
-      stopOnMate = !!msg.stopOnMate;
-      lastMateSign = 0;
-      mateStreak = 0;
-      earlyMate = false;
+      mateSign = 0;
       engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
       engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
       // 一盘的总时间和剩余时间：引擎按这个分配每步（和五子棋计算器一样）；不给时当作不限

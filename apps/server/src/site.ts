@@ -1,6 +1,7 @@
 import {
   BOT_LEVELS,
   DEFAULT_SITE_CONFIG,
+  fixDuoConfig,
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
@@ -18,11 +19,15 @@ import {
   DEFAULT_RULE_GROUPS,
   COMMON_PHRASE_GROUP,
   type RuleGroupItem,
+  type HumanProfile,
   defaultConfig,
   normalizeSiteConfig,
+  normalizeHome,
   fixRoomBar,
   fixViewDefaults,
   fixSimpleConfig,
+  fixEdgePoints,
+  RULES_VERSION,
   type GameConfig,
   type OpeningId,
   type RuleId,
@@ -83,14 +88,11 @@ export function siteDefaultConfig(site: SiteConfig = current): GameConfig {
   };
 }
 
-/**
- * 这个规则 + 开局组合能不能用：有启用的站点规则完全对得上；
- * 或者有开局规则时，按开局名对得上（和 ruleChoiceOf 一致，“无禁手 + RIF”这类组合算 RIF）。
- */
+/** 这个规则 + 开局组合能不能用：有启用的站点规则对得上 */
 export function isRuleComboEnabled(c: { rule: RuleId; opening: OpeningId; client?: 'web' | 'minigame' }, site: SiteConfig = current): boolean {
   // 网页版建的房间看“启用”，小游戏建的房间看小游戏的规则列表
   const on = (r: SiteRule) => (c.client === 'minigame' ? site.minigame.rules.includes(r.key) : r.enabled);
-  return site.rules.some((r) => on(r) && r.opening === c.opening && (r.rule === c.rule || c.opening !== 'none'));
+  return site.rules.some((r) => on(r) && r.opening === c.opening && r.rule === c.rule);
 }
 
 // ---------- 校验 ----------
@@ -410,8 +412,22 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(isInt(skill, 1, 100), '机器人棋力要在 1% 到 100% 之间');
       strength[lv] = { nodes, maxSeconds, matchSeconds, skill };
     }
+    const hp = { ...DEFAULT_SITE_CONFIG.bots.human, ...(isObj(b.human) ? b.human : {}) } as Record<string, unknown>;
+    const inRange = (v: unknown, lo: number, hi: number) => typeof v === 'number' && v >= lo && v <= hi;
+    need(isInt(hp.nodes, 1_000, 10_000_000), '拟人机器人计算量要在 1000 到 1000 万步之间');
+    need(inRange(hp.maxSeconds, 1, 60), '拟人机器人最长思考时间要在 1 到 60 秒之间');
+    need(isInt(hp.nbest, 1, 10), '拟人机器人候选点数量要在 1 到 10 个之间');
+    need(inRange(hp.looseness, 0, 1), '拟人机器人随意程度要在 0 到 100% 之间');
+    need(inRange(hp.maxLoss, 0, 1), '拟人机器人最多亏要在 0 到 100% 之间');
+    need(inRange(hp.paceSeconds, 0, 30), '拟人机器人思考快慢要在 0 到 30 秒之间');
+    need(inRange(hp.paceMaxSeconds, 1, 120), '拟人机器人思考最长要在 1 到 120 秒之间');
+    const human: HumanProfile = {
+      nodes: hp.nodes as number, maxSeconds: hp.maxSeconds as number, nbest: hp.nbest as number,
+      looseness: hp.looseness as number, maxLoss: hp.maxLoss as number,
+      paceSeconds: hp.paceSeconds as number, paceMaxSeconds: hp.paceMaxSeconds as number,
+    };
     const { aiVsAiIntervalMs: _old, ...rest } = b as Record<string, unknown>;
-    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength };
+    const bots: SiteConfig['bots'] = { ...(rest as object), levels, defaultLevel: b.defaultLevel as SiteConfig['bots']['defaultLevel'], analysis: b.analysis, minMoveMs, analysisNodes, analysisMaxSeconds, analysisNbest, serverAssist, debugMode, engineMemoryMb, gameAnalysis, strength, human };
 
     need(isObj(raw.texts), '文案格式不对');
     const t = raw.texts;
@@ -509,7 +525,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -536,16 +552,27 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.ruleGroups, after.ruleGroups)) parts.push('规则分类');
   if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
   if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
-  if (!same(before.defaults, after.defaults)) parts.push('默认设置');
-  if (!same(before.options, after.options)) parts.push('可选项');
-  if (!same(before.bots, after.bots)) parts.push('机器人');
+  const { roomIdleMinutes: idle0, posterThemes: poster0, ...options0 } = before.options;
+  const { roomIdleMinutes: idle1, posterThemes: poster1, ...options1 } = after.options;
+  if (!same([before.defaults, options0], [after.defaults, options1])) parts.push('完整模式');
+  const { roomLayout: layout0, ...simple0 } = before.simple;
+  const { roomLayout: layout1, ...simple1 } = after.simple;
+  if (!same(simple0, simple1)) parts.push('简易模式');
+  if (!same(layout0, layout1)) parts.push(layout1 ? '简易模式房间布局（调试台发布）' : '简易模式房间布局恢复默认');
+  const { debugMode: debug0, ...bots0 } = before.bots;
+  const { debugMode: debug1, ...bots1 } = after.bots;
+  if (!same(bots0, bots1)) parts.push('机器人与分析');
+  if (debug0 !== debug1) parts.push(debug1 ? '打开调试模式' : '关掉调试模式');
   if (!same(before.minigame, after.minigame)) parts.push('小游戏');
   if (!same(before.web, after.web)) parts.push('网页功能开关');
-  if (!same(before.away, after.away)) parts.push('掉线与托管');
+  if (!same([before.away, idle0], [after.away, idle1])) parts.push('掉线与托管');
+  if (!same(poster0, poster1)) parts.push('邀请海报');
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
+  if (!same(before.duo, after.duo)) parts.push('搅局');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');
+  if (!same(before.home, after.home)) parts.push('首页');
   if (!same(before.roomLayout, after.roomLayout)) parts.push(after.roomLayout ? '房间布局（调试台发布）' : '房间布局恢复默认');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');

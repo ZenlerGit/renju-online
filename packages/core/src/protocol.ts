@@ -1,17 +1,19 @@
 import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Point, Stone } from './board.ts';
+import type { DuoMode, DuoStats, DuoView } from './duo/index.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
+import type { HumanProfile } from './human.ts';
 import type { OpeningAction, OpeningErrorCode } from './opening.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
@@ -28,6 +30,12 @@ export type ClientMessage =
   | { t: 'vote'; accept: boolean }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
+  /** 搅局：点一个位置（选点、放假点、猜点，由现在的步骤决定）。key 是 DuoView.key */
+  | { t: 'duoPoint'; key: string; x: number; y: number }
+  /** 搅局：放假点时先点了哪里（还没确定），只给队友看 */
+  | { t: 'duoAim'; key: string; x: number; y: number }
+  /** 搅局：用 🛡️ */
+  | { t: 'duoPower'; key: string }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
@@ -66,8 +74,8 @@ export type ClientMessage =
   | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber'; x?: number; y?: number }
   /** 点“我还在”：房间闲置解散预告时续期 */
   | { t: 'alive' }
-  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步 */
-  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number }
+  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步；ease 是拟人机器人这手有多显然（0–1），服务器按它定想多久 */
+  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number; ease?: number }
   | { t: 'ping' };
 
 export type ErrorCode =
@@ -162,6 +170,8 @@ export interface BotJob {
   maxMs: number;
   match?: { totalMs: number; leftMs: number };
   skill?: number;
+  /** 拟人机器人的性格：有它就按拟人的方式选点 */
+  human?: HumanProfile;
 }
 
 export interface MemberView {
@@ -198,6 +208,8 @@ export interface GameView {
   undoUsed: readonly [number, number];
   /** 开局阶段落下的子数（这些子不能悔） */
   openingMoves: number;
+  /** 搅局的 ♥、🛡️、默契度 */
+  duo?: DuoStats;
 }
 
 /** 局后摆棋：play 落一子（黑白自动交替），back 退一步，reset 回到终局 */
@@ -304,6 +316,8 @@ export interface RoomView {
   aiCanForward?: boolean;
   /** 是否处于赛博斗蛐蛐模式（开启后背景科技风、禁止真人上座、重加满机器人不再弹窗） */
   cyberMode?: boolean;
+  /** 搅局正在走的这一手（每个人看到的不同） */
+  duo?: DuoView;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }
@@ -315,6 +329,8 @@ export interface OpenRoomSummary {
   hostName: string;
   status: 'waiting' | 'playing';
   teamSizes: [number, number];
+  /** 搅局的模式；没有就是普通房间 */
+  duo?: DuoMode;
   seated: [number, number];
   rule: RuleId;
   opening: OpeningId;

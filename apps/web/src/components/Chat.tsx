@@ -207,7 +207,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           class="input grow"
           style={{ height: '40px', fontSize: '15px' }}
           maxLength={CHAT_MAX_LENGTH}
-          placeholder={silenced ? '对局中房主关闭了棋手聊天' : muted ? '你已被房主禁言' : `发到${channelName(channel, mode, playing)}频道`}
+          placeholder={silenced ? '对局中棋手不能聊天' : muted ? '你已被房主禁言' : `发到${channelName(channel, mode, playing)}频道`}
           aria-label="聊天内容"
           disabled={muted}
           value={text}

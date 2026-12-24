@@ -2,14 +2,16 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
-import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
+import { VOICE_MAX_BYTES, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
+import type { LearnService } from './learn/service.ts';
+import { LEARN_PERM } from './perms.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
@@ -53,6 +55,25 @@ export function audioKind(b: Buffer): 'mp3' | 'ogg' | 'wav' | 'm4a' | null {
   return null;
 }
 
+/** 首页配图：认 png、jpg、webp */
+export function imageKind(b: Buffer): 'png' | 'jpg' | 'webp' | null {
+  if (b.length < 12) return null;
+  if (b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+export const HOME_IMAGE_MAX_BYTES = 400 * 1024;
+
+/** 给玩家的首页设置：去掉没上架和已经过了下架时间的（没到上架时间的留着，前端按时间显示） */
+function publicHome(h: HomeConfig, now: number): HomeConfig {
+  return {
+    ...h,
+    carousel: { ...h.carousel, items: h.carousel.items.filter((x) => x.enabled && !(x.endAt && x.endAt <= now)) },
+    quick: h.quick.filter((x) => x.enabled),
+  };
+}
+
 export type Json = (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
 
 /** 校验密码：hash 形如 scrypt$<saltHex>$<hashHex> */
@@ -88,15 +109,19 @@ export class Admin {
   private readonly fails = new Map<string, { count: number; lockedUntil: number }>();
 
   private readonly voiceDir: string;
+  private readonly homeImageDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
+  private readonly learn: LearnService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images') {
     this.store = store;
+    this.homeImageDir = homeImageDir;
     this.vcf = vcf;
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
+    this.learn = learn;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -132,6 +157,15 @@ export class Admin {
     return this.checkToken(parseCookies(req)[COOKIE]);
   }
 
+  /** 平衡开局库各有几条：按规则、按手数（3 手 / 5 手） */
+  private balancedCounts(): BalancedCounts {
+    const by = (rule: RuleId) => {
+      const pool = this.readBalanced(rule);
+      return { 3: pool.filter((x) => x.stones.length === 3).length, 5: pool.filter((x) => x.stones.length === 5).length };
+    };
+    return { freestyle: by('freestyle'), renju: by('renju') };
+  }
+
   private readBalanced(rule: RuleId): BalancedOpening[] {
     try {
       const raw = this.store.getMeta(`balanced:${rule}`);
@@ -163,9 +197,11 @@ export class Admin {
     const m = req.method;
     if (m === 'GET' && p === '/api/site') {
       // 平衡开局库是空的就先不让选那条规则（库在后台「开局名称」里生成）
+      const site = currentSite();
       json(res, 200, {
-        ...currentSite(),
-        balancedCounts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length },
+        ...site,
+        home: publicHome(site.home, Date.now()),
+        balancedCounts: this.balancedCounts(),
         vcfPkCounts: this.readVcfPkCounts(),
       });
       return true;
@@ -212,44 +248,39 @@ export class Admin {
       json(res, 401, { error: '请先登录' });
       return true;
     }
+    if (await this.learn.manage(req, res, url, json, readBody)) return true;
     if (m === 'GET' && p === '/api/manage/site') {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/balanced') {
-      const free = this.readBalanced('freestyle');
-      const renju = this.readBalanced('renju');
       json(res, 200, {
-        counts: { freestyle: free.length, renju: renju.length },
-        legacyCounts: {
-          freestyle: free.filter((x) => x.stones.length < 5).length,
-          renju: renju.filter((x) => x.stones.length < 5).length,
-        },
+        counts: this.balancedCounts(),
         range: currentSite().balancedWinrate,
         engineReady: sharedEngine().strongAvailable,
       });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/clear') {
-      const body = (await readBody(1024)) as { rule?: unknown; mode?: unknown };
-      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
-        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+      const body = (await readBody(1024)) as { rule?: unknown; moves?: unknown };
+      if ((body.rule !== 'freestyle' && body.rule !== 'renju') || (body.moves !== 3 && body.moves !== 5)) {
+        json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
-      const mode = body.mode === 'lt5' ? 'lt5' : 'all';
       const pool = this.readBalanced(body.rule);
-      const next = mode === 'lt5' ? pool.filter((x) => x.stones.length >= 5) : [];
+      const next = pool.filter((x) => x.stones.length !== body.moves);
       const removed = pool.length - next.length;
       this.store.setMeta(`balanced:${body.rule}`, JSON.stringify(next));
-      json(res, 200, { removed, count: next.length });
+      json(res, 200, { removed, counts: this.balancedCounts() });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/generate') {
-      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown };
-      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
-        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown; moves?: unknown };
+      if ((body.rule !== 'freestyle' && body.rule !== 'renju') || (body.moves !== 3 && body.moves !== 5)) {
+        json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
+      const moves = body.moves;
       const rule = body.rule;
       const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 5;
       const engine = sharedEngine();
@@ -266,7 +297,7 @@ export class Admin {
       const maxAttempts = Math.max(count * 4, 12);
       while (attempts < maxAttempts && accepted < count && Date.now() < deadline) {
         attempts++;
-        const seed = await generateBalanced5Moves(rule, engine);
+        const seed = await generateBalancedMoves(rule, engine, moves);
         if (!seed) continue;
         try {
           const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
@@ -277,7 +308,7 @@ export class Admin {
           const key = seed.map((p) => `${p.x},${p.y}`).join(';');
           if (pool.some((item) => item.stones.map((p) => `${p.x},${p.y}`).join(';') === key)) continue;
           const id = randomUUID();
-          pool.push({ id, name: `平衡开局 ${pool.length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
+          pool.push({ id, name: `平衡 ${moves} 手 ${pool.filter((x) => x.stones.length === moves).length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
           accepted++;
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);
@@ -288,7 +319,7 @@ export class Admin {
         accepted,
         attempts,
         timedOut: Date.now() >= deadline && accepted < count,
-        count: pool.length,
+        counts: this.balancedCounts(),
         range,
         engineReady: engine.strongAvailable,
         ...(accepted === 0 && lastError ? { error: lastError } : {}),
@@ -313,6 +344,65 @@ export class Admin {
       await mkdir(this.voiceDir, { recursive: true });
       await writeFile(join(this.voiceDir, name), bytes);
       json(res, 200, { voice: name });
+      return true;
+    }
+    // 首页配图：传上来存成文件，返回文件名；用到哪条上要在「首页」里保存才生效
+    if (m === 'POST' && p === '/api/manage/home-image') {
+      const body = (await readBody(Math.ceil(HOME_IMAGE_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
+      const d = typeof body.data === 'string' ? /^data:[^;,]*;base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;
+      const bytes = d ? Buffer.from(d[1]!, 'base64') : null;
+      const ext = bytes ? imageKind(bytes) : null;
+      if (!bytes || !ext) {
+        json(res, 400, { error: '只支持 png、jpg、webp 格式的图片' });
+        return true;
+      }
+      if (bytes.length > HOME_IMAGE_MAX_BYTES) {
+        json(res, 400, { error: '图片太大了，最多 400 KB（轮播图 750×400 左右就够）' });
+        return true;
+      }
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+      await mkdir(this.homeImageDir, { recursive: true });
+      await writeFile(join(this.homeImageDir, name), bytes);
+      json(res, 200, { file: name });
+      return true;
+    }
+    // 首页资讯：每条单独存，不跟站点配置的「保存」走
+    if (m === 'GET' && p === '/api/manage/news') {
+      json(res, 200, { items: this.store.news.listAll() });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/news') {
+      const input = normalizeNewsInput(await readBody(64 * 1024));
+      if (!input) {
+        json(res, 400, { error: '标题不能为空' });
+        return true;
+      }
+      json(res, 200, { item: this.store.news.create(input, Date.now()) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/news/order') {
+      const body = (await readBody(32 * 1024)) as { ids?: unknown };
+      if (!Array.isArray(body.ids) || !body.ids.every((x) => typeof x === 'string')) {
+        json(res, 400, { error: '顺序格式不对' });
+        return true;
+      }
+      this.store.news.reorder(body.ids as string[]);
+      json(res, 200, { items: this.store.news.listAll() });
+      return true;
+    }
+    const newsId = /^\/api\/manage\/news\/(n-[0-9a-f]{12})$/.exec(p)?.[1];
+    if (newsId && m === 'PUT') {
+      const input = normalizeNewsInput(await readBody(64 * 1024));
+      if (!input) {
+        json(res, 400, { error: '标题不能为空' });
+        return true;
+      }
+      const item = this.store.news.update(newsId, input, Date.now());
+      json(res, item ? 200 : 404, item ? { item } : { error: '这条资讯已经删掉了' });
+      return true;
+    }
+    if (newsId && m === 'DELETE') {
+      json(res, 200, { ok: this.store.news.remove(newsId) });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/room-layout') {
@@ -374,7 +464,32 @@ export class Admin {
       return true;
     }
     if (m === 'GET' && p === '/api/manage/feedback') {
-      json(res, 200, { feedback: this.store.listFeedback(200) });
+      json(res, 200, { feedback: this.store.listFeedback(url.searchParams.get('adopted') === '1') });
+      return true;
+    }
+    // 采纳一条意见：写它的人就能看学习里锁定的分支；取消采纳就收回
+    if (m === 'POST' && p === '/api/manage/feedback/adopt') {
+      const body = (await readBody(1024)) as { id?: unknown; adopted?: unknown } | null;
+      const user = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
+      if (!user) {
+        json(res, 404, { error: '这条意见不知道是谁写的，不能采纳' });
+        return true;
+      }
+      if (body!.adopted) this.store.perms.give(user, LEARN_PERM, 'feedback', String(body!.id));
+      else this.store.perms.revoke('feedback', String(body!.id));
+      json(res, 200, { ok: true });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/feedback/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/feedback/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/events') {
@@ -660,12 +775,13 @@ export class Admin {
   }
 }
 
-/** 由 AI（Rapfi）下出前 5 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
-async function generateBalanced5Moves(
+/** 由 AI（Rapfi）下出前 moves 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
+async function generateBalancedMoves(
   rule: RuleId,
   engine: ReturnType<typeof sharedEngine>,
+  moves: number,
 ): Promise<{ x: number; y: number }[] | null> {
-  const TARGET_MOVES = 5;
+  const TARGET_MOVES = moves;
   const points: { x: number; y: number }[] = [];
   let state = createGame({
     teamSizes: [1, 1], rule, opening: 'none', firstTeam: 0,
@@ -685,7 +801,7 @@ async function generateBalanced5Moves(
     return null;
   }
 
-  // 第 2～5 手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
+  // 之后每手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
   for (let i = 1; i < TARGET_MOVES; i++) {
     const turn = currentTurn(state);
     if (!turn) return null;

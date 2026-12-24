@@ -3,5 +3,7 @@ local.properties
 .gradle/
 build/
 app/build/
+# 引擎由 GitHub Actions 打包时现编
+app/src/main/jniLibs/
 *.iml
 .idea/

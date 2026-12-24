@@ -169,6 +169,7 @@ let inflightRegister: Promise<string | null> | null = null;
 /**
  * 静默注册游客账号：拿回设备钥匙存本机。
  * 已有钥匙且不强制刷新时直接返回；失败静默忽略，不打扰用户。
+ * 带上本机的编号去注册：服务端不认识它就沿用，已被注册过就发新编号。
  */
 export async function ensureAccount(force = false): Promise<string | null> {
   if (!force) {
@@ -183,7 +184,7 @@ export async function ensureAccount(force = false): Promise<string | null> {
       const r = await fetch('/api/account/register', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(validId && !force ? { userId: validId } : {}),
+        body: JSON.stringify(validId ? { userId: validId } : {}),
       });
       if (!r.ok) return null;
       const data = (await r.json()) as { userId?: string; key?: string };

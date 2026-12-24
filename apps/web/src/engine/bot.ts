@@ -1,10 +1,11 @@
 import { positionFromMoves, type BotJob, type Point } from '@renju/core';
-import { localMove } from '@renju/engine/browser';
+import { decideHuman, localMove, type HumanAnalyze } from '@renju/engine/browser';
 import { engineCandidates, engineUsable, lastEngineSpeed, urgentJob } from './analyze.ts';
 
 /**
  * 替房间里的机器人（或托管）算一步：服务器派来的活在这台设备上算，算好交回去。
  * 入门、简单、中等用简易算法；困难、大师用 Rapfi，时间、计算量、棋力都按服务器派来的（后台「困难 / 大师」的设置），走引擎最后选的点。
+ * 拟人（job.human）的选点在 packages/engine/src/human.ts，这里只把本机的 Rapfi 交给它。
  * 这台设备跑不了 Rapfi（不支持 WebAssembly SIMD）时退回简易算法的“中等”。
  */
 
@@ -14,6 +15,13 @@ export interface BotAnswer {
   winrate?: number;
   /** 这台设备每秒算多少步（Rapfi 才有） */
   speed?: number;
+  /** 这手有多显然（拟人才有） */
+  ease?: number;
+}
+
+/** 把这台设备上的 Rapfi 交给拟人模块用；算之前先让整盘分析停一下 */
+export function deviceAnalyze(tag: string, signal?: AbortSignal): HumanAnalyze {
+  return (rule, moves, o) => urgentJob(() => engineCandidates(rule, moves, { nodes: o.nodes, maxSeconds: o.maxMs / 1000, nbest: o.nbest, tag, signal, source: 'room' }));
 }
 
 export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
@@ -22,10 +30,13 @@ export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
     const move = localMove(pos, level);
     return move ? { move } : null;
   };
+  if (job.human) {
+    return decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, engineUsable(job.rule) ? deviceAnalyze('拟人机器人') : null);
+  }
   if (job.level <= 3) return simple(job.level as 1 | 2 | 3);
   if (!engineUsable(job.rule)) return simple(3);
   // 整盘分析在算时先让给机器人：它只在两个局面之间停下，最多多等一个局面
-  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room' }));
+  const cands = await urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, stopWhen: 'win', tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room' }));
   const best = cands[0];
   if (!best) return simple(3);
   return { move: best.move, winrate: best.winrate, speed: lastEngineSpeed() };

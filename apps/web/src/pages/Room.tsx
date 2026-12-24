@@ -6,11 +6,16 @@ import {
   ruleChoiceOf,
   configSummary,
   versusLabel,
+  DUO_NAMES,
+  isDuoMode,
+  DUO_TEXT,
+  duoRules,
+  type DuoMode,
+  type SiteRule,
   toCoord,
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
-  groupedRules,
-  selectableRules,
+  ruleReady,
   shortDuration,
   stepLabel,
   teamLabel,
@@ -66,6 +71,7 @@ import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { RulePicker } from '../components/RulePicker.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import {
   ROOM_ACTIONS,
@@ -78,7 +84,9 @@ import {
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
-import { RoomActionButton, SeatAvatar, actionIcon, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { DuoBar, DuoResult, duoRole, duoTask, DuoTaskBar } from '../components/room/Duo.tsx';
+import { DuoCoach, DuoSpot } from '../components/room/DuoCoach.tsx';
+import { RoomActionButton, RoomBottomBar, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -194,6 +202,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roomRef = useRef<RoomView | null>(null);
   roomRef.current = room;
   const [conn, setConn] = useState<ConnState>('connecting');
+  /** 点了返回、正在离开：连接是自己断的，不提示重连 */
+  const [leaving, setLeaving] = useState(false);
+  const dropped = conn !== 'open' && !leaving;
   const [fatal, setFatal] = useState<string | null>(null);
   // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
   const [showHistory, setShowHistory] = useState(false);
@@ -365,10 +376,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomName, !!room]);
 
   useEffect(() => {
-    if (guideAuto.current || room?.status !== 'waiting' || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    // 搅局先看搅局的教程，不叠通用引导
+    if (guideAuto.current || room?.status !== 'waiting' || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
   }, [room?.status]);
+  const [duoGuide, setDuoGuide] = useState(false);
+  useEffect(() => {
+    if (room?.status === 'waiting' && room.config.duo && !guideSeen(`coach-${room.config.duo}`)) setDuoGuide(true);
+  }, [room?.status, room?.config.duo]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -382,7 +398,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const game = room?.game ?? null;
   const playing = room?.status === 'playing';
   const turn = playing ? game?.turn ?? null : null;
-  const myTurn = !!turn && turn.userId === me;
+  /** 搅局：正在走的这一手，和现在要我点什么 */
+  const duo = playing ? room?.duo : undefined;
+  const duoAsk = duo?.ask ?? null;
+  const myTurn = !!turn && (game?.config.duo ? !!duoAsk && duo!.waiting.includes(me) : turn.userId === me);
+  /** 第一次轮到放真点、放假点、猜：遮住别的，教一次；做完了记下来 */
+  const spotAsk = myTurn && duoAsk && duoAsk !== 'free' && !duo!.direct ? duoAsk : null;
+  const spot = spotAsk && !guideSeen(`coach-${spotAsk}`) ? spotAsk : null;
+  useEffect(() => (spotAsk ? () => markGuideSeen(`coach-${spotAsk}`) : undefined), [spotAsk]);
   const isHost = room?.hostId === me;
   const request = room?.request ?? null;
   const hasOfflineSeat = !!room?.seats.some((team) => team.some((s) => s && !s.bot && !s.online && !!s.offlineSince && !s.auto));
@@ -410,7 +433,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     autoSat.current = true;
     if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
-    const first = room.hostId === me ? 0 : room.config.firstTeam;
+    // 搅局先坐到房主旁边
+    const first = room.hostId === me || room.config.duo ? 0 : room.config.firstTeam;
     for (const t of [first, first === 0 ? 1 : 0] as TeamId[]) {
       const i = room.seats[t].findIndex((st) => !st);
       if (i < 0) continue;
@@ -468,7 +492,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [myTurn]);
 
   // 标题始终是邀请文案，对局中也不变：在微信里点“···”分享时，卡片标题就取它。轮到谁靠提示音和棋盘上方的提示条
-  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 五子棋多人混战`;
+  const titleBase = room ? inviteTitle(roomId, room.config) : `房间 ${roomId} · 群弈五子棋`;
   useEffect(() => {
     document.title = titleBase;
   }, [titleBase]);
@@ -476,6 +500,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     if (!myTurn) setPreview(null);
   }, [myTurn]);
+  useEffect(() => setPreview(null), [duo?.key]);
 
   // 复盘（局后摆棋）：本机切换，座位上的人进复盘自动取消准备；开局时自动退出
   const [review, setReview] = useState(false);
@@ -504,7 +529,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomRule]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
-  const ruleKey = room ? JSON.stringify([room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
+  const ruleKey = room ? JSON.stringify([room.config.duo, room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
   const prevRuleKey = useRef('');
   const prevConfig = useRef<GameConfig | null>(null);
   /** 最近一次投票（通过后要标出谁同意了）：投票结束后 2 秒内还算数 */
@@ -665,8 +690,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const emotesOn = site.fx.emote && !room.config.noEmotes;
   // 计时：当前行动方的已用时间从 turnStart 算起；剩余局时小于步时时，步时同样从剩余局时开始倒计时
   const elapsed = game && turn ? Math.max(0, serverNow - game.clock.turnStart) : 0;
+  /** 棋手头像上的步时；搅局每一步的倒计时在横幅上 */
+  const stepSeconds = game && !game.config.duo ? game.config.clock.moveSeconds : 0;
   const bankLeft = (t: TeamId) => (game ? game.clock.remaining[t] - (turn?.team === t ? elapsed : 0) : 0);
-  const stepLeft = game && turn ? Math.min(game.config.clock.moveSeconds ? game.config.clock.moveSeconds * 1000 - elapsed : Infinity, bankLeft(turn.team)) : 0;
+  const stepLeft = game && turn ? Math.min(stepSeconds ? stepSeconds * 1000 - elapsed : Infinity, bankLeft(turn.team)) : 0;
   // 轮到自己最后 10 秒：沉闷读秒提示音（每秒只响一次）
   const lastTickSecRef = useRef<string>('');
   useEffect(() => {
@@ -698,7 +725,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return { left, frac: left / total };
   };
   const myAuto = playing && mySeat ? room.seats[mySeat.team][mySeat.seat]?.auto : undefined;
-  const canAuto = playing && !!game && !!mySeat && game.roster[mySeat.team].length > 1;
+  const canAuto = playing && !!game && !game.config.duo && !!mySeat && game.roster[mySeat.team].length > 1;
   const chatMode = room.config.chatMode;
   const chatRole = playing && game ? (game.roster[0].includes(me) ? 0 : game.roster[1].includes(me) ? 1 : 'spectator') : 'spectator';
   const targetInGame = !!(playing && game && memberTarget && (game.roster[0].includes(memberTarget.userId) || game.roster[1].includes(memberTarget.userId)));
@@ -749,8 +776,23 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   /** 能管这一队的座位（加 AI、移除 AI、请下座位）：房主，或这一队的队长；只在开局前 */
   const canManage = (t: TeamId) => !playing && (isHost || captainOf(t) === me);
+  /** 能不能在这一队加机器人。搅局只有房主能在对面有空位时加，加了就是换成打机器人 */
+  const canBotIn = (t: TeamId) => canManage(t) && (!room.config.duo || (isHost && t === 1 && room.seats[1].some((st) => !st)));
+  const roleOf = (t: TeamId, i: number) => (room.config.duo && room.seats[t].length > 1 ? duoRole(duo, room.seats[t][i]?.userId, t) : undefined);
+  const task = duo && game?.config.duo ? duoTask(duo, game.config.duo, me, mySeat?.team ?? null, sideOf) : null;
+  const duoHow = (c: GameConfig) => {
+    const level = c.duo === 'pick3' && !playing && isHost ? botLevelOf(room.seats[1][0]?.userId) : null;
+    return c.duo ? (
+      <span class="duo-hows">
+        <button class="duo-how" onClick={() => setDuoGuide(true)}>怎么玩</button>
+        {level === null ? null : (
+          <button class="duo-how" onClick={(e) => { setBotTeam(1); setBotSeat(null); setBotAnchor(e.currentTarget.getBoundingClientRect()); setSheet('addBot'); }}>机器人：{BOT_LEVEL_NAMES[level]} ▾</button>
+        )}
+      </span>
+    ) : null;
+  };
   const hostName = nameOf(room.hostId) === '?' ? '' : nameOf(room.hostId);
-  const ruleLine = `${versusLabel(shownConfig)} · ${ruleChoiceOf(shownConfig).name}`;
+  const ruleLine = shownConfig.duo ? DUO_NAMES[shownConfig.duo] : `${versusLabel(shownConfig)} · ${ruleChoiceOf(shownConfig).name}`;
   const chatSilenced = playing && chatRole !== 'spectator' && !!room.config.silencePlayers;
   // 棋盘下的信息栏（像直播弹幕）：大家说的话最多 3 条，房间动态（扔道具、发表情、进出房间…）只留最新 1 条，
   // 一起按时间排，最新的在最上面，越旧越淡
@@ -793,7 +835,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 下过一手就算学会了点两下落子
   const tapRef = useRef(false);
-  if (myTurn && tapTip && !opening) tapRef.current = true;
+  if (myTurn && tapTip && !duo && !opening) tapRef.current = true;
   else if (tapRef.current && !myTurn) {
     tapRef.current = false;
     if (tapTip) {
@@ -827,16 +869,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 只有开始对局/显示结算时才把规则框飞到顶栏；点「查看棋盘」（review）时缩小成棋盘下方正中的返回按钮
   const where: 'card' | 'flash' | 'top' | 'under' = ruleFlash && !playing ? 'flash' : playing || resultShowing ? 'top' : review ? 'under' : 'card';
   ruleWhereNow.current = where;
-  const ruleName = (c: GameConfig) => `${versusLabel(c)} · ${ruleChoiceOf(c).name}`;
+  const ruleName = (c: GameConfig) => (c.duo ? DUO_NAMES[c.duo] : `${versusLabel(c)} · ${ruleChoiceOf(c).name}`);
   const gameMin = (c: GameConfig) => Math.round((c.clock.gameSeconds / 60) * 100) / 100;
-  /** 规则四格：局时、步时、加时、悔棋；和 from 不一样的标黄 */
+  /** 规则几格：局时、步时、加时（搅局不加时）；和 from 不一样的标黄 */
   const ruleKv = (c: GameConfig, from?: GameConfig | null) => {
     const chg = (a: unknown, b: unknown) => (from && JSON.stringify(a) !== JSON.stringify(b) ? ' chg' : '');
     return (
       <div class="rk">
         <span class={'rk-i' + chg(c.clock.gameSeconds, from?.clock.gameSeconds)}><b class="num">{gameMin(c)} 分</b>局时</span>
         <span class={'rk-i' + chg(c.clock.moveSeconds, from?.clock.moveSeconds)}><b class="num">{stepLabel(c.clock.moveSeconds)}</b>步时</span>
-        <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}</b>加时</span>
+        {c.duo ? null : <span class={'rk-i' + chg(c.clock.incrementSeconds, from?.clock.incrementSeconds)}><b class="num">{c.clock.incrementSeconds ? shortDuration(c.clock.incrementSeconds) : '不加'}</b>加时</span>}
       </div>
     );
   };
@@ -884,10 +926,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
   /** 离开房间回首页 */
   const leaveRoom = () => {
+    setLeaving(true);
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
-      location.href = '/';
+      location.href = '/battle';
     }, 150);
   };
   /** 对局中我这队只有我一个人：退出就认输 */
@@ -951,10 +994,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     <div class={`rcard${where === 'flash' ? ' flash' : ''}`} ref={(el) => void (where !== 'top' && (ruleEl.current = el))} data-guide="status">
       <p class="rc-lb">
         {where === 'flash' ? <span class="ok">规则已更改 · 准备已清零</span> : vote ? <span>{vote.by === me ? '你' : nameOf(vote.by)} 提议改规则 · {Math.ceil(voteLeft / 1000)} 秒</span> : '本局规则'}
-        {startLeft === null && !vote ? <RuleHelpButton rule={room.config.rule} opening={room.config.opening} /> : null}
+        {startLeft === null && !vote && !room.config.duo ? <RuleHelpButton rule={room.config.rule} opening={room.config.opening} /> : null}
       </p>
       <p class="rc-nm">{ruleName(vote && where !== 'flash' ? vote.config : room.config)}</p>
+      {room.config.duo ? <p class="rc-hint">{DUO_TEXT[room.config.duo]}</p> : null}
       {vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
+      {duoHow(room.config)}
       {vote && where !== 'flash' ? voterChips(vote) : where === 'flash' && ruleFlash?.vote ? voterChips({ ...ruleFlash.vote, approved: [...ruleFlash.vote.approved, room.hostId] }) : null}
       {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)}</p> : null}
     </div>
@@ -972,7 +1017,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <p class="rc-lb">{where === 'flash' ? <span class="ok">规则已更改 · 准备已清零</span> : <span>{vote!.by === me ? '你' : nameOf(vote!.by)} 提议改规则 · {Math.ceil(voteLeft / 1000)} 秒</span>}</p>
         ) : null}
         <p class="rc-nm">{ruleName(c)}</p>
+        {c.duo ? <p class="rc-hint">{DUO_TEXT[c.duo]}</p> : null}
         <p class="s-time">{timeLine(c)}</p>
+        {duoHow(c)}
         {vote && where !== 'flash' ? voterChips(vote) : null}
         {vote && where !== 'flash' && !iVote ? <p class="rc-hint">现在是：{ruleName(room.config)} · {timeLine(room.config)}</p> : null}
         {canPropose && !vote && startLeft === null ? (
@@ -1003,6 +1050,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (k === 'view') return !playing && !review;
     if (k === 'unreview') return !playing && review;
     if (k === 'bwd' || k === 'fwd') return !playing && review && !!mySeat;
+    if (k === 'undo' && game?.config.duo) return false;
     if (k === 'undo' || k === 'resign' || k === 'draw') return playing && !!mySeat;
     return true;
   };
@@ -1064,7 +1112,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const simpleRow = (t: TeamId, bottom: boolean) => {
     const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
     const active = playing && turn?.team === t;
-    const stepOn = playing && !!game?.config.clock.moveSeconds;
+    const stepOn = playing && !!stepSeconds;
     return (
       <SimpleSeatRow
         team={t}
@@ -1075,7 +1123,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         clockLow={playing && bankLeft(t) < 30_000}
         bottom={bottom}
         seats={room.seats[t].map((st, i) => {
-          const seatActive = !!active && turn?.seat === i;
+          const seatActive = duo ? !!st && duo.waiting.includes(st.userId) : !!active && turn?.seat === i;
           const off = awayLeft(st, t);
           const chip: CornerSeat['chip'] = !st
             ? null
@@ -1084,9 +1132,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
               : !playing
                 ? st.ready || st.bot ? { text: '已准备', tone: 'ok' } : { text: '未准备', tone: 'wait' }
                 : stepOn
-                  ? { text: `步时 ${fmt(seatActive ? stepLeft : game!.config.clock.moveSeconds * 1000)}`, tone: seatActive ? (stepLeft <= 10_000 ? 'last10' : 'on') : 'step' }
+                  ? { text: `步时 ${fmt(seatActive ? stepLeft : stepSeconds * 1000)}`, tone: seatActive ? (stepLeft <= 10_000 ? 'last10' : 'on') : 'step' }
                   : null;
-          return { seat: st, index: i, mine: st?.userId === me, host: !!st && st.userId === room.hostId, chip, active: seatActive, say: st ? sayOf(st.userId) : undefined, canRemove: !playing && !!st?.bot && canManage(t), canBot: !st && canManage(t) };
+          return { seat: st, index: i, mine: st?.userId === me, host: !!st && st.userId === room.hostId, chip, active: seatActive, say: st ? sayOf(st.userId) : undefined, canRemove: !playing && !!st?.bot && canManage(t), canBot: !st && canBotIn(t), role: roleOf(t, i) };
         })}
         onTap={(i) => tapSeat(t, i)}
         onRemove={(i) => send({ t: 'removeBot', team: t, seat: i })}
@@ -1109,7 +1157,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <header class="room-island glass">
         <a
           class="ri-icon plain"
-          href="/?lobby=1"
+          href="/battle"
           aria-label="返回房间列表"
           onClick={(e) => {
             // 返回就是离开房间
@@ -1130,7 +1178,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           ) : (
             <b>{roomTitle}</b>
           )}
-          <span class="num">房间号 {room.id}{conn !== 'open' ? ' · 重连中…' : ''}</span>
+          <span class="num">房间号 {room.id}{dropped ? ' · 重连中…' : ''}</span>
         </span>
         <span class="grow" />
         {where === 'top' ? (
@@ -1190,7 +1238,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <span class="rc-lb">本局规则</span>
             <b class="rc-nm">{ruleName(shownConfig)}</b>
             {ruleKv(shownConfig)}
-            <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>
+            {shownConfig.duo ? <><span>{DUO_TEXT[shownConfig.duo]}</span>{duoHow(shownConfig)}</> : <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>}
           </div>
         </>
       ) : null}
@@ -1210,7 +1258,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
       <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
-      {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
+      {dropped ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示。简易模式是上下两排四角 */}
       {simple ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
@@ -1242,7 +1290,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </div>
               <span class="tb-seats">
                 {room.seats[t].map((st, i) => {
-                  const seatActive = active && turn?.seat === i;
+                  const seatActive = duo ? !!st && duo.waiting.includes(st.userId) : active && turn?.seat === i;
                   return (
                     <SeatAvatar
                       key={i}
@@ -1252,10 +1300,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       stone={dark ? 'black' : 'white'}
                       mine={st?.userId === me}
                       host={!!st && st.userId === room.hostId}
-                      captain={i === 0 && !!st && !st.bot}
+                      captain={i === 0 && !!st && !st.bot && !room.config.duo}
+                      role={roleOf(t, i)}
                       playing={playing}
                       active={seatActive}
-                      stepText={seatActive && game?.config.clock.moveSeconds ? fmt(stepLeft) : undefined}
+                      stepText={seatActive && stepSeconds ? fmt(stepLeft) : undefined}
                       last10={seatActive && last10}
                       say={st ? sayOf(st.userId) : undefined}
                       away={awayLeft(st, t)}
@@ -1272,7 +1321,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   {Math.ceil(stepLeft / 1000)}
                 </span>
               ) : null}
-              {canManage(t) ? (
+              {canBotIn(t) ? (
                 <button
                   class="tb-ai"
                   style={openingLayout.aiBtn ? { top: `${openingLayout.aiBtn.y}%`, right: `${100 - openingLayout.aiBtn.x}%`, transform: `scale(${openingLayout.aiBtn.scale})`, transformOrigin: 'right top' } : undefined}
@@ -1295,7 +1344,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
       <div
-        class="board-stage"
+        class={`board-stage${spot ? ' duo-spot' : ''}`}
         ref={stageRef}
         onPointerDown={(e) => {
           if (playing || where === 'top' || simple) return;
@@ -1347,15 +1396,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </button>
         ) : null}
         {playing ? (
-          <div class="board-wrap" onPointerDown={() => setTurnAck(true)}>
-            {game ? (
+          <>
+          {spot ? <DuoSpot ask={spot} /> : null}
+          {task ? <DuoTaskBar task={task} left={duo!.step === 'reveal' ? null : Math.max(0, Math.round((duo!.until - serverNow) / 1000))} /> : null}
+          <div class={`board-wrap${task ? ` duo-frame ${task.tone}` : ''}`} onPointerDown={() => setTurnAck(true)}>
+            {game && !task ? (
               <span class="board-state live">
                 <i />
                 {opening
                   ? `开局 · ${opening.hint}`
                   : isAllBotGame && room.aiPaused
                     ? `赛博斗蛐蛐 · 已暂停（第 ${game.moves.length} 手）`
-                    : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
+                      : `对局中 · 第 ${game.moves.length + 1} 手${turn ? ` · ${myTurn ? '轮到你' : `轮到 ${nameOf(turn.userId)}`}` : ''}`}
               </span>
             ) : null}
             {playing && opening ? opening.panel : null}
@@ -1378,12 +1430,33 @@ export function RoomPage({ roomId }: { roomId: string }) {
               showNumbers={showNumbers}
               showCoords={showCoords}
               marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
-              allowed={forced?.points}
+              allowed={forced?.points ?? opening?.allowed}
               ghosts={opening?.ghosts}
               preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
+              duoMarks={duo?.marks}
               onPick={
                 opening
                   ? opening.onPick
+                  : game?.config.duo
+                    ? duoAsk && myTurn
+                      ? (p) => {
+                          // 猜点：点在 ? 上或紧挨着就算，点一下就定；其他步骤和平时落子一样点两下
+                          if (duoAsk === 'guess') {
+                            const near = duo!.marks.map((m) => ({ m, d: Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) })).sort((a, b) => a.d - b.d)[0];
+                            if (near && near.d <= 1) send({ t: 'duoPoint', key: duo!.key, x: near.m.x, y: near.m.y });
+                            return;
+                          }
+                          if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
+                          // 放假点一定点两下：第一下队友能看到
+                          if ((oneTap && duoAsk !== 'fake') || (preview && preview.x === p.x && preview.y === p.y)) {
+                            send({ t: 'duoPoint', key: duo!.key, x: p.x, y: p.y });
+                            setPreview(null);
+                          } else {
+                            setPreview(p);
+                            if (duoAsk === 'fake') send({ t: 'duoAim', key: duo!.key, x: p.x, y: p.y });
+                          }
+                        }
+                      : undefined
                   : isAllBotGame && room.aiPaused && isHost
                     ? (p) => {
                         if (stones.some((s) => s.x === p.x && s.y === p.y)) return;
@@ -1406,6 +1479,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               }
             />
           </div>
+          </>
         ) : free ? (
           <div class={`board-wrap${review && free.gameId && !freeAtEnd ? ' sandbox' : endedHere ? ' ended' : ''}`}>
             {review ? (
@@ -1442,7 +1516,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {/* 落子提示：叠在棋盘最下面一行坐标上，不挡棋子，也不让棋盘挪动 */}
         {playing && myTurn && preview && !opening ? (
           <span class={`b-hint${previewForbidden ? ' bad' : ''}`} role="status">
-            {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} 落子`}
+            {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} ${duo && duoAsk !== 'free' && !duo.direct ? '确定' : '落子'}`}
           </span>
         ) : null}
 
@@ -1473,34 +1547,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               ) : null}
               {where !== 'top' ? (
                 <>
-                  <div
-                    class={simple ? 'b-swipe-hint s-hide' : 'b-swipe-hint'}
-                    aria-hidden="true"
-                    style={(() => {
-                      try {
-                        const raw = JSON.parse(localStorage.getItem('renju_swipe_hint_style') ?? 'null') as { x?: number; y?: number; scale?: number } | null;
-                        if (!raw) return undefined;
-                        return {
-                          ['--swipe-hint-x' as string]: `${Number.isFinite(raw.x) ? raw.x : 0}px`,
-                          ['--swipe-hint-y' as string]: `${Number.isFinite(raw.y) ? raw.y : 0}px`,
-                          ['--swipe-hint-scale' as string]: String(Number.isFinite(raw.scale) ? raw.scale : 1),
-                        };
-                      } catch {
-                        return undefined;
-                      }
-                    })()}
-                  >
-                    <svg class="swipe-hand-arrow" viewBox="0 0 88 24" fill="none">
-                      <path d="M8 17C26 9 50 7 71 9.5L65 3.5L83 11.5L64.5 19L69 13.2C50 11.8 29 13.5 8 17Z" fill="#ffd84d" stroke="#3b2614" stroke-width="2.1" stroke-linejoin="round" />
-                      <path d="M22 12.6C35 9.8 49 9.5 63 10.6" stroke="#fff7c2" stroke-width="1.6" stroke-linecap="round" />
-                      <path d="M77 3.5l3-2.2M82 6.5l3.5-.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
-                    </svg>
-                    <span class="swipe-txt">
-                      <span class="swipe-go">右滑</span>
-                      <span class="swipe-mid">查看棋盘/</span>
-                      <em class="swipe-em">摆棋</em>
-                    </span>
-                  </div>
+                  {simple ? null : <SwipeHint />}
                   <div class="rcard-wrap">
                     {simple ? simpleCard : ruleCard}
                     {ruleLeftActions.length ? (
@@ -1611,6 +1658,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">
+        {playing && game?.config.duo ? <DuoBar game={game} view={duo} need={site.duo.hearts} myTeam={mySeat?.team ?? null} onPower={() => duo && send({ t: 'duoPower', key: duo.key })} /> : null}
         {playing && isAllBotGame ? (
           isHost ? (
             <div class="ai-ctrl-row" role="group" aria-label="赛博斗蛐蛐控制">
@@ -1698,7 +1746,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
           </div>
         ) : null}
-        {myTurn && tapTip && !opening && !oneTap ? (
+        {myTurn && tapTip && !duo && !opening && !oneTap ? (
           <div class="tap-tip" role="note">
             点一下出现圆圈，<b>再点同一处</b>才落子；点别处可以换位置。设置里开「单机落子」可以点一下直接下。
             <div class="row" style={{ justifyContent: 'flex-end', marginTop: '6px' }}>
@@ -1722,7 +1770,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div class="room-feed">
         <button class="feed-lines" onClick={openChat} aria-label={unread ? `聊天，${unread} 条新消息，点开查看` : '打开聊天'}>
           {chatSilenced ? (
-            <span class="feed-line sys">对局中房主关闭了棋手聊天，结束后可以看到</span>
+            <span class="feed-line sys">对局中棋手不能聊天，结束后可以看到</span>
           ) : latest3.length === 0 ? (
             <span class="feed-line sys">还没有消息，点这里打个招呼</span>
           ) : (
@@ -1780,52 +1828,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </button>
       </div>
 
-      {/* 底栏：按布局顺序从左往右放，放不下的收进「更多」 */}
-      {barPanel !== 'none' ? <div class="drawer-catch clear" onClick={closePanels} /> : null}
-      {barPanel === 'more' && simple ? (
-        <div class="pop s-more" role="menu" aria-label="更多">
-          {(playing && mySeat ? (['undo', 'draw', 'resign', 'hist'] as const) : (['hist'] as const)).map((k) => {
-            const rt = resolveRuntime(k);
-            return (
-              <button key={k} class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={(e) => rt.onClick(e)}>
-                {rt.label ?? { undo: '悔棋', draw: '求和', resign: '认输', hist: '历史对局' }[k]}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {/* 底栏：几个悬浮按钮。简易模式是聊天、观战 N 和「⋯」；完整模式按后台布局（默认聊天、历史对局），最后是观战 N */}
-      <div class="room-bar s-bar" ref={barRef}>
-        {simple ? (
-          <button class="s-pill" onClick={() => (closePanels(), openChat())} data-guide="chat">
-            {icon(IC.chat)}聊天{unread ? <i class="s-dot" aria-label={`${unread} 条新消息`} /> : null}
-          </button>
-        ) : (
-          slots.bar
-            .filter((item) => item.id !== 'gap' && actionAvail(item.id))
-            .map((item) => {
-              const rt = resolveRuntime(item.id);
-              return (
-                <button key={item.id} class={`s-pill${rt.active ? ' on' : ''}`} disabled={rt.disabled} onClick={(e) => rt.onClick(e)} data-guide={ROOM_ACTIONS[item.id].guide ?? (item.id === 'hist' ? 'history' : item.id)}>
-                  {actionIcon(item.id)}
-                  {rt.label ?? itemLabelOf(item)}
-                  {rt.unread ? <i class="s-dot" aria-label={`${rt.unread} 条新消息`} /> : null}
-                </button>
-              );
-            })
-        )}
-        <button class={`s-pill${specOpen ? ' on' : ''}`} onClick={() => (closePanels(), toggleSpec(!specOpen))} aria-expanded={specOpen}>
-          {icon(IC.eye)}观战 {room.spectators.length}
-        </button>
-        {simple ? (
-          <>
-            <span class="grow" />
-            <button class={`s-pill s-dots${barPanel === 'more' ? ' on' : ''}`} aria-label="更多" aria-expanded={barPanel === 'more'} data-guide="more" onClick={() => setBarPanel(barPanel === 'more' ? 'none' : 'more')}>
-              {icon(IC.more)}
-            </button>
-          </>
-        ) : null}
-      </div>
+      <RoomBottomBar
+        barRef={barRef}
+        simple={simple}
+        inGame={playing && !!mySeat}
+        items={slots.bar.filter((item) => item.id !== 'gap' && actionAvail(item.id))}
+        moreOpen={barPanel === 'more'}
+        onMore={(open) => setBarPanel(open ? 'more' : 'none')}
+        specOpen={specOpen}
+        onSpec={() => (closePanels(), toggleSpec(!specOpen))}
+        specCount={room.spectators.length}
+        resolveRuntime={resolveRuntime}
+        noUndo={!!game?.config.duo}
+      />
 
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (
@@ -1883,6 +1898,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '规则', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
 
+      {duoGuide && shownConfig.duo ? <DuoCoach mode={shownConfig.duo} need={site.duo.hearts} onClose={() => (markGuideSeen(`coach-${shownConfig.duo}`), setDuoGuide(false))} /> : null}
+
       <Presence show={!!(sheet === 'settings')}>{() =>
         simple ? (
           <SimpleRulesSheet
@@ -1938,15 +1955,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <Presence show={sheet === 'addBot' && canManage(botTeam)}>{() => {
         const row = room.seats[botTeam];
         const empty = botSeat !== null && !row[botSeat] ? botSeat : row.findIndex((x) => !x);
-        const willBeAllBotsFull = empty >= 0 && ([0, 1] as const).every((t) =>
+        const willBeAllBotsFull = !room.config.duo && empty >= 0 && ([0, 1] as const).every((t) =>
           room.seats[t].every((s, idx) => (t === botTeam && idx === empty) || (!!s && s.bot !== undefined)),
         );
         // 在点的「AI」按钮下面弹出难度菜单，点一下就加；删机器人用头像上的 ×
         return (
           <div class="overlay pop-catch" onClick={() => setSheet('none')}>
             <div class="pop" style={popStyle(botAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={`${teamName(botTeam)}加机器人`}>
-              <span class="pop-title">{empty >= 0 ? `加机器人到 ${empty + 1} 号位` : `${teamName(botTeam)}坐满了`}</span>
-              {empty >= 0 ? (
+              <span class="pop-title">{room.config.duo ? '机器人难度' : empty >= 0 ? `加机器人到 ${empty + 1} 号位` : `${teamName(botTeam)}坐满了`}</span>
+              {empty >= 0 || room.config.duo ? (
                 BOT_LEVELS.filter((lv) => site.bots.levels.includes(lv) && botLevelsForRule(room.config.rule).includes(lv)).map((lv) => (
                   <button
                     key={lv}
@@ -1955,7 +1972,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     onClick={() => {
                       setSheet('none');
                       if (willBeAllBotsFull && !room.cyberMode) setPendingCyberBot({ team: botTeam, seat: empty, level: lv });
-                      else (track('add_bot'), send({ t: 'addBot', team: botTeam, seat: empty, level: lv }));
+                      else (track('add_bot'), send({ t: 'addBot', team: botTeam, seat: Math.max(0, empty), level: lv }));
                     }}
                   >
                     AI · {BOT_LEVEL_NAMES[lv]}
@@ -2222,6 +2239,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   }
                 : undefined
             }
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备
@@ -2246,18 +2264,19 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
   const set = (patch: Partial<GameConfig>) => setC({ ...c, ...patch });
   const setClock = (patch: Partial<GameConfig['clock']>) => setC({ ...c, clock: { ...c.clock, ...patch } });
   const [adv, setAdv] = useState(false);
-  const counts = site.balancedCounts;
-  const cur = (r: { rule: string; opening: string }) => r.rule === c.rule && r.opening === c.opening;
-  // 平衡开局库还是空的：先不列这条规则（当前就是它时照常显示）
-  const usable = (x: { rule: string; opening: string }) => !counts || cur(x) || (x.opening === 'balancedFree' ? counts.freestyle > 0 : x.opening === 'balancedRenju' ? counts.renju > 0 : true);
-  const rules = selectableRules(site).filter(usable);
-  const groups = groupedRules(site, rules);
+  const cur = (r: { key: string; rule: string; opening: string; duo?: DuoMode }) => (c.duo ? r.duo === c.duo : !r.duo && r.rule === c.rule && r.opening === c.opening);
+  /** 双人成棋：房主能换进换出；别人只能改时间 */
+  const duoModes = host ? [...new Set([...(config.duo ? [config.duo] : []), ...site.duo.modes])] : config.duo ? [config.duo] : [];
+  // 开不了局的（平衡开局库没有、没标边角点）先不列；当前就是它时照常显示
+  const rules = [...duoRules(duoModes), ...(host || !config.duo ? site.rules.filter((r) => r.enabled && (cur(r) || ruleReady(site, r))) : [])];
   const choice = rules.find(cur);
-  const group = groups.find((g) => g.key === choice?.group) ?? groups[0];
   const desc = choice?.desc ?? ruleChoiceOf(c).desc;
-  const pickRule = (key: string) => {
-    const r = rules.find((x) => x.key === key);
-    if (r) set({ rule: r.rule, opening: r.opening });
+  const pickRule = (r: SiteRule) => {
+    const duo = r.duo;
+    // 普通玩法和双人成棋互换时，时间换成那边的默认值
+    const d = duo ? site.duo : site.defaults;
+    const clock = !duo === !c.duo ? c.clock : { gameSeconds: d.minutes * 60, moveSeconds: d.moveSeconds, incrementSeconds: duo ? 0 : site.defaults.incrementSeconds };
+    set({ duo, clock, rule: r.rule, opening: r.opening, ...(c.duo && !duo ? { teamSizes: site.defaults.teamSizes, undoLimit: site.defaults.undoLimit, silencePlayers: false } : {}) });
   };
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const minutes = Math.round(c.clock.gameSeconds / 60);
@@ -2276,15 +2295,12 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           </button>
         </div>
         <span class="tiny muted">{host ? '你是房主，保存后立即生效，所有人重新准备。' : '提交后座位上的人投票，有人反对就不改；通过后所有人重新准备。'}</span>
-        <div class="cs-row">
-          <span class="cs-label">规则</span>
-          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => pickRule(groups.find((x) => x.key === g)?.rules[0]?.key ?? '')} wide />
-          <Pick label="规则" value={choice?.key ?? ''} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={pickRule} wide />
-          <RuleHelpButton rule={c.rule} opening={c.opening} />
-        </div>
+        <RulePicker site={site} rules={rules} value={choice?.key ?? ''} picks={c.picks} onPick={pickRule} onPicks={(p) => set({ picks: p })} />
         <div class="cs-row">
           <span class="cs-label">人数</span>
-          {host ? (
+          {c.duo ? (
+            <span class="bold">{c.duo === 'stir' ? '2人 vs 2人' : '2人 vs 机器人'}</span>
+          ) : host ? (
             ([blackTeam, blackTeam === 0 ? 1 : 0] as TeamId[]).map((t, k) => (
               <Fragment key={t}>
                 {k === 1 ? <span class="muted cs-vs">vs</span> : null}
@@ -2307,24 +2323,24 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={(m) => setClock({ gameSeconds: m * 60 })} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(o.moveSeconds, c.clock.moveSeconds).map((v) => [v, stepLabel(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
-          <span class="cs-sub">加时</span>
-          <Pick label="每步加时" value={c.clock.incrementSeconds} options={withCur(o.incrementSeconds, c.clock.incrementSeconds).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={(v) => setClock({ incrementSeconds: v })} wide />
+          <Pick label="步时" value={c.clock.moveSeconds} options={withCur(c.duo ? o.moveSeconds.filter(Boolean) : o.moveSeconds, c.clock.moveSeconds).map((v) => [v, stepLabel(v)])} onChange={(v) => setClock({ moveSeconds: v })} wide />
+          {c.duo ? null : <><span class="cs-sub">加时</span>
+          <Pick label="每步加时" value={c.clock.incrementSeconds} options={withCur(o.incrementSeconds, c.clock.incrementSeconds).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={(v) => setClock({ incrementSeconds: v })} wide /></>}
         </div>
         <span class="small muted cs-desc">{desc}</span>
-        {/* 高级设置：默认收起，只有房主能改 */}
-        {host ? (
+        {/* 高级设置：默认收起，只有房主能改；搅局没有可改的 */}
+        {host && !c.duo ? (
           <button class="cs-adv" aria-expanded={adv} onClick={() => setAdv(!adv)}>
             高级设置 <span aria-hidden="true">{adv ? '⌄' : '›'}</span>
           </button>
         ) : null}
-        {host && adv ? (
+        {host && !c.duo && adv ? (
           <div class="cs-row">
             <span class="cs-label">悔棋次数</span>
             <Pick label="悔棋次数" value={c.undoLimit} options={withCur(Array.from({ length: o.maxUndo + 1 }, (_, n) => n), c.undoLimit).map((n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'])} onChange={(n) => set({ undoLimit: n })} wide />
           </div>
         ) : null}
-        {host && adv ? (
+        {host && !c.duo && adv ? (
           <label class="adv-row">
             <span class="grow stack" style={{ gap: '2px' }}>
               <span class="bold" style={{ fontSize: '14px' }}>对局中棋手禁言</span>
@@ -2339,9 +2355,10 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           disabled={!host && JSON.stringify([c.rule, c.opening, c.clock]) === JSON.stringify([config.rule, config.opening, config.clock])}
           onClick={() => {
             // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
-            if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
+            if (host && !c.duo && !config.duo && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
             track('rule_change');
-            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, clock: c.clock });
+            if (c.duo) onSave(host ? { duo: c.duo, clock: c.clock } : { clock: c.clock });
+            else onSave(host ? { ...(config.duo ? { duo: null } : {}), teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, picks: c.picks, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, picks: c.picks, clock: c.clock });
             onClose();
           }}
         >

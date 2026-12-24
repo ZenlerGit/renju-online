@@ -66,7 +66,7 @@ describe('分享对局 GET /api/games/:id', () => {
     expect(game.teams[1]).toEqual({ names: ['小红'], stone: 'white' });
     expect(game.result).toEqual({ kind: 'win', winner: 0, reason: 'five' });
     // 黑 1 不在天元（3,7），标准开局平移也认
-    expect(sharedTitle(game)).toBe('小明 vs 小红 · 黑胜 · 9手 · 雨月 | 五子棋多人混战');
+    expect(sharedTitle(game)).toBe('小明 vs 小红 · 黑胜 · 9手 · 雨月 | 群弈五子棋');
   });
 
   it('返回的数据不含 userId', async () => {

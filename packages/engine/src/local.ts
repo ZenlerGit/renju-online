@@ -1,6 +1,6 @@
 import { DIRECTIONS, forcedMoves, getRule, lineLength, otherStone, positionToBoard, type Board, type Point, type Position, type RuleId, type Stone } from '@renju/core';
 import { candidatePoints, rankMoves, SCORE, type ScoredPoint } from './simple.ts';
-import type { Analysis, BotLevel } from './types.ts';
+import type { Analysis } from './types.ts';
 import { Vcf } from './vcf.ts';
 
 /**
@@ -180,12 +180,12 @@ const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
  * 简易算法下一步。level 1–3；大于 3 的按 3 算（强引擎不可用时的兜底）。
  * 空棋盘下天元。没有空点时返回 null。
  */
-export function localMove(pos: Position, level: BotLevel, random: () => number = Math.random): Point | null {
+export function localMove(pos: Position, level: number, random: () => number = Math.random): Point | null {
   const p = choose(pos, level, random);
   return p ? { x: p.x, y: p.y } : null;
 }
 
-function choose(pos: Position, level: BotLevel, random: () => number): Point | null {
+function choose(pos: Position, level: number, random: () => number): Point | null {
   if (pos.stones.length === 0) return { x: 7, y: 7 };
   const lv = Math.min(3, level);
   const brain = brainOf(pos.rule);

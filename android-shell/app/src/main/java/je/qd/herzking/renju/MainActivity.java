@@ -8,6 +8,7 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -31,12 +32,13 @@ import java.util.List;
  * 极简 WebView 壳：启动直达线上站点，网站更新后 App 自动同步更新。
  */
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "https://herzking.qd.je/";
-    private static final String HOST = "herzking.qd.je";
+    private static final String HOME_URL = BuildConfig.HOME_URL;
+    private static final String HOST = Uri.parse(HOME_URL).getHost();
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
     private static final int CAMERA_PERMISSION_REQUEST_CODE = 1002;
 
     private WebView webView;
+    private EngineBridge engine;
     private ValueCallback<Uri[]> filePathCallback;
     private WebChromeClient.FileChooserParams pendingParams;
     private Uri cameraPhotoUri;
@@ -58,20 +60,29 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " RenjuApp"); // 网页靠它认出在 App 里，不显示「下载到本地」
         s.setAllowFileAccess(true);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                String host = uri.getHost();
-                if (host != null && host.endsWith(HOST)) {
+                if (HOST.equals(uri.getHost())) {
                     return false; // 站内链接继续在 App 内打开
                 }
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 return true;
             }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                // 整页跳转后，上一页开的引擎没人管了
+                if (engine != null) engine.stopAll();
+            }
         });
+
+        engine = EngineBridge.create(this, webView);
+        if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -238,6 +249,7 @@ public class MainActivity extends Activity {
             filePathCallback = null;
         }
         cleanupCameraPhoto();
+        if (engine != null) engine.stopAll();
         super.onDestroy();
     }
 }

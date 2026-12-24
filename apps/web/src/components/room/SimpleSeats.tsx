@@ -13,6 +13,8 @@ export interface CornerSeat {
   canRemove: boolean;
   /** 空位能不能加机器人 */
   canBot: boolean;
+  /** 搅局这一手的角色：真 放真点，假 放假点，? 猜 */
+  role?: '真' | '?' | '假';
 }
 
 export interface SeatRowProps {
@@ -47,6 +49,7 @@ function Corner({ c, stone, right, onTap, onRemove, onBot }: { c: CornerSeat; st
           {!st ? '+' : st.bot ? '机' : img ? <img class="avatar-img" src={img} alt="" draggable={false} /> : st.avatar ? <span class="sv-emoji">{st.avatar}</span> : Array.from(st.nickname)[0]}
           <i class={`sc-stone ${stone}`} aria-hidden="true" />
           {c.host ? <span class="sv-badge host">主</span> : null}
+          {c.role ? <i class={`duo-role${c.role === '真' ? ' star' : c.role === '假' ? ' fake' : ''}`}>{c.role}</i> : null}
         </span>
       </button>
       <span class="sc-info">
@@ -94,7 +97,7 @@ export function SimpleSeatRow(p: SeatRowProps) {
   );
   const n = p.seats.length;
   return (
-    <div class={`sc-row${p.bottom ? ' bottom' : ' top'}`} data-guide="teams">
+    <div class={`sc-row${p.bottom ? ' bottom' : ' top'}${n > 2 ? ' many' : ''}`} data-guide="teams">
       {n === 1 ? (
         p.bottom ? (
           <>

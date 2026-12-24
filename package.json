@@ -14,7 +14,10 @@
     "build": "npm run build --workspace @renju/web",
     "start": "npm run start --workspace @renju/server",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web && tsc -p tools/teach"
+    "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web && tsc -p tools/teach",
+    "learn:check": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/learn/check.ts",
+    "learn:voice": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/learn/voice.ts",
+    "learn:book": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/learn/book.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

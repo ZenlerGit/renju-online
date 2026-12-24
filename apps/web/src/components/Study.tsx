@@ -332,14 +332,17 @@ export function StudyBoard({
     setPvBranch(null);
   }, [node, done]);
   const activePoint = visibleDone?.points[selIdx] ?? visibleDone?.points[0];
+  const running = res?.status === 'running' ? res : null;
+  /** 还在算：每算完一层，棋盘和下面的列表就换成最新的候选点 */
+  const livePoints = running?.progress?.kind === 'think' ? running.progress.points : undefined;
+  const hintPoints = visibleDone?.points ?? livePoints;
   const hints =
-    visibleDone && !pvBranch
-      ? visibleDone.points.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
+    hintPoints && !pvBranch
+      ? hintPoints.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
       : undefined;
   const pvAiLine = pvBranch
     ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: ((depth + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
     : undefined;
-  const running = res?.status === 'running' ? res : null;
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
@@ -660,9 +663,18 @@ export function StudyBoard({
               <div class="kb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={runningPct}>
                 <span style={{ width: `${runningPct}%` }} />
               </div>
-              <span key={tipIdx} class="tiny muted" style={{ opacity: 0.9, transition: 'opacity 0.25s ease' }}>
-                小贴士：{ANALYSIS_TIPS[tipIdx]}
-              </span>
+              {livePoints?.length ? (
+                livePoints.map((p, i) => (
+                  <div key={i} class="row small" style={{ gap: '8px', padding: '4px 6px', border: '1px solid transparent' }}>
+                    <PointName p={p} i={i} />
+                    <span class="grow">{verdict(p)}</span>
+                  </div>
+                ))
+              ) : (
+                <span key={tipIdx} class="tiny muted" style={{ opacity: 0.9, transition: 'opacity 0.25s ease' }}>
+                  小贴士：{ANALYSIS_TIPS[tipIdx]}
+                </span>
+              )}
             </div>
           ) : null}
           {res?.status === 'failed' ? <span class="small" style={{ color: '#b42318' }}>{res.message}</span> : null}
@@ -670,7 +682,7 @@ export function StudyBoard({
             <div class="stack" style={{ gap: '4px' }} aria-live="polite">
               {done.points.map((p, i) => {
                 const active = i === selIdx;
-                const label = i === 0 ? '最佳' : `候选 ${i}`;
+                const label = pointLabel(i);
                 return (
                   <div
                     key={i}
@@ -693,8 +705,7 @@ export function StudyBoard({
                       }
                     }}
                   >
-                    <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{label}</span>
-                    <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+                    <PointName p={p} i={i} active={active} />
                     <span class="grow">
                       {done.note ?? verdict(p)}
                       {done.early ? <span class="muted">（已确定）</span> : null}
@@ -717,7 +728,7 @@ export function StudyBoard({
                     onClick={() => {
                       if (pvBranch) setPvBranch(null);
                       else {
-                        const label = `${selIdx === 0 ? '最佳' : `候选 ${selIdx}`} ${toCoord(activePoint)}`;
+                        const label = `${pointLabel(selIdx)} ${toCoord(activePoint)}`;
                         setPvBranch({ pv: activePoint.pv, step: 1, label });
                       }
                     }}
@@ -731,8 +742,8 @@ export function StudyBoard({
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
                 </span>
                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
-                  {/* 多线程版引擎和记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
-                  {done.strong && !done.saved && done.engineMode?.startsWith('多线程') ? '多算一会儿' : '重新分析'}
+                  {/* 多线程版和原生引擎、记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
+                  {done.strong && !done.saved && done.engineMode?.includes('多线程') ? '多算一会儿' : '重新分析'}
                 </button>
               </div>
             </div>
@@ -779,10 +790,10 @@ export function StudyBoard({
 }
 
 /**
- * 局面代码弹窗：显示当前局面的代码，可以改（复盘推演、出题共用）；
+ * 局面代码弹窗：显示当前局面的代码，可以改（复盘推演、出题共用）；不给 onOk 就只能看和复制（看题）。
  * 全选、复制、粘贴、撤回（撤销上一次修改），确定后按代码刷新局面。
  */
-export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 h8i9j10。', placeholder = 'h8i9j10…', onClose, onOk }: { code: string; hint?: string; placeholder?: string; onClose: () => void; onOk: (text: string) => Promise<string | void> }) {
+export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 h8i9j10。', placeholder = 'h8i9j10…', onClose, onOk }: { code: string; hint?: string; placeholder?: string; onClose: () => void; onOk?: (text: string) => Promise<string | void> }) {
   const [text, setText] = useState(code);
   const [history, setHistory] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -832,7 +843,7 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
   };
   const ok = async () => {
     setBusy(true);
-    const err = await onOk(text.trim());
+    const err = await onOk!(text.trim());
     setBusy(false);
     if (err) setMsg({ text: err, bad: true });
     else onClose();
@@ -844,19 +855,35 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
           <span class="bold grow">局面代码</span>
           <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
-        <span class="tiny muted">{hint}改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
-        <textarea ref={area} class="input" rows={4} value={text} placeholder={placeholder} style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
+        {onOk ? <span class="tiny muted">{hint}改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span> : null}
+        <textarea ref={area} class="input" rows={4} readOnly={!onOk} value={text} placeholder={placeholder} style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
         {msg ? <span class="small" style={{ color: msg.bad ? '#b42318' : 'var(--ok)' }} aria-live="polite">{msg.text}</span> : null}
         <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
           <button class="btn btn-sm" onClick={selectAll}>全选</button>
           <button class="btn btn-sm" onClick={copy}>复制</button>
-          <button class="btn btn-sm" onClick={paste}>粘贴</button>
-          <button class="btn btn-sm" disabled={!history.length} onClick={undo}>撤回</button>
-          <span class="grow" />
-          <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
+          {onOk ? (
+            <>
+              <button class="btn btn-sm" onClick={paste}>粘贴</button>
+              <button class="btn btn-sm" disabled={!history.length} onClick={undo}>撤回</button>
+              <span class="grow" />
+              <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
+            </>
+          ) : null}
         </div>
       </div>
     </div>
+  );
+}
+
+const pointLabel = (i: number) => (i === 0 ? '最佳' : `候选 ${i}`);
+
+/** 分析结果一行开头的「最佳 K8」「候选 1 J11」 */
+function PointName({ p, i, active }: { p: Point; i: number; active?: boolean }) {
+  return (
+    <>
+      <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{pointLabel(i)}</span>
+      <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+    </>
   );
 }
 
@@ -913,4 +940,6 @@ export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M
 export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
 export const ShareIcon = () => svg(<><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5" /></>);
 export const ReviewIcon = () => svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><path d="M9 8h6M9 12h4" /></>);
+export const TrashIcon = () => svg(<><path d="M4 7h16M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></>);
+export const EraserIcon = () => svg(<><path d="M4 14L14 4l6 6-10 10H8z" /><path d="M9 9l6 6M12 20h8" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

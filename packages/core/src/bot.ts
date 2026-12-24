@@ -4,17 +4,20 @@ import { getRule, type RuleId } from './rules/index.ts';
  * id 形如 `bot:3:k9x2`（3 = 难度），难度写在 id 里，服务重启后从对局记录恢复也知道它多强。
  */
 
+/** 能选的难度：添加机器人、托管、后台都从这里挑 */
 export const BOT_LEVELS = [1, 2, 3, 4, 5] as const;
-export type BotLevel = (typeof BOT_LEVELS)[number];
+/** 拟人：像中等水平的真人那样选点、有快有慢。留给以后匹配时当机器人玩家，不在可选难度里 */
+export const HUMAN_BOT_LEVEL = 6;
+export type BotLevel = (typeof BOT_LEVELS)[number] | typeof HUMAN_BOT_LEVEL;
 
-export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简单', 3: '中等', 4: '困难', 5: '大师' };
+export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简单', 3: '中等', 4: '困难', 5: '大师', 6: '拟人' };
 
 /**
- * 1–3 用简易算法（任何规则都能用，计算量很小）；4–5 用强引擎（只会标准五子棋）。
+ * 1–3 用简易算法（任何规则都能用，计算量很小）；4–5 和拟人（human.ts）用强引擎（只会标准五子棋）。
  * 趣味规则只能选 1–3。
  */
 export const LOCAL_BOT_LEVELS: readonly BotLevel[] = [1, 2, 3];
-/** 用 Rapfi 的难度 */
+/** 困难、大师：按后台的计算量走 Rapfi 最好的点 */
 export type StrongBotLevel = 4 | 5;
 
 /** 这套规则下能选的难度 */
@@ -22,6 +25,7 @@ export function botLevelsForRule(rule: RuleId): BotLevel[] {
   return getRule(rule).strongEngine ? [...BOT_LEVELS] : [...LOCAL_BOT_LEVELS];
 }
 
+/** 是不是能选的难度（玩家发来的） */
 export function isBotLevel(v: unknown): v is BotLevel {
   return typeof v === 'number' && (BOT_LEVELS as readonly number[]).includes(v);
 }
@@ -33,9 +37,8 @@ export function isBotId(id: string | null | undefined): boolean {
 /** 机器人的难度；不是机器人返回 null */
 export function botLevelOf(id: string | null | undefined): BotLevel | null {
   if (!id) return null;
-  const m = /^bot:(\d):/.exec(id);
-  const lv = m ? Number(m[1]) : NaN;
-  return isBotLevel(lv) ? lv : null;
+  const m = /^bot:([1-6]):/.exec(id);
+  return m ? (Number(m[1]) as BotLevel) : null;
 }
 
 export function makeBotId(level: BotLevel, suffix: string): string {

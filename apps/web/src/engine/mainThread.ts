@@ -1,10 +1,11 @@
 import { createHost, type FromWorker, type RapfiFactory, type ToWorker } from './host.ts';
 
 /**
- * 多线程版 Rapfi 在页面里跑（和「五子棋计算器」一样）：用 <script> 加载胶水脚本，
- * Emscripten 才能拿到脚本地址给子线程用。对外长得像一个 Worker，analyze.ts 两种版本一样用。
+ * 引擎在自己的线程（多线程网页版）或进程（安卓 App 的原生版，native.ts）里算，页面里只收发消息：
+ * 对外长得像一个 Worker，analyze.ts 各种版本一样用。
  */
 
+/** 多线程网页版（和「五子棋计算器」一样）用 <script> 加载胶水脚本，Emscripten 才能拿到脚本地址给子线程用 */
 let loading: Promise<RapfiFactory> | null = null;
 function loadScript(url: string): Promise<RapfiFactory> {
   loading ??= new Promise<RapfiFactory>((ok, fail) => {
@@ -32,7 +33,9 @@ export interface EngineChannel {
   terminate(): void;
 }
 
-export function mainThreadEngine(scriptUrl: string): EngineChannel {
+export const mainThreadEngine = (scriptUrl: string): EngineChannel => pageEngine(() => loadScript(scriptUrl));
+
+export function pageEngine(load: Parameters<typeof createHost>[1]): EngineChannel {
   let dead = false;
   const ch: EngineChannel = {
     onmessage: null,
@@ -55,11 +58,8 @@ export function mainThreadEngine(scriptUrl: string): EngineChannel {
       host.terminate();
     },
   };
-  const host = createHost(
-    (m) => {
-      if (!dead) ch.onmessage?.(new MessageEvent('message', { data: m }));
-    },
-    () => loadScript(scriptUrl),
-  );
+  const host = createHost((m) => {
+    if (!dead) ch.onmessage?.(new MessageEvent('message', { data: m }));
+  }, load);
   return ch;
 }

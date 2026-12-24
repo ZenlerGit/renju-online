@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseCandidates, parseMoveLine } from '../packages/engine/src/protocol.ts';
 
 const DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/web/public/rapfi/250615');
 const WEIGHTS = ['mix9svqrenju_bs15_black.bin.lz4', 'mix9svqrenju_bs15_white.bin.lz4'];
@@ -60,6 +61,19 @@ export async function createRapfi() {
       const at = lines.map((l) => /^(\d+),(\d+)$/.exec(l.trim())).filter(Boolean).pop();
       const depth = lines.filter((l) => l.startsWith('MESSAGE Depth')).pop() ?? '';
       return { move: at ? { col: Number(at[1]), row: Number(at[2]) } : null, win: /Eval \+M/.test(depth) };
+    },
+    /** 前 nbest 个候选点；board 是 boardLines 的结果，按计算量（节点数）停 */
+    analyze(board, { nodes, maxMs, nbest }) {
+      lines = [];
+      engine.sendCommand(`INFO timeout_turn ${maxMs}`);
+      engine.sendCommand(`INFO max_node ${nodes}`);
+      engine.sendCommand(['YXBOARD', ...board, 'DONE'].join('\n'));
+      engine.sendCommand(`YXNBEST ${nbest}`);
+      engine.sendCommand('INFO max_node 0');
+      const list = parseCandidates(lines);
+      // 一步就能成五时引擎不搜索，只回一个落点
+      const final = lines.map(parseMoveLine).filter(Boolean).pop();
+      return list.length || !final ? list : [{ move: final, winrate: 0.5, eval: 0, pv: [final], depth: 0 }];
     },
   };
 }

@@ -1,0 +1,75 @@
+import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, WEB_FEATURES, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
+import { Card, Field, Num, Switch, type FormProps } from './kit.tsx';
+
+/** 一排能多选的按钮 */
+function PickMany<T extends string | number>({ items, picked, onToggle }: { items: [T, string][]; picked: (id: T) => boolean; onToggle: (id: T) => void }) {
+  return (
+    <div class="adm-chips">
+      {items.map(([id, name]) => (
+        <button key={id} type="button" class={`adm-chip${picked(id) ? ' on' : ''}`} aria-pressed={picked(id)} onClick={() => onToggle(id)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+const toggled = <T,>(all: readonly T[], now: readonly T[], id: T): T[] => all.filter((x) => (x === id ? !now.includes(id) : now.includes(x)));
+
+/** 功能开关：网页版入口、微信小游戏 */
+export function FeaturesForm({ c, set }: FormProps) {
+  return (
+    <>
+      <Card title="网页版" note="关掉的入口不显示，已打开的页面刷新后生效。">
+        <div class="adm-form">
+          {(Object.keys(WEB_FEATURES) as WebFeature[]).map((k) => (
+            <Switch key={k} label={WEB_FEATURES[k]} on={c.web.features[k]} onChange={(v) => set((x) => (x.web.features[k] = v))} />
+          ))}
+        </div>
+      </Card>
+      <Card title="微信小游戏" note="只影响小游戏，网页版不受影响。">
+        <div class="adm-form">
+          <Field label="首页入口" wide group>
+            <PickMany<MinigameEntry> items={(Object.keys(MINIGAME_ENTRIES) as MinigameEntry[]).map((k) => [k, MINIGAME_ENTRIES[k]])} picked={(k) => c.minigame.entries[k]} onToggle={(k) => set((x) => (x.minigame.entries[k] = !x.minigame.entries[k]))} />
+          </Field>
+          <Field label="小游戏可选规则" wide group>
+            <PickMany items={c.rules.map((r) => [r.key, r.name])} picked={(k) => c.minigame.rules.includes(k)} onToggle={(k) => set((x) => (x.minigame.rules = toggled(x.rules.map((r) => r.key), x.minigame.rules, k)))} />
+          </Field>
+          <Field label="小游戏机器人难度" wide group>
+            <PickMany items={BOT_LEVELS.map((lv) => [lv, BOT_LEVEL_NAMES[lv]])} picked={(lv) => c.minigame.botLevels.includes(lv)} onToggle={(lv) => set((x) => (x.minigame.botLevels = toggled(BOT_LEVELS, x.minigame.botLevels, lv)))} />
+          </Field>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+const ALL_POSTERS = DEFAULT_SITE_CONFIG.options.posterThemes;
+export function PosterCard({ c, set }: FormProps) {
+  const on = c.options.posterThemes;
+  return (
+    <Card title="邀请海报" note={on.length ? '玩家分享房间时能选的海报样式。' : '一个都没选，邀请里不显示海报。'}>
+      <PickMany items={ALL_POSTERS.map((t) => [t, t])} picked={(t) => on.includes(t)} onToggle={(t) => set((x) => (x.options.posterThemes = toggled(ALL_POSTERS, x.options.posterThemes, t)))} />
+    </Card>
+  );
+}
+
+const PUZZLE_LIMITS: [keyof SiteConfig['customPuzzle'], string, number, number, string, string?][] = [
+  ['perDay', '每人每天最多出几道', 0, 100, '道'],
+  ['titleMax', '标题最多几个字', 1, 40, '字'],
+  ['noteMax', '描述最多几个字', 1, 200, '字'],
+  ['triesPerPuzzle', '每题每人最多答几次', 1, 20, '次'],
+  ['maxMoves', '答案和批改最多几手', 1, 100, '手'],
+  ['cleanupEveryDays', '每隔几天清理一次', 0, 365, '天', '0 是不清理'],
+  ['cleanupOlderThanDays', '清理发布超过几天的题', 0, 3650, '天', '0 是不清理'],
+];
+export function PuzzleLimitsCard({ c, set }: FormProps) {
+  return (
+    <Card title="上限和清理" note="清理只是下架，不删题，出题人能重新发布。">
+      <div class="adm-form">
+        {PUZZLE_LIMITS.map(([k, label, lo, hi, unit, hint]) => (
+          <Field key={k} label={label} hint={hint}>
+            <Num label={label} value={c.customPuzzle[k]} lo={lo} hi={hi} unit={unit} onChange={(v) => set((x) => (x.customPuzzle[k] = v))} />
+          </Field>
+        ))}
+      </div>
+    </Card>
+  );
+}
