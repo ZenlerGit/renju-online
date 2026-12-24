@@ -5,6 +5,7 @@ import { Board } from '../components/Board.tsx';
 import { markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
 import { goBack } from '../nav.ts';
 import { getAnswer, markSeen, rememberDone } from './api.ts';
+import { VctResult } from './VctPages.tsx';
 import { bookInfo, Empty, LikeButton, lineStones, ownSteps, PageHead, puzzleStones, TagView, timeText, VERDICT_TAG } from './parts.tsx';
 
 /** 一份答案和它的批改：做题人和出题人都能看 */
@@ -20,7 +21,7 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
       (d) => {
         const a = d.answer;
         setData(d);
-        if (a.line) {
+        if (a.line && d.puzzle.kind === 'vcf') {
           setView('line');
           setAt(movesFromString(a.line).length);
         }
@@ -28,8 +29,8 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
         rememberDone(id, a.verdict);
         if (!a.verdict || a.seen) return;
         void markSeen(a.id).catch(() => {});
-        // 第一次看到批改结果：判错的进错题本，判对的标「已解开」
-        void updatePuzzleProgress((p) => (a.verdict === 'wrong' ? putInWrongBook(p, bookInfo(d.puzzle), {}) : markPuzzleSolved(p, `p:${id}`)));
+        // 第一次看到批改结果：没全对的进错题本，全对的标「已解开」
+        void updatePuzzleProgress((p) => (a.verdict !== 'ok' ? putInWrongBook(p, bookInfo(d.puzzle), {}) : markPuzzleSolved(p, `p:${id}`)));
       },
       (e: Error) => setErr(e.message),
     );
@@ -46,8 +47,9 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
     );
   }
   const { puzzle, answer } = data;
+  const vct = puzzle.kind === 'vct';
   const base = puzzleStones(puzzle);
-  const line = lineStones(answer.line, puzzle.side);
+  const line = vct ? [] : lineStones(answer.line, puzzle.side);
   const showLine = view === 'line';
   return (
     <div class="page">
@@ -56,15 +58,16 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
       </PageHead>
       <div class="pz-body">
         <div class="pz-note">
-          <b>{puzzle.title}</b> · {answer.reviewedAt ? `${mine ? puzzle.author : '你'}批改于 ${timeText(answer.reviewedAt)}` : `${timeText(answer.createdAt)}提交`}
+          <b>{puzzle.title}</b> · {answer.reviewedAt ? (answer.reviewedAt === answer.createdAt ? '系统判于 ' + timeText(answer.createdAt) : `${mine ? puzzle.author : '你'}批改于 ${timeText(answer.reviewedAt)}`) : `${timeText(answer.createdAt)}提交`}
         </div>
-        <Board
+        {answer.note ? <div class="pz-note">{answer.note}</div> : null}
+        {vct ? <VctResult puzzle={puzzle} answer={answer} /> : <Board
           stones={showLine ? [...base, ...line.slice(0, at)] : base}
           showNumbers={showLine}
           numberFrom={base.length}
           aiLine={showLine ? undefined : ownSteps(movesFromString(answer.moves), puzzle.side)}
           hideLastMark={!showLine || at === 0}
-        />
+        />}
         {line.length ? (
           <div class="pz-row pz-wrap">
             <button type="button" class={`chip${showLine ? '' : ' on'}`} aria-pressed={!showLine} onClick={() => setView('own')}>{mine ? '我的答案' : 'TA 的答案'}</button>
@@ -81,7 +84,7 @@ export function ResultPage({ id, aid }: { id: string; aid: string }) {
         ) : null}
         {mine ? (
           <div class="pz-row pz-end">
-            {answer.verdict === 'wrong' ? <Link href={`/p/${id}`} class="btn">再答一次</Link> : null}
+            {answer.verdict && answer.verdict !== 'ok' ? <Link href={`/p/${id}`} class="btn">再答一次</Link> : null}
             {puzzle.status === 'open' ? <LikeButton p={puzzle} block /> : null}
           </div>
         ) : null}

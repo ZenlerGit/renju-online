@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAnswerTree, judgeVcf, leafPaths, nodesOnPath, stripMarks, treeVerdict, type TreeNode } from '../src/answerTree.ts';
+import { checkAnswerTree, endsInFive, judgeVcf, leafPaths, nodesOnPath, stripMarks, treeVerdict, type TreeNode } from '../src/answerTree.ts';
 import { parsePositionCode } from '../src/customPuzzle.ts';
 import { movesFromString } from '../src/record.ts';
 
@@ -36,6 +36,12 @@ describe('VCT 答案树', () => {
     expect(leafPaths(tree)).toEqual([[0, 0, 0], [0, 1]]);
     expect(nodesOnPath(tree, [0, 1]).map((n) => n.at)).toEqual(['k8', 'g8']);
     expect(stripMarks([{ at: 'k8', mark: 'ok', kids: [{ at: 'l8', mark: 'add' }] }])).toEqual([{ at: 'k8', kids: [{ at: 'l8' }] }]);
+  });
+  it('连五了这一支就到头', () => {
+    const p = parsePositionCode('b:h8i8j8;w:a1a2')!;
+    expect(endsInFive(p, 'black', [{ at: 'k8' }, { at: 'l8' }, { at: 'g8' }])).toBe(true);
+    expect(endsInFive(p, 'black', [{ at: 'k8' }, { at: 'l8' }])).toBe(false);
+    expect(endsInFive(p, 'black', [])).toBe(false);
   });
   it('批改结果', () => {
     expect(treeVerdict(tree)).toBe('ok');

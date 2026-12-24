@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesFromString, otherStone, parseFunCode, parsePositionCode, type BoardSize, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleRule, type Stone } from '@renju/core';
+import { movesFromString, otherStone, parseFunCode, parsePositionCode, PUZZLE_KIND_NAMES, type BoardSize, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleRule, type Stone } from '@renju/core';
 import type { BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import type { PuzzleInfo } from '../endgame/progress.ts';
@@ -15,7 +15,9 @@ export const stoneName = (s: Stone) => (s === 'black' ? '黑' : '白');
 export type Tag = { text: string; kind: 'wait' | 'ok' | 'bad' } | null;
 export const VERDICT_TAG: Record<PuzzleAnswer['verdict'], NonNullable<Tag>> = {
   '': { text: '待批改', kind: 'wait' },
-  ok: { text: '对', kind: 'ok' },
+  ok: { text: '全对', kind: 'ok' },
+  partial: { text: '对·缺分支', kind: 'wait' },
+  mixed: { text: '有分支错', kind: 'bad' },
   wrong: { text: '错', kind: 'bad' },
 };
 
@@ -76,8 +78,8 @@ export function PuzzleCard({ stones, size, title, sub, tag, href, extra }: { sto
 /** 广场上的一道题 */
 export function PlazaCard({ p }: { p: CustomPuzzle }) {
   const done = getLocal().done[p.id];
-  const tag: Tag = p.mine ? { text: '我出的', kind: 'wait' } : done === undefined ? null : done === '' ? { text: '待批改', kind: 'wait' } : { text: `做过 · ${done === 'ok' ? '对' : '错'}`, kind: done === 'ok' ? 'ok' : 'bad' };
-  return <PuzzleCard stones={puzzleStones(p)} size={puzzleSize(p)} title={p.title} sub={`${p.author} · ${sideName(p.side)} ${ruleName(p.rule)} · ${p.board ? '趣味 VCF' : `答 ${p.answers}`} · ♡ ${p.likes}`} tag={tag} href={p.mine ? `/p/${p.id}/answers` : `/p/${p.id}`} />;
+  const tag: Tag = p.mine ? { text: '我出的', kind: 'wait' } : done === undefined ? null : done === '' ? { text: '待批改', kind: 'wait' } : { text: `做过 · ${VERDICT_TAG[done].text}`, kind: done === 'ok' ? 'ok' : 'bad' };
+  return <PuzzleCard stones={puzzleStones(p)} size={puzzleSize(p)} title={p.title} sub={`${p.author} · ${p.board ? '趣味 VCF' : PUZZLE_KIND_NAMES[p.kind]} · ${sideName(p.side)} ${ruleName(p.rule)}${p.board ? '' : ` · 答 ${p.answers}`} · ♡ ${p.likes}`} tag={tag} href={p.mine ? `/p/${p.id}/answers` : `/p/${p.id}`} />;
 }
 
 export function PageHead({ title, onBack, children }: { title: string; onBack: () => void; children?: ComponentChildren }) {

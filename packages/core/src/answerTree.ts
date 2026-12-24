@@ -1,4 +1,4 @@
-import { Board, otherStone, parseCoord, toCoord, type Point, type Stone } from './board.ts';
+import { Board, DIRECTIONS, lineLength, otherStone, parseCoord, toCoord, type Point, type Stone } from './board.ts';
 import type { PuzzlePosition, PuzzleRule, PuzzleVerdict } from './customPuzzle.ts';
 import { VcfJudge } from './vcfJudge.ts';
 
@@ -30,6 +30,22 @@ export const TREE_MAX_NODES = 300;
 
 /** 节点按深度的颜色：深度 0 是先手方 */
 export const nodeStone = (depth: number, side: Stone): Stone => (depth % 2 === 0 ? side : otherStone(side));
+
+/** 这条路线的最后一手是不是连成了五（含长连）：连上了这一支就到头了 */
+export function endsInFive(pos: PuzzlePosition, side: Stone, line: readonly TreeNode[]): boolean {
+  const last = line[line.length - 1];
+  if (!last) return false;
+  const board = new Board();
+  for (const p of pos.black) board.place(p.x, p.y, 'black');
+  for (const p of pos.white) board.place(p.x, p.y, 'white');
+  line.forEach((n, i) => {
+    const q = parseCoord(n.at)!;
+    if (board.isEmpty(q.x, q.y)) board.place(q.x, q.y, nodeStone(i, side));
+  });
+  const q = parseCoord(last.at)!;
+  const stone = nodeStone(line.length - 1, side);
+  return DIRECTIONS.some(([dx, dy]) => lineLength(board, q.x, q.y, dx, dy, stone) >= 5);
+}
 
 /** 沿着下标走到的那些节点；path 走不通的部分丢掉 */
 export function nodesOnPath(roots: readonly TreeNode[], path: readonly number[]): TreeNode[] {

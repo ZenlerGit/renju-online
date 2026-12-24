@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkFunPosition, checkPuzzlePosition, FUN_MAX, FUN_MIN, funCode, parseFunCode, parsePositionCode, positionCode, type BoardSize, type Point, type PuzzleRule, type Stone } from '@renju/core';
+import { checkFunPosition, checkPuzzlePosition, FUN_MAX, FUN_MIN, funCode, parseFunCode, parsePositionCode, positionCode, PUZZLE_KIND_NAMES, PUZZLE_KINDS, type BoardSize, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
+import { copyText } from '../components/Invite.tsx';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
@@ -39,6 +40,8 @@ export function MakePage() {
   const [size, setSize] = useState<BoardSize | null>(null);
   const [side, setSide] = useState<Stone>('black');
   const [rule, setRule] = useState<PuzzleRule>('renju');
+  /** VCF：做题人只摆自己一方、系统判；VCT：做题人摆整棵树（含对方的防法）、你来批 */
+  const [kind, setKind] = useState<PuzzleKind>('vcf');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [codeOpen, setCodeOpen] = useState(false);
@@ -117,7 +120,7 @@ export function MakePage() {
     setBusy(true);
     setErr(null);
     try {
-      const { id } = await publishPuzzle({ rule, side, code, title, note });
+      const { id } = await publishPuzzle({ rule, side, kind, code, title, note });
       go(`/p/${id}/answers`, true);
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
@@ -135,6 +138,7 @@ export function MakePage() {
           <button type="button" class="chip" onClick={() => setCodeOpen(true)}>局面代码</button>
           <button type="button" class="chip" onClick={() => file.current?.click()}>图片识谱</button>
           <button type="button" class="chip" disabled={!stones.length} onClick={() => put([])}>清空</button>
+          <button type="button" class="chip" disabled={!stones.length} onClick={() => void copyText(code).then((ok) => setErr({ text: ok ? `局面代码已复制：${code}` : code }))}>复制局面代码</button>
           <input
             ref={file}
             type="file"
@@ -185,6 +189,14 @@ export function MakePage() {
             <button key={r} type="button" class={`chip${rule === r ? ' on' : ''}`} aria-pressed={rule === r} onClick={() => setRule(r)}>{name}</button>
           ))}
         </div>
+        {size ? null : (
+          <div class="pz-row" role="group" aria-label="题型">
+            {PUZZLE_KINDS.map((k) => (
+              <button key={k} type="button" class={`chip${kind === k ? ' on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{PUZZLE_KIND_NAMES[k]}</button>
+            ))}
+            <span class="tiny muted">{kind === 'vcf' ? '只能冲四，做题人只摆自己一方，系统判对错' : '做题人连对方的防法一起摆，你来批改'}</span>
+          </div>
+        )}
         <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={hasChosenNickname() ? `${getNickname()}出的题` : '标题（选填）'} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
         <textarea class="input pz-note-input" aria-label="描述（选填）" rows={2} maxLength={limits.noteMax} placeholder="可以写本局考点或提示，玩家能看到" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
         {err ? (

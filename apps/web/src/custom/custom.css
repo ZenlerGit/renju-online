@@ -49,3 +49,16 @@
 /* 趣味 VCF：棋盘格子太小时左右滑动 */
 .pz-scroll { overflow-x: auto; }
 .pz-size { width: 72px; text-align: center; }
+
+/* VCT 答案树：所有分支一行一条 */
+.pz-tree { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.pz-tree-line { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; border: 1px solid transparent; border-radius: 6px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pz-tree-line.on { border-color: var(--accent); }
+.pz-tree-step { padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.pz-tree-step.black { background: #222; color: #fff; }
+.pz-tree-step.white { background: #fff; color: #222; border: 1px solid #999; }
+.pz-tree-step b { margin-left: 2px; }
+.pz-tree-step.ok b { color: var(--ok); }
+.pz-tree-step.bad { outline: 2px solid #c23a2b; }
+.pz-tree-step.bad b { color: #c23a2b; }
+.pz-tree-step.add { outline: 2px dashed var(--accent); }
