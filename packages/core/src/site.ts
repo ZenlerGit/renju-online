@@ -286,7 +286,7 @@ export interface SimpleConfig {
 }
 
 export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
-  defaultOn: true,
+  defaultOn: false,
   guide: false,
   tabs: [
     { name: '经典模式', teamSize: 1, minutes: 10 },
