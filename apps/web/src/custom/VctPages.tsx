@@ -128,7 +128,7 @@ export function VctReview({ puzzle, answer, onSent }: { puzzle: CustomPuzzle; an
       <div class="pz-note">
         {answer.nickname}按顺序摆好了，点字母看每种防法。哪手不对就点「✗ 这手错」；少了的防法在那一手直接点出来补上。
       </div>
-      <TreeBoard puzzle={puzzle} tree={tree} mode="review" onChange={setTree} ai={ai} />
+      <TreeBoard puzzle={puzzle} tree={tree} mode="review" onChange={setTree} ai={ai} copy />
       <AiScan puzzle={puzzle} tree={tree} onResult={setAi} />
       <div class="pz-note">
         结果：<TagView tag={VERDICT_TAG[verdict]} /> <span class="small muted">（按标记自动定：第一手错是错，别处有 ✗ 是有分支错，补了分支是缺分支）</span>
@@ -147,7 +147,7 @@ export function VctResult({ puzzle, answer }: { puzzle: CustomPuzzle; answer: Pu
   return (
     <>
       {answer.verdict ? <div class="pz-note"><b>{RESULT_TEXT[answer.verdict]}</b></div> : <div class="pz-note">{answer.opened ? '出题人看过了，还没批完' : '还没批改'}</div>}
-      <TreeBoard puzzle={puzzle} tree={tree} mode="view" />
+      <TreeBoard puzzle={puzzle} tree={tree} mode="view" copy={puzzle.mine} />
     </>
   );
 }

@@ -69,7 +69,7 @@ export function FunPlay({ puzzle, onBack }: { puzzle: CustomPuzzle; onBack: () =
         <div class="pz-row">
           <button type="button" class="btn" disabled={!moves.length} onClick={() => step(false)}>‹ 撤回</button>
           <button type="button" class="btn" disabled={!moves.length} onClick={() => step(true)}>重来</button>
-          <button type="button" class="btn" onClick={() => void copy()}>局面代码</button>
+          {puzzle.mine ? <button type="button" class="btn" onClick={() => void copy()}>局面代码</button> : null}
         </div>
       </div>
     </div>

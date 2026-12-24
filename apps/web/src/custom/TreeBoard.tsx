@@ -41,6 +41,7 @@ export function TreeBoard({
   mode,
   onChange,
   ai,
+  copy: canCopy = false,
 }: {
   puzzle: CustomPuzzle;
   tree: TreeNode[];
@@ -48,6 +49,8 @@ export function TreeBoard({
   onChange?: (t: TreeNode[]) => void;
   /** AI 扫过的结果：按路线（pathKey）放 AI 提的点和一句话 */
   ai?: Map<string, { points: Point[]; text: string }>;
+  /** 出题人才有「复制局面代码」 */
+  copy?: boolean;
 }) {
   const [path, setPath] = useState<number[]>([]);
   const [msg, setMsg] = useState('');
@@ -134,7 +137,7 @@ export function TreeBoard({
             <button type="button" class={`btn pz-verdict bad${cur.mark === 'bad' ? ' on' : ''}`} aria-pressed={cur.mark === 'bad'} onClick={() => setMark('bad')}>✗ 这手错</button>
           </>
         ) : null}
-        <button type="button" class="btn" onClick={() => void copy()}>复制局面代码</button>
+        {canCopy ? <button type="button" class="btn" onClick={() => void copy()}>复制局面代码</button> : null}
       </div>
       <TreeOutline tree={tree} side={side} path={here} onGo={go} />
     </div>
