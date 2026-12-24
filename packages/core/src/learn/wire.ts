@@ -10,6 +10,8 @@ export interface LearnCard {
   cover: string;
   /** 内容文件名（/learndata/<file>），内容变了名字就变 */
   file: string;
+  /** 开局里有锁定的分支：解锁的人看的那一份（/learndata/lock/<lock>，要带身份） */
+  lock?: string;
 }
 
 /** GET /learndata/index.json */
@@ -56,6 +58,14 @@ export interface LearnOutline {
   off: string[];
 }
 
+/** 引擎自检的结果 */
+export interface LearnCheck {
+  /** 按哪一版内容查的 */
+  hash: string;
+  /** bad 是答案有问题，warn 只提醒 */
+  issues: { step: number; level: 'bad' | 'warn'; text: string }[];
+}
+
 export interface LearnRow {
   kind: LearnKind;
   id: string;
@@ -69,6 +79,8 @@ export interface LearnRow {
   says: number;
   voiced: number;
   nodes: number;
+  /** 课的自检结果，还没查就空 */
+  check: LearnCheck['issues'] | null;
 }
 
 /** GET /api/manage/learn */
@@ -77,6 +89,10 @@ export interface LearnAdmin {
   outline: LearnOutline;
   states: Record<string, BranchStates>;
   releases: { id: number; at: number; note: string }[];
+  /** 正在自检哪一课，第几题 */
+  checking: { title: string; done: number; all: number } | null;
+  /** 服务器上有没有引擎，没有就不自检 */
+  engine: boolean;
   /** 有改动还没发布 */
   dirty: boolean;
 }

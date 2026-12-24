@@ -16,6 +16,7 @@ import {
   type BranchStates,
   type LearnAdmin,
   type LearnCard,
+  type LearnCheck,
   type LearnIndex,
   type LearnItem,
   type LearnOutline,
@@ -29,6 +30,8 @@ import {
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
+import { LEARN_PERM } from '../perms.ts';
+import { selfCheck, type Analyze } from './selfCheck.ts';
 
 type Json = (res: ServerResponse, status: number, body: unknown) => void;
 
@@ -45,10 +48,16 @@ class Refuse extends Error {}
 export class LearnService {
   private readonly store: Store;
   private readonly dir: string;
+  private readonly authUserId: (req: IncomingMessage) => string | null;
+  /** 服务器上的引擎，没有就不自检 */
+  private readonly engine: () => Analyze | null;
+  private checking: LearnAdmin['checking'] = null;
 
-  constructor(store: Store, dir: string) {
+  constructor(store: Store, dir: string, authUserId: (req: IncomingMessage) => string | null, engine: () => Analyze | null) {
     this.store = store;
     this.dir = dir;
+    this.authUserId = authUserId;
+    this.engine = engine;
   }
 
   private get db() {
@@ -66,7 +75,10 @@ export class LearnService {
     }
     if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
     else if (/^v\/[0-9a-f]{16}\.webm$/.test(name)) await this.send(res, join(this.dir, 'voice', name.slice(2)), 'audio/webm', false, 'public', json);
-    else json(res, 404, { error: 'not-found' });
+    else if (/^lock\/[0-9a-f]{16}\.(json|bin)$/.test(name)) {
+      if (this.store.perms.canRead(this.authUserId(req), { state: 'lock', need: LEARN_PERM })) await this.send(res, join(this.dir, name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'private', json);
+      else json(res, 403, { error: '还没解锁' });
+    } else json(res, 404, { error: 'not-found' });
     return true;
   }
 
@@ -138,6 +150,7 @@ export class LearnService {
           const b = await body<{ kind: string; id: string }>();
           this.db.remove(String(b.kind), String(b.id));
           if (b.kind === 'opening') this.db.remove('branch', String(b.id));
+          if (b.kind === 'lesson') this.db.remove('check', String(b.id));
           break;
         }
         case 'POST /publish':
@@ -230,7 +243,11 @@ export class LearnService {
   }
 
   private async overview(): Promise<LearnAdmin> {
-    const rows = this.db.items();
+    void this.runChecks();
+    const { checking } = this;
+    const all = this.db.items();
+    const checks = new Map(all.filter((r) => r.kind === 'check').map((r) => [r.id, JSON.parse(r.json) as LearnCheck]));
+    const rows = all.filter((r) => r.kind !== 'check');
     const releases = this.db.releases();
     const live = releases[0]?.at ?? 0;
     const have = await this.voices();
@@ -249,6 +266,7 @@ export class LearnService {
           holds: holdsOf(item),
           says: says.length,
           voiced: says.filter((s) => have.has(voiceKey(s))).length,
+          check: checks.get(r.id)?.hash === hashOf(r.json) ? checks.get(r.id)!.issues : null,
           nodes: item.kind === 'opening' ? item.segs.reduce((n, s) => n + s.nodes, 0) : 0,
         };
       });
@@ -259,18 +277,41 @@ export class LearnService {
       outline: this.outline(rows),
       states: Object.fromEntries(rows.filter((r) => r.kind === 'branch').map((r) => [r.id, JSON.parse(r.json) as BranchStates])),
       releases,
+      checking,
+      engine: !!this.engine(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
   }
 
+  // ---------- 自检 ----------
+
+  /** 还没查过（或者改过）的课，一课一课查，结果存着。引擎一次只算一个局面，不和对局抢 */
+  private async runChecks(): Promise<void> {
+    const analyze = this.engine();
+    if (this.checking || !analyze) return;
+    this.checking = { title: '', done: 0, all: 0 };
+    try {
+      for (;;) {
+        const row = this.db.items().find((r) => r.kind === 'lesson' && (this.db.get('check', r.id) as LearnCheck | null)?.hash !== hashOf(r.json));
+        if (!row) break;
+        const lesson = JSON.parse(row.json) as Lesson;
+        const issues = await selfCheck(lesson, analyze, (done, all) => (this.checking = { title: lesson.title, done, all }));
+        this.db.put('check', row.id, { hash: hashOf(row.json), issues } satisfies LearnCheck);
+      }
+    } catch (e) {
+      console.warn(`[learn] 自检没做完：${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.checking = null;
+  }
+
   // ---------- 发布 ----------
 
-  /** 写成按内容命名的文件，返回文件名 */
-  private async emit(bytes: Uint8Array | string, ext: 'json' | 'bin'): Promise<string> {
+  /** 写成按内容命名的文件，返回文件名。lock 里的要有权限才发 */
+  private async emit(bytes: Uint8Array | string, ext: 'json' | 'bin', dir: 'out' | 'lock' = 'out'): Promise<string> {
     const file = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
-    const path = join(this.dir, 'out', file);
+    const path = join(this.dir, dir, file);
     if (!existsSync(path)) {
-      await mkdir(join(this.dir, 'out'), { recursive: true });
+      await mkdir(join(this.dir, dir), { recursive: true });
       await writeFile(path, gzipSync(bytes, { level: 9 }));
     }
     return file;
@@ -289,7 +330,7 @@ export class LearnService {
     return { id: l.id, title: l.title, rule: l.rule, steps: l.steps, recap: l.recap, terms, voice };
   }
 
-  private async openingFile(o: Opening, states: BranchStates): Promise<OpeningFile> {
+  private async openingFile(o: Opening, states: BranchStates, dir: 'out' | 'lock' = 'out'): Promise<OpeningFile> {
     const segs: Record<string, string> = {};
     for (const s of o.segs) {
       const view = branchView(states, s.at);
@@ -298,7 +339,7 @@ export class LearnService {
       unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
       const cut = view !== 'open' || branchSplits(states, s.at);
       const { bytes, nodes } = packBook(tree, at, cut ? { states } : {});
-      if (nodes) segs[s.at] = await this.emit(bytes, 'bin');
+      if (nodes) segs[s.at] = await this.emit(bytes, 'bin', dir);
       await new Promise((r) => setImmediate(r)); // 大谱段多，段和段之间让对局先处理
     }
     return { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs };
@@ -324,13 +365,22 @@ export class LearnService {
     for (const id of outline.openings) {
       const o = this.db.get('opening', id) as Opening | null;
       if (!shown(o)) continue;
-      const file = await this.openingFile(o, (this.db.get('branch', id) as BranchStates | null) ?? {});
-      if (file.segs['']) openings.push(await card(o, file));
+      const states = (this.db.get('branch', id) as BranchStates | null) ?? {};
+      const file = await this.openingFile(o, states);
+      if (!file.segs['']) continue;
+      const c = await card(o, file);
+      if (Object.values(states).includes('lock')) {
+        // 解锁的人看另外一整份：锁定的都当成开放
+        const all = Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s === 'lock' ? 'open' : s])) as BranchStates;
+        c.lock = await this.emit(JSON.stringify(await this.openingFile(o, all, 'lock')), 'json', 'lock');
+      }
+      openings.push(c);
     }
     return { sections, openings, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
   }
 }
 
+const hashOf = (json: string) => createHash('sha256').update(json).digest('hex').slice(0, 16);
 const theoryCard = (t: Theory): TheoryCard => ({ id: t.id, type: t.type, name: t.name, text: t.text, when: t.when, alias: t.alias, pos: t.pos, marks: t.marks, group: t.group });
 
 async function rawBody(req: IncomingMessage, limit: number): Promise<Buffer> {

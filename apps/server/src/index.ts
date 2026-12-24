@@ -28,7 +28,7 @@ import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
-import { closeEngine, sharedEngine } from './engine.ts';
+import { closeEngine, sharedEngine, strongAnalyze } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
@@ -71,7 +71,7 @@ const customPuzzles = new CustomPuzzleService(store, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
-const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'));
+const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
@@ -244,7 +244,7 @@ const server = createServer(async (req, res) => {
     }
     // 玩家意见反馈：所有人都能看到没隐藏的，任何人都能提交（后台查看、可隐藏）
     if (req.method === 'GET' && url.pathname === '/api/rooms/feedback') {
-      return json(res, 200, { feedback: store.listPublicFeedback() });
+      return json(res, 200, { feedback: store.listPublicFeedback(account.authUserId(req)) });
     }
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });

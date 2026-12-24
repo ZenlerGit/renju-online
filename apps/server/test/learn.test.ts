@@ -7,6 +7,8 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cutBook, KIFU_ROOT, KifuTree, movesFromString, packBook, saysOf, unpackBook, voiceKey, type LearnAdmin, type LearnIndex, type LessonFile, type OpeningFile } from '@renju/core';
 import { Store } from '../src/db.ts';
+import { LEARN_PERM } from '../src/perms.ts';
+import type { Analyze } from '../src/learn/selfCheck.ts';
 import { LearnService } from '../src/learn/service.ts';
 
 /** 学习模块：传 → 挑分支 → 发布 → 玩家读到 → 退回 */
@@ -14,15 +16,18 @@ import { LearnService } from '../src/learn/service.ts';
 const pack = JSON.parse(readFileSync(new URL('../../../docs/学习包样例/花月第一课.json', import.meta.url), 'utf8')) as { items: { id: string; title?: string }[] };
 const WEBM = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(40)]);
 
+/** 假引擎：测试里换 */
+let engine: Analyze | null = null;
 let http: Server;
 let store: Store;
 let base = '';
 let dir = '';
 
 beforeEach(async () => {
+  engine = null;
   dir = mkdtempSync(join(tmpdir(), 'renju-learn-'));
   store = new Store(':memory:');
-  const learn = new LearnService(store, dir);
+  const learn = new LearnService(store, dir, (req) => (req.headers['x-user-id'] as string | undefined) ?? null, () => engine);
   http = createServer((req, res) => {
     const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
     const body = async () => {
@@ -136,5 +141,56 @@ describe('学习模块', () => {
     expect(await set({ '': 'open', h8h9i9i8: 'lock' })).toEqual(['h8h9i9g8f7', 'h8h9i9h10g9', 'h8h9i9i8锁']);
     expect(await set({ h8h9i9i8: 'open', h8h9i9i8j7a1: 'hide' })).toEqual(['h8h9i9i8j7a2']);
     expect(await set({ '': 'open', h8h9i9h10: 'hide' })).toEqual(['h8h9i9g8f7', 'h8h9i9i8j7a1', 'h8h9i9i8j7a2']);
+  });
+
+  it('锁定的分支：意见被采纳的人看得到，别人看不到，收回就看不到', async () => {
+    await upload();
+    await post('/states', { id: 'o-huayue', states: { '': 'open', h8h9i9i8: 'lock' } });
+    await post('/publish');
+    const { lock } = (await index()).openings[0]!;
+    const ask = (user?: string, file = lock) => fetch(`${base}/learndata/lock/${file}`, { headers: user ? { 'x-user-id': user } : {} });
+    const give = () => store.perms.give('user-aaa', LEARN_PERM, 'feedback', '1');
+    expect((await ask()).status).toBe(403);
+    give();
+    expect((await ask('user-bbb')).status).toBe(403);
+    const r = await ask('user-aaa');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    const all = (await r.json()) as OpeningFile;
+    const tree = new KifuTree();
+    for (const at of Object.keys(all.segs).sort((a, b) => a.length - b.length)) {
+      expect((await ask('user-bbb', all.segs[at])).status).toBe(403);
+      expect((await fetch(`${base}/learndata/${all.segs[at]}`)).status).toBe(404);
+      unpackBook(tree, tree.find(movesFromString(at)), new Uint8Array(await (await ask('user-aaa', all.segs[at])).arrayBuffer()));
+    }
+    const node = tree.find(movesFromString('h8h9i9i8j7a1'));
+    expect(node).toBeGreaterThan(0);
+    expect(tree.isLocked(node)).toBe(false);
+    store.perms.revoke('feedback', '1');
+    expect((await ask('user-aaa')).status).toBe(403);
+    give();
+    expect((await ask('user-aaa')).status).toBe(200);
+  });
+
+  it('自检：引擎说答案会输、或者漏了别的赢法，后台能看到；改了课再查一次', async () => {
+    const lesson = {
+      kind: 'lesson', id: 'l-t', title: '测试', cover: 'h8', source: [{ from: 'own', name: '测试', use: 'ok' }],
+      steps: [{ beats: [{ say: '黑棋下一步赢。', pos: 'b:h8h9h10;w:a1a2' }], ask: { kind: 'point', side: 'black', good: 'h11', right: [{ say: '对。' }], rest: [{ say: '不对。' }] } }],
+    };
+    const win = (move: { x: number; y: number }, mate: number) => ({ move, winrate: 1, eval: 0, mate, pv: [], depth: 1 });
+    // 轮到黑棋：上下两头都赢；黑棋下了 h11 之后：白棋必败
+    engine = async (pos) => ({ engine: 'rapfi', timeMs: 1, candidates: pos.toMove === 'black' ? [win({ x: 7, y: 4 }, 3), win({ x: 7, y: 8 }, 3)] : [win({ x: 7, y: 8 }, -2)] });
+    const saved = await post('/items', { items: [lesson] });
+    expect(saved.body.errors).toEqual([]);
+    const wait = async () => {
+      for (;;) {
+        const d = await get<LearnAdmin>('/api/manage/learn');
+        if (!d.checking) return d;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    expect((await wait()).items[0]!.check).toEqual([{ step: 1, level: 'warn', text: 'H7 也能赢，答案里没写' }]);
+    engine = async (pos) => ({ engine: 'rapfi', timeMs: 1, candidates: [win({ x: 7, y: 8 }, pos.toMove === 'black' ? 3 : pos.stones.some((s) => s.x === 7 && s.y === 4) ? 2 : -2)] });
+    await post('/items', { items: [{ ...lesson, title: '测试二' }] });
+    expect((await wait()).items[0]!.check![0]).toEqual({ step: 1, level: 'bad', text: 'H11 写成对的，但是下了会输' });
   });
 });

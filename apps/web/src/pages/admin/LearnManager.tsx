@@ -24,6 +24,12 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
       if (ok) onOk(ok);
     }));
   useEffect(() => void send('GET', ''), []);
+  // 自检的时候隔几秒看一次进度
+  useEffect(() => {
+    if (!data?.checking || busy) return;
+    const t = setTimeout(() => void send('GET', ''), 3000);
+    return () => clearTimeout(t);
+  }, [data, busy]);
 
   const upload = async (list: File[]) => {
     setResult(null);
@@ -62,8 +68,10 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         <span class="adm-learn-name">
           <b>{r.title}</b>{r.changed ? <i title="还没发布">●</i> : null}
           {r.holds.length ? <span class="adm-learn-hold">{r.holds.join('；')}</span> : null}
+          {r.check?.map((c) => <span key={`${c.step}${c.text}`} class={c.level === 'bad' ? 'adm-learn-hold' : 'adm-hint'}>第 {c.step} 步：{c.text}</span>)}
         </span>
         {r.says ? <span class="adm-hint" title="有语音的句数">🔊 {r.voiced}/{r.says}</span> : null}
+        {r.kind === 'lesson' && r.check ? <span class="adm-hint" title="引擎自检">{r.check.some((c) => c.level === 'bad') ? '✗' : '✓'} 自检</span> : null}
         {r.nodes ? <span class="adm-hint">{r.nodes >= 10000 ? `${(r.nodes / 10000).toFixed(0)} 万` : r.nodes} 个局面</span> : null}
         {extra}
         <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />
@@ -95,7 +103,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         ) : null}
       </Card>
 
-      <Card title="课程" right={<button type="button" class="adm-btn" onClick={() => edit((o) => o.sections.push({ id: `s${Date.now().toString(36)}`, name: '新的一段', lessons: [] }))}>加一段</button>}>
+      <Card title="课程" note={data.checking ? `引擎正在自检「${data.checking.title}」${data.checking.done} / ${data.checking.all} 题，不用等，可以先做别的。` : data.engine ? undefined : '服务器上没有引擎，答案没有自检。'} right={<button type="button" class="adm-btn" onClick={() => edit((o) => o.sections.push({ id: `s${Date.now().toString(36)}`, name: '新的一段', lessons: [] }))}>加一段</button>}>
         <div>
           {outline.sections.map((s, k) => (
             <div key={s.id} class="adm-learn-sec" data-sort-row>

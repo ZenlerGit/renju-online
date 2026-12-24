@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { KIFU_ROOT, labelTone, type LearnCard, type OpeningFile, type Point, type Stone } from '@renju/core';
+import { KIFU_ROOT, labelTone, type LearnCard, type Point, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
+import { FeedbackDialog } from '../components/Settings.tsx';
 import { IconAction } from '../components/Study.tsx';
 import { useDrill } from '../kifu/useDrill.ts';
 import { up } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
-import { getJson, loadIndex, OpeningBook } from './api.ts';
+import { loadIndex, openBook, type OpeningBook } from './api.ts';
 import '../pages/kifu.css';
 
 /** 开局（/learn/o/<开局>）：点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应 */
@@ -18,7 +19,9 @@ export function OpeningPage({ id }: { id: string }) {
   const [cur, setCur] = useState(KIFU_ROOT);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [note, setNote] = useState('');
+  /** 点到了锁定的分支 */
+  const [locked, setLocked] = useState(false);
+  const [feedback, setFeedback] = useState(false);
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
@@ -31,8 +34,7 @@ export function OpeningPage({ id }: { id: string }) {
     void (async () => {
       const c = (await loadIndex()).openings.find((o) => o.id === id);
       if (!c) throw new Error('没有这个开局');
-      const file = await getJson<OpeningFile>(`/learndata/${c.file}`);
-      const b = new OpeningBook(file);
+      const { file, book: b } = await openBook(c);
       await b.open();
       // 前面只有一条路的不用点，直接到第一个岔口
       let at = KIFU_ROOT;
@@ -53,7 +55,7 @@ export function OpeningPage({ id }: { id: string }) {
   // 走到还没下载的一段，先下载
   useEffect(() => {
     if (!book) return;
-    setNote('');
+    setLocked(false);
     if (!book.pending(cur)) return setReady(true);
     let alive = true;
     setReady(false);
@@ -88,7 +90,7 @@ export function OpeningPage({ id }: { id: string }) {
   const walk = (p: Point) => {
     const c = tree.moveAt(cur, p);
     if (c < 0 || !ready) return;
-    if (tree.isLocked(c)) setNote('🔒 这个变化还没开放');
+    if (tree.isLocked(c)) setLocked(true);
     else setCur(c);
   };
   const start = (s: Stone) => {
@@ -107,7 +109,12 @@ export function OpeningPage({ id }: { id: string }) {
             <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
             <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
           </>
-        ) : <span>{ready ? note : '…'}</span>}
+        ) : !ready ? <span>…</span> : locked ? (
+          <>
+            <span class="grow">🔒 提一条有用的意见，被采纳就能解锁</span>
+            <button type="button" class="btn btn-sm" onClick={() => setFeedback(true)}>去提</button>
+          </>
+        ) : null}
       </div>
       {drill ? (
         <div class="study-acts ln-acts">
@@ -123,6 +130,7 @@ export function OpeningPage({ id }: { id: string }) {
           {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
         </footer>
       )}
+      {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
     </div>
   );
 }

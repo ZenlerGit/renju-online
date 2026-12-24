@@ -351,15 +351,31 @@ function Console({ onOut }: { onOut: () => void }) {
   );
 }
 
+interface FeedbackItem {
+  id: number;
+  at: number;
+  userId: string | null;
+  nickname: string;
+  text: string;
+  hidden: boolean;
+  adopted: boolean;
+}
+
 function FeedbackList() {
-  const [rows, setRows] = useState<{ id: number; at: number; userId: string | null; nickname: string; text: string; hidden: boolean }[] | null>(null);
+  const [only, setOnly] = useState(false);
+  const [rows, setRows] = useState<FeedbackItem[] | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
-    void call<{ feedback: { id: number; at: number; userId: string | null; nickname: string; text: string; hidden: boolean }[] }>('GET', '/api/manage/feedback').then((r) => {
+    void call<{ feedback: FeedbackItem[] }>('GET', `/api/manage/feedback${only ? '?adopted=1' : ''}`).then((r) => {
       if (r.ok && r.data) setRows(r.data.feedback);
       else setErr(r.data?.error ?? '读取失败');
     });
-  }, []);
+  }, [only]);
+  const adopt = async (id: number, adopted: boolean) => {
+    const r = await call('POST', '/api/manage/feedback/adopt', { id, adopted });
+    if (!r.ok) return setErr(r.data?.error ?? '操作失败');
+    setRows((l) => l!.map((x) => (x.id === id ? { ...x, adopted } : x)));
+  };
   const toggle = async (id: number, hidden: boolean) => {
     const r = await call('POST', '/api/manage/feedback/hide', { id, hidden: !hidden });
     if (!r.ok) return setErr(r.data?.error ?? '操作失败');
@@ -367,10 +383,13 @@ function FeedbackList() {
   };
   if (err) return <p class="adm-hint">{err}</p>;
   if (!rows) return <p class="adm-hint">正在读取…</p>;
-  if (!rows.length) return <p class="adm-hint">还没有意见。</p>;
   return (
     <div class="adm-table-wrap">
-      <p class="adm-hint">隐藏后玩家在意见反馈里看不到这条；后台始终能看到全部。</p>
+      <div class="adm-seg" role="tablist">
+        {[false, true].map((v) => <button key={String(v)} type="button" role="tab" aria-selected={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{v ? '已采纳' : '全部'}</button>)}
+      </div>
+      <p class="adm-hint">采纳后，这个人就能看学习里锁定的分支，再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
+      {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : null}
       <table class="adm-table">
         <thead>
           <tr>
@@ -378,6 +397,7 @@ function FeedbackList() {
             <th>昵称</th>
             <th>用户 ID</th>
             <th>意见</th>
+            <th>采纳</th>
             <th>公开</th>
           </tr>
         </thead>
@@ -388,6 +408,9 @@ function FeedbackList() {
               <td>{r.nickname}</td>
               <td class="num">{r.userId ?? '—'}</td>
               <td style={{ whiteSpace: 'pre-wrap' }}>{r.text}</td>
+              <td>
+                {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : '—'}
+              </td>
               <td>
                 <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
               </td>

@@ -8,9 +8,10 @@
     "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts"
   },
   "dependencies": {
+    "@casl/ability": "^7.1.4",
     "@renju/core": "*",
-    "ws": "^8.18.0",
-    "@renju/engine": "*"
+    "@renju/engine": "*",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/ws": "^8.5.12"

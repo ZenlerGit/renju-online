@@ -11,6 +11,7 @@ import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
+import { LEARN_PERM } from './perms.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
@@ -378,7 +379,20 @@ export class Admin {
       return true;
     }
     if (m === 'GET' && p === '/api/manage/feedback') {
-      json(res, 200, { feedback: this.store.listFeedback(200) });
+      json(res, 200, { feedback: this.store.listFeedback(url.searchParams.get('adopted') === '1') });
+      return true;
+    }
+    // 采纳一条意见：写它的人就能看学习里锁定的分支；取消采纳就收回
+    if (m === 'POST' && p === '/api/manage/feedback/adopt') {
+      const body = (await readBody(1024)) as { id?: unknown; adopted?: unknown } | null;
+      const user = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
+      if (!user) {
+        json(res, 404, { error: '这条意见不知道是谁写的，不能采纳' });
+        return true;
+      }
+      if (body!.adopted) this.store.perms.give(user, LEARN_PERM, 'feedback', String(body!.id));
+      else this.store.perms.revoke('feedback', String(body!.id));
+      json(res, 200, { ok: true });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/feedback/hide') {

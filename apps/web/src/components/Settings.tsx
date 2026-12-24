@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BOARD_SKINS, PREF_ITEMS, type BoardSkinId, type FxSwitch, type GameConfig, type PrefKey, type PrefSwitch } from '@renju/core';
 import { Presence } from './Presence.tsx';
-import { getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
+import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
@@ -198,6 +198,8 @@ interface FeedbackRow {
   at: number;
   nickname: string;
   text: string;
+  /** 自己写的、被采纳了 */
+  adopted?: true;
 }
 
 /** 意见反馈：任何玩家都能提交和看到大家的反馈，后台可以隐藏单条（入口在首页） */
@@ -208,7 +210,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [rows, setRows] = useState<FeedbackRow[] | null>(null);
   const loadList = () =>
-    fetch('/api/rooms/feedback')
+    fetch('/api/rooms/feedback', { headers: authHeaders() })
       .then((r) => (r.ok ? (r.json() as Promise<{ feedback: FeedbackRow[] }>) : null))
       .then((d) => setRows(d?.feedback ?? []))
       .catch(() => setRows([]));
@@ -226,6 +228,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
+      await ensureAccount();
       const res = await fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
       if (res.ok) {
         setMsg('谢谢，已收到');
@@ -258,6 +261,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
             <div key={r.id} class="small" style={{ wordBreak: 'break-word' }}>
               <span class="tiny muted">{new Date(r.at).toLocaleDateString('zh-CN')} </span>
               <b>{r.nickname}</b>：<span style={{ whiteSpace: 'pre-wrap' }}>{r.text}</span>
+              {r.adopted ? <b style={{ color: 'var(--accent)' }}> ✓ 已采纳</b> : null}
             </div>
           ))}
         </div>

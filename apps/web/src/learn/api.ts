@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
-import { KIFU_ROOT, KifuTree, movesFromString, unpackBook, type LearnIndex, type OpeningFile } from '@renju/core';
+import { KIFU_ROOT, KifuTree, movesFromString, unpackBook, type LearnCard, type LearnIndex, type OpeningFile } from '@renju/core';
+import { authHeaders, getDeviceKey } from '../identity.ts';
 
 /** 学习内容的读取。文件名跟着内容走，浏览器会一直留着；目录每次重新问 */
 
-export async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url);
+export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init);
   if (!r.ok) throw new Error(r.status === 404 ? '这里没有内容' : '没有加载出来，检查一下网络');
   return (await r.json()) as T;
 }
@@ -22,15 +23,28 @@ export function useLearnIndex(): { index: LearnIndex | null; error: string } {
   return { index: got, error };
 }
 
+/** 打开一个开局：锁定的分支解锁了就拿带锁定内容的那一份，没解锁拿公开的 */
+export async function openBook(card: LearnCard): Promise<{ file: OpeningFile; book: OpeningBook }> {
+  const init = { headers: authHeaders() };
+  if (card.lock && getDeviceKey()) {
+    const file = await getJson<OpeningFile>(`/learndata/lock/${card.lock}`, init).catch(() => null);
+    if (file) return { file, book: new OpeningBook(file, (f) => `/learndata/lock/${f}`, init) };
+  }
+  const file = await getJson<OpeningFile>(`/learndata/${card.file}`);
+  return { file, book: new OpeningBook(file) };
+}
+
 /** 一个开局：先只有主干，走到哪一段才下载哪一段 */
 export class OpeningBook {
   readonly tree = new KifuTree();
   private readonly waiting = new Map<string, string>();
   private readonly url: (file: string) => string;
+  private readonly init?: RequestInit;
 
-  constructor(file: OpeningFile, url = (f: string) => `/learndata/${f}`) {
+  constructor(file: OpeningFile, url = (f: string) => `/learndata/${f}`, init?: RequestInit) {
     for (const [at, f] of Object.entries(file.segs)) this.waiting.set(at, f);
     this.url = url;
+    this.init = init;
   }
 
   /** 停在 node 时，下面还有没有没下载的 */
@@ -42,7 +56,7 @@ export class OpeningBook {
     const key = this.tree.moveKey(node);
     const file = this.waiting.get(key);
     if (!file) return;
-    const r = await fetch(this.url(file));
+    const r = await fetch(this.url(file), this.init);
     if (!r.ok) throw new Error('没有加载出来，检查一下网络');
     const bytes = new Uint8Array(await r.arrayBuffer());
     if (this.waiting.delete(key)) unpackBook(this.tree, node, bytes);
