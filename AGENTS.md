@@ -21,7 +21,7 @@
 | [docs/规划-简易模式.md](docs/规划-简易模式.md) | 简易模式：用户定的 9 件事、步时不限和掉线判负、站点配置 `simple`、`mode.ts`、首页和房间页改了哪些文件 |
 | [docs/规划-简易与完整模式界面.md](docs/规划-简易与完整模式界面.md) | 两种模式的主页、房间、换规则、结束和分享、历史对局、设置菜单后台可配（个人设置在 `apps/web/src/prefs.ts`，菜单项在 core 的 `PREF_ITEMS`）；和规划-简易模式.md 冲突时以它为准 |
 | [docs/规划-安卓原生引擎.md](docs/规划-安卓原生引擎.md) | 安卓 App 里带原生多线程 Rapfi：编译、壳上的桥、网页怎么接、实测和没验证的 |
-| [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；含拆好的 19 个任务。还没写代码 |
+| [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；第一版已写好，开头写了怎么用、哪些没做 |
 | [docs/规划-自己出题.md](docs/规划-自己出题.md) | 玩家自己出残局：出题、作答、人工批改、题目广场、「我的 → 残局」；两张表、接口和拆好的任务 |
 
 ## 目录地图
@@ -34,6 +34,7 @@
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
 | `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
+| `scripts/learn` | 学习包工具：检查、配语音、把本机开局库导出成学习包（用法见 [规划-学习模块.md](docs/规划-学习模块.md)） |
 | `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
 | `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
 | `android-shell` | 安卓套壳 App（直接打开线上网址，自带原生 AI 引擎） |
@@ -49,6 +50,9 @@ npm test             # vitest，规则、对局和服务端端到端测试
 npm run typecheck    # 四个包的类型检查
 npm run build        # 打包前端到 apps/web/dist
 npm run teach        # 本地讲题面板，端口 5190（看着三手胜题标坐标、记讲解）
+npm run learn:check -- <包>   # 查学习包格式
+npm run learn:voice -- <包>   # 给学习包配语音，生成 .zip（要本机的 renju-voice 文件夹和 ffmpeg）
+npm run learn:book -- <全谱文件夹> <输出文件夹> 花月   # 导出开局
 ```
 
 ## 上线
