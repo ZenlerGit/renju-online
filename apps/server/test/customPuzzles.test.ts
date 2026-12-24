@@ -270,6 +270,20 @@ describe('自己出题', () => {
     expect(service.adminHide('nope', true)).toBe(false);
   });
 
+  it('后台删一道题、全部删：题和答案一起没了', async () => {
+    const a = user('甲');
+    const b = user('乙');
+    const one = await publish(a, { kind: 'vct' });
+    const two = await publish(a, { code: 'b:h8i9;w:j9' });
+    await call(b, `/api/puzzles/${one}/answers`, { tree: [{ at: 'g7' }] });
+    expect(service.adminRemove(two)).toBe(true);
+    expect(service.adminRemove(two)).toBe(false);
+    expect((await call(null, `/api/puzzles/${two}`)).status).toBe(404);
+    expect(service.adminRemoveAll()).toBe(1);
+    expect((await call(null, '/api/puzzles')).body.puzzles).toEqual([]);
+    expect((await call(b, `/api/puzzles/${one}`)).status).toBe(404);
+  });
+
   it('定期清理默认不做；设了以后按间隔只下架旧题，不删', async () => {
     const DAY = 86_400_000;
     const a = user('甲');

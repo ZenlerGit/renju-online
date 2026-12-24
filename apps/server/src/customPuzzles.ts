@@ -296,6 +296,19 @@ export class CustomPuzzleService {
     return { puzzles: rows.slice(0, PAGE).map((r) => toPuzzle(r, null)), more: rows.length > PAGE };
   }
 
+  /** 后台：删一道题，答案一起删 */
+  adminRemove(id: unknown): boolean {
+    const row = typeof id === 'string' && CUSTOM_PUZZLE_ID.test(id) ? this.puzzles.get(id) : null;
+    if (!row) return false;
+    this.puzzles.remove(row.id);
+    return true;
+  }
+
+  /** 后台：删掉所有玩家出的题和答案 */
+  adminRemoveAll(): number {
+    return this.puzzles.removeAll();
+  }
+
   /** 后台：屏蔽一道题；取消屏蔽回到广场上 */
   adminHide(id: unknown, hidden: boolean): boolean {
     const row = typeof id === 'string' && CUSTOM_PUZZLE_ID.test(id) ? this.puzzles.get(id) : null;

@@ -214,6 +214,12 @@ export class PuzzleStore {
     this.db.prepare('DELETE FROM custom_puzzles WHERE id = ?').run(id);
   }
 
+  /** 删掉所有玩家出的题和答案，返回删了几道题 */
+  removeAll(): number {
+    this.db.prepare('DELETE FROM puzzle_answers').run();
+    return Number(this.db.prepare('DELETE FROM custom_puzzles').run().changes);
+  }
+
   setStatus(id: string, status: PuzzleStatus, now: number): void {
     if (status === 'open') this.db.prepare(`UPDATE custom_puzzles SET status = 'open', published_at = ? WHERE id = ?`).run(now, id);
     else this.db.prepare('UPDATE custom_puzzles SET status = ? WHERE id = ?').run(status, id);
