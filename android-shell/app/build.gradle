@@ -32,7 +32,8 @@ android {
         applicationId 'je.qd.herzking.renju'
         minSdk 21
         targetSdk 34
-        versionCode 6
+        // 打包时由 GitHub Actions 传 -PversionCodeOverride（每次 +1，覆盖安装要求只增不减）；本地不传就是 6
+        versionCode (project.findProperty('versionCodeOverride') ?: '6').toInteger()
         versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
         if (testUrl) applicationIdSuffix '.test'
