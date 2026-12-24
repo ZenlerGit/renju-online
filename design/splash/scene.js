@@ -108,8 +108,8 @@ const cv = document.getElementById('out'); cv.width = W; cv.height = H; cv.style
 const icon = new Image(); icon.src = 'data:image/svg+xml,' + encodeURIComponent((await (await fetch('/hz-icon.svg')).text()).replace(/<circle[^>]*stroke="#FF6B4F"[^>]*\/>/, '')); await icon.decode(); await document.fonts.load('900 100px NS', '群弈五子棋赫兹出品必属精'); await document.fonts.load('700 40px NS', '赫兹出品 · 必属精品');
 const px = W * 0.66, ix = (W - px) / 2, iy = H / 2 - DROP * (px / 100) - px / 2, U = W / 1080;
 const bg = document.createElement('canvas'); bg.width = W; bg.height = H; { const x = bg.getContext('2d'), g = x.createRadialGradient(W / 2, iy + px / 2, 0, W / 2, iy + px / 2, H * 0.62); g.addColorStop(0, '#4a3826'); g.addColorStop(0.45, '#2a2019'); g.addColorStop(1, '#14110e'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
-/** 主页左上角的标志和名字（网页像素，412 宽的手机）；开屏连状态栏一起盖住，所以往下多 30 */
-const HU = W / 412, HOME_ICON = { x: 16 + 15, y: 21 + 15 + 30, s: 30 }, HOME_TEXT = { x: 54, size: 21, gap: 1 };
+/** 主页左上角的标志和名字（网页像素，412 宽的手机）；开屏连状态栏一起盖住，所以往下多 34（各种手机状态栏的中间值）*/
+const HU = W / 412, HOME_ICON = { x: 16 + 15, y: 21 + 15 + 34, s: 30 }, HOME_TEXT = { x: 54, size: 21, gap: 1 };
 const spring = (x, a, f = 30, d = 9) => (x <= 0 ? 0 : a * Math.exp(-x * d) * Math.sin(x * f)), io = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 const rr2 = (x, y, w, r) => { cx.beginPath(); cx.roundRect(x - w / 2, y - w / 2, w, w, r); };
 function flat(t) {
