@@ -61,7 +61,7 @@ export const SPLASH_BUILTIN = [
 ] as const;
 export const BUILTIN_WEB = 'f7da12d5bb42bfe3.mp4';
 export const isBuiltinSplash = (file: string): boolean => SPLASH_BUILTIN.some((x) => x.file === file);
-export const builtinSplash = (id: string): SplashItem => ({ id, name: '3D 落子', app: true, web: true, file: SPLASH_BUILTIN[0].file, seconds: SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null });
+export const builtinSplash = (id: string): SplashItem => ({ id, name: '3D 落子', app: true, web: false, file: SPLASH_BUILTIN[0].file, seconds: SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null });
 
 export const splashFileUrl = (file: string): string => `${SPLASH_URL}/${file}`;
 export const splashExt = (file: string): SplashExt => file.slice(file.indexOf('.') + 1) as SplashExt;

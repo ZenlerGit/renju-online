@@ -2678,7 +2678,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
-/** 玩家自己出的题：看全部，屏蔽不合适的 */
+/** 玩家自己出的题：看全部，屏蔽不合适的，删一道或全部删 */
 function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
   const [list, setList] = useState<CustomPuzzle[] | null>(null);
   const [more, setMore] = useState(false);
@@ -2697,13 +2697,33 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
     const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '操作失败');
-    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'open' } : x)));
+  };
+  const remove = async (p: CustomPuzzle) => {
+    if (!confirm(`删掉「${p.title || p.id}」？收到的 ${p.answers} 份答案一起删，删了找不回来`)) return;
+    const r = await call('POST', '/api/manage/puzzles/delete', { id: p.id });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '删除失败');
+    setList((l) => l!.filter((x) => x.id !== p.id));
+  };
+  const removeAll = async () => {
+    if (!confirm('删掉所有玩家出的题和答案？删了找不回来')) return;
+    if (prompt('再确认一次：输入「全部删除」四个字') !== '全部删除') return;
+    const r = await call<{ removed: number }>('POST', '/api/manage/puzzles/delete-all', { confirm: '全部删除' });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '删除失败');
+    setList([]);
+    setMore(false);
+    alert(`删了 ${r.data.removed} 道题`);
   };
   const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
   return (
     <section class="adm-card adm-pad">
-      <h2 class="adm-h2">玩家出的题</h2>
-      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      <div class="row" style={{ justifyContent: 'space-between' }}>
+        <h2 class="adm-h2">玩家出的题</h2>
+        {list?.length ? <button type="button" class="adm-btn adm-btn-danger" onClick={() => void removeAll()}>全部删除</button> : null}
+      </div>
+      <p class="small muted">屏蔽后别人看不到；取消屏蔽回到广场上。删除是题和答案一起删，找不回来。</p>
       {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
       {list?.map((p) => (
         <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
@@ -2714,6 +2734,7 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
             <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
           </span>
           <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+          <button type="button" class="adm-btn" onClick={() => void remove(p)}>删除</button>
         </div>
       ))}
       {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}

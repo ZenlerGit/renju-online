@@ -521,7 +521,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             rule={rule}
             hasGame={false}
             numbers={loaded.numbers}
-            onCode={f.studyCode ? applyCode : undefined}
+            onCode={applyCode}
             onLine={(line, at) => setCur({ line, at })}
             analysis
             review={reviewMode}
@@ -636,8 +636,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
               </>
             }
             extra={
-              f.studyImage ? (
-                <>
+              <>
                   <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
                     ref={fileInput}
@@ -651,8 +650,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                       if (file) setImage(file);
                     }}
                   />
-                </>
-              ) : null
+              </>
             }
           />
 

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
+  PRACTICE_ENTRIES,
+  WEB_FEATURES,
   HOME_ART,
   HOME_BADGE_NAMES,
   HOME_LIMITS,
@@ -28,7 +30,7 @@ import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { HomePictureView } from '../../components/HomeArt.tsx';
 import { HomeBoard } from '../../components/HomeBoard.tsx';
 import { QuickIconSvg } from '../home/QuickEntries.tsx';
-import { call, Card, Field, Num, Select, Toggle, type FormProps, type Notices } from './kit.tsx';
+import { call, Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices } from './kit.tsx';
 import '../home/home.css';
 
 /** 后台「内容 → 首页」：轮播大图、快捷入口、资讯（docs/规划-首页推广位.md 第七节） */
@@ -320,6 +322,14 @@ export function HomeQuickForm({ c, set, notices }: FormProps & { notices: Notice
   const [news] = useAdminNews(notices);
   const up = (i: number, f: (x: QuickEntry) => void) => set((x) => f(x.home.quick[i]!));
   return (
+    <>
+    <Card title="练习页入口" note="关掉的不显示；分享出去的链接照样能打开。">
+      <div class="adm-form">
+        {PRACTICE_ENTRIES.map((k) => (
+          <Switch key={k} label={WEB_FEATURES[k]} on={c.web.features[k]} onChange={(v) => set((x) => (x.web.features[k] = v))} />
+        ))}
+      </div>
+    </Card>
     <Card title={`快捷入口（${items.length}）`} note={`首页一行 4 个，最多显示 ${QUICK_MAX} 个（两行），多的不显示。按住 ≡ 上下拖排顺序，首页从左到右、从上到下。改完点右上角「保存」。`}>
       <div class="adm-home-list">
         {items.map((q, i) => (
@@ -392,6 +402,7 @@ export function HomeQuickForm({ c, set, notices }: FormProps & { notices: Notice
         </button>
       </div>
     </Card>
+    </>
   );
 }
 

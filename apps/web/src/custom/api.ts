@@ -39,7 +39,8 @@ export const listAnswers = (id: string, verdict: PuzzleVerdict, offset: number) 
   call<{ counts: { pending: number; ok: number; partial: number; mixed: number; wrong: number }; answers: PuzzleAnswer[]; more: boolean }>(`/api/puzzles/${id}/answers?${new URLSearchParams({ verdict, offset: String(offset) })}`);
 export const myPuzzles = () => call<{ puzzles: CustomPuzzle[] }>('/api/me/puzzles');
 export const sentAnswers = () => call<{ answers: SentAnswer[] }>('/api/me/puzzle-answers');
-export const setPuzzleOpen = (id: string, open: boolean) => call(`/api/puzzles/${id}/status`, { open });
+/** 出题人删掉自己的题，收到的答案一起删 */
+export const deletePuzzle = (id: string) => call(`/api/puzzles/${id}/delete`, {});
 export const reviewAnswer = (id: number, verdict: 'ok' | 'wrong', line: string) => call(`/api/puzzles/answers/${id}/review`, { verdict, line });
 /** VCT：批改后的树（带标记），结果由服务端按标记定 */
 export const reviewTree = (id: number, tree: TreeNode[]) => call(`/api/puzzles/answers/${id}/review`, { tree });

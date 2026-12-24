@@ -154,12 +154,12 @@ async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   }
 }
 
-/** 首页里写上网页现在该放的开屏，文件跟着页面一起先下；App（UA 带 RenjuApp）自己放，不写 */
+/** 首页里写上网页现在该放的开屏，一打开就开始下文件，不等页面代码；App（UA 带 RenjuApp）自己放，不写 */
 function homeSplash(html: Buffer, ua: string): Buffer {
   const now = Date.now();
   const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
   if (!item) return html;
-  const tags = `<link rel="preload" as="fetch" crossorigin href="${splashFileUrl(item.file)}"><script type="application/json" id="splash">${JSON.stringify(item)}</script>`;
+  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok?r.blob():null).catch(()=>null)}</script>`;
   return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
 }
 

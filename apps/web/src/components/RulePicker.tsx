@@ -72,7 +72,7 @@ export function EdgeBoard({ points, size }: { points: readonly Point[]; size: nu
 const DIRECT = STANDARD_OPENING_LABELS.filter((x) => x.id.startsWith('direct-'));
 const INDIRECT = STANDARD_OPENING_LABELS.filter((x) => x.id.startsWith('indirect-'));
 
-/** 勾选指定开局：直指、斜指各一列，各有全选；右上角管 26 种。一种都没选时不能点完成，点外面关掉就不改 */
+/** 勾选指定开局：直指、斜指各一列，各有全选；右上角管 26 种、旁边是完成。一种都没选时不能点完成，点外面关掉就不改 */
 function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p: string[]) => void; onClose: () => void }) {
   const [on, setOn] = useState(() => new Set(picks));
   const set = (ids: string[], val: boolean) => {
@@ -109,13 +109,15 @@ function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p
       <div class="sheet" role="dialog" aria-modal="true" aria-label="可以开的局面" onClick={(e) => e.stopPropagation()}>
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <span class="bold" style={{ fontSize: '16px' }}>可以开的局面</span>
-          <button class="rp-link-btn" onClick={() => toggleAll(PICK_IDS)}>{all(PICK_IDS) ? '全不选' : '全选'}</button>
+          <span class="row" style={{ gap: '8px' }}>
+            <button class="rp-link-btn" onClick={() => toggleAll(PICK_IDS)}>{all(PICK_IDS) ? '全不选' : '全选'}</button>
+            <button class="btn btn-accent btn-sm" disabled={on.size === 0} onClick={done}>{on.size ? `完成（${on.size}）` : '至少选一种'}</button>
+          </span>
         </div>
         <div class="rp-cols">
           {column('直指 13 种', DIRECT)}
           {column('斜指 13 种', INDIRECT)}
         </div>
-        <button class="btn btn-accent btn-block" disabled={on.size === 0} onClick={done}>{on.size ? `完成（${on.size} 种）` : '至少选一种'}</button>
       </div>
     </div>,
     document.body,

@@ -24,8 +24,9 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
   /** 广场上最新的和点赞最多的各一道（是同一道就只剩一道） */
   const [plaza, setPlaza] = useState<CustomPuzzle[]>([]);
 
+  const f = site.web.features;
   useEffect(() => {
-    void Promise.all([listPuzzles({ sort: 'new', limit: '2' }), listPuzzles({ sort: 'hot', limit: '1' })])
+    if (f.plaza) void Promise.all([listPuzzles({ sort: 'new', limit: '2' }), listPuzzles({ sort: 'hot', limit: '1' })])
       .then(([a, b]) => setPlaza([a.puzzles[0], b.puzzles[0]?.id === a.puzzles[0]?.id ? a.puzzles[1] : b.puzzles[0]].filter((p): p is CustomPuzzle => !!p)))
       .catch(() => undefined);
     void myGames.list().then((list) => setRecentGames(list.slice(0, 3))).catch(() => undefined);
@@ -54,7 +55,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         <HomeSettings />
       </header>
 
-      {site.web.features.study ? (
+      {f.study ? (
         <Link class="tile tile-hero tile-home-hero tile-practice-study" href="/study">
           <span class="tile-practice-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="44" height="44">
@@ -69,6 +70,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         </Link>
       ) : null}
 
+      {f.endgame ? (
       <Link class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
         <span class="tile-practice-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="44" height="44">
@@ -81,7 +83,9 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
           <span class="tile-sub">{puzzleSub}</span>
         </span>
       </Link>
+      ) : null}
 
+      {f.plaza ? (
       <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
         <div class="row" style={{ gap: '14px' }}>
           <h2 class="grow" style={{ margin: 0, fontSize: '15px' }}>题目广场</h2>
@@ -90,6 +94,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         </div>
         {plaza.map((p) => <PlazaCard key={p.id} p={p} />)}
       </section>
+      ) : null}
 
       {recentGames.length > 0 ? (
         <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>

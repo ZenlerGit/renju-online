@@ -449,6 +449,22 @@ export class Admin {
       json(res, 200, this.customPuzzles.adminList(Math.max(0, Number(url.searchParams.get('offset')) || 0)));
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/puzzles/delete') {
+      const body = (await readBody(1024)) as { id?: unknown } | null;
+      const ok = this.customPuzzles.adminRemove(body?.id);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这道题' });
+      return true;
+    }
+    // 全部删除：页面上确认过，请求里还要带上确认的字，防止误发
+    if (m === 'POST' && p === '/api/manage/puzzles/delete-all') {
+      const body = (await readBody(1024)) as { confirm?: unknown } | null;
+      if (body?.confirm !== '全部删除') {
+        json(res, 400, { error: '没有确认' });
+        return true;
+      }
+      json(res, 200, { removed: this.customPuzzles.adminRemoveAll() });
+      return true;
+    }
     if (m === 'POST' && p === '/api/manage/puzzles/hide') {
       const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
       const ok = this.customPuzzles.adminHide(body?.id, !!body?.hidden);

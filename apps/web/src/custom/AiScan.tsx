@@ -1,4 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
+import { SingleTip } from '../components/SingleTip.tsx';
 import { endsInFive, nodeStone, parseCoord, toCoord, type CustomPuzzle, type Point, type Position, type TreeNode } from '@renju/core';
 import { engineCandidates, engineUsable } from '../engine/analyze.ts';
 import { loadSite } from '../site.ts';
@@ -89,6 +90,7 @@ export function AiScan({ puzzle, tree, onResult }: { puzzle: CustomPuzzle; tree:
         <button type="button" class="btn" onClick={() => void run()}>AI 扫一遍（用本机算）</button>
       )}
       {state ? <span class="small muted">{state.text || `正在算第 ${state.done + 1} / ${state.total} 个局面…`}</span> : null}
+      <SingleTip />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { SingleTip } from '../components/SingleTip.tsx';
 import { go, up, useSearch } from '../nav.ts';
 import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
@@ -404,6 +405,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
         )}
       </div>
       <div class={`ss-turn${result ? ` ${result}` : ''}`}>{status}</div>
+      {engineUsable(ruleId) ? <SingleTip /> : null}
       <div class="ss-bar">
         <button type="button" class="btn" disabled={index === 0} onClick={() => onGo(index - 1)}>上一题</button>
         <button type="button" class="btn" disabled={showAnswer || moves.length === 0} onClick={undo}>悔棋</button>

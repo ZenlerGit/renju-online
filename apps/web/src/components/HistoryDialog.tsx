@@ -33,7 +33,6 @@ function dateText(ms: number): string {
  */
 export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: string; gameId?: string | null; alive: boolean; onClose: () => void }) {
   const site = useSite();
-  const f = site.web.features;
   const [games, setGames] = useState<GameSummary[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(gameId ?? null);
   const [game, setGame] = useState<SharedGame | null>(null);
@@ -277,8 +276,6 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
               numbers={true}
               autoplay
               analysis={false}
-              showCode={f.historyStudy}
-              canPlay={f.sharedStudy}
               autoAt={game.moves.map((m) => !!m.auto)}
               openingLabel={game.balancedOpening ? { id: game.balancedOpening.id, kind: 'custom', name: game.balancedOpening.name, intro: `Rapfi 估算黑方胜率 ${(game.balancedOpening.blackWinrate * 100).toFixed(1)}%。`, enabled: true, pattern: [] } : undefined}
               beforePlay={analyzeBtn}
