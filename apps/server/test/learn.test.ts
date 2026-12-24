@@ -174,6 +174,22 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect(f2.points.length).toBeGreaterThan(0);
   });
 
+  it('骨架文件：加四、换打点，坏的写出来；换回漱星阁的', async () => {
+    const data = { format: 'renju-skeleton', openings: [{ name: '花月', fours: [{ name: '花缅', moves: 'H8H9G9G8', points: [{ at: 'F7', rank: 1, verdict: 'win' }] }, { moves: 'H8H9G9G7', points: [] }, { moves: 'H8' }] }] };
+    const r = await post('/skeleton', { data });
+    expect(r.body).toMatchObject({ saved: 2, warns: ['花月：2 个四'] });
+    expect(r.body.errors).toHaveLength(1);
+    let a = await get<LearnAdmin>('/api/manage/learn');
+    const hy = a.shelf.find((o) => o.title === '花月')!;
+    expect(a.skeleton).toEqual([hy.key]);
+    expect(hy.fours).toHaveLength(3);
+    expect(hy.fours.find((f) => f.name === '花缅')!.points).toHaveLength(1);
+    await post('/skeleton-reset', { code: hy.key });
+    a = await get<LearnAdmin>('/api/manage/learn');
+    expect(a.skeleton).toEqual([]);
+    expect(a.shelf.find((o) => o.title === '花月')!.fours).toHaveLength(2);
+  });
+
   it('锁定的四：意见被采纳的人看得到，别人看不到，收回就看不到', async () => {
     await upload();
     const { o, f1, lines } = await picks();

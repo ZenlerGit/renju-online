@@ -26,6 +26,7 @@ export * from './kifu/index.ts';
 export * from './learn/play.ts';
 export * from './learn/book.ts';
 export * from './learn/shelf.ts';
+export * from './learn/skeleton.ts';
 export type * from './learn/schema.ts';
 export type * from './learn/wire.ts';
 export * from './funPuzzle.ts';

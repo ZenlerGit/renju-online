@@ -3,10 +3,11 @@ import { cutBook, KIFU_ROOT, packBook, voiceKey, type Opening } from '@renju/cor
 import { parseKifu } from '../../kifu/parse.ts';
 import { call } from './kit.tsx';
 
-/** 把选中的文件变成学习包，再一个个传：先传语音和开局谱，最后传内容 */
+/** 把选中的文件变成学习包，再一个个传：先传语音和开局谱，最后传内容；骨架文件（format 是 renju-skeleton）单独传 */
 
 interface Bundle {
   items: unknown[];
+  skeleton?: unknown;
   files: { name: string; bytes: Uint8Array<ArrayBuffer> }[];
 }
 
@@ -42,6 +43,7 @@ async function bundleOf(file: File): Promise<Bundle> {
   const zip = /\.zip$/i.test(file.name) ? unzipSync(new Uint8Array(await file.arrayBuffer())) : null;
   if (zip && !zip['pack.json']) throw new Error(`${file.name} 里没有 pack.json`);
   const raw = JSON.parse(zip ? strFromU8(zip['pack.json']!) : await file.text()) as { format?: string; items?: unknown[] };
+  if (raw.format === 'renju-skeleton') return { items: [], files: [], skeleton: raw };
   if (raw.format !== 'renju-learn' || !Array.isArray(raw.items)) throw new Error(`${file.name} 不是学习包`);
   const files = Object.entries(zip ?? {}).filter(([n]) => /^(voice|book)\/[^/]+$/.test(n)).map(([name, bytes]) => ({ name, bytes: new Uint8Array(bytes) }));
   return { items: raw.items, files };
@@ -56,6 +58,14 @@ export interface UploadResult {
 export async function uploadLearn(list: readonly File[], onStep: (done: number, all: number) => void): Promise<UploadResult> {
   const out: UploadResult = { saved: 0, errors: [], warns: [] };
   const got = await Promise.all(list.map(bundleOf));
+  for (const b of got) {
+    if (!b.skeleton) continue;
+    const r = await call<UploadResult>('POST', '/api/manage/learn/skeleton', { data: b.skeleton });
+    if (!r.ok) throw new Error(r.data.error ?? '骨架没传上去');
+    out.saved += r.data.saved;
+    out.errors.push(...r.data.errors);
+    out.warns.push(...r.data.warns);
+  }
   const files = got.flatMap((b) => b.files);
   let done = 0;
   const queue = [...files];
@@ -76,7 +86,7 @@ export async function uploadLearn(list: readonly File[], onStep: (done: number, 
     batches.at(-1)!.push(item);
     size += n;
   }
-  for (const items of batches) {
+  for (const items of batches.filter((b) => b.length)) {
     const r = await call<UploadResult>('POST', '/api/manage/learn/items', { items });
     if (!r.ok) throw new Error(r.data.error ?? '没传上去');
     out.saved += r.data.saved;

@@ -96,6 +96,8 @@ export interface LearnAdmin {
   shelfStates: ShelfStates;
   /** 开局的顺序（开局的键） */
   shelfOrder: string[];
+  /** 传过骨架的开局（编号） */
+  skeleton: string[];
   releases: { id: number; at: number; note: string }[];
   /** 正在自检哪一课，第几题 */
   checking: { title: string; done: number; all: number } | null;

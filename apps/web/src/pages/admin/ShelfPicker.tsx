@@ -23,7 +23,7 @@ function Seg({ name, now, onChange }: { name: string; now: ShelfState; onChange:
 }
 
 /** 棋谱学习的目录：开局 → 四 → 打点，每一级选 开放 / 锁定 / 敬请期待 / 隐藏，没单独选的跟上一级 */
-export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: ShelfOpening[]; states: ShelfStates; onChange: (s: ShelfStates) => void; onOrder: (order: string[]) => void }) {
+export function ShelfPicker({ shelf, states, skeleton, onChange, onOrder, onReset }: { shelf: ShelfOpening[]; states: ShelfStates; skeleton: readonly string[]; onChange: (s: ShelfStates) => void; onOrder: (order: string[]) => void; onReset: (code: string) => void }) {
   const [at, setAt] = useState<{ o: string; f?: string } | null>(null);
   const set = (key: string) => (s: ShelfState) => onChange(changeShelf(states, key, s));
   const now = (key: string) => shelfState(states, key);
@@ -37,7 +37,7 @@ export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: Shelf
       <Seg name={key} now={now(key)} onChange={set(key)} />
     </div>
   );
-  const note = '👁 开放，🔒 要解锁，⏳ 只给结论写「敬请期待」，✕ 不显示；没单独选的跟上一级。没传谱的开放了也是「敬请期待」，谱传上来按前三手自动对上。';
+  const note = '👁 开放，🔒 要解锁，⏳ 只给结论写「敬请期待」，✕ 不显示；没单独选的跟上一级。没传谱的开放了也是「敬请期待」，谱传上来按前三手自动对上。骨架是漱星阁的，要加四、改打点就在上面传骨架文件（format 是 renju-skeleton）。';
 
   const o = at && shelf.find((x) => x.key === at.o);
   if (!o) {
@@ -45,7 +45,7 @@ export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: Shelf
       <Card title="棋谱学习" note={note}>
         <div class="adm-branch-list">
           {shelf.map((x, i) =>
-            row(x.key, x.title, x.id ? <span class="adm-hint">有谱</span> : null, () => setAt({ o: x.key }), (
+            row(x.key, x.title, <span class="adm-hint">{x.id ? '有谱' : ''}{skeleton.includes(x.key) ? ' 改过骨架' : ''}</span>, () => setAt({ o: x.key }), (
               <DragHandle index={i} label={x.title} onMove={(a, b) => {
                 const keys = shelf.map((y) => y.key);
                 moveItem(keys, a, b);
@@ -63,6 +63,7 @@ export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: Shelf
       <Card title={o.title} right={<button type="button" class="adm-btn" onClick={() => setAt(null)}>‹ 全部开局</button>} note={note}>
         <div class="adm-branch-list">
           {row(o.key, '整个开局', null)}
+          {skeleton.includes(o.key) ? <button type="button" class="adm-btn" onClick={() => confirm(`${o.title}的骨架换回漱星阁的？传上来的四和打点会去掉`) && onReset(o.key)}>换回漱星阁的骨架</button> : null}
           <hr />
           {o.fours.map((x) => {
             const n = (v: keyof typeof VERDICT) => x.points.filter((p) => p.verdict === v).length;
