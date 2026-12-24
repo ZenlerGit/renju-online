@@ -1,0 +1,287 @@
+{
+ "format": "renju-learn",
+ "version": 1,
+ "items": [
+  {
+   "kind": "lesson",
+   "id": "l-huayue-1",
+   "title": "花月第一课",
+   "cover": "h8h9i9i8j7",
+   "theory": [
+    "t-four-three",
+    "t-open-three"
+   ],
+   "steps": [
+    {
+     "part": "开场",
+     "beats": [
+      {
+       "say": "这是花月：黑 H8、白 H9、黑 I9、白 I8、黑 J7。",
+       "pos": "h8h9i9i8j7",
+       "marks": {
+        "dots": [
+         { "at": "h8h9i9i8j7" }
+        ]
+       }
+      },
+      {
+       "say": "这节课看黑下了 J7 之后，白怎么走黑都能赢。",
+       "marks": {
+        "dots": [
+         { "at": "j7" }
+        ]
+       }
+      },
+      {
+       "say": "我们走两条路：白第 6 手下远了，和白下 J8。",
+       "marks": {}
+      }
+     ]
+    },
+    {
+     "part": "白下远了",
+     "beats": [
+      {
+       "say": "白第 6 手下 H11，离黑棋远了。",
+       "drop": "wh11",
+       "marks": {
+        "dots": [
+         { "at": "h11" }
+        ]
+       }
+      },
+      {
+       "say": "黑先下 J6 做棋，白下 J9。",
+       "drop": "bj6 wj9",
+       "marks": {
+        "dots": [
+         { "at": "j6j9" }
+        ]
+       }
+      },
+      {
+       "say": "数材料：黑有三个活二，白有两个活二。",
+       "marks": {
+        "lines": [
+         { "on": "h8i9", "tone": "gold" },
+         { "on": "h8j6", "tone": "gold" },
+         { "on": "j7j6", "tone": "gold" },
+         { "on": "h11j9", "tone": "red" },
+         { "on": "i8j9", "tone": "red" }
+        ]
+       }
+      },
+      {
+       "say": "轮到黑第 9 手，你先点一个。",
+       "marks": {}
+      }
+     ],
+     "ask": {
+      "kind": "point",
+      "good": "i7",
+      "also": "f6g7j10j5j4k11k5"
+     }
+    },
+    {
+     "part": "白下远了",
+     "beats": [
+      {
+       "say": "黑下 I7 做出活三 H8 I7 J6，白挡在 K5。",
+       "drop": "bi7 wk5",
+       "marks": {
+        "lines": [
+         { "on": "h8i7j6", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "k5" }
+        ]
+       }
+      },
+      {
+       "say": "黑 H7 活三，白挡 G7。",
+       "drop": "bh7 wg7",
+       "marks": {
+        "lines": [
+         { "on": "h7i7j7", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "g7" }
+        ]
+       }
+      },
+      {
+       "say": "黑 J5 活三，白挡 J4。",
+       "drop": "bj5 wj4",
+       "marks": {
+        "lines": [
+         { "on": "j7j6j5", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "j4" }
+        ]
+       }
+      },
+      {
+       "say": "黑 I6 活三，白挡 G8。",
+       "drop": "bi6 wg8",
+       "marks": {
+        "lines": [
+         { "on": "h7i6j5", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "g8" }
+        ]
+       }
+      },
+      {
+       "say": "看出来了吗？黑一直活三，白就一直得挡。",
+       "marks": {}
+      },
+      {
+       "say": "黑 L6 活三，白挡 H6，顺手做出活三 G7 H6 J4。",
+       "drop": "bl6 wh6",
+       "marks": {
+        "lines": [
+         { "on": "i6j6l6", "tone": "gold" },
+         { "on": "g7h6j4", "tone": "red" }
+        ]
+       }
+      },
+      {
+       "say": "数材料：黑有四个眠三、两个活二，白有一个活三。",
+       "marks": {
+        "lines": [
+         { "on": "h8i7j6", "tone": "gold" },
+         { "on": "i6j7", "tone": "gold" },
+         { "on": "h7i7j7", "tone": "gold" },
+         { "on": "i9l6", "tone": "gold" },
+         { "on": "i6j6l6", "tone": "gold" },
+         { "on": "h7i6j5", "tone": "gold" },
+         { "on": "g7h6j4", "tone": "red" }
+        ]
+       }
+      },
+      {
+       "say": "先试 H5，又是活三 H5 I6 J7，看着可以。",
+       "drop": "bh5",
+       "marks": {
+        "lines": [
+         { "on": "h5i6j7", "tone": "gold" }
+        ]
+       }
+      },
+      {
+       "say": "可白不挡，下 I5 成活四 G7 H6 I5 J4，白赢。",
+       "drop": "wi5",
+       "marks": {
+        "lines": [
+         { "on": "g7h6i5j4", "tone": "red" }
+        ]
+       }
+      },
+      {
+       "say": "坏在活三慢了一步。得冲四，白才没空下 I5。",
+       "pos": "h8h9i9i8j7h11j6j9i7k5h7g7j5j4i6g8l6h6",
+       "marks": {
+        "lines": [
+         { "on": "g7h6j4", "tone": "red" }
+        ]
+       }
+      },
+      {
+       "say": "哪一手冲四，还能带出一个活三？",
+       "marks": {}
+      }
+     ],
+     "ask": {
+      "kind": "point",
+      "good": "k7",
+      "also": "f10g9k6k4l7l3m6i5f8",
+      "rest": { "reply": "i5" }
+     }
+    },
+    {
+     "part": "白下远了",
+     "beats": [
+      {
+       "say": "黑下 K7，冲四，又带出活三，这就是四三。",
+       "drop": "bk7",
+       "marks": {
+        "lines": [
+         { "on": "h7i7j7k7", "tone": "gold" },
+         { "on": "i9k7l6", "tone": "gold" }
+        ]
+       }
+      },
+      {
+       "say": "白挡 L7，只挡住了冲四，活三 I9 K7 L6 还在。",
+       "drop": "wl7",
+       "marks": {
+        "lines": [
+         { "on": "i9k7l6", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "l7" }
+        ]
+       }
+      },
+      {
+       "say": "黑下 J8 活四，白挡 M5，黑 H10 五连赢了。",
+       "drop": "bj8 wm5 bh10",
+       "marks": {
+        "lines": [
+         { "on": "i9j8k7l6", "tone": "gold" },
+         { "on": "h10i9j8k7l6", "tone": "gold" }
+        ],
+        "dots": [
+         { "at": "m5" }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "recap": [
+    "一直活三逼白挡，最后做出四三"
+   ],
+   "source": {
+    "from": "own",
+    "name": "花月第一课",
+    "use": "ok"
+   }
+  },
+  {
+   "kind": "theory",
+   "id": "t-open-three",
+   "type": "term",
+   "name": "活三",
+   "text": "再下一颗就能变成活四的三。",
+   "alias": [
+    "连活三",
+    "跳活三"
+   ],
+   "group": "进攻",
+   "source": {
+    "from": "own",
+    "name": "名词表",
+    "use": "ok"
+   }
+  },
+  {
+   "kind": "theory",
+   "id": "t-four-three",
+   "type": "term",
+   "name": "四三",
+   "text": "一颗子同时做出一个冲四和一个活三，对手挡了冲四，就挡不住活三。",
+   "alias": [
+    "冲四活三"
+   ],
+   "group": "进攻",
+   "source": {
+    "from": "own",
+    "name": "名词表",
+    "use": "ok"
+   }
+  }
+ ]
+}
