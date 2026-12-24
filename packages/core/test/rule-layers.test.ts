@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOpening, autoOpeningAction, createOpening, openingDone, openingStep, OpeningError, pickNextPoints, type OpeningState } from '../src/opening.ts';
 import { applyConfigPatch, defaultConfig, normalizeConfig, PICK_IDS, RULE_CHOICES, type OpeningId } from '../src/config.ts';
 import { applyAction, createGame, currentTurn } from '../src/game.ts';
-import { DEFAULT_EDGE_POINTS, DEFAULT_SITE_CONFIG, fixEdgePoints, normalizeSiteConfig, ruleMethods, ruleOptionName, ruleReady, selectableRules, symmetricPoints } from '../src/site.ts';
+import { DEFAULT_EDGE_POINTS, DEFAULT_SITE_CONFIG, duoRules, fixEdgePoints, normalizeSiteConfig, ruleMethods, ruleOptionName, ruleReady, selectableRules, symmetricPoints } from '../src/site.ts';
 import { matchOpeningLabel, STANDARD_OPENING_LABELS, standardOpeningStones } from '../src/openings-label.ts';
 import { parseCoord, toCoord } from '../src/board.ts';
 
@@ -39,8 +39,8 @@ describe('边角开局', () => {
     expect(g.opening && !openingDone(g.opening) ? 'still' : 'done').toBe('done');
     expect(currentTurn(g)?.userId).toBe('b');
   });
-  it('出厂点：无禁 20 个、有禁 24 个，都对称', () => {
-    expect(DEFAULT_EDGE_POINTS.freestyle).toHaveLength(20);
+  it('出厂点：无禁 28 个、有禁 24 个，都对称', () => {
+    expect(DEFAULT_EDGE_POINTS.freestyle).toHaveLength(28);
     expect(DEFAULT_EDGE_POINTS.renju).toHaveLength(24);
     expect(DEFAULT_EDGE_POINTS.freestyle.map((p) => toCoord(p))).toContain('N10');
     expect(DEFAULT_EDGE_POINTS.renju.map((p) => toCoord(p))).toContain('L12');
@@ -151,6 +151,21 @@ describe('三层规则', () => {
     const site = normalizeSiteConfig(old);
     expect(site.rules.map((r) => r.key)).toEqual(RULE_CHOICES.map((c) => c.key));
     expect(site.rules.find((r) => r.key === 'rif')).toMatchObject({ name: '我的 RIF', enabled: false });
-    expect(site.edgePoints.freestyle).toHaveLength(20);
+    expect(site.edgePoints.freestyle).toHaveLength(28);
+  });
+  it('连六：出厂关着，后台关掉的换列表后也还是关着，建房里没有', () => {
+    expect(DEFAULT_SITE_CONFIG.rules.find((r) => r.key === 'six')?.enabled).toBe(false);
+    const six = { ...DEFAULT_SITE_CONFIG.rules.find((r) => r.key === 'six')!, enabled: false };
+    const site = normalizeSiteConfig({ rules: [six, { ...DEFAULT_SITE_CONFIG.rules[0]!, enabled: true }] });
+    expect(site.rules.find((r) => r.key === 'six')?.enabled).toBe(false);
+    expect(selectableRules(site).map((r) => r.key)).not.toContain('six');
+  });
+  it('双人成棋是趣味里的一种开局方式，第三层是对战、闯关', () => {
+    const site = { ...DEFAULT_SITE_CONFIG, rules: DEFAULT_SITE_CONFIG.rules.map((r) => ({ ...r, enabled: true })) };
+    const fun = [...duoRules(['stir', 'pick3']), ...selectableRules(site)].filter((r) => r.group === '趣味');
+    const methods = ruleMethods(fun);
+    const duo = methods.find((m) => m.key === 'duo')!;
+    expect(duo.name).toBe('双人成棋');
+    expect(duo.rules.map(ruleOptionName)).toEqual(['对战（2 对 2）', '闯关（两人打机器人）']);
   });
 });

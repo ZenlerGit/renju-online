@@ -55,7 +55,7 @@ export function EdgePointsCard({ c, set }: { c: SiteConfig; set: (f: (c: SiteCon
             <button class="adm-btn adm-btn-sm" onClick={() => set((site) => (site.edgePoints[lib] = []))}>清空</button>
             <button class="adm-btn adm-btn-sm" onClick={() => set((site) => (site.edgePoints[lib] = DEFAULT_EDGE_POINTS[lib].map((p) => ({ ...p }))))}>恢复默认</button>
           </div>
-          <p class="adm-hint">默认点是 Rapfi 和《五子棋边角开局定式》里黑胜率在 50% 上下的点：无禁 H2、G2、F2 三种共 20 点；有禁 H3、G3、F3、D4 四种共 24 点。无禁想要靠角的点可以加 D3 这一组（黑稍好）。</p>
+          <p class="adm-hint">默认点是 Rapfi 和《五子棋边角开局定式》里黑胜率在 50% 上下的点：无禁 H2、G2、F2、D3 四种共 28 点（D3 那组黑稍好）；有禁 H3、G3、F3、D4 四种共 24 点。</p>
         </div>
       </div>
     </section>

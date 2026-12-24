@@ -212,10 +212,10 @@ const expandEdge = (coords: string[]): Point[] => {
 
 /**
  * 出厂的边角点（Rapfi 和《五子棋边角开局定式》算出黑胜率在 50% 上下的点，见 renju-library 棋谱/边角开局平衡点.md）：
- * 无禁 H2 G2 F2 一组 20 点，有禁 H3 G3 F3 D4 一组 24 点。
+ * 无禁 H2 G2 F2 D3 一组 28 点，有禁 H3 G3 F3 D4 一组 24 点。
  */
 export const DEFAULT_EDGE_POINTS: EdgePoints = {
-  freestyle: expandEdge(['H2', 'G2', 'F2']),
+  freestyle: expandEdge(['H2', 'G2', 'F2', 'D3']),
   renju: expandEdge(['H3', 'G3', 'F3', 'D4']),
 };
 
