@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFunPosition, columnName, funCode, funJudge, parseFunCode, parsePositionCode } from '../src/index.ts';
+import { checkFunPosition, columnName, funCode, funJudge, funSolved, parseFunCode, parsePositionCode } from '../src/index.ts';
 
 describe('趣味 VCF 局面代码', () => {
   it('带宽高，列过了 z 接 aa；读出来再写回去一样', () => {
@@ -45,5 +45,17 @@ describe('趣味 VCF 判题', () => {
     expect(checkFunPosition(parseFunCode('20x20;b:;w:')!, 'renju', 'black')).toBeTruthy();
     expect(checkFunPosition(parseFunCode('20x20;b:p1q1r1s1t1;w:')!, 'renju', 'black')).toContain('连五');
     expect(checkFunPosition(parseFunCode('20x20;b:q1r1s1t1;w:')!, 'renju', 'black')).toBeNull();
+  });
+
+  it('自己摆的几手：每手冲四、对方挡在该挡的点、最后挡不住才算解对', () => {
+    // 横着三颗（左边被白挡住）和竖着三颗，交点在 h8
+    const pos = parseFunCode('20x20;b:e8f8g8h5h6h7;w:d8a1')!;
+    const at = (x: number, row: number) => ({ x, y: 20 - row });
+    expect(funSolved(pos, 'freestyle', 'black', [])).toBe(false);
+    expect(funSolved(pos, 'freestyle', 'black', [at(7, 8)])).toBe(true);
+    expect(funSolved(pos, 'renju', 'black', [at(7, 8)])).toBe(false);
+    expect(funSolved(pos, 'freestyle', 'black', [at(8, 8), at(7, 8)])).toBe(false);
+    expect(funSolved(pos, 'freestyle', 'black', [at(8, 8), at(0, 5), at(7, 8)])).toBe(false);
+    expect(funSolved(pos, 'freestyle', 'black', [at(15, 15)])).toBe(false);
   });
 });

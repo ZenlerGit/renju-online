@@ -100,3 +100,17 @@ export function checkFunPosition(pos: FunPosition, rule: PuzzleRule, side: Stone
   }
   return null;
 }
+
+/** 双方自由摆的这几手是不是一条正解：先手每手都冲四，对方每次都挡在该挡的点，最后一手对方挡不住 */
+export function funSolved(pos: FunPosition, rule: PuzzleRule, side: Stone, moves: readonly Point[]): boolean {
+  for (let i = 0; i < moves.length; i += 2) {
+    const judge = funJudge(pos, rule, side, moves.slice(0, i));
+    const move = moves[i]!;
+    if (!judge.isFourMove(move, side)) return false;
+    const { block, attackerWon, defenderWon } = judge.reply(move, side);
+    if (attackerWon) return i === moves.length - 1;
+    const next = moves[i + 1];
+    if (defenderWon || !block || next?.x !== block.x || next.y !== block.y) return false;
+  }
+  return false;
+}

@@ -7,6 +7,7 @@ import {
   MY_GAME_TITLE_MAX,
   MY_GAMES_LIMIT,
   packAnalysis,
+  parseFunCode,
   reviewBack,
   reviewPlay,
   studyKey,
@@ -18,6 +19,7 @@ import {
 } from '@renju/core';
 import { CameraIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
+import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { useSite } from '../site.ts';
 import '../gamepage.css';
@@ -121,12 +123,40 @@ function defaultTitle(source: MyGame['source'], count: number, title: string): s
   return `${prefix} · ${count} 手`.slice(0, MY_GAME_TITLE_MAX);
 }
 
+/** 选规则的一排按钮：无禁手、有禁手、趣味 VCF */
+function RuleChips({ now, onPick }: { now: RuleId | 'fun'; onPick: (r: RuleId | 'fun') => void }) {
+  return (
+    <>
+      {([['freestyle', '无禁手'], ['renju', '有禁手'], ['fun', '趣味 VCF']] as const).map(([r, name]) => (
+        <button key={r} type="button" class={`chip btn-sm${now === r ? ' on' : ''}`} aria-pressed={now === r} onClick={() => onPick(r)}>{name}</button>
+      ))}
+    </>
+  );
+}
+
+/** 复盘推演：15 路的棋和趣味 VCF 各用各的棋盘 */
 export function StudyPage() {
+  /** 趣味 VCF 的局面代码；null 是普通复盘 */
+  const [fun, setFun] = useState<string | null>(null);
+  /** 从趣味 VCF 切回来时选的规则 */
+  const [rule, setRule] = useState<RuleId>();
+  if (fun === null) return <GameStudy pickedRule={rule} onFun={setFun} />;
+  return <FunStudy initial={fun} lead={<RuleChips now="fun" onPick={(r) => {
+    if (r === 'fun') return;
+    setRule(r);
+    setFun(null);
+  }} />} />;
+}
+
+function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: string) => void }) {
   const site = useSite();
   const f = site.web.features;
   useGameAnalysis();
 
-  const [loaded, setLoaded] = useState<Loaded>(() => fromUrl() ?? loadDraft() ?? EMPTY('renju'));
+  const [loaded, setLoaded] = useState<Loaded>(() => {
+    const l = fromUrl() ?? loadDraft() ?? EMPTY('renju');
+    return pickedRule ? { ...l, rule: pickedRule } : l;
+  });
   const rule = loaded.rule;
   const [image, setImage] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -240,6 +270,7 @@ export function StudyPage() {
       setReviewOn(false);
       return;
     }
+    if (parseFunCode(text)) return onFun(text);
     const rest = text.replace(/[a-o]\d{1,2}/gi, '').replace(/[\s,，;；、.。\-—>→]+/g, '');
     if (rest) return `有看不懂的内容：${rest.slice(0, 12)}。列是 a–o，行是 1–15`;
     let moves: Point[];
@@ -599,16 +630,7 @@ export function StudyPage() {
             }
             lead={
               <>
-                {(['freestyle', 'renju'] as const).map((r) => (
-                  <button
-                    key={r}
-                    class={`chip btn-sm${rule === r ? ' on' : ''}`}
-                    aria-pressed={rule === r}
-                    onClick={() => setLoaded((l) => ({ ...l, rule: r }))}
-                  >
-                    {r === 'renju' ? '有禁手' : '无禁手'}
-                  </button>
-                ))}
+                <RuleChips now={rule} onPick={(r) => (r === 'fun' ? onFun('') : setLoaded((l) => ({ ...l, rule: r })))} />
                 {loaded.title ? <span class="tiny muted study-title">{loaded.title}</span> : null}
               </>
             }
