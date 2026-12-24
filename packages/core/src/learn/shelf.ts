@@ -1,13 +1,14 @@
-import type { Point } from '../board.ts';
+import { toCoord, type Point } from '../board.ts';
 import { KIFU_ROOT, type KifuTree } from '../kifu/tree.ts';
 import { bookCodeOf, lookupOpeningBook, type BookMapper, type BookVerdict, type OpeningBook } from '../opening-book.ts';
 import { STANDARD_OPENING_LABELS } from '../openings-label.ts';
-import type { BranchStates } from './book.ts';
+import { verdictOf, type BranchStates } from './book.ts';
 
 /**
  * 棋谱学习的三级目录：开局 → 白 4（「四」）→ 黑 5 的打点。骨架是开局知识库（漱星阁）的 26 个开局，
  * 传上来的开局谱按前三手自动对上；后台给每一级选状态，没选的跟上一级，最上面没选就是隐藏。
  * 键：开局是书里编号（d1），四是「d1/寒预」，打点是「d1/寒预/1,-1」（书里坐标）。
+ * 传上来的谱里有、知识库里没有的四和打点也列上（extra）：四用标准朝向的坐标当名字（「d4/I10」），打点不分第几打（rank 0），结论按谱里写的。
  */
 
 export type ShelfState = 'open' | 'lock' | 'soon' | 'hide';
@@ -17,7 +18,7 @@ export const SHELF_STATES: readonly ShelfState[] = ['open', 'lock', 'soon', 'hid
 export interface ShelfPoint {
   key: string;
   at: Point;
-  /** 第几打 */
+  /** 第几打；0 是知识库里没有、谱里有的 */
   rank: number;
   /** 补充打点（书里带 ′） */
   prime: boolean;
@@ -27,6 +28,8 @@ export interface ShelfPoint {
   move?: string;
   /** 谱里这一点往下有变化 */
   more?: boolean;
+  /** 知识库里没有，谱里有 */
+  extra?: true;
 }
 
 export interface ShelfFour {
@@ -36,6 +39,8 @@ export interface ShelfFour {
   state: ShelfState;
   move?: string;
   points: ShelfPoint[];
+  /** 知识库里没有，谱里有 */
+  extra?: true;
 }
 
 export interface ShelfOpening {
@@ -67,8 +72,29 @@ export function changeShelf(states: ShelfStates, key: string, s: ShelfState): Sh
   return next;
 }
 
-/** 「1」「2′」 */
-export const rankText = (p: Pick<ShelfPoint, 'rank' | 'prime'>): string => `${p.rank}${p.prime ? '′' : ''}`;
+/** 「1」「2′」；知识库里没有的写「谱」 */
+export const rankText = (p: Pick<ShelfPoint, 'rank' | 'prime'>): string => (p.rank ? `${p.rank}${p.prime ? '′' : ''}` : '谱');
+/** 排第几打用：知识库里没有的排最后 */
+export const rankOrder = (p: Pick<ShelfPoint, 'rank'>): number => p.rank || 999;
+
+const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+
+/** 棋盘上的点 → 书里坐标（相对黑 1） */
+function back(map: BookMapper, p: Point): [number, number] {
+  for (let dx = -14; dx <= 14; dx++) for (let dy = -14; dy <= 14; dy++) if (same(map(dx, dy), p)) return [dx, dy];
+  return [p.x - 7, p.y - 7];
+}
+
+/** 谱里 w4 下面、知识库里没有的黑 5 */
+function extraPoints(tree: KifuTree, w4: number, fourKey: string, map: BookMapper, known: readonly Point[], states: ShelfStates): ShelfPoint[] {
+  return tree.moveChildren(w4).flatMap((c): ShelfPoint[] => {
+    const at = tree.point(c);
+    if (!at || tree.isVirtual(c) || known.some((k) => same(k, at))) return [];
+    const [dx, dy] = back(map, at);
+    const key = `${fourKey}/${dx},${dy}`;
+    return [{ key, at, rank: 0, prime: false, verdict: verdictOf(tree, c) ?? 'unknown', state: shelfState(states, key), move: tree.moveKey(c), more: tree.moveChildren(c).length > 0, extra: true }];
+  });
+}
 
 /** 谱的前三手 */
 function headOf(tree: KifuTree): number {
@@ -96,7 +122,8 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
     if (!code || !o) return [];
     const b = bound.get(code);
     // 没有谱时按开局名称里的朝向摆
-    const maps = b?.maps ?? lookupOpeningBook(kb, label.pattern.slice(0, 3).map(([x, y, stone]) => ({ x: 7 + x, y: 7 + y, stone })))?.maps ?? [];
+    const named = lookupOpeningBook(kb, label.pattern.slice(0, 3).map(([x, y, stone]) => ({ x: 7 + x, y: 7 + y, stone })))?.maps ?? [];
+    const maps = b?.maps ?? named;
     if (!maps.length) return [];
     const fours = o.variants.map((v): ShelfFour => {
       const key = `${code}/${v.name}`;
@@ -109,8 +136,20 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
         const node = b && w4 >= 0 ? b.tree.moveAt(w4, at) : -1;
         return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
       });
+      if (b && w4 >= 0) points.push(...extraPoints(b.tree, w4, key, map, points.map((x) => x.at), states));
       return { key, name: v.name, at: map(...v.w4), state: shelfState(states, key), ...(w4 >= 0 ? { move: b!.tree.moveKey(w4) } : {}), points };
     });
+    // 谱里有、知识库里没有的四
+    if (b && named.length) {
+      for (const c of b.tree.moveChildren(b.top)) {
+        const at = b.tree.point(c);
+        if (!at || b.tree.isVirtual(c) || o.variants.some((v) => maps.some((m) => same(m(...v.w4), at)))) continue;
+        const [dx, dy] = back(maps[0]!, at);
+        const name = toCoord(named[0]!(dx, dy));
+        const key = `${code}/${name}`;
+        fours.push({ key, name, at, state: shelfState(states, key), move: b.tree.moveKey(c), points: extraPoints(b.tree, c, key, maps[0]!, [], states), extra: true });
+      }
+    }
     return [{ key: code, title: label.name, stones: o.stones.map(([x, y]) => maps[0]!(x, y)), state: shelfState(states, code), ...(b ? { id: b.id } : {}), fours }];
   });
 }

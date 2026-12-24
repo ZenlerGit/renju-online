@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { canEnter, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { canEnter, rankOrder, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
@@ -159,7 +159,7 @@ export function ShelfOpeningPage({ code }: { code: string }) {
         {o?.fours.map((f) => (
           <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`} onClick={guard(fourLocked(f))}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} /></span>
-            <b class="grow">{f.name}</b>
+            <b class="grow">{f.name}{f.extra ? <small class="ln-tag"> 谱里的</small> : null}</b>
             <Counts f={f} />
             <Mark s={fourLocked(f)} />
           </Link>
@@ -186,7 +186,7 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
     if (canEnter(p) && o.id) return go(`/learn/o/${o.id}?at=${p.move}`);
     setSoon(true);
   };
-  const points = [...f.points].sort((a, b) => a.rank - b.rank || Number(a.prime) - Number(b.prime));
+  const points = [...f.points].sort((a, b) => rankOrder(a) - rankOrder(b) || Number(a.prime) - Number(b.prime));
   const whole = !!o.id && !!f.move && f.points.some(canEnter);
   return (
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`}>
@@ -196,7 +196,7 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
           <button key={p.key} type="button" class="card ln-row" onClick={() => open(p)}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} mark={{ x: p.at.x - 3, y: p.at.y - 3, color: VERDICT_COLOR[p.verdict] }} /></span>
             <span class="grow ln-pt">
-              <b>{RANK_NAME[p.rank] ?? p.rank}打{p.prime ? '′' : ''}</b>
+              <b>{p.rank ? `${RANK_NAME[p.rank] ?? p.rank}打${p.prime ? '′' : ''}` : '谱里的'}</b>
               <span>{toCoord(p.at)} <i class={`ln-verdict ${VERDICT_TONE[p.verdict]}`}>{VERDICT_NAME[p.verdict]}</i></span>
             </span>
             {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !canEnter(p) || !o.id ? <small class="ln-tag">敬请期待</small> : null}

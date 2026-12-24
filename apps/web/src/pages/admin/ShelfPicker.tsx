@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { changeShelf, rankText, shelfState, toCoord, type ShelfOpening, type ShelfState, type ShelfStates } from '@renju/core';
+import { changeShelf, rankOrder, rankText, shelfState, toCoord, type ShelfOpening, type ShelfState, type ShelfStates } from '@renju/core';
 import { Board } from '../../components/Board.tsx';
 import { Card } from './kit.tsx';
 
@@ -66,14 +66,14 @@ export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: Shelf
           <hr />
           {o.fours.map((x) => {
             const n = (v: keyof typeof VERDICT) => x.points.filter((p) => p.verdict === v).length;
-            return row(x.key, x.name, <span class="adm-hint">胜 {n('win')} · 平 {n('balance')} · 负 {n('lose')}{x.move ? ' · 有谱' : ''}</span>, () => setAt({ o: o.key, f: x.key }));
+            return row(x.key, x.name, <span class="adm-hint">胜 {n('win')} · 平 {n('balance')} · 负 {n('lose')}{x.move ? ' · 有谱' : ''}{x.extra ? ' · 谱里的（漱星阁没有）' : ''}</span>, () => setAt({ o: o.key, f: x.key }));
           })}
         </div>
       </Card>
     );
   }
   const stones = [...o.stones, f.at].map((p, i) => ({ ...p, stone: i % 2 ? ('white' as const) : ('black' as const) }));
-  const ranks = [...new Set(f.points.map((p) => p.rank))].sort((a, b) => a - b);
+  const ranks = [...new Set(f.points.map((p) => p.rank))].sort((a, b) => rankOrder({ rank: a }) - rankOrder({ rank: b }));
   return (
     <Card title={`${o.title} · ${f.name}`} right={<button type="button" class="adm-btn" onClick={() => setAt({ o: o.key })}>‹ {o.title}</button>} note={note}>
       <div class="adm-branch-body">
@@ -85,7 +85,7 @@ export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: Shelf
           {ranks.map((r) => (
             <div key={r}>
               <hr />
-              <b>{r} 打</b>
+              <b>{r ? `${r} 打` : '谱里的（漱星阁没有）'}</b>
               {f.points.filter((p) => p.rank === r).map((p) => row(p.key, <>{toCoord(p.at)} <span class={`adm-verdict ${VERDICT[p.verdict][1]}`}>{VERDICT[p.verdict][0]}</span>{p.prime ? ' ′' : ''}</>, p.more ? <span class="adm-hint">有变化</span> : null))}
             </div>
           ))}
