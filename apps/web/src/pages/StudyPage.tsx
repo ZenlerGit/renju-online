@@ -75,7 +75,8 @@ function fromUrl(): Loaded | null {
     const moves = movesFromString(code);
     if (!validMoves(moves)) return null;
     const rule: RuleId = q.get('rule') === 'freestyle' ? 'freestyle' : 'renju';
-    const at = Number(q.get('at'));
+    // 没写第几手就停在最后
+    const at = Number(q.get('at') ?? moves.length);
     const tree = createReview(null, moves);
     return {
       tree: Number.isInteger(at) && at >= 0 && at < moves.length ? reviewBack(tree, moves.length - at) : tree,
