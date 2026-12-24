@@ -67,6 +67,21 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
         </Link>
       ) : null}
 
+      <Link class="tile tile-hero tile-home-hero tile-practice-kifu" href="/kifu">
+        <span class="tile-practice-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44">
+            <path d="M6 3h9l4 4v14H6z" />
+            <path d="M15 3v4h4" />
+            <circle cx="10.5" cy="12" r="1.6" />
+            <circle cx="14" cy="15.5" r="1.6" />
+          </svg>
+        </span>
+        <span class="tile-text">
+          <span class="tile-title sm">打谱学习</span>
+          <span class="tile-sub">导入棋谱，看变化、写备注，AI 陪你研究</span>
+        </span>
+      </Link>
+
       <Link class="tile tile-hero tile-home-hero tile-practice-endgame" href="/endgame">
         <span class="tile-practice-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="44" height="44">

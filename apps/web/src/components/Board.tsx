@@ -44,7 +44,11 @@ interface Props {
   hideLastMark?: boolean;
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
+  /** 打谱：空点上的字（谱里的棋盘文字），没有字就画一个小圆点（下一步可走的点）；tone 决定颜色 */
+  labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain' })[];
 }
+
+const LABEL_COLOR = { good: '#15803d', bad: '#c2272d', plain: '#1d4ed8' } as const;
 
 const M = 22; // 边距（放坐标）
 const G = 24; // 格距
@@ -56,7 +60,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps }: Props) {
+export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, labels }: Props) {
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -128,6 +132,19 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           ×
         </text>
       ))}
+      {labels?.map((l) => {
+        const color = LABEL_COLOR[l.tone ?? 'plain'];
+        return l.text ? (
+          <g key={`l${l.x}-${l.y}`} style={{ pointerEvents: 'none' }}>
+            <circle cx={at(l.x)} cy={at(l.y)} r={9} fill="url(#g-board)" />
+            <text x={at(l.x)} y={at(l.y) + 4} font-size={l.text.length > 2 ? 8 : 11} font-weight="800" text-anchor="middle" fill={color}>
+              {l.text.slice(0, 4)}
+            </text>
+          </g>
+        ) : (
+          <circle key={`l${l.x}-${l.y}`} cx={at(l.x)} cy={at(l.y)} r={4} fill={color} opacity={0.75} style={{ pointerEvents: 'none' }} />
+        );
+      })}
       {stones.map((s, i) => {
         // 复盘里自己摆的子（推演）：外面一圈橙色，手数也用橙色，和实战的子一眼分开
         const alt = altFrom !== undefined && i >= altFrom;
