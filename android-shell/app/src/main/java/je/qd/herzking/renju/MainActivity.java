@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private WebChromeClient.FileChooserParams pendingParams;
     private Uri cameraPhotoUri;
+    private ShareBridge share;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -83,6 +84,8 @@ public class MainActivity extends Activity {
 
         engine = EngineBridge.create(this, webView);
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
+        share = new ShareBridge(this, webView);
+        webView.addJavascriptInterface(share, "RenjuShare");
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -115,7 +118,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(HOME_URL);
+        webView.loadUrl(LinkRouter.startUrl(getIntent()));
     }
 
     private boolean hasCameraPermission() {
@@ -231,6 +234,21 @@ public class MainActivity extends Activity {
         filePathCallback.onReceiveValue(results);
         filePathCallback = null;
         pendingParams = null;
+    }
+
+    /** 从外面点链接进来，App 已经开着 */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String link = LinkRouter.urlFor(intent);
+        if (link != null) webView.loadUrl(link);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (share != null) share.onResume();
     }
 
     @Override
