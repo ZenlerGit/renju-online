@@ -69,3 +69,5 @@
 @keyframes pf-birdWing{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.35)}}
 @keyframes pf-birdShake{0%,100%{rotate:0deg}30%{rotate:-8deg}60%{rotate:7deg}}
 @keyframes pf-birdFeather{0%{opacity:1;translate:0 0;rotate:0deg}100%{opacity:0;translate:var(--dx) var(--dy);rotate:220deg}}
+@keyframes pf-birdUpright{from{transform:rotate(-135deg)}to{transform:rotate(-675deg)}}
+@keyframes pf-birdTrail{0%{opacity:.9}100%{opacity:0}}
