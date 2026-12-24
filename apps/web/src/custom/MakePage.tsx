@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleRule, type Stone } from '@renju/core';
+import { checkFunPosition, checkPuzzlePosition, FUN_MAX, FUN_MIN, funCode, parseFunCode, parsePositionCode, positionCode, type BoardSize, type Point, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
@@ -10,12 +10,22 @@ import { go, goBack } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
+import { FunScroll } from './FunPlay.tsx';
 import { PageHead } from './parts.tsx';
 
 type Tool = 'alt' | Stone | 'erase';
 const TOOL_NAME: Record<Tool, string> = { alt: '', black: '黑', white: '白', erase: '擦除' };
 
 const posOf =(stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
+
+/** 棋盘宽、高：填完离开输入框才生效，超出范围收到边界 */
+function SizeInput({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+  return <input class="input pz-size" type="number" inputMode="numeric" aria-label={label} min={FUN_MIN} max={FUN_MAX} value={value} onChange={(e) => {
+    const n = Math.min(FUN_MAX, Math.max(FUN_MIN, Math.round(Number(e.currentTarget.value)) || value));
+    e.currentTarget.value = String(n);
+    onChange(n);
+  }} />;
+}
 
 /** 出题：摆局面、选先手和规则，发布到广场 */
 export function MakePage() {
@@ -25,6 +35,8 @@ export function MakePage() {
   /** alt：黑白交替落子；黑/白：连续下这个颜色；擦除：点子就拿掉 */
   const [tool, setTool] = useState<Tool>('alt');
   const [toolOpen, setToolOpen] = useState(false);
+  /** 趣味 VCF 的棋盘大小；null 是普通题（15 路） */
+  const [size, setSize] = useState<BoardSize | null>(null);
   const [side, setSide] = useState<Stone>('black');
   const [rule, setRule] = useState<PuzzleRule>('renju');
   const [title, setTitle] = useState('');
@@ -90,14 +102,22 @@ export function MakePage() {
     put([...stones, { ...p, stone: tool }]);
   };
 
+  /** 换棋盘大小：放不下的子拿掉 */
+  const resize = (next: BoardSize | null) => {
+    const { w, h } = next ?? { w: 15, h: 15 };
+    setSize(next);
+    if (stones.some((s) => s.x >= w || s.y >= h)) put(stones.filter((s) => s.x < w && s.y < h));
+  };
+  const code = size ? funCode({ ...posOf(stones), size }) : positionCode(posOf(stones));
+
   const publish = async () => {
-    const bad = checkPuzzlePosition(posOf(stones));
+    const bad = size ? checkFunPosition({ ...posOf(stones), size }, rule, side) : checkPuzzlePosition(posOf(stones));
     if (bad) return setErr({ text: bad });
     if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
     setErr(null);
     try {
-      const { id } = await publishPuzzle({ rule, side, code: positionCode(posOf(stones)), title, note });
+      const { id } = await publishPuzzle({ rule, side, code, title, note });
       go(`/p/${id}/answers`, true);
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
@@ -140,7 +160,16 @@ export function MakePage() {
               ))
             : null}
         </div>
-        <Board stones={stones} onPick={pick} hideLastMark />
+        <div class="pz-row">
+          <button type="button" class={`chip${size ? ' on' : ''}`} aria-pressed={!!size} onClick={() => resize(size ? null : { w: 20, h: 20 })}>趣味 VCF</button>
+          {size ? (
+            <>
+              <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
+              <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
+            </>
+          ) : null}
+        </div>
+        <FunScroll size={size ?? undefined}><Board size={size ?? undefined} stones={stones} onPick={pick} hideLastMark /></FunScroll>
         <div class="pz-row">
           <button type="button" class="btn" aria-label="回到开头" disabled={hist.at === 0} onClick={() => jump(0)}>⏮</button>
           <button type="button" class="btn" aria-label="撤回一步" disabled={hist.at === 0} onClick={() => jump(hist.at - 1)}>‹</button>
@@ -171,11 +200,17 @@ export function MakePage() {
       <Presence show={codeOpen}>
         {() => (
           <CodeDialog
-            code={stones.length ? positionCode(posOf(stones)) : ''}
-            hint="黑白分开写，比如 b:h8i9;w:j10；也认按落子顺序写的 h8i9j10。"
+            code={stones.length ? code : ''}
+            hint="黑白分开写，比如 b:h8i9;w:j10；也认按落子顺序写的 h8i9j10。趣味 VCF 前面加棋盘大小：24x13;b:h8;w:j10"
             placeholder="b:h8i9;w:j10"
             onClose={() => setCodeOpen(false)}
             onOk={async (text) => {
+              const fun = parseFunCode(text);
+              if (fun) {
+                setSize(fun.size);
+                put([...fun.black.map((p) => ({ ...p, stone: 'black' as const })), ...fun.white.map((p) => ({ ...p, stone: 'white' as const }))]);
+                return;
+              }
               if (!parsePositionCode(text)) return '代码不对，检查一下坐标';
               importPos(parsePositionCode(text)!);
             }}

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesFromString, otherStone, parsePositionCode, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleRule, type Stone } from '@renju/core';
+import { movesFromString, otherStone, parseFunCode, parsePositionCode, type BoardSize, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleRule, type Stone } from '@renju/core';
 import type { BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import type { PuzzleInfo } from '../endgame/progress.ts';
@@ -20,12 +20,14 @@ export const VERDICT_TAG: Record<PuzzleAnswer['verdict'], NonNullable<Tag>> = {
 };
 
 export function codeStones(code: string | undefined): BoardStone[] {
-  const pos = code ? parsePositionCode(code) : null;
+  const pos = code ? (parseFunCode(code) ?? parsePositionCode(code)) : null;
   if (!pos) return [];
   return [...pos.black.map((p) => ({ ...p, stone: 'black' as const })), ...pos.white.map((p) => ({ ...p, stone: 'white' as const }))];
 }
 
-export const puzzleCode = (p: CustomPuzzle) => `b:${p.black};w:${p.white}`;
+export const puzzleCode = (p: CustomPuzzle) => `${p.board ? `${p.board};` : ''}b:${p.black};w:${p.white}`;
+/** 趣味题的棋盘大小；普通题是 undefined（15 路） */
+export const puzzleSize = (p: CustomPuzzle): BoardSize | undefined => (p.board ? parseFunCode(puzzleCode(p))?.size : undefined);
 export const puzzleStones = (p: CustomPuzzle) => codeStones(puzzleCode(p));
 
 /** 自制题在错题本里的信息 */
@@ -55,11 +57,11 @@ export function TagView({ tag }: { tag: Tag }) {
   return tag ? <span class={`pz-tag ${tag.kind}`}>{tag.text}</span> : null;
 }
 
-export function PuzzleCard({ stones, title, sub, tag, href, extra }: { stones: readonly BoardStone[]; title: string; sub: string; tag?: Tag; href: string; extra?: ComponentChildren }) {
+export function PuzzleCard({ stones, size, title, sub, tag, href, extra }: { stones: readonly BoardStone[]; size?: BoardSize; title: string; sub: string; tag?: Tag; href: string; extra?: ComponentChildren }) {
   return (
     <div class="card pz-card">
       <Link href={href} class="pz-card-link">
-        <span class="pz-card-board"><BoardThumb stones={stones} /></span>
+        <span class="pz-card-board"><BoardThumb stones={stones} size={size} /></span>
         <span class="pz-card-text">
           <span class="bold pz-one-line">{title}</span>
           <span class="tiny muted">{sub}</span>
@@ -75,7 +77,7 @@ export function PuzzleCard({ stones, title, sub, tag, href, extra }: { stones: r
 export function PlazaCard({ p }: { p: CustomPuzzle }) {
   const done = getLocal().done[p.id];
   const tag: Tag = p.mine ? { text: '我出的', kind: 'wait' } : done === undefined ? null : done === '' ? { text: '待批改', kind: 'wait' } : { text: `做过 · ${done === 'ok' ? '对' : '错'}`, kind: done === 'ok' ? 'ok' : 'bad' };
-  return <PuzzleCard stones={puzzleStones(p)} title={p.title} sub={`${p.author} · ${sideName(p.side)} ${ruleName(p.rule)} · 答 ${p.answers} · ♡ ${p.likes}`} tag={tag} href={p.mine ? `/p/${p.id}/answers` : `/p/${p.id}`} />;
+  return <PuzzleCard stones={puzzleStones(p)} size={puzzleSize(p)} title={p.title} sub={`${p.author} · ${sideName(p.side)} ${ruleName(p.rule)} · ${p.board ? '趣味 VCF' : `答 ${p.answers}`} · ♡ ${p.likes}`} tag={tag} href={p.mine ? `/p/${p.id}/answers` : `/p/${p.id}`} />;
 }
 
 export function PageHead({ title, onBack, children }: { title: string; onBack: () => void; children?: ComponentChildren }) {

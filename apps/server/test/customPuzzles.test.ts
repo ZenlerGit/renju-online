@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SITE_CONFIG } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { CustomPuzzleService } from '../src/customPuzzles.ts';
 import { Store } from '../src/db.ts';
+import { PuzzleStore } from '../src/puzzleStore.ts';
 import * as site from '../src/site.ts';
 
 /** 自己出题：起一个只有这组接口的小服务，用真的账号和内存数据库 */
@@ -171,6 +173,30 @@ describe('自己出题', () => {
     expect((await call(user('丁'), `/api/puzzles/${id}/like`, {})).status).toBe(410);
     expect((await call(a, `/api/puzzles/answers/${s.body.id}/review`, { verdict: 'ok', line: '' })).status).toBe(200);
     expect((await call(b, `/api/puzzles/${id}`)).body.answers[0].verdict).toBe('ok');
+  });
+
+  it('趣味题：带棋盘大小发布，广场能单独筛，同样的不能重复发，不收答案', async () => {
+    const a = user('甲');
+    const b = user('乙');
+    await publish(a);
+    const code = '24x13;b:a1x13;w:b1';
+    const id = await publish(a, { code });
+    const fun = (await call(null, '/api/puzzles?fun=1')).body.puzzles;
+    expect(fun).toHaveLength(1);
+    expect(fun[0]).toMatchObject({ id, board: '24x13', black: 'x13a1', white: 'b1' });
+    expect((await call(null, '/api/puzzles')).body.puzzles.map((p: { board: string }) => p.board).sort()).toEqual(['', '24x13']);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, code: '24x13;b:x13a1;w:b1' })).body.sameId).toBe(id);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, code: '25x13;b:x13a1;w:b1' })).status).toBe(200);
+    expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'c1' })).status).toBe(400);
+  });
+
+  it('老数据库没有棋盘大小这一列：补上，原来的题还是 15 路', () => {
+    const db = new DatabaseSync(':memory:');
+    new PuzzleStore(db);
+    db.exec('ALTER TABLE custom_puzzles DROP COLUMN board; CREATE TABLE accounts (id TEXT, nickname TEXT, avatar TEXT)');
+    db.exec(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, status, created_at, published_at) VALUES ('10000000', 'a', 'renju', 'black', 'h8', 'i9', 'k', 'open', 1, 1)`);
+    expect(new PuzzleStore(db).get('10000000')).toMatchObject({ board: '', black: 'h8' });
+    db.close();
   });
 
   it('点赞同一人只算一次，不能给自己点', async () => {

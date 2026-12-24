@@ -11,11 +11,13 @@ interface Filter {
   rule: '' | 'renju' | 'freestyle';
   /** 只看没做过的（按本机记录），自己出的也不算 */
   fresh: boolean;
+  /** 只看趣味 VCF */
+  fun: boolean;
 }
 
 /** 题目广场：最新 / 点赞最多，按先手、规则、没做过筛 */
 export function PlazaPage() {
-  const [f, setF] = useState<Filter>({ sort: 'new', side: '', rule: '', fresh: false });
+  const [f, setF] = useState<Filter>({ sort: 'new', side: '', rule: '', fresh: false, fun: false });
   const [list, setList] = useState<CustomPuzzle[]>([]);
   const [more, setMore] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -34,7 +36,7 @@ export function PlazaPage() {
       let found = false;
       // 整页都做过就接着往下拿
       while (next && !found) {
-        const d = await listPuzzles({ sort: f.sort, offset: String(all.length), ...(f.side ? { side: f.side } : {}), ...(f.rule ? { rule: f.rule } : {}) });
+        const d = await listPuzzles({ sort: f.sort, offset: String(all.length), ...(f.side ? { side: f.side } : {}), ...(f.rule ? { rule: f.rule } : {}), ...(f.fun ? { fun: '1' } : {}) });
         if (my !== run.current) return;
         all = [...all, ...d.puzzles];
         next = d.more;
@@ -72,7 +74,8 @@ export function PlazaPage() {
           ))}
         </div>
         <div class="pz-row pz-wrap">
-          {chip(!f.side && !f.rule && !f.fresh, '全部', { side: '', rule: '', fresh: false })}
+          {chip(!f.side && !f.rule && !f.fresh && !f.fun, '全部', { side: '', rule: '', fresh: false, fun: false })}
+          {chip(f.fun, '趣味 VCF', { fun: !f.fun })}
           {chip(f.side === 'black', '黑先', { side: f.side === 'black' ? '' : 'black' })}
           {chip(f.side === 'white', '白先', { side: f.side === 'white' ? '' : 'white' })}
           {chip(f.rule === 'renju', '有禁', { rule: f.rule === 'renju' ? '' : 'renju' })}

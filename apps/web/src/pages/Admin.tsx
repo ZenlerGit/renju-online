@@ -25,7 +25,7 @@ import {
   type CustomPuzzle,
 } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
-import { puzzleStones } from '../custom/parts.tsx';
+import { puzzleSize, puzzleStones } from '../custom/parts.tsx';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -2680,7 +2680,7 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
       {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
       {list?.map((p) => (
         <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
-          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} size={puzzleSize(p)} /></span>
           <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
             <b>{p.title}</b>
             {p.note ? <span class="small">{p.note}</span> : null}

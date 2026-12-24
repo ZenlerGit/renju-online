@@ -1,4 +1,4 @@
-import { BOARD_SIZE, COLUMN_LETTERS, type DuoMark, type Point, type Stone } from '@renju/core';
+import { BOARD_SIZE, columnName, type BoardSize, type DuoMark, type Point, type Stone } from '@renju/core';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -11,6 +11,8 @@ export interface AnswerStep extends Point {
 }
 
 interface Props {
+  /** 棋盘宽高，默认 15 路；只有趣味 VCF 会不一样 */
+  size?: BoardSize;
   stones: readonly BoardStone[];
   /** 可落子时传入：点击交叉点 */
   onPick?: (p: Point) => void;
@@ -52,7 +54,7 @@ const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['真', '#f2b84b', '#3a2a0
 
 const M = 22; // 边距（放坐标）
 const G = 24; // 格距
-const SIZE = M * 2 + G * (BOARD_SIZE - 1);
+const FULL: BoardSize = { w: BOARD_SIZE, h: BOARD_SIZE };
 const at = (i: number) => M + i * G;
 const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
 
@@ -60,29 +62,31 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks }: Props) {
+export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks }: Props) {
+  const { w, h } = size;
+  const width = M * 2 + G * (w - 1);
+  const height = M * 2 + G * (h - 1);
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
     const rect = svg.getBoundingClientRect();
-    const scale = SIZE / rect.width;
+    const scale = width / rect.width;
     const x = Math.round(((e.clientX - rect.left) * scale - M) / G);
     const y = Math.round(((e.clientY - rect.top) * scale - M) / G);
-    if (x < 0 || y < 0 || x >= BOARD_SIZE || y >= BOARD_SIZE) return;
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
     onPick({ x, y });
   };
 
   let grid = '';
-  for (let i = 0; i < BOARD_SIZE; i++) {
-    grid += `M${M} ${at(i)}H${at(BOARD_SIZE - 1)}M${at(i)} ${M}V${at(BOARD_SIZE - 1)}`;
-  }
+  for (let i = 0; i < h; i++) grid += `M${M} ${at(i)}H${at(w - 1)}`;
+  for (let i = 0; i < w; i++) grid += `M${at(i)} ${M}V${at(h - 1)}`;
   const last = stones[stones.length - 1];
   const lastNumbered = showNumbers && (numberFrom === undefined || stones.length - 1 >= numberFrom);
 
   return (
     <svg
       class="board"
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label={`棋盘，已下 ${stones.length} 手`}
       onClick={handleClick}
@@ -102,26 +106,26 @@ export function Board({ stones, onPick, preview, showNumbers, marks, allowed, gh
           <stop offset="100%" stop-color="#dad5cb" />
         </radialGradient>
       </defs>
-      <rect class="board-surface" width={SIZE} height={SIZE} fill="url(#g-board)" />
+      <rect class="board-surface" width={width} height={height} fill="url(#g-board)" />
       <path class="board-lines" d={grid} stroke="#7a5428" stroke-width="1" fill="none" />
       {/* 坐标四边都有：字母在上下，数字在左右（水印不放棋盘上，放在棋盘正下方） */}
-      {STARS.map(([x, y]) => (
+      {w === BOARD_SIZE && h === BOARD_SIZE && STARS.map(([x, y]) => (
         <circle class="board-star" key={`s${x}${y}`} cx={at(x)} cy={at(y)} r="3" fill="#7a5428" />
       ))}
-      {showCoords && Array.from(COLUMN_LETTERS).flatMap((ch, i) => [
-        <text class="board-coord" key={`c${i}`} x={at(i)} y={SIZE - 6} font-size="9" text-anchor="middle" fill="#6e4a1e">
+      {showCoords && Array.from({ length: w }, (_, i) => columnName(i)).flatMap((ch, i) => [
+        <text class="board-coord" key={`c${i}`} x={at(i)} y={height - 6} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
         </text>,
         <text class="board-coord" key={`ct${i}`} x={at(i)} y={12} font-size="9" text-anchor="middle" fill="#6e4a1e">
           {ch}
         </text>,
       ])}
-      {showCoords && Array.from({ length: BOARD_SIZE }, (_, i) => [
+      {showCoords && Array.from({ length: h }, (_, i) => [
         <text class="board-coord" key={`r${i}`} x={8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
-          {BOARD_SIZE - i}
+          {h - i}
         </text>,
-        <text class="board-coord" key={`rr${i}`} x={SIZE - 8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
-          {BOARD_SIZE - i}
+        <text class="board-coord" key={`rr${i}`} x={width - 8} y={at(i) + 3} font-size="9" text-anchor="middle" fill="#6e4a1e">
+          {h - i}
         </text>,
       ])}
       {allowed?.map((p) => (

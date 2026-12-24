@@ -8,6 +8,7 @@ export interface PuzzleRow {
   author_id: string;
   rule: PuzzleRule;
   side: Stone;
+  board: string;
   black: string;
   white: string;
   pos_key: string;
@@ -40,6 +41,8 @@ export interface ListFilter {
   sort: 'new' | 'hot';
   side?: Stone;
   rule?: PuzzleRule;
+  /** 只看趣味题 */
+  fun?: boolean;
   offset: number;
   limit: number;
 }
@@ -55,6 +58,7 @@ export function toPuzzle(r: PuzzleRow, uid: string | null): CustomPuzzle {
     mine,
     rule: r.rule,
     side: r.side,
+    board: r.board,
     black: r.black,
     white: r.white,
     title: r.title || `${r.author}出的题`,
@@ -104,7 +108,8 @@ export class PuzzleStore {
         answers INTEGER NOT NULL DEFAULT 0,
         pending INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
-        published_at INTEGER NOT NULL
+        published_at INTEGER NOT NULL,
+        board TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS custom_puzzles_author ON custom_puzzles(author_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS custom_puzzles_new ON custom_puzzles(status, published_at DESC);
@@ -124,6 +129,8 @@ export class PuzzleStore {
       CREATE INDEX IF NOT EXISTS puzzle_answers_puzzle ON puzzle_answers(puzzle_id, verdict, created_at);
       CREATE INDEX IF NOT EXISTS puzzle_answers_account ON puzzle_answers(account_id, created_at DESC);
     `);
+    const cols = db.prepare('PRAGMA table_info(custom_puzzles)').all() as { name: string }[];
+    if (!cols.some((c) => c.name === 'board')) db.exec(`ALTER TABLE custom_puzzles ADD COLUMN board TEXT NOT NULL DEFAULT ''`);
   }
 
   private tx(f: () => void): void {
@@ -151,10 +158,10 @@ export class PuzzleStore {
     return (this.db.prepare('SELECT COUNT(*) AS c FROM custom_puzzles WHERE author_id = ? AND created_at >= ?').get(authorId, since) as { c: number }).c;
   }
 
-  insert(p: { id: string; authorId: string; rule: PuzzleRule; side: Stone; black: string; white: string; posKey: string; title: string; note: string; at: number }): void {
+  insert(p: { id: string; authorId: string; rule: PuzzleRule; side: Stone; board: string; black: string; white: string; posKey: string; title: string; note: string; at: number }): void {
     this.db
-      .prepare(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, title, note, status, created_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
-      .run(p.id, p.authorId, p.rule, p.side, p.black, p.white, p.posKey, p.title, p.note, p.at, p.at);
+      .prepare(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, title, note, status, created_at, published_at, board) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`)
+      .run(p.id, p.authorId, p.rule, p.side, p.black, p.white, p.posKey, p.title, p.note, p.at, p.at, p.board);
   }
 
   /** 广场列表 */
@@ -169,6 +176,7 @@ export class PuzzleStore {
       where.push('p.rule = ?');
       args.push(f.rule);
     }
+    if (f.fun) where.push(`p.board <> ''`);
     const order = f.sort === 'hot' ? 'p.likes DESC, p.published_at DESC' : 'p.published_at DESC';
     return this.db.prepare(`${PUZZLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, f.limit, f.offset) as unknown as PuzzleRow[];
   }
