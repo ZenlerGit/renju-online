@@ -244,6 +244,7 @@ final class Splash {
     /** 放一遍；视频带声音就出声，手机调了静音或振动时不出声 */
     private void video(JSONObject item, File file) {
         TextureView v = new TextureView(activity);
+        boolean[] shown = {false};
         v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
@@ -252,12 +253,20 @@ final class Splash {
                 try {
                     player.setDataSource(file.getPath());
                     player.setSurface(new Surface(st));
-                    AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
-                    if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) player.setVolume(0, 0);
+                    player.setVolume(0, 0);
                     player.setOnPreparedListener(p -> {
                         fit(v, p.getVideoWidth(), p.getVideoHeight(), cover(item));
                         p.start();
+                    });
+                    // 有的手机第一帧出得慢，声音和时间却已经在走：等画面出来了，再从头放、出声、计时
+                    player.setOnInfoListener((p, what, extra) -> {
+                        if (what != MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START || shown[0]) return false;
+                        shown[0] = true;
+                        p.seekTo(0);
+                        AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                        if (audio.getRingerMode() == AudioManager.RINGER_MODE_NORMAL) p.setVolume(1, 1);
                         started(item);
+                        return true;
                     });
                     player.setOnCompletionListener(p -> close());
                     player.setOnErrorListener((p, what, extra) -> {
