@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { botLevelOf, DEFAULT_DUO_CONFIG, isBotId, positionFromMoves, type ConfigPatch, type DuoView, type GameAction, type RoomView, type ServerMessage } from '@renju/core';
-import { localMove } from '@renju/engine';
+import { botLevelOf, DEFAULT_DUO_CONFIG, isBotId, type ConfigPatch, type DuoView, type GameAction, type RoomView, type ServerMessage } from '@renju/core';
 import { Store } from '../src/db.ts';
 import { RoomManager } from '../src/rooms.ts';
 import type { Room } from '../src/room.ts';
@@ -23,13 +22,21 @@ function enter(id: string) {
     send: (m: ServerMessage) => {
       if (m.t === 'room') seen.set(id, structuredClone(m.room));
       if (m.t !== 'botJob') return;
-      const p = localMove(positionFromMoves(m.job.rule, m.job.moves), 1);
+      const p = botPoint(m.job.moves);
       if (p) queueMicrotask(() => { room.botResult(id, m.job.id, p.x, p.y); room.broadcast(); });
     },
     close: () => {},
   };
   conns.set(id, conn);
   expect(room.join(id, id, conn)).toBeUndefined();
+}
+/**
+ * 机器人的手：从最下面一行起，每隔三列、两行放一颗，连不成五。
+ * 测的是双人成棋的流程，机器人真下的话，对面乱下时它几手就连五、对局结束，测试就卡住了
+ */
+function botPoint(moves: readonly { x: number; y: number }[]): { x: number; y: number } | null {
+  for (let y = 14; y >= 0; y -= 2) for (let x = 0; x < 15; x += 3) if (!moves.some((m) => m.x === x && m.y === y)) return { x, y };
+  return null;
 }
 const tick = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); room.broadcast(); };
 const duo = (id: string): DuoView => seen.get(id)!.duo!;
@@ -320,8 +327,7 @@ describe('搅局 · 2 对 2', () => {
   });
 });
 
-// 每条都要等机器人真下几手，全量并行跑时 5 秒不够
-describe('搅局 · 打机器人', { timeout: 15_000 }, () => {
+describe('搅局 · 打机器人', () => {
   const start = () => open({ duo: 'pick3' }, four.slice(0, 2));
   /** 等机器人下完，轮到自己这队放真点 */
   const ours = async () => { while (duo(A)?.step !== 'pick') await tick(1_000); };
