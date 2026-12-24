@@ -25,3 +25,9 @@ node render.mjs film master.mp4 864 1920 14        # 约半分钟
 node sound.mjs
 ffmpeg -y -i master.mp4 -i sound.wav -vf "scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p" -c:v libx264 -preset slow -crf 24 -maxrate 3M -bufsize 3M -profile:v high -level 4.0 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:a aac -b:a 96k -t 3 -movflags +faststart splash.mp4
 ```
+
+## HTML 现场播放版（`live/`）
+
+不出视频，浏览器直接画。`scene.js` 里的 `SPEEDS` 是三种快慢（4 / 5 / 6 秒），`sound.js` 里的 `KINDS` 是三种落子声。前 1.3 秒和视频版一样，后面是名字推标志、整组扭一下、停一下、收到左上角。
+
+运行时把 `three` 包 `build/` 里的 `three.module.min.js`、`three.core.min.js` 和 `examples/jsm/environments/RoomEnvironment.js`（里面的 `from 'three'` 改成 `from './three.module.min.js'`）放到同一个目录，再用任意静态服务器打开 `index.html`。
