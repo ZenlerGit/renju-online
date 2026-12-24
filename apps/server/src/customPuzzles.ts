@@ -115,12 +115,13 @@ export class CustomPuzzleService {
     if (p === '/api/puzzles') {
       const side = q.get('side');
       const rule = q.get('rule');
+      const type = q.get('type');
       const size = Math.min(PAGE, Math.max(1, Math.floor(Number(q.get('limit'))) || PAGE));
       const rows = this.puzzles.list({
         sort: q.get('sort') === 'hot' ? 'hot' : 'new',
         side: side === 'black' || side === 'white' ? side : undefined,
         rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
-        fun: q.get('fun') === '1',
+        type: type === 'game' || type === 'fun' ? type : undefined,
         offset,
         limit: size + 1,
       });

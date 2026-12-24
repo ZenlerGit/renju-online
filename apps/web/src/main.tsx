@@ -51,7 +51,7 @@ function App() {
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
           {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
-          <Route path={/^\/(plaza|p\/(new|fun|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
+          <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx） */}

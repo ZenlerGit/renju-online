@@ -10,6 +10,13 @@
 .pz-row { display: flex; align-items: center; gap: 8px; }
 .pz-row > .btn { flex: 1; padding: 0 8px; }
 .pz-wrap { flex-wrap: wrap; }
+.pz-wrap > .chip { white-space: nowrap; }
+/* 广场筛选：一组一个浅底框，组里只能选一个 */
+.pz-filters, .pz-filter-row { display: flex; gap: 8px; }
+.pz-filters { flex-direction: column; }
+.pz-group { display: flex; flex: 1 1 auto; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.pz-group .chip { flex: 1; min-height: 34px; padding: 0 6px; border: 0; background: none; font-size: 13px; white-space: nowrap; }
+.pz-group .chip.on { background: var(--ink); }
 .pz-end { margin-top: auto; }
 
 .pz-seg { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--line); }

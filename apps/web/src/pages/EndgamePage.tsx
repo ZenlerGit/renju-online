@@ -1119,13 +1119,13 @@ export function EndgamePage() {
             <span class="eg-pk-go">进入</span>
           </button>
 
-          <Link class="eg-pk-entry eg-fun-entry" href="/p/fun">
+          <Link class="eg-pk-entry eg-fun-entry" href="/plaza?type=fun">
             <span class="eg-pk-icon" aria-hidden="true">字</span>
             <span class="grow">
-              <span class="eg-pk-name">趣味 VCF 生成</span>
-              <span class="eg-pk-sub">输入几个字，自动摆成一道冲四残局</span>
+              <span class="eg-pk-name">趣味 VCF</span>
+              <span class="eg-pk-sub">用棋子摆成字的冲四残局，也能自己出</span>
             </span>
-            <span class="eg-pk-go">生成</span>
+            <span class="eg-pk-go">进入</span>
           </Link>
 
           <div class="eg-sec-head">

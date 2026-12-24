@@ -214,9 +214,12 @@ describe('自己出题', () => {
     await publish(a);
     const code = '24x13;b:a1x13;w:b1';
     const id = await publish(a, { code });
-    const fun = (await call(null, '/api/puzzles?fun=1')).body.puzzles;
+    const fun = (await call(null, '/api/puzzles?type=fun')).body.puzzles;
     expect(fun).toHaveLength(1);
     expect(fun[0]).toMatchObject({ id, board: '24x13', black: 'x13a1', white: 'b1' });
+    const all = (await call(null, '/api/puzzles')).body.puzzles as { id: string }[];
+    const game = (await call(null, '/api/puzzles?type=game')).body.puzzles as { id: string; board: string }[];
+    expect(game.map((p) => p.id)).toEqual(all.filter((p) => p.id !== id).map((p) => p.id));
     expect((await call(null, '/api/puzzles')).body.puzzles.map((p: { board: string }) => p.board).sort()).toEqual(['', '24x13']);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: '24x13;b:x13a1;w:b1' })).body.sameId).toBe(id);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: '25x13;b:x13a1;w:b1' })).status).toBe(200);

@@ -4,14 +4,13 @@ import { Link } from 'wouter-preact';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { hasChosenNickname } from '../identity.ts';
-import { go, goBack } from '../nav.ts';
+import { go } from '../nav.ts';
 import { publishPuzzle, PuzzleError } from './api.ts';
 import { CopyCode } from './fun/CopyCode.tsx';
 import { FunTry } from './fun/FunTry.tsx';
 import { cutText, textToCells } from './fun/glyph.ts';
 import { MAKE_MAX, MAKE_MIN, type FunBest } from './fun/maker.ts';
 import { ZoomBoard } from './fun/ZoomBoard.tsx';
-import { PageHead } from './parts.tsx';
 
 /** 最多算多久，到点自动用最好的一版 */
 const MAX_MS = 180_000;
@@ -31,7 +30,7 @@ const toPosition = (size: BoardSize, stones: readonly BoardStone[]): FunPosition
 };
 
 /** 趣味 VCF 生成：输入字 → 摆成棋子（可以点着加减）→ 配黑白做成只有一种杀法的题 → 试玩、复制、加到题目广场 */
-export function FunPage() {
+export function FunMake() {
   const [text, setText] = useState('');
   const [size, setSize] = useState<BoardSize>({ w: 15, h: 15 });
   /** 字形：哪些点有子 */
@@ -49,10 +48,7 @@ export function FunPage() {
     clearTimeout(job.current?.timer);
     job.current = null;
   };
-  useEffect(() => {
-    document.title = '趣味 VCF 生成 · 群弈五子棋';
-    return kill;
-  }, []);
+  useEffect(() => kill, []);
 
   const type = (raw: string) => {
     setText(raw);
@@ -122,48 +118,45 @@ export function FunPage() {
   };
 
   return (
-    <div class="page">
-      <PageHead title="趣味 VCF 生成" onBack={() => goBack('/endgame')} />
-      <div class="pz-body">
-        <div class="pz-note">输入几个字，用棋子摆出来，自动配成一道残局：<b>黑先、有禁手、只有一种连续冲四的杀法</b>。</div>
-        <div class="pz-row">
-          <input class="input grow" aria-label="摆成什么字" placeholder="如 新年快乐、520、★" value={text} disabled={running} onInput={(e) => type(e.currentTarget.value)} />
-          <button type="button" class={`btn pz-go${made ? '' : ' btn-accent'}`} disabled={!running && !points.length} onClick={running ? finish : start}>
-            {running ? (best ? '就用这个' : '停止') : made ? '换一题' : '生成'}
-          </button>
-        </div>
-        {running ? (
-          <div class="pz-note" aria-live="polite">{best ? <><b>{best.moves} 手</b> · 用上 {best.used}/{points.length >> 1} 颗黑子，越等越好</> : '正在找…'}</div>
-        ) : msg ? (
-          <div class="pz-err" role="alert">
-            {msg.text}
-            {msg.sameId ? <> <Link href={`/p/${msg.sameId}`}>去看那道题 ›</Link></> : null}
-          </div>
-        ) : null}
-        {made ? (
-          <>
-            <FunTry key={funCode(made)} pos={made} />
-            <div class="pz-row">
-              <button type="button" class="btn" onClick={() => setBest(null)}>改字形</button>
-              <CopyCode code={funCode(made)} />
-            </div>
-            <button type="button" class="btn btn-accent btn-block" disabled={busy} onClick={() => void publish()}>{busy ? '正在发布…' : '加到题目广场'}</button>
-          </>
-        ) : (
-          <>
-            <ZoomBoard size={size}>
-              <Board size={size} stones={best?.stones ?? points.map((p) => ({ ...p, stone: 'black' as const }))} onPick={running ? undefined : toggle} hideLastMark />
-            </ZoomBoard>
-            {running ? null : (
-              <div class="pz-row small muted">
-                <span class="grow">点棋盘加减棋子</span>
-                <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
-                <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
-              </div>
-            )}
-          </>
-        )}
+    <>
+      <div class="pz-note">输入几个字，用棋子摆出来，自动配成一道残局：<b>黑先、有禁手、只有一种连续冲四的杀法</b>。</div>
+      <div class="pz-row">
+        <input class="input grow" aria-label="摆成什么字" placeholder="如 新年快乐、520、★" value={text} disabled={running} onInput={(e) => type(e.currentTarget.value)} />
+        <button type="button" class={`btn pz-go${made ? '' : ' btn-accent'}`} disabled={!running && !points.length} onClick={running ? finish : start}>
+          {running ? (best ? '就用这个' : '停止') : made ? '换一题' : '生成'}
+        </button>
       </div>
+      {running ? (
+        <div class="pz-note" aria-live="polite">{best ? <><b>{best.moves} 手</b> · 用上 {best.used}/{points.length >> 1} 颗黑子，越等越好</> : '正在找…'}</div>
+      ) : msg ? (
+        <div class="pz-err" role="alert">
+          {msg.text}
+          {msg.sameId ? <> <Link href={`/p/${msg.sameId}`}>去看那道题 ›</Link></> : null}
+        </div>
+      ) : null}
+      {made ? (
+        <>
+          <FunTry key={funCode(made)} pos={made} />
+          <div class="pz-row">
+            <button type="button" class="btn" onClick={() => setBest(null)}>改字形</button>
+            <CopyCode code={funCode(made)} />
+          </div>
+          <button type="button" class="btn btn-accent btn-block" disabled={busy} onClick={() => void publish()}>{busy ? '正在发布…' : '加到题目广场'}</button>
+        </>
+      ) : (
+        <>
+          <ZoomBoard size={size}>
+            <Board size={size} stones={best?.stones ?? points.map((p) => ({ ...p, stone: 'black' as const }))} onPick={running ? undefined : toggle} hideLastMark />
+          </ZoomBoard>
+          {running ? null : (
+            <div class="pz-row small muted">
+              <span class="grow">点棋盘加减棋子</span>
+              <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
+              <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
+            </div>
+          )}
+        </>
+      )}
       {naming ? (
         <NickDialog
           onDone={() => {
@@ -172,6 +165,6 @@ export function FunPage() {
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }
