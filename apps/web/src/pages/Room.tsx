@@ -202,6 +202,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roomRef = useRef<RoomView | null>(null);
   roomRef.current = room;
   const [conn, setConn] = useState<ConnState>('connecting');
+  /** 点了返回、正在离开：连接是自己断的，不提示重连 */
+  const [leaving, setLeaving] = useState(false);
+  const dropped = conn !== 'open' && !leaving;
   const [fatal, setFatal] = useState<string | null>(null);
   // 房间已解散、并且是点链接进来的（不是输入房间号）：显示这里下过的对局
   const [showHistory, setShowHistory] = useState(false);
@@ -923,6 +926,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
   /** 离开房间回首页 */
   const leaveRoom = () => {
+    setLeaving(true);
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
@@ -1174,7 +1178,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           ) : (
             <b>{roomTitle}</b>
           )}
-          <span class="num">房间号 {room.id}{conn !== 'open' ? ' · 重连中…' : ''}</span>
+          <span class="num">房间号 {room.id}{dropped ? ' · 重连中…' : ''}</span>
         </span>
         <span class="grow" />
         {where === 'top' ? (
@@ -1254,7 +1258,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
       <CloseWarning at={room.closeAt ?? null} onAlive={() => send({ t: 'alive' })} />
-      {conn !== 'open' ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
+      {dropped ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示。简易模式是上下两排四角 */}
       {simple ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
