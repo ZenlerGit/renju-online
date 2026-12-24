@@ -72,6 +72,10 @@ import {
   VOTE_COOLDOWN_MS,
   cleanRoomName,
   encodeBoard,
+  PICK_IDS,
+  randomMoves,
+  ruleReady,
+  standardOpeningStones,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，简易模式建的房间看简易模式的；0 = 立即） */
@@ -790,7 +794,7 @@ export class Room {
     const seated = [...this.seats[0], ...this.seats[1]];
     if (seated.some((s) => !s)) return false;
     const humans = seated.filter((s) => !isBotId(s)) as string[];
-    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && (!this.isBalancedConfig() || this.readBalancedPool().length > 0);
+    return humans.length > 0 && humans.every((id) => this.ready.has(id) && !!this.members.get(id)?.conn) && ruleReady({ ...currentSite(), balancedCounts: undefined }, this.config) && (!randomMoves(this.config.opening) || this.readBalancedPool(randomMoves(this.config.opening)).length > 0);
   }
 
   private clearCountdown(): void {
@@ -815,11 +819,20 @@ export class Room {
   }
 
   private begin(): Result {
-    const pool = this.isBalancedConfig() ? this.readBalancedPool() : [];
-    if (this.isBalancedConfig() && pool.length === 0) {
-      this.system('平衡开局库为空，请房主先到后台生成对应规则的开局');
+    const moves = randomMoves(this.config.opening);
+    const pool = moves ? this.readBalancedPool(moves) : [];
+    if (moves && pool.length === 0) {
+      this.system(`平衡开局库里没有 ${moves} 手的开局，请管理员先到后台生成`);
       return 'balanced-pool-empty';
     }
+    const edgePoints = this.config.opening === 'edge' ? currentSite().edgePoints[this.config.rule === 'renju' ? 'renju' : 'freestyle'] : [];
+    if (this.config.opening === 'edge' && edgePoints.length === 0) {
+      this.system('后台还没标边角开局能下的点');
+      return 'balanced-pool-empty';
+    }
+    // 指定开局：从勾选的标准开局里抽一种，随机转一个方向摆上
+    const pickIds = this.config.picks?.length ? this.config.picks : PICK_IDS;
+    const pickStones = this.config.opening === 'pick' ? standardOpeningStones(pickIds[Math.floor(Math.random() * pickIds.length)]!, Math.floor(Math.random() * 8)) : null;
     this.clearCountdown();
     if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
@@ -828,14 +841,15 @@ export class Room {
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
     const now = Date.now();
     const firstTeam = picked ? (Math.random() < 0.5 ? 0 : 1) : this.config.firstTeam;
-    const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}) };
+    const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}), ...(edgePoints.length ? { edgePoints: edgePoints.map((p) => ({ x: p.x, y: p.y })) } : {}) };
     this.auto.clear();
     this.aiPaused = false;
     this.aiRedo = [];
     this.game = createGame(config, roster, now);
-    if (picked) {
+    const seed = picked ? picked.stones.map(({ x, y }) => ({ x, y })) : pickStones;
+    if (seed) {
       try {
-        this.game = applyAction(this.game, { type: 'balancedSeed', stones: picked.stones.map(({ x, y }) => ({ x, y })), at: now }, false);
+        this.game = applyAction(this.game, { type: 'balancedSeed', stones: seed, at: now }, false);
       } catch {
         this.game = null;
         this.system('平衡开局数据不合法，本局未能开始');
@@ -854,13 +868,9 @@ export class Room {
     return undefined;
   }
 
-  private isBalancedConfig(): boolean {
-    return this.config.opening === 'balancedFree' || this.config.opening === 'balancedRenju';
-  }
-
-  private readBalancedPool(): BalancedOpening[] {
-    if (!this.isBalancedConfig()) return [];
-    const rule = this.config.opening === 'balancedFree' ? 'freestyle' : 'renju';
+  /** 平衡开局库里 moves 手的开局（库按房间规则分无禁、有禁） */
+  private readBalancedPool(moves: number): BalancedOpening[] {
+    const rule = this.config.rule === 'renju' ? 'renju' : 'freestyle';
     try {
       const raw = this.store.getMeta(`balanced:${rule}`);
       const pool: unknown = raw ? JSON.parse(raw) : [];
@@ -868,7 +878,7 @@ export class Room {
       return pool.filter((item): item is BalancedOpening => {
         if (!item || typeof item !== 'object') return false;
         const row = item as Partial<BalancedOpening>;
-        if (typeof row.id !== 'string' || typeof row.name !== 'string' || !Array.isArray(row.stones) || row.stones.length < 3 || row.stones.length > 5 || !Number.isFinite(row.blackWinrate)) return false;
+        if (typeof row.id !== 'string' || typeof row.name !== 'string' || !Array.isArray(row.stones) || row.stones.length !== moves || !Number.isFinite(row.blackWinrate)) return false;
         return row.stones.every((p, i) => Number.isInteger(p.x) && p.x >= 0 && p.x < 15 && Number.isInteger(p.y) && p.y >= 0 && p.y < 15 && p.stone === (i % 2 === 0 ? 'black' : 'white'));
       });
     } catch {
