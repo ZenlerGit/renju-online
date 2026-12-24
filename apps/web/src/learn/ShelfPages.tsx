@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { canEnter, rankText, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
-import { Board } from '../components/Board.tsx';
+import { canEnter, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
+import { Presence } from '../components/Presence.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { go, up } from '../nav.ts';
 import { getJson, useLearnIndex } from './api.ts';
@@ -39,6 +39,45 @@ function Mark({ s }: { s: ShelfState }) {
   return s === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : null;
 }
 
+/** 点到锁着的：说怎么解锁，去提意见 */
+export function LockAsk({ show, onClose }: { show: boolean; onClose: () => void }) {
+  const [feedback, setFeedback] = useState(false);
+  return (
+    <>
+      <Presence show={show}>
+        {() => (
+          <div class="overlay" onClick={onClose}>
+            <div class="sheet" role="dialog" aria-modal="true" aria-label="怎么解锁" onClick={(e) => e.stopPropagation()}>
+              <span class="bold" style={{ fontSize: '16px' }}>🔒 给我提个真实的反馈意见</span>
+              <p class="small muted" style={{ margin: '6px 0 12px' }}>审核后即可解锁，不要敷衍哦</p>
+              <div class="row" style={{ gap: '8px' }}>
+                <button type="button" class="btn btn-primary grow" onClick={() => { onClose(); setFeedback(true); }}>去提意见</button>
+                <button type="button" class="btn grow" onClick={onClose}>再说</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Presence>
+      {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
+    </>
+  );
+}
+
+/** 里面全锁着（下面有单独放开的就不算） */
+const fourLocked = (f: ShelfFour): ShelfState => (f.state === 'lock' && f.points.every((p) => p.state === 'lock') ? 'lock' : f.state);
+const openingLocked = (o: ShelfOpening): ShelfState => (o.state === 'lock' && o.fours.every((f) => fourLocked(f) === 'lock') ? 'lock' : o.state);
+
+/** 列表里的一项：锁着的点了弹解锁说明，不进去 */
+function useLock() {
+  const [show, setShow] = useState(false);
+  const guard = (s: ShelfState) => (e: Event) => {
+    if (s !== 'lock') return;
+    e.preventDefault();
+    setShow(true);
+  };
+  return { guard, ask: <LockAsk show={show} onClose={() => setShow(false)} /> };
+}
+
 function Shell({ title, back, children }: { title: string; back: string; children: preact.ComponentChildren }) {
   return (
     <div class="page ln">
@@ -51,18 +90,20 @@ function Shell({ title, back, children }: { title: string; back: string; childre
 /** 第一级：开局 */
 export function ShelfPage() {
   const { shelf, error } = useShelf();
+  const { guard, ask } = useLock();
   return (
     <Shell title="棋谱学习" back="/learn">
       {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
       <div class="ln-grid">
         {shelf?.map((o) => (
-          <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`}>
-            <span class="ln-thumb"><BoardThumb stones={thumb(o.stones)} size={SMALL} /><Mark s={o.state} /></span>
+          <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`} onClick={guard(openingLocked(o))}>
+            <span class="ln-thumb"><BoardThumb stones={thumb(o.stones)} size={SMALL} /><Mark s={openingLocked(o)} /></span>
             <b>{o.title}</b>
             <small>{o.fours.length} 个四</small>
           </Link>
         ))}
       </div>
+      {ask}
     </Shell>
   );
 }
@@ -81,76 +122,60 @@ function Counts({ f }: { f: ShelfFour }) {
 export function ShelfOpeningPage({ code }: { code: string }) {
   const { shelf, error } = useShelf();
   const o = shelf?.find((x) => x.key === code);
+  const { guard, ask } = useLock();
   return (
     <Shell title={o?.title ?? ''} back="/learn/book">
       {error ? <p class="ln-empty">{error}</p> : shelf && !o ? <p class="ln-empty">这里没有内容</p> : null}
       <div class="ln-rows">
         {o?.fours.map((f) => (
-          <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`}>
+          <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`} onClick={guard(fourLocked(f))}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} /></span>
             <b class="grow">{f.name}</b>
             <Counts f={f} />
-            <Mark s={f.state} />
+            <Mark s={fourLocked(f)} />
           </Link>
         ))}
       </div>
+      {ask}
     </Shell>
   );
 }
 
-/** 第三级：一个四的所有打点，按第几打分组，颜色是结论 */
+const VERDICT_COLOR = { win: '#1f9d55', balance: '#2563eb', lose: '#d92d20', unknown: '#8a8a8a' } as const;
+
+/** 第三级：一个四的所有打点，一行一个，按第几打排，前面小图标出打点，颜色是结论 */
 export function ShelfFourPage({ code, name }: { code: string; name: string }) {
   const { shelf, error } = useShelf();
   const o = shelf?.find((x) => x.key === code);
   const f = o?.fours.find((x) => x.name === name);
-  const [msg, setMsg] = useState<'lock' | 'soon' | null>(null);
-  const [feedback, setFeedback] = useState(false);
+  const [soon, setSoon] = useState(false);
+  const [lock, setLock] = useState(false);
   if (!o || !f) return <Shell title={name} back={`/learn/book/${code}`}>{error || (shelf ? <p class="ln-empty">这里没有内容</p> : null)}</Shell>;
 
   const open = (p: ShelfPoint) => {
+    if (p.state === 'lock') return setLock(true);
     if (canEnter(p) && o.id) return go(`/learn/o/${o.id}?at=${p.move}`);
-    setMsg(p.state === 'lock' ? 'lock' : 'soon');
+    setSoon(true);
   };
-  const stones = [...o.stones, f.at].map((p, i) => ({ ...p, stone: i % 2 ? ('white' as const) : ('black' as const) }));
-  const ranks = [...new Set(f.points.map((p) => p.rank))].sort((a, b) => a - b);
+  const points = [...f.points].sort((a, b) => a.rank - b.rank || Number(a.prime) - Number(b.prime));
   const whole = !!o.id && !!f.move && f.points.some(canEnter);
   return (
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`}>
-      <div class="ln-stage ln-stage-flat">
-        <Board
-          stones={stones}
-          showNumbers
-          labels={f.points.map((p) => ({ ...p.at, text: p.state === 'lock' ? '🔒' : rankText(p), tone: VERDICT_TONE[p.verdict] }))}
-          onPick={(q) => {
-            const p = f.points.find((x) => x.at.x === q.x && x.at.y === q.y);
-            if (p) open(p);
-          }}
-        />
+      {soon ? <div class="ln-status" aria-live="polite"><span>后面的变化敬请期待</span></div> : null}
+      <div class="ln-rows">
+        {points.map((p) => (
+          <button key={p.key} type="button" class="card ln-row" onClick={() => open(p)}>
+            <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} mark={{ x: p.at.x - 3, y: p.at.y - 3, color: VERDICT_COLOR[p.verdict] }} /></span>
+            <span class="grow ln-pt">
+              <b>{RANK_NAME[p.rank] ?? p.rank}打{p.prime ? '′' : ''}</b>
+              <span>{toCoord(p.at)} <i class={`ln-verdict ${VERDICT_TONE[p.verdict]}`}>{VERDICT_NAME[p.verdict]}</i></span>
+            </span>
+            {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !canEnter(p) || !o.id ? <small class="ln-tag">敬请期待</small> : null}
+          </button>
+        ))}
       </div>
-      <div class="ln-status" aria-live="polite">
-        {msg === 'lock' ? (
-          <>
-            <span class="grow">🔒 提一条有用的意见，被采纳就能解锁</span>
-            <button type="button" class="btn btn-sm" onClick={() => setFeedback(true)}>去提</button>
-          </>
-        ) : msg === 'soon' ? <span>后面的变化敬请期待</span> : (
-          <span class="ln-legend"><i class="good">必胜</i><i class="plain">平衡</i><i class="bad">必败</i></span>
-        )}
-      </div>
-      {ranks.map((r) => (
-        <section key={r} class="ln-rank">
-          <h2>{RANK_NAME[r] ?? r} 打</h2>
-          <div class="ln-chips">
-            {f.points.filter((p) => p.rank === r).map((p) => (
-              <button key={p.key} type="button" class={`ln-chip ${VERDICT_TONE[p.verdict]}`} onClick={() => open(p)} aria-label={`${toCoord(p.at)} ${VERDICT_NAME[p.verdict]}`}>
-                {toCoord(p.at)}{p.prime ? '′' : ''} <small>{p.state === 'lock' ? '🔒' : VERDICT_NAME[p.verdict]}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
       {whole ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/o/${o.id}?at=${f.move}`)}>整体练这个四</button> : null}
-      {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
+      <LockAsk show={lock} onClose={() => setLock(false)} />
     </Shell>
   );
 }

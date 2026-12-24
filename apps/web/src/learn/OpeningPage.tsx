@@ -1,15 +1,28 @@
 import { useEffect, useState } from 'preact/hooks';
-import { isSoon, KIFU_ROOT, labelTone, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
+import { Board as Grid, getRule, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
-import { FeedbackDialog } from '../components/Settings.tsx';
-import { IconAction } from '../components/Study.tsx';
+import { forbiddenOf, IconAction } from '../components/Study.tsx';
+import { analyzeHere, type LocalAnalysis } from '../engine/analyze.ts';
 import { useDrill } from '../kifu/useDrill.ts';
 import { up, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
 import { loadIndex, openBook, type OpeningBook } from './api.ts';
-import { useShelf, VERDICT_TONE } from './ShelfPages.tsx';
+import { LockAsk, useShelf, VERDICT_TONE } from './ShelfPages.tsx';
 import '../pages/kifu.css';
+
+/** 有一方连成五了 */
+function finished(tree: KifuTree, n: number): boolean {
+  const moves = tree.moves(n).filter((m) => !m.virtual);
+  const last = moves.at(-1);
+  if (!last) return false;
+  const board = new Grid();
+  for (const m of moves) board.place(m.x, m.y, m.stone);
+  return getRule('renju').isWin(board, last.x, last.y, last.stone);
+}
+
+/** 谱里没有下一手了（谱没算完、引擎判过的收尾没存、或者自己走到谱外），由本机引擎接着算 */
+const beyondBook = (tree: KifuTree, n: number) => n !== KIFU_ROOT && !tree.moveChildren(n).some((c) => !tree.isUser(c)) && !isSoon(tree, n) && !finished(tree, n);
 
 /** 开局（/learn/o/<开局>?at=<着法串>）：从目录点进来停在那个四或打点；点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应。黑 5 的打点标第几打 */
 export function OpeningPage({ id }: { id: string }) {
@@ -23,7 +36,6 @@ export function OpeningPage({ id }: { id: string }) {
   const [error, setError] = useState('');
   /** 点到了锁定的分支 */
   const [locked, setLocked] = useState(false);
-  const [feedback, setFeedback] = useState(false);
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
@@ -34,6 +46,19 @@ export function OpeningPage({ id }: { id: string }) {
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
   const { drill } = practice;
+  const [ai, setAi] = useState<{ node: number; result: LocalAnalysis | null; error?: string } | null>(null);
+  const beyond = !!tree && ready && !drill && beyondBook(tree, cur);
+  useEffect(() => {
+    if (!tree || !beyond) return setAi(null);
+    const ctrl = new AbortController();
+    const node = cur;
+    setAi({ node, result: null });
+    const moves = tree.moves(node).filter((m) => !m.virtual);
+    analyzeHere('renju', moves, { nodes: site.bots.analysisNodes, maxSeconds: site.bots.analysisMaxSeconds }, () => undefined, ctrl.signal, site.bots.analysisNbest ?? 3)
+      .then((result) => !ctrl.signal.aborted && setAi({ node, result }))
+      .catch((e: unknown) => !ctrl.signal.aborted && setAi({ node, result: null, error: e instanceof Error ? e.message : 'AI 没有下载下来' }));
+    return () => ctrl.abort();
+  }, [tree, cur, beyond]);
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +68,12 @@ export function OpeningPage({ id }: { id: string }) {
       const { file, book: b } = await openBook(c);
       await b.open();
       // 从目录点进来停在那里；直接打开的，前面只有一条路的不用点，直接到第一个岔口
-      let at = start0 ? b.find(start0) : -1;
+      let at = start0 ? KIFU_ROOT : -1;
+      for (const p of start0 ? movesFromString(start0) : []) {
+        if (b.pending(at)) await b.load(at);
+        at = b.tree.moveAt(at, p);
+        if (at < 0 || b.tree.isLocked(at)) break;
+      }
       if (at < 0 || b.tree.isLocked(at)) {
         at = KIFU_ROOT;
         for (let kids = b.tree.moveChildren(at); kids.length === 1 && !b.tree.isLocked(kids[0]!); kids = b.tree.moveChildren(at)) at = kids[0]!;
@@ -104,9 +134,26 @@ export function OpeningPage({ id }: { id: string }) {
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
     return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });
+  // 谱外：引擎算出的点，能赢写「胜」，要输写「负」，其余写胜率；只能挡的点只画点
+  const aiHere = beyond && ai?.node === cur ? ai : null;
+  for (const q of aiHere?.result?.points ?? []) {
+    const text = q.mate !== undefined ? (q.mate > 0 ? '胜' : '负') : aiHere?.result?.note ? undefined : String(Math.round(q.winrate * 100));
+    labels.push({ x: q.x, y: q.y, text, tone: q.mate === undefined ? 'plain' : q.mate > 0 ? 'good' : 'bad' });
+  }
+  const best = aiHere?.result?.points[0];
+  const aiText = !aiHere
+    ? ''
+    : aiHere.error ?? (!aiHere.result ? '谱里没有了，引擎在算…' : (aiHere.result.note ? `谱里没有了，${aiHere.result.note}` : `谱里没有了，下面是引擎算的${best?.mate && best.mate > 0 ? `，第 ${stones.length + best.mate} 手赢` : ''}`));
   const walk = (p: Point) => {
+    if (!ready) return;
     const c = tree.moveAt(cur, p);
-    if (c < 0 || !ready) return;
+    if (c < 0) {
+      // 谱里没有的点：只有谱走完了才能自己往下摆，交给引擎接着算
+      const taken = stones.some((m) => m.x === p.x && m.y === p.y);
+      const banned = tree.nextStone(cur) === 'black' && forbiddenOf(stones.map((m) => ({ x: m.x, y: m.y }))).some((m) => m.x === p.x && m.y === p.y);
+      if (beyond && !taken && !banned) setCur(tree.addMove(cur, p, KifuFlag.User));
+      return;
+    }
     if (tree.isLocked(c)) setLocked(true);
     else setCur(c);
   };
@@ -128,12 +175,7 @@ export function OpeningPage({ id }: { id: string }) {
             <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
             <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
           </>
-        ) : !ready ? <span>…</span> : locked ? (
-          <>
-            <span class="grow">🔒 提一条有用的意见，被采纳就能解锁</span>
-            <button type="button" class="btn btn-sm" onClick={() => setFeedback(true)}>去提</button>
-          </>
-        ) : soon ? <span>后面的变化敬请期待</span> : null}
+        ) : !ready ? <span>…</span> : soon ? <span>后面的变化敬请期待</span> : aiText ? <span class="grow">{aiText}</span> : null}
       </div>
       {note && (note.title || note.body) ? (
         <div class="card kifu-comment ln-note">
@@ -155,7 +197,7 @@ export function OpeningPage({ id }: { id: string }) {
           {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready || soon} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
         </footer>
       )}
-      {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
+      <LockAsk show={locked} onClose={() => setLocked(false)} />
     </div>
   );
 }
