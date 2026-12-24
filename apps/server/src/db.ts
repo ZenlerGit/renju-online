@@ -3,6 +3,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
 import { PuzzleStore } from './puzzleStore.ts';
+import { LearnStore } from './learn/store.ts';
+import { Perms } from './perms.ts';
+import { NewsStore } from './newsStore.ts';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -17,10 +20,28 @@ export interface RoomRow {
   createdAt: number;
 }
 
+export interface FeedbackRow {
+  id: number;
+  at: number;
+  userId: string | null;
+  nickname: string;
+  text: string;
+  hidden: boolean;
+  adopted: boolean;
+  /** 为了解锁学习里哪一把锁提的（目录的键） */
+  unlock?: string;
+}
+
+const ADOPTED = "EXISTS (SELECT 1 FROM grants g WHERE g.source = 'feedback' AND g.ref = CAST(f.id AS TEXT) AND g.revoked IS NULL)";
+
 export class Store {
   private db: DatabaseSync;
   /** 玩家自己出的题和答案 */
   readonly puzzles: PuzzleStore;
+  readonly learn: LearnStore;
+  readonly perms: Perms;
+  /** 首页资讯 */
+  readonly news: NewsStore;
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -142,9 +163,16 @@ export class Store {
       CREATE INDEX IF NOT EXISTS game_players_account ON game_players(account_id, game_id);
     `);
     this.puzzles = new PuzzleStore(this.db);
+    this.learn = new LearnStore(this.db);
+    this.perms = new Perms(this.db);
+    this.news = new NewsStore(this.db);
     this.backfillGamePlayers();
     const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');
+    const fcols = this.db.prepare('PRAGMA table_info(feedback)').all() as { name: string }[];
+    if (!fcols.some((c) => c.name === 'hidden')) this.db.exec('ALTER TABLE feedback ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+    if (!fcols.some((c) => c.name === 'unlock')) this.db.exec('ALTER TABLE feedback ADD COLUMN unlock TEXT');
+    this.db.exec('CREATE INDEX IF NOT EXISTS feedback_user ON feedback (user_id)');
   }
 
   /** 启动时把历史 games.roster 里非机器人玩家补进 game_players（只新增，不改 games） */
@@ -515,14 +543,31 @@ export class Store {
     return { id: Number(r.id), at: Number(r.at), by: String(r.by), summary: String(r.summary), json: JSON.parse(String(r.json)) };
   }
 
-  /** 玩家意见反馈（只追加，后台只读） */
-  addFeedback(row: { userId: string | null; nickname: string; text: string; at: number }): void {
-    this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at) VALUES (?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at);
+  /** 玩家意见反馈（只追加，后台只读）；unlock 是为了解锁学习里哪一把锁提的（目录的键） */
+  addFeedback(row: { userId: string | null; nickname: string; text: string; at: number; unlock?: string | null }): void {
+    this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at, unlock) VALUES (?, ?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at, row.unlock ?? null);
   }
 
-  listFeedback(limit = 200): { id: number; at: number; userId: string | null; nickname: string; text: string }[] {
-    const rows = this.db.prepare('SELECT id, at, user_id, nickname, text FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
-    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text) }));
+  /** 后台看全部反馈（含已隐藏的）；adoptedOnly 只看采纳了的。采纳就是凭这条反馈发过权限，没有收回 */
+  listFeedback(adoptedOnly = false, limit = 200): FeedbackRow[] {
+    const rows = this.db.prepare(`SELECT * FROM (SELECT f.id, f.at, f.user_id, f.nickname, f.text, f.hidden, f.unlock, ${ADOPTED} AS adopted FROM feedback f) ${adoptedOnly ? 'WHERE adopted' : ''} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text), hidden: Number(r.hidden) === 1, adopted: Number(r.adopted) === 1, ...(r.unlock ? { unlock: String(r.unlock) } : {}) }));
+  }
+
+  /** 这条意见是谁写的、为了解哪把锁 */
+  feedbackUser(id: number): { user: string; unlock: string | null } | null {
+    const r = this.db.prepare('SELECT user_id, unlock FROM feedback WHERE id = ?').get(id) as { user_id: string | null; unlock: string | null } | undefined;
+    return r?.user_id ? { user: r.user_id, unlock: r.unlock } : null;
+  }
+
+  /** 所有人看的反馈列表：没隐藏的，最新的在前；不带用户 ID。被采纳了只有本人看得到 */
+  listPublicFeedback(me: string | null, limit = 100): { id: number; at: number; nickname: string; text: string; adopted?: true }[] {
+    const rows = this.db.prepare(`SELECT f.id, f.at, f.nickname, f.text, f.user_id = ? AND ${ADOPTED} AS adopted FROM feedback f WHERE f.hidden = 0 ORDER BY f.id DESC LIMIT ?`).all(me, limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), nickname: String(r.nickname), text: String(r.text), ...(Number(r.adopted) === 1 ? { adopted: true as const } : {}) }));
+  }
+
+  setFeedbackHidden(id: number, hidden: boolean): boolean {
+    return this.db.prepare('UPDATE feedback SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, id).changes > 0;
   }
 
   /** 用户行为日志（进站、建房、进房、开局等），只追加，后台只读 */

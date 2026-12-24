@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import { positionCode, type CustomPuzzle, type PuzzleProgress, type WrongPuzzle } from '@renju/core';
 import { loadBadges, myPuzzles, rememberDone, sentAnswers, type SentAnswer } from '../../custom/api.ts';
-import { codeStones, Empty, moveCount, PageHead, PuzzleCard, puzzleStones, sideName, stoneName, timeText, VERDICT_TAG, type Tag } from '../../custom/parts.tsx';
+import { codeStones, Empty, moveCount, PageHead, PuzzleCard, puzzleSize, puzzleStones, sideName, stoneName, timeText, VERDICT_TAG, type Tag } from '../../custom/parts.tsx';
 import { dropFromWrongBook, loadPuzzleProgress, updatePuzzleProgress } from '../../endgame/progress.ts';
 import { findPuzzleById } from '../../endgame/puzzles.ts';
 import { go, useSearch } from '../../nav.ts';
@@ -112,7 +112,7 @@ export function PuzzlesPage({ onBack }: { onBack: () => void }) {
           ) : mine.length ? (
             mine.map((p) => {
               const tag: Tag = p.pending ? { text: `${p.pending} 待批`, kind: 'wait' } : p.status !== 'open' ? { text: p.status === 'off' ? '已下架' : '已屏蔽', kind: 'bad' } : p.answers ? { text: '已批完', kind: 'ok' } : null;
-              return <PuzzleCard key={p.id} stones={puzzleStones(p)} title={p.title} sub={`${p.answers} 份答案 · ♡ ${p.likes}`} tag={tag} href={`/p/${p.id}/answers`} />;
+              return <PuzzleCard key={p.id} stones={puzzleStones(p)} size={puzzleSize(p)} title={p.title} sub={p.board ? `趣味 VCF · ♡ ${p.likes}` : `${p.answers} 份答案 · ♡ ${p.likes}`} tag={tag} href={`/p/${p.id}/answers`} />;
             })
           ) : (
             <>

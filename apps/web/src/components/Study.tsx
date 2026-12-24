@@ -790,10 +790,10 @@ export function StudyBoard({
 }
 
 /**
- * 局面代码弹窗：显示当前局面的代码，可以改（复盘推演、出题共用）；
+ * 局面代码弹窗：显示当前局面的代码，可以改（复盘推演、出题共用）；不给 onOk 就只能看和复制（看题）。
  * 全选、复制、粘贴、撤回（撤销上一次修改），确定后按代码刷新局面。
  */
-export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 h8i9j10。', placeholder = 'h8i9j10…', onClose, onOk }: { code: string; hint?: string; placeholder?: string; onClose: () => void; onOk: (text: string) => Promise<string | void> }) {
+export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 h8i9j10。', placeholder = 'h8i9j10…', onClose, onOk }: { code: string; hint?: string; placeholder?: string; onClose: () => void; onOk?: (text: string) => Promise<string | void> }) {
   const [text, setText] = useState(code);
   const [history, setHistory] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -843,7 +843,7 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
   };
   const ok = async () => {
     setBusy(true);
-    const err = await onOk(text.trim());
+    const err = await onOk!(text.trim());
     setBusy(false);
     if (err) setMsg({ text: err, bad: true });
     else onClose();
@@ -855,16 +855,20 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
           <span class="bold grow">局面代码</span>
           <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
-        <span class="tiny muted">{hint}改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span>
-        <textarea ref={area} class="input" rows={4} value={text} placeholder={placeholder} style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
+        {onOk ? <span class="tiny muted">{hint}改完点“确定”，棋盘按代码重新摆。留空点确定就是清空棋盘。</span> : null}
+        <textarea ref={area} class="input" rows={4} readOnly={!onOk} value={text} placeholder={placeholder} style={{ fontFamily: 'var(--mono, monospace)' }} onInput={(e) => change((e.target as HTMLTextAreaElement).value, true)} />
         {msg ? <span class="small" style={{ color: msg.bad ? '#b42318' : 'var(--ok)' }} aria-live="polite">{msg.text}</span> : null}
         <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
           <button class="btn btn-sm" onClick={selectAll}>全选</button>
           <button class="btn btn-sm" onClick={copy}>复制</button>
-          <button class="btn btn-sm" onClick={paste}>粘贴</button>
-          <button class="btn btn-sm" disabled={!history.length} onClick={undo}>撤回</button>
-          <span class="grow" />
-          <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
+          {onOk ? (
+            <>
+              <button class="btn btn-sm" onClick={paste}>粘贴</button>
+              <button class="btn btn-sm" disabled={!history.length} onClick={undo}>撤回</button>
+              <span class="grow" />
+              <button class="btn btn-sm btn-primary" disabled={busy} onClick={ok}>{busy ? '正在载入…' : '确定'}</button>
+            </>
+          ) : null}
         </div>
       </div>
     </div>
@@ -936,4 +940,6 @@ export const PauseIcon = () => svg(<><circle cx="12" cy="12" r="10" /><path d="M
 export const CodeIcon = () => svg(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>);
 export const ShareIcon = () => svg(<><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5" /></>);
 export const ReviewIcon = () => svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><path d="M9 8h6M9 12h4" /></>);
+export const TrashIcon = () => svg(<><path d="M4 7h16M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></>);
+export const EraserIcon = () => svg(<><path d="M4 14L14 4l6 6-10 10H8z" /><path d="M9 9l6 6M12 20h8" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

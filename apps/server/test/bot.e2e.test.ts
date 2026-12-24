@@ -51,11 +51,11 @@ afterAll(() => {
 });
 
 let ipSeq = 1;
-async function createRoom(userId: string): Promise<string> {
+async function createRoom(userId: string, bot?: number): Promise<string> {
   const res = await fetch(`http://127.0.0.1:${PORT}/api/rooms`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.9.0.${ipSeq++}` },
-    body: JSON.stringify({ userId, config: { firstTeam: 0 } }), // 后台默认“随机先后手”，测试固定房主先手
+    body: JSON.stringify({ userId, config: { firstTeam: 0 }, bot }), // 后台默认“随机先后手”，测试固定房主先手
   });
   expect(res.status).toBe(200);
   return ((await res.json()) as { roomId: string }).roomId;
@@ -154,6 +154,18 @@ describe('机器人补位', { timeout: 20000 }, () => {
     await host.until((r) => r.seats[0][1] === null, '移除机器人');
     host.ws.close();
     guest.ws.close();
+  });
+
+  it('建房时带上难度：进房间时对面已经坐着机器人，房主还是自己；不认识的难度就是空房', async () => {
+    const id = await createRoom('hostuser-m', 5);
+    const host = await Client.join(id, 'hostuser-m');
+    const r = await host.until((x) => !!x.seats[1][0]?.bot);
+    expect(r.seats[1][0]).toMatchObject({ bot: 5, nickname: '机器人·大师', ready: true });
+    expect(r.hostId).toBe('hostuser-m');
+    host.ws.close();
+    const empty = await Client.join(await createRoom('hostuser-n', 9), 'hostuser-n');
+    expect((await empty.until(() => true)).seats[1][0]).toBeNull();
+    empty.ws.close();
   });
 
   it('轮到机器人时自动落子，对局中不能移除', async () => {

@@ -83,6 +83,17 @@ describe('机器人的棋由玩家设备算', () => {
     rooms.stop();
   });
 
+  it('算棋的人换了条连接回来（切出去又回来）：同一步马上重新派给他，不等超时', async () => {
+    fake();
+    const { rooms, room, host, watcher } = await setup();
+    room.disconnect('host-aaaa', host);
+    expect(watcher.jobs).toHaveLength(1);
+    const again = conn();
+    room.join('watch-bbbb', '观众', again, '', true);
+    expect(again.jobs.map((j) => j.id)).toEqual([watcher.jobs[0]!.id]);
+    rooms.stop();
+  });
+
   it('派给的人掉线了：马上换人', async () => {
     fake();
     const { rooms, room, host, watcher } = await setup();

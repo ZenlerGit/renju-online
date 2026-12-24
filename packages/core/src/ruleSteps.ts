@@ -42,11 +42,29 @@ const FREE3: S[] = [
  */
 export const RULE_STEPS_VERSION: Record<string, number> = { reverse: 2 };
 
+function randomSteps(n: number, rule: string): RuleStep[] {
+  const stones = n === 3 ? OPEN3 : [...OPEN4, [-1, 1, 'b', '5'] as S];
+  return [
+    { title: `AI 摆好前 ${n} 手`, text: `系统从平衡开局库里随机抽一个开局，直接摆好前 **${n} 手**。这些开局由 Rapfi 算过，双方胜率差不多。`, board: { stones } },
+    { title: '随机决定谁执黑', text: `摆好后随机决定哪一方执黑，然后接着轮流下，按${rule}判胜负。`, board: { stones } },
+  ];
+}
+
+function edgeSteps(rest: string): RuleStep[] {
+  return [
+    { title: '黑第一手下在边角点', text: '黑棋第一手只能下在**建房时小棋盘上标出的点**，都在棋盘边上，不能下中间。' },
+    { title: '之后随便下', text: '从白第 2 手起不再限制，双方轮流下。' + rest },
+  ];
+}
+
+function pickSteps(rest: string): RuleStep[] {
+  return [
+    { title: '黑摆前三手', text: '执黑的一方自己摆前三手（黑 1 天元、白 2、黑 3），只能摆成房主**勾选的开局**，可以旋转、翻转。不交换。', board: { stones: OPEN3 } },
+    { title: '白下第 4 手', text: '执白的一方接着下第 4 手，然后正常轮流。' + rest, board: { stones: OPEN4 } },
+  ];
+}
+
 export const RULE_STEPS: Record<string, RuleStep[]> = {
-  balancedFree: [
-    { title: '从平衡库抽取开局', text: '房间随机抽取一条由 Rapfi 评分、落在后台胜率范围内的 3–5 手开局。', board: { stones: OPEN3 } },
-    { title: '随机决定执黑方', text: '开局棋子摆好后，系统随机决定哪一队执黑，随后正常轮流下棋。', board: { stones: OPEN4 } },
-  ],
   freestyle: [
     {
       title: '黑棋先下',
@@ -350,9 +368,31 @@ export const RULE_STEPS: Record<string, RuleStep[]> = {
       board: { stones: [...OPEN4, [-1, 1, 'b', '5'], [-1, 0, 'w', '6']] },
     },
   ],
-  balancedRenju: [
-    { title: '从有禁平衡库抽取开局', text: '系统随机摆出一条经过 Rapfi 筛选、并符合后台胜率范围的有禁手开局。', board: { stones: OPEN3 } },
-    { title: '随机决定执黑方', text: '系统随机决定哪一队执黑。之后黑棋禁三三、四四和长连，双方正常轮流下棋。', board: { stones: OPEN4 } },
+  freeRandom5: randomSteps(5, '无禁手'),
+  freeRandom3: randomSteps(3, '无禁手'),
+  renjuRandom5: randomSteps(5, '有禁手'),
+  renjuRandom3: randomSteps(3, '有禁手'),
+  freeEdge: edgeSteps('无禁手：五连或长连都算赢。'),
+  renjuEdge: edgeSteps('之后按有禁手下：黑棋不能下三三、四四、长连。'),
+  freePick: pickSteps('无禁手：五连或长连都算赢。'),
+  renjuPick: pickSteps('之后按有禁手下：黑棋不能下三三、四四、长连。'),
+  sakata: [
+    {
+      title: '先手方摆前三手',
+      text: '先手的一方摆好三颗：第 1 手在**天元**，第 2 手（白）在中间 **3×3** 内，第 3 手（黑）在 **5×5** 内。',
+      board: { stones: OPEN3, zones: [1, 2] },
+    },
+    {
+      title: '对方下第 4、5 手',
+      text: '另一方接着下两颗：第 4 手（白）在中间 **7×7** 内，第 5 手（黑）在 **9×9** 内。',
+      board: { stones: [...OPEN4, [-1, 1, 'b', '5']], zones: [3, 4] },
+    },
+    {
+      title: '先手方选颜色',
+      text: '先手的一方看完五颗子，选自己**执黑还是执白**。然后白下第 6 手，正常轮流，按有禁手判胜负。',
+      board: { stones: [...OPEN4, [-1, 1, 'b', '5']] },
+      swap: true,
+    },
   ],
   reverse: [
     {

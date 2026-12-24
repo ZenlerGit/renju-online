@@ -1,6 +1,7 @@
 import { BOARD_SIZE, Board, parseCoord, toCoord, type Point, type Stone } from './board.ts';
 import { movesFromString, movesToString } from './record.ts';
 import { getRule } from './rules/index.ts';
+import type { PuzzleKind } from './answerTree.ts';
 
 /** 玩家自己出的题：局面代码、查重、出题和作答的校验，前后端共用 */
 
@@ -33,8 +34,9 @@ export const DEFAULT_CUSTOM_PUZZLE_CONFIG: CustomPuzzleConfig = {
 export type PuzzleRule = 'freestyle' | 'renju';
 /** open 在广场上；off 出题人下架或被定期清理；hidden 后台屏蔽 */
 export type PuzzleStatus = 'open' | 'off' | 'hidden';
-/** 空字符串是还没批改 */
-export type PuzzleVerdict = '' | 'ok' | 'wrong';
+/** 空字符串是还没批改；partial 对但缺分支，mixed 有分支错（这两种只有 VCT 题有） */
+export type PuzzleVerdict = '' | 'ok' | 'partial' | 'mixed' | 'wrong';
+export const PUZZLE_VERDICTS: readonly PuzzleVerdict[] = ['', 'ok', 'partial', 'mixed', 'wrong'];
 
 export interface PuzzlePosition {
   black: Point[];
@@ -48,6 +50,10 @@ export interface CustomPuzzle {
   mine: boolean;
   rule: PuzzleRule;
   side: Stone;
+  /** VCF 只摆自己一方、系统判；VCT 摆整棵树、出题人批 */
+  kind: PuzzleKind;
+  /** 趣味题的棋盘大小，如 24x13；普通题是空字符串（15 路） */
+  board: string;
   black: string;
   white: string;
   title: string;
@@ -60,7 +66,10 @@ export interface CustomPuzzle {
   publishedAt: number;
 }
 
-/** 一份答案；moves 只有做题人一方的落子，line 是出题人从题目局面摆的变化 */
+/**
+ * 一份答案。VCF 题：moves 是做题人一方的落子（h8i9 连写）。VCT 题：moves 是答案树（JSON），line 是批改后的树（带标记）。
+ * 以前的人工批改答案：line 是出题人从题目局面摆的变化。
+ */
 export interface PuzzleAnswer {
   id: number;
   puzzleId: string;
@@ -71,6 +80,10 @@ export interface PuzzleAnswer {
   verdict: PuzzleVerdict;
   line: string;
   seen: boolean;
+  /** 出题人点开看过了：之后做题人不能改 */
+  opened: boolean;
+  /** VCF 自动判的原因 */
+  note: string;
   createdAt: number;
   reviewedAt: number | null;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleVerdict } from '@renju/core';
+import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleVerdict, TreeNode } from '@renju/core';
 import { authHeaders, ensureAccount, getAvatar, getNickname, syncProfile } from '../identity.ts';
 
 /** 自己出题的接口，和记在本机的「点过赞」「做过」 */
@@ -36,22 +36,27 @@ export const listPuzzles = (query: Record<string, string>) => call<{ puzzles: Cu
 export const getPuzzle = (id: string) => call<{ puzzle: CustomPuzzle; answers: PuzzleAnswer[] }>(`/api/puzzles/${id}`);
 export const getAnswer = (id: string) => call<{ puzzle: CustomPuzzle; answer: PuzzleAnswer }>(`/api/puzzles/answers/${id}`);
 export const listAnswers = (id: string, verdict: PuzzleVerdict, offset: number) =>
-  call<{ counts: { pending: number; ok: number; wrong: number }; answers: PuzzleAnswer[]; more: boolean }>(`/api/puzzles/${id}/answers?${new URLSearchParams({ verdict, offset: String(offset) })}`);
+  call<{ counts: { pending: number; ok: number; partial: number; mixed: number; wrong: number }; answers: PuzzleAnswer[]; more: boolean }>(`/api/puzzles/${id}/answers?${new URLSearchParams({ verdict, offset: String(offset) })}`);
 export const myPuzzles = () => call<{ puzzles: CustomPuzzle[] }>('/api/me/puzzles');
 export const sentAnswers = () => call<{ answers: SentAnswer[] }>('/api/me/puzzle-answers');
 export const setPuzzleOpen = (id: string, open: boolean) => call(`/api/puzzles/${id}/status`, { open });
 export const reviewAnswer = (id: number, verdict: 'ok' | 'wrong', line: string) => call(`/api/puzzles/answers/${id}/review`, { verdict, line });
+/** VCT：批改后的树（带标记），结果由服务端按标记定 */
+export const reviewTree = (id: number, tree: TreeNode[]) => call(`/api/puzzles/answers/${id}/review`, { tree });
+/** VCT：出题人点开之前改答案 */
+export const editAnswer = (id: number, tree: TreeNode[]) => call(`/api/puzzles/answers/${id}/edit`, { tree });
 
 /** 出题和作答前先把名字、头像同步到账号，别人看到的是现在的名字 */
-export async function publishPuzzle(p: { rule: string; side: string; code: string; title: string; note: string }): Promise<{ id: string }> {
+export async function publishPuzzle(p: { rule: string; side: string; kind: string; code: string; title: string; note: string }): Promise<{ id: string }> {
   await ensureAccount();
   await syncProfile(getNickname(), getAvatar());
   return call('/api/puzzles', p);
 }
-export async function sendAnswer(id: string, moves: string): Promise<{ id: number }> {
+/** VCF 交一串坐标，VCT 交答案树 */
+export async function sendAnswer(id: string, answer: { moves: string } | { tree: TreeNode[] }): Promise<{ id: number }> {
   await ensureAccount();
   await syncProfile(getNickname(), getAvatar());
-  return call(`/api/puzzles/${id}/answers`, { moves });
+  return call(`/api/puzzles/${id}/answers`, answer);
 }
 
 // ---------- 红点 ----------

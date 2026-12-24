@@ -2,10 +2,20 @@ import { randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   CUSTOM_PUZZLE_ID,
+  PUZZLE_VERDICTS,
+  addsAreLeaves,
   beijingDay,
+  checkAnswerTree,
+  judgeVcf,
+  keepsAnswer,
+  treeVerdict,
+  type TreeNode,
+  checkFunPosition,
   checkPuzzleMoves,
   checkPuzzlePosition,
+  funMoves,
   movesToString,
+  parseFunCode,
   parsePositionCode,
   positionKey,
   toCoord,
@@ -83,7 +93,7 @@ export class CustomPuzzleService {
     const p = url.pathname;
     if (!/^\/api\/(puzzles(\/|$)|me\/puzzle)/.test(p)) return false;
     try {
-      const body = req.method === 'POST' ? (((await readBody(4096)) ?? {}) as Record<string, unknown>) : null;
+      const body = req.method === 'POST' ? (((await readBody(32_768)) ?? {}) as Record<string, unknown>) : null;
       const out = body ? this.post(p, body, this.need(req), ip) : this.get(p, url.searchParams, req);
       if (out === null) json(res, 404, { error: '没有这道题' });
       else json(res, 200, out);
@@ -105,11 +115,15 @@ export class CustomPuzzleService {
     if (p === '/api/puzzles') {
       const side = q.get('side');
       const rule = q.get('rule');
+      const kind = q.get('kind');
+      const style = q.get('style');
       const size = Math.min(PAGE, Math.max(1, Math.floor(Number(q.get('limit'))) || PAGE));
       const rows = this.puzzles.list({
         sort: q.get('sort') === 'hot' ? 'hot' : 'new',
         side: side === 'black' || side === 'white' ? side : undefined,
         rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
+        kind: kind === 'vct' || kind === 'vcf' ? kind : undefined,
+        style: style === 'plain' || style === 'fun' ? style : undefined,
         offset,
         limit: size + 1,
       });
@@ -133,6 +147,11 @@ export class CustomPuzzleService {
       const a = this.puzzles.answer(Number(single[1]));
       const row = a ? this.puzzles.get(a.puzzle_id) : null;
       if (!a || !row || (a.account_id !== uid && row.author_id !== uid)) throw new Refuse(404, '没有这份答案');
+      // 出题人点开就算确认收到，做题人之后不能再改
+      if (row.author_id === uid && a.account_id !== uid && a.opened_at === null) {
+        this.puzzles.markOpened(a.id, Date.now());
+        return { puzzle: toPuzzle(row, uid), answer: toAnswer(this.puzzles.answer(a.id)!, uid) };
+      }
       return { puzzle: toPuzzle(row, uid), answer: toAnswer(a, uid) };
     }
     const one = /^\/api\/puzzles\/(\d{8})(\/answers)?$/.exec(p);
@@ -142,7 +161,7 @@ export class CustomPuzzleService {
     if (one[2]) {
       if (row.author_id !== uid) throw new Refuse(403, '只有出题人能看全部答案');
       const v = q.get('verdict');
-      const verdict: PuzzleVerdict = v === 'ok' || v === 'wrong' ? v : '';
+      const verdict: PuzzleVerdict = PUZZLE_VERDICTS.find((x) => x === v) ?? '';
       const list = this.puzzles.answersByVerdict(row.id, verdict, PAGE + 1, offset);
       return { counts: this.puzzles.answerCounts(row.id), answers: list.slice(0, PAGE).map((a) => toAnswer(a, uid)), more: list.length > PAGE };
     }
@@ -153,7 +172,7 @@ export class CustomPuzzleService {
   }
 
   private post(p: string, body: Record<string, unknown>, uid: string, ip: string): unknown {
-    const answerPath = /^\/api\/puzzles\/answers\/(\d{1,12})(?:\/(seen|review))?$/.exec(p);
+    const answerPath = /^\/api\/puzzles\/answers\/(\d{1,12})(?:\/(seen|review|edit))?$/.exec(p);
     if (answerPath?.[2] === 'seen') {
       const a = this.puzzles.answer(Number(answerPath[1]));
       if (!a || a.account_id !== uid) throw new Refuse(404, '没有这份答案');
@@ -163,6 +182,7 @@ export class CustomPuzzleService {
     if (!this.writeLimiter.hit(uid) || !this.ipLimiter.hit(ip)) throw new Refuse(429, '操作太频繁，稍后再试');
     if (p === '/api/puzzles') return this.publish(body, uid);
     if (answerPath?.[2] === 'review') return this.review(Number(answerPath[1]), body, uid);
+    if (answerPath?.[2] === 'edit') return this.edit(Number(answerPath[1]), body, uid);
 
     const one = /^\/api\/puzzles\/(\d{8})\/(answers|like|status)$/.exec(p);
     const row = one ? this.puzzles.get(one[1]!) : null;
@@ -180,16 +200,38 @@ export class CustomPuzzleService {
       if (this.likeLimiter.hit(`${uid}:${row.id}`)) this.puzzles.like(row.id);
       return { likes: this.puzzles.get(row.id)!.likes };
     }
+    if (row.board) throw new Refuse(400, '趣味题走完就知道对错，不用交答案');
     const site = currentSite().customPuzzle;
     const old = this.puzzles.answersOf(row.id, uid);
     if (old.some((a) => !a.verdict)) throw new Refuse(409, '上一份答案还没批改');
     if (old.some((a) => a.verdict === 'ok')) throw new Refuse(409, '这道题你已经答对了');
     if (old.length >= site.triesPerPuzzle) throw new Refuse(409, `每道题最多交 ${site.triesPerPuzzle} 次`);
+    if (row.kind === 'vct') return { id: this.puzzles.addAnswer(row.id, uid, JSON.stringify(this.treeOf(row, body.tree)), Date.now()) };
     const moves = movesOf(body.moves);
     if (!moves.length) throw new Refuse(400, '先在棋盘上点出你的走法');
     const bad = checkPuzzleMoves(positionOf(row), moves, site.maxMoves);
     if (bad) throw new Refuse(400, bad);
-    return { id: this.puzzles.addAnswer(row.id, uid, movesToString(moves), Date.now()) };
+    // VCF 题当场按规则判，不用出题人批
+    const r = judgeVcf(positionOf(row), row.rule, row.side, moves);
+    return { id: this.puzzles.addAnswer(row.id, uid, movesToString(moves), Date.now(), { verdict: r.ok ? 'ok' : 'wrong', note: r.reason }) };
+  }
+
+  /** VCT 题的答案树（作答、修改用，不带批改标记） */
+  private treeOf(row: PuzzleRow, raw: unknown): TreeNode[] {
+    const tree = checkAnswerTree(raw, positionOf(row), { marks: false });
+    if (typeof tree === 'string') throw new Refuse(400, tree);
+    return tree;
+  }
+
+  /** 出题人点开之前，做题人可以改还没批的 VCT 答案 */
+  private edit(answerId: number, body: Record<string, unknown>, uid: string): { ok: true } {
+    const a = this.puzzles.answer(answerId);
+    const row = a ? this.puzzles.get(a.puzzle_id) : null;
+    if (!a || !row || a.account_id !== uid) throw new Refuse(404, '没有这份答案');
+    if (row.kind !== 'vct' || a.verdict) throw new Refuse(409, '这份答案不能改了');
+    if (a.opened_at !== null) throw new Refuse(409, '出题人已经看过了，不能再改');
+    this.puzzles.editAnswer(a.id, JSON.stringify(this.treeOf(row, body.tree)), Date.now());
+    return { ok: true };
   }
 
   /** 广场上已经有同样的局面就拒绝，带上那道题的题号 */
@@ -202,21 +244,29 @@ export class CustomPuzzleService {
     const site = currentSite().customPuzzle;
     const { rule, side } = body;
     if (rule !== 'freestyle' && rule !== 'renju') throw new Refuse(400, '请选有禁或无禁');
+    const kind = body.kind === 'vct' ? 'vct' : 'vcf';
+    if (kind === 'vcf' && rule !== 'renju') throw new Refuse(400, 'VCF 题只有有禁');
     if (side !== 'black' && side !== 'white') throw new Refuse(400, '请选黑先或白先');
-    const pos = typeof body.code === 'string' && body.code.length <= 1200 ? parsePositionCode(body.code) : null;
+    const code = typeof body.code === 'string' ? body.code : '';
+    const fun = parseFunCode(code);
+    const pos = fun ?? (code.length <= 1200 ? parsePositionCode(code) : null);
     if (!pos) throw new Refuse(400, '局面不对');
-    const bad = checkPuzzlePosition(pos);
+    const bad = fun ? checkFunPosition(fun, rule, side) : checkPuzzlePosition(pos);
     if (bad) throw new Refuse(400, bad);
     const title = text(body.title, site.titleMax, '标题');
     const note = text(body.note, site.noteMax, '描述');
     const now = Date.now();
     if (this.puzzles.countSince(uid, Date.parse(`${beijingDay(now)}T00:00:00+08:00`)) >= site.perDay) throw new Refuse(429, `每天最多出 ${site.perDay} 道题，明天再来`);
-    const posKey = positionKey(side, pos.black.map((x) => toCoord(x)), pos.white.map((x) => toCoord(x)));
+    const write = (list: readonly Point[]) => (fun ? funMoves([...list].sort((a, b) => a.y - b.y || a.x - b.x), fun.size) : movesToString(list));
+    const board = fun ? `${fun.size.w}x${fun.size.h}` : '';
+    const black = write(pos.black);
+    const white = write(pos.white);
+    const posKey = fun ? `${side}:${board}:${black}/${white}` : positionKey(side, pos.black.map((x) => toCoord(x)), pos.white.map((x) => toCoord(x)));
     this.refuseRepeat(posKey, rule);
     let id = '';
     do id = String(randomInt(10_000_000, 100_000_000));
     while (this.puzzles.get(id));
-    this.puzzles.insert({ id, authorId: uid, rule, side, black: movesToString(pos.black), white: movesToString(pos.white), posKey, title, note, at: now });
+    this.puzzles.insert({ id, authorId: uid, rule, side, kind: fun ? 'vcf' : kind, board, black, white, posKey, title, note, at: now });
     return { id };
   }
 
@@ -226,6 +276,14 @@ export class CustomPuzzleService {
     if (!a || !row) throw new Refuse(404, '没有这份答案');
     if (row.author_id !== uid) throw new Refuse(403, '只有出题人能批改');
     if (a.verdict) throw new Refuse(409, '这份答案已经批改过了');
+    if (row.kind === 'vct') {
+      // 结果由标记定：根上那手错是错，别处有错是有分支错，补了分支是缺分支
+      const tree = checkAnswerTree(body.tree, positionOf(row), { marks: true });
+      if (typeof tree === 'string') throw new Refuse(400, tree);
+      if (!keepsAnswer(JSON.parse(a.moves) as TreeNode[], tree) || !addsAreLeaves(tree)) throw new Refuse(400, '批改只能打标记、补分支，不能删掉答案里的手');
+      this.puzzles.review(a, treeVerdict(tree), JSON.stringify(tree), Date.now());
+      return { ok: true };
+    }
     if (body.verdict !== 'ok' && body.verdict !== 'wrong') throw new Refuse(400, '先选对或错');
     const line = movesOf(body.line ?? '');
     const bad = checkPuzzleMoves(positionOf(row), line, currentSite().customPuzzle.maxMoves);

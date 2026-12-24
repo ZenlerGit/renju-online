@@ -99,6 +99,22 @@ describe('意见反馈', () => {
     expect((await post({ text: '字'.repeat(501) })).status).toBe(400);
     expect((await post({})).status).toBe(400);
   });
+
+  it('所有人能看到反馈列表：有昵称和内容，没有用户 ID', async () => {
+    const marker = `列表测试${Date.now()}`;
+    await post({ userId: uid('fb-list'), nickname: '小蓝', text: marker });
+    const r = await fetch(`${BASE}/api/rooms/feedback`);
+    expect(r.status).toBe(200);
+    const { feedback } = (await r.json()) as { feedback: { nickname: string; text: string; userId?: unknown }[] };
+    const mine = feedback.find((f) => f.text === marker);
+    expect(mine?.nickname).toBe('小蓝');
+    expect(mine && 'userId' in mine).toBe(false);
+  });
+
+  it('带了设备钥匙但服务器不认识：不收，让网页换个账号再交', async () => {
+    const r = await fetch(`${BASE}/api/rooms/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-user-id': uid('fb-old'), 'x-device-key': 'not-a-real-key' }, body: JSON.stringify({ userId: uid('fb-old'), text: '旧账号' }) });
+    expect(r.status).toBe(401);
+  });
 });
 
 describe('房间名称', () => {

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { type GameView, type TeamId } from '@renju/core';
 import { Board } from '../Board.tsx';
@@ -18,6 +19,8 @@ export interface GameEndProps {
   winLine?: readonly { x: number; y: number }[];
   /** 坐在座位上才有「再来一局」 */
   onAgain?: () => void;
+  /** 搅局的成绩 */
+  extra?: ComponentChildren;
   /** 完整模式才有「复盘」 */
   onReview?: () => void;
   onClose: () => void;
@@ -65,6 +68,7 @@ export function GameEnd(p: GameEndProps) {
           </div>
           <span class="ge-info">{p.info}</span>
         </div>
+        {p.extra}
         <div class="ge-board">
           <Board stones={p.game.moves} showNumbers showCoords={false} winLine={p.winLine} hideLastMark />
         </div>

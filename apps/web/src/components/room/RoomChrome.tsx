@@ -144,6 +144,7 @@ export function RoomBottomBar({
   onSpec,
   specCount,
   resolveRuntime,
+  noUndo,
   dndIndexOf,
 }: {
   barRef?: RefObject<HTMLDivElement>;
@@ -158,6 +159,8 @@ export function RoomBottomBar({
   onSpec: () => void;
   specCount: number;
   resolveRuntime: (id: RoomActionId) => ActionRuntime;
+  /** 「⋯」里不放悔棋（双人成棋不能悔棋） */
+  noUndo?: boolean;
   /** 只在 /debug/room 里传：底栏按钮在布局列表里的位置，用来拖放 */
   dndIndexOf?: (item: SlotItem) => number;
 }) {
@@ -167,7 +170,7 @@ export function RoomBottomBar({
       {moreOpen ? <div class="drawer-catch clear" onClick={() => onMore(false)} /> : null}
       {moreOpen && simple ? (
         <div class="pop s-more" role="menu" aria-label="更多">
-          {(inGame ? (['undo', 'draw', 'resign', 'hist'] as const) : (['hist'] as const)).map((k) => {
+          {(inGame ? (['undo', 'draw', 'resign', 'hist'] as const).filter((k) => k !== 'undo' || !noUndo) : (['hist'] as const)).map((k) => {
             const rt = resolveRuntime(k);
             return (
               <button key={k} type="button" class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={rt.onClick}>
@@ -300,8 +303,11 @@ export function SeatAvatar({
   onRemove,
   onTap,
   stone,
+  role,
 }: {
   seat: SeatView | null;
+  /** 搅局这一手的角色：真 放真点，假 放假点，? 猜 */
+  role?: '真' | '?' | '假';
   team: TeamId;
   stone?: 'black' | 'white';
   index: number;
@@ -354,6 +360,7 @@ export function SeatAvatar({
           {active && stepText ? stepText : ''}
         </span>
       </button>
+      {role ? <i class={`duo-role${role === '真' ? ' star' : role === '假' ? ' fake' : ''}`}>{role}</i> : null}
       {canRemove ? (
         <button type="button" class="sv-remove" aria-label={`移除 ${index + 1} 号位的机器人`} onClick={onRemove}>
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" aria-hidden="true">

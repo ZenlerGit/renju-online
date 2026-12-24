@@ -1,4 +1,4 @@
-import { getRule, movesToString, positionFromMoves, type AnalysisPoint, type Point, type RuleId } from '@renju/core';
+import { getRule, movesToString, positionFromMoves, type AnalysisPoint, type Point, type Position, type RuleId } from '@renju/core';
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
@@ -327,7 +327,8 @@ async function serverCandidates(rule: RuleId, moves: readonly Point[], opts: Ana
 
 export function engineCandidates(
   rule: RuleId,
-  moves: readonly Point[],
+  /** 从空棋盘起的落子顺序；或者直接给局面（棋子和轮到谁），这时只在本机算 */
+  moves: readonly Point[] | Position,
   /**
    * stopWhen：什么时候不等算满就停。win 走棋的一方确认必胜（下棋用；要输时接着算，找能撑最久的下法）；sure 必胜必败都停（复盘用）。
    * 要引擎能中途收命令：原生版和多线程网页版有效，单线程网页版算到上限为止
@@ -337,11 +338,12 @@ export function engineCandidates(
 ): Promise<Candidate[]> {
   return serial(async () => {
     if (opts.signal?.aborted) return [];
-    const pos = positionFromMoves(rule, moves);
+    const given = 'stones' in moves ? moves : null;
+    const pos = given ?? positionFromMoves(rule, moves as readonly Point[]);
     const clean = (cs: Candidate[]) => cs.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
     // 多线程补偿：这台设备只能单线程，且后台开了对应的开关，就让服务器代算；服务器算不了再回本机
-    if (await wantServerAssist(opts.source ?? 'review')) {
-      const cs = await serverCandidates(rule, moves, opts).catch((e: unknown) => {
+    if (!given && (await wantServerAssist(opts.source ?? 'review'))) {
+      const cs = await serverCandidates(rule, moves as readonly Point[], opts).catch((e: unknown) => {
         debugNote(`服务器代算失败，改在本机算：${e instanceof Error ? e.message : String(e)}`);
         return null;
       });

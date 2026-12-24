@@ -2,6 +2,7 @@ import {
   FAVORITES_LIMIT,
   MY_GAMES_LIMIT,
   type Favorite,
+  type LearnProgress,
   type MyGame,
   type PuzzleProgress,
 } from '@renju/core';
@@ -15,6 +16,7 @@ export { StoreFullError, type Store } from './store.ts';
 export const MY_GAMES_KEY = 'renju.myGames';
 export const FAVORITES_KEY = 'renju.favorites';
 export const PUZZLE_PROGRESS_KEY = 'renju.puzzleProgress';
+export const LEARN_PROGRESS_KEY = 'renju.learnProgress';
 
 const mode: 'local' | 'server' = STORAGE_MODE;
 
@@ -24,7 +26,8 @@ void mode;
 export const myGames: Store<MyGame> = createLocalStore<MyGame>(MY_GAMES_KEY, MY_GAMES_LIMIT);
 export const favorites: Store<Favorite> = createLocalStore<Favorite>(FAVORITES_KEY, FAVORITES_LIMIT);
 export const puzzleProgress: Store<PuzzleProgress> = createLocalStore<PuzzleProgress>(PUZZLE_PROGRESS_KEY, 1);
+export const learnProgress: Store<LearnProgress> = createLocalStore<LearnProgress>(LEARN_PROGRESS_KEY, 1000);
 
 export function getStore() {
-  return { myGames, favorites, puzzleProgress };
+  return { myGames, favorites, puzzleProgress, learnProgress };
 }

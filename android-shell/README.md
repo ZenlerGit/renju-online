@@ -31,3 +31,7 @@ gradle assembleDebug -PhomeUrl=https://herzking.qd.je:9443/
 1. 打开蓝奏云登录页：https://www.lanzou.com/u
 2. 登录后点击「上传」，把打包好的 `.apk` 拖进去。
 3. 上传完点文件右侧「分享」，复制链接即可分发。
+
+## 开屏
+
+开屏放什么在网站后台「内容 → 开屏」里换，不用重新打包。做法、格式和打包步骤见 [docs/规划-安卓开屏.md](../docs/规划-安卓开屏.md)。
