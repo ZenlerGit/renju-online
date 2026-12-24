@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { movesFromString, type CustomPuzzle, type MyGame, type SiteConfig, type Stone } from '@renju/core';
 import { Logo } from '../../components/Logo.tsx';
 import { APP_VERSION } from '../../version.ts';
+import { ModePlate } from '../../components/ModePlate.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Board } from '../../components/Board.tsx';
 import { myGames, puzzleProgress } from '../../store/index.ts';
@@ -43,12 +44,13 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
 
   return (
     <div class="tab-pane stack" style={{ gap: '12px' }}>
-      <header class="row" style={{ gap: '12px', padding: '4px 0 2px' }}>
-        <Logo />
-        <div class="stack grow" style={{ gap: 0, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontSize: '21px', whiteSpace: 'nowrap' }}>五子棋多人混战</h1>
-          <span class="small muted">{site.texts.slogan}</span>
-        </div>
+      <header class="home-head">
+        <span class="home-brand">
+          <Logo size={30} />
+          <span class="home-name">群弈五子棋</span>
+        </span>
+        <span class="grow" />
+        <ModePlate mode="full" />
         <HomeSettings />
       </header>
 
@@ -83,7 +85,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
       <section class="stack" style={{ gap: '8px', marginTop: '4px' }}>
         <div class="row" style={{ gap: '14px' }}>
           <h2 class="grow" style={{ margin: 0, fontSize: '15px' }}>题目广场</h2>
-          <span class="small muted">可以自己出题哦 →</span>
+          <Link href="/p/new" class="plaza-make">可以自己出题哦</Link>
           <Link href="/plaza" class="small muted" style={{ textDecoration: 'none' }}>全部 ›</Link>
         </div>
         {plaza.map((p) => <PlazaCard key={p.id} p={p} />)}

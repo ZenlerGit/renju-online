@@ -19,6 +19,11 @@ export interface BotAnswer {
   ease?: number;
 }
 
+/** 把这台设备上的 Rapfi 交给拟人模块用；算之前先让整盘分析停一下 */
+export function deviceAnalyze(tag: string, signal?: AbortSignal): HumanAnalyze {
+  return (rule, moves, o) => urgentJob(() => engineCandidates(rule, moves, { nodes: o.nodes, maxSeconds: o.maxMs / 1000, nbest: o.nbest, tag, signal, source: 'room' }));
+}
+
 export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
   const pos = positionFromMoves(job.rule, job.moves);
   const simple = (level: 1 | 2 | 3) => {
@@ -26,8 +31,7 @@ export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
     return move ? { move } : null;
   };
   if (job.human) {
-    const analyze: HumanAnalyze = (rule, moves, o) => urgentJob(() => engineCandidates(rule, moves, { nodes: o.nodes, maxSeconds: o.maxMs / 1000, nbest: o.nbest, tag: '拟人机器人', source: 'room' }));
-    return decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, engineUsable(job.rule) ? analyze : null);
+    return decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, engineUsable(job.rule) ? deviceAnalyze('拟人机器人') : null);
   }
   if (job.level <= 3) return simple(job.level as 1 | 2 | 3);
   if (!engineUsable(job.rule)) return simple(3);

@@ -3,12 +3,14 @@ import { isHomeTabPath, parseHomePath, subPath, tabPath } from '../src/pages/hom
 
 describe('home routes', () => {
   it('parses tab paths', () => {
-    expect(parseHomePath('/')).toEqual({ kind: 'tab', tab: 'battle' });
+    expect(parseHomePath('/')).toEqual({ kind: 'tab', tab: 'home' });
+    expect(parseHomePath('/battle')).toEqual({ kind: 'tab', tab: 'battle' });
+    expect(parseHomePath('/learn')).toEqual({ kind: 'tab', tab: 'learn' });
     expect(parseHomePath('/practice')).toEqual({ kind: 'tab', tab: 'practice' });
     expect(parseHomePath('/practice/')).toEqual({ kind: 'tab', tab: 'practice' });
     expect(parseHomePath('/me')).toEqual({ kind: 'tab', tab: 'me' });
     expect(parseHomePath('/me/')).toEqual({ kind: 'tab', tab: 'me' });
-    expect(parseHomePath('/unknown')).toEqual({ kind: 'tab', tab: 'battle' });
+    expect(parseHomePath('/unknown')).toEqual({ kind: 'tab', tab: 'home' });
   });
 
   it('parses me subpages', () => {
@@ -20,7 +22,9 @@ describe('home routes', () => {
   });
 
   it('builds canonical paths', () => {
-    expect(tabPath('battle')).toBe('/');
+    expect(tabPath('home')).toBe('/');
+    expect(tabPath('battle')).toBe('/battle');
+    expect(tabPath('learn')).toBe('/learn');
     expect(tabPath('practice')).toBe('/practice');
     expect(tabPath('me')).toBe('/me');
     expect(subPath('records')).toBe('/me/records');
@@ -30,6 +34,8 @@ describe('home routes', () => {
 
   it('detects paths showing bottom tabbar', () => {
     expect(isHomeTabPath('/')).toBe(true);
+    expect(isHomeTabPath('/battle')).toBe(true);
+    expect(isHomeTabPath('/learn')).toBe(true);
     expect(isHomeTabPath('/practice')).toBe(true);
     expect(isHomeTabPath('/me')).toBe(true);
     expect(isHomeTabPath('/me/records')).toBe(false);

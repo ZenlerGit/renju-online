@@ -5,11 +5,15 @@
  */
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
 import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
-import { RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import { inBoard, parseCoord, type Point } from './board.ts';
+import { OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
+import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -54,6 +58,8 @@ export interface SiteRule {
   showForbidden: boolean;
   /** 图解的出厂版本（见 RULE_STEPS_VERSION）；比出厂低就换成出厂图解 */
   stepsVersion?: number;
+  /** 双人成棋的模式：这几条不存在后台规则列表里，由 duoRules 按后台「双人成棋」开着的模式生成 */
+  duo?: DuoMode;
 }
 
 export type HostColor = 'random' | 'black' | 'white';
@@ -74,9 +80,13 @@ export interface SiteConfig {
   openingLabels: OpeningLabel[];
   /** 开局标注的数据版本：2 起默认带四种妖刀；3 起标准开局默认平移也认；旧配置读入时各补一次 */
   openingLabelsVersion?: number;
+  /** 规则列表的数据版本：2 起是三层规则（开局方式）；更旧的配置读入时规则换成出厂的，保留同 key 的名字、说明、启用和图解 */
+  rulesVersion?: number;
   balancedWinrate: { min: number; max: number };
-  /** 只读：GET /api/site 时附带的平衡开局库条数（不保存） */
-  balancedCounts?: { freestyle: number; renju: number };
+  /** 只读：GET /api/site 时附带的平衡开局库条数，按规则、手数分（不保存） */
+  balancedCounts?: BalancedCounts;
+  /** 边角开局：黑第一手能下的点，无禁、有禁各一套 */
+  edgePoints: EdgePoints;
   /** 规则（按显示顺序） */
   rules: SiteRule[];
   /** 规则分类（按显示顺序）：key 不变、name 是显示的名字；建房和改规则先选分类再选规则 */
@@ -165,6 +175,8 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
+  /** 搅局：开放哪些模式、默认的局时步时、假点和 ♥ 的个数 */
+  duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
@@ -178,6 +190,51 @@ export interface SiteConfig {
   roomLayout: { layout: unknown; opening: unknown } | null;
   /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
   simple: SimpleConfig;
+  /** 完整模式首页：轮播大图、快捷入口、资讯的设置（见 docs/规划-首页推广位.md） */
+  home: HomeConfig;
+}
+
+export type BalancedCounts = Record<'freestyle' | 'renju', { 3: number; 5: number }>;
+export type EdgePoints = Record<'freestyle' | 'renju', Point[]>;
+
+/** 一个点和它以天元为中心的 8 个对称点（去重） */
+export function symmetricPoints(p: Point): Point[] {
+  const a = p.x - 7, b = p.y - 7;
+  const out: Point[] = [];
+  for (const [x, y] of [[a, b], [-b, a], [-a, -b], [b, -a], [-a, b], [a, -b], [b, a], [-b, -a]] as const) {
+    if (!out.some((q) => q.x === x + 7 && q.y === y + 7)) out.push({ x: x + 7, y: y + 7 });
+  }
+  return out;
+}
+
+const expandEdge = (coords: string[]): Point[] => {
+  const out: Point[] = [];
+  for (const c of coords) for (const p of symmetricPoints(parseCoord(c)!)) if (!out.some((q) => q.x === p.x && q.y === p.y)) out.push(p);
+  return out;
+};
+
+/**
+ * 出厂的边角点（Rapfi 和《五子棋边角开局定式》算出黑胜率在 50% 上下的点，见 renju-library 棋谱/边角开局平衡点.md）：
+ * 无禁 H2 G2 F2 D3 一组 28 点，有禁 H3 G3 F3 D4 一组 24 点。
+ */
+export const DEFAULT_EDGE_POINTS: EdgePoints = {
+  freestyle: expandEdge(['H2', 'G2', 'F2', 'D3']),
+  renju: expandEdge(['H3', 'G3', 'F3', 'D4']),
+};
+
+/** 清理边角点：只留棋盘内的整数点，去重；不是数组就用出厂的 */
+export function fixEdgePoints(raw: unknown): EdgePoints {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<'freestyle' | 'renju', unknown>>;
+  const one = (v: unknown, d: Point[]): Point[] => {
+    if (!Array.isArray(v)) return d.map((p) => ({ ...p }));
+    const out: Point[] = [];
+    for (const p of v) {
+      const x = (p as Point)?.x, y = (p as Point)?.y;
+      if (inBoard(x, y) && !out.some((q) => q.x === x && q.y === y)) out.push({ x, y });
+    }
+    return out;
+  };
+  return { freestyle: one(r.freestyle, DEFAULT_EDGE_POINTS.freestyle), renju: one(r.renju, DEFAULT_EDGE_POINTS.renju) };
 }
 
 /** 简易模式建房的一个页签：名字（「经典模式」）、每队几人、默认每方几分钟（规则一律无禁手） */
@@ -232,7 +289,7 @@ export interface SimpleConfig {
 }
 
 export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
-  defaultOn: true,
+  defaultOn: false,
   guide: false,
   tabs: [
     { name: '经典模式', teamSize: 1, minutes: 10 },
@@ -474,6 +531,9 @@ export interface AwayConfig {
 
 /** 网页版的功能开关（后台“功能开关”里配置；关掉的入口不显示） */
 export const WEB_FEATURES = {
+  learn: '首页“学习”',
+  learnKifu: '学习：“我的谱”',
+  learnNotes: '学习：看谱时显示谱的批注',
   study: '首页“复盘推演”入口',
   studyCode: '复盘推演：粘贴局面代码导入',
   studyImage: '复盘推演：图片识谱导入',
@@ -496,9 +556,13 @@ export interface MinigameConfig {
   botLevels: BotLevel[];
 }
 
+/** 规则列表的数据版本（见 SiteConfig.rulesVersion） */
+export const RULES_VERSION = 2;
+
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
   openingLabelsVersion: 4,
+  rulesVersion: RULES_VERSION,
   balancedWinrate: { min: 0.46, max: 0.54 },
   rules: RULE_CHOICES.map((c) => ({
     key: c.key,
@@ -564,20 +628,23 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
   simple: DEFAULT_SIMPLE_CONFIG,
+  edgePoints: DEFAULT_EDGE_POINTS,
+  home: DEFAULT_HOME_CONFIG,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
+  duo: DEFAULT_DUO_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
     watermark: '赫兹出品 · 必属精品',
     announcement: {
       version: 1,
-      title: '欢迎来到五子棋多人混战',
+      title: '欢迎来到群弈五子棋',
       body: '和朋友联机下五子棋：建个房间把链接发出去，对方点开就能坐下。\n支持禁手和多种开局规则、多人组队、加 AI、观战和复盘。',
     },
   },
@@ -603,9 +670,8 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
     openingLabelsVersion: 4,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
-    rules: Array.isArray(r.rules) && r.rules.length
-      ? [...r.rules.map((x) => upgradeSteps({ ...d.rules.find((y) => y.key === x.key), ...x } as SiteRule, x.stepsVersion, d.rules.find((y) => y.key === x.key))), ...d.rules.filter((y) => (y.key === 'balancedFree' || y.key === 'balancedRenju' || y.group === '趣味') && !r.rules!.some((x) => x.key === y.key))]
-      : d.rules,
+    rulesVersion: RULES_VERSION,
+    rules: fixRules(r.rules, r.rulesVersion),
     ruleGroups: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
@@ -619,11 +685,14 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     web: { features: { ...d.web.features, ...r.web?.features } },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
+    duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
     simple: fixSimpleConfig(r.simple),
+    edgePoints: fixEdgePoints(r.edgePoints),
+    home: normalizeHome(r.home),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;
@@ -661,15 +730,76 @@ export function shortDuration(seconds: number): string {
   return s ? `${m}分${s}秒` : `${m}分`;
 }
 
-/** 建房和房间设置里能选的规则：启用的；平衡开局库为空时不列平衡规则 */
+/** 建房和房间设置里能选的规则：启用的；平衡开局库里没有对应手数的开局时不列 AI 随机，没标边角点时不列边角 */
 export function selectableRules(site: SiteConfig): SiteRule[] {
-  const c = site.balancedCounts;
-  return site.rules.filter((r) => {
-    if (!r.enabled) return false;
-    if (c && r.opening === 'balancedFree') return c.freestyle > 0;
-    if (c && r.opening === 'balancedRenju') return c.renju > 0;
-    return true;
-  });
+  return site.rules.filter((r) => r.enabled && ruleReady(site, r));
+}
+
+/** 这条规则现在能不能开局：AI 随机要库里有、边角要标了点 */
+export function ruleReady(site: SiteConfig, r: { rule: RuleId; opening: OpeningId }): boolean {
+  const lib = r.rule === 'renju' ? 'renju' : 'freestyle';
+  const n = randomMoves(r.opening);
+  if (n && site.balancedCounts) return site.balancedCounts[lib][n as 3 | 5] > 0;
+  if (r.opening === 'edge') return site.edgePoints[lib].length > 0;
+  return true;
+}
+
+
+/** 读入后台存的规则：旧版本换成出厂的（同 key 的名字、说明、启用、图解照旧）；开局方式不认识的丢掉 */
+function fixRules(raw: unknown, version: number | undefined): SiteRule[] {
+  const d = DEFAULT_SITE_CONFIG.rules;
+  if (!Array.isArray(raw) || !raw.length) return structuredClone(d);
+  const saved = (raw as SiteRule[]).filter((x) => x && typeof x.key === 'string');
+  const merge = (x: SiteRule): SiteRule => {
+    const def = d.find((y) => y.key === x.key);
+    return upgradeSteps({ ...def, ...x } as SiteRule, x.stepsVersion, def);
+  };
+  if ((version ?? 1) < RULES_VERSION) {
+    return d.map((def) => {
+      const old = saved.find((x) => x.key === def.key);
+      return old ? merge({ ...def, name: old.name, desc: old.desc, enabled: old.enabled, steps: old.steps, stepsVersion: old.stepsVersion }) : structuredClone(def);
+    });
+  }
+  return saved.filter((x) => OPENINGS_KNOWN.has(x.opening)).map(merge);
+}
+const OPENINGS_KNOWN = new Set<string>(RULE_CHOICES.map((c) => c.opening));
+
+/** 规则选择的第二层：一个分组里的开局方式（按后台规则顺序），每种带上它的规则；趣味规则每条自己是一种 */
+export interface RuleMethod {
+  key: string;
+  name: string;
+  /** 第三层的标签（手数、比赛）；只有一条规则时不显示第三层 */
+  sub: string;
+  rules: SiteRule[];
+}
+
+export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId; duo?: DuoMode }): string {
+  if (r.duo) return 'duo';
+  return getRule(r.rule).strongEngine ? openingMethod(r.opening) : `rule:${r.key}`;
+}
+
+/** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
+export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
+}
+
+export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
+  const out: RuleMethod[] = [];
+  for (const r of rules) {
+    const key = ruleMethodKey(r);
+    const m = out.find((x) => x.key === key);
+    if (m) { m.rules.push(r); continue; }
+    const def = key === 'duo' ? { name: '双人成棋', sub: '模式' } : OPENING_METHODS.find((x) => x.key === key);
+    out.push({ key, name: def?.name ?? r.name, sub: def?.sub ?? '玩法', rules: [r] });
+  }
+  return out;
+}
+
+/** 第三层选项的名字：AI 随机写「先下 5 手」，双人成棋写模式，其余用规则名 */
+export function ruleOptionName(r: { name: string; opening: OpeningId; duo?: DuoMode }): string {
+  if (r.duo) return DUO_OPTION_NAMES[r.duo];
+  const n = randomMoves(r.opening);
+  return n ? `先下 ${n} 手` : r.name;
 }
 
 /** 房间设置（规则 + 开局）对应的站点规则；找不到时退回同组合的第一条 */

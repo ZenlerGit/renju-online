@@ -72,6 +72,13 @@
   font: inherit;
 }
 
+.eg-fun-entry {
+  background: linear-gradient(120deg, #7b61ff 0%, #4f7cf7 100%);
+  box-shadow: 0 8px 18px rgba(95, 105, 250, 0.25);
+  text-decoration: none;
+}
+.eg-fun-entry .eg-pk-go { color: #4a56d8; }
+
 .eg-pk-icon {
   width: 40px;
   height: 40px;

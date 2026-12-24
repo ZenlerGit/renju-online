@@ -28,7 +28,7 @@ import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
-import { closeEngine, sharedEngine } from './engine.ts';
+import { closeEngine, sharedEngine, strongAnalyze } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
 import { handleGameShare, toSharedGame } from './gameShare.ts';
@@ -39,6 +39,7 @@ import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFi
 import { AccountService } from './account/routes.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
+import { LearnService } from './learn/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -69,7 +70,11 @@ const account = new AccountService(store);
 const customPuzzles = new CustomPuzzleService(store, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, VOICE_DIR);
+/** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
+const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
+/** 后台上传的首页配图（轮播、快捷入口、资讯封面） */
+const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'home-images');
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -106,6 +111,7 @@ function clientIp(req: IncomingMessage): string {
 
 class BadBody extends Error {}
 
+const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
 const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
 const CLIENT_EVENTS = new Set([
@@ -165,14 +171,17 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
+    if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown; uiMode?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
       const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
       if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
+      // 对面先坐一个机器人；这个难度后台没开、或规则用不了，就开空房
+      if (isBotLevel(body.bot)) room.addBot(body.userId, 1, 0, body.bot);
       store.addUserEvent({
         event: 'room_create',
         userId: body.userId,
@@ -238,8 +247,12 @@ const server = createServer(async (req, res) => {
       });
       return json(res, 200, { ok: true });
     }
-    // 玩家意见反馈（任何人都能提交，后台查看）
+    // 玩家意见反馈：所有人都能看到没隐藏的，任何人都能提交（后台查看、可隐藏）
+    if (req.method === 'GET' && url.pathname === '/api/rooms/feedback') {
+      return json(res, 200, { feedback: store.listPublicFeedback(account.authUserId(req)) });
+    }
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
+      if (req.headers['x-device-key'] && !account.authUserId(req)) return json(res, 401, { error: 'bad-key' });
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };
       const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
@@ -342,6 +355,28 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
+    // 首页资讯：已发布的，按后台顺序；列表不带正文
+    if (req.method === 'GET' && url.pathname === '/api/news') {
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const category = url.searchParams.get('category') ?? undefined;
+      return json(res, 200, { items: store.news.listPublished({ now: Date.now(), limit, offset, category: category && /^[\w-]{1,40}$/.test(category) ? category : undefined }) });
+    }
+    const newsPath = /^\/api\/news\/(n-[0-9a-f]{12})$/.exec(url.pathname);
+    if (req.method === 'GET' && newsPath) {
+      const item = store.news.getPublished(newsPath[1]!, Date.now());
+      return item ? json(res, 200, { item }) : json(res, 404, { error: 'not-found' });
+    }
+    const homeImage = /^\/api\/home\/image\/([0-9a-f]{16}\.(?:png|jpg|webp))$/.exec(url.pathname);
+    if (req.method === 'GET' && homeImage) {
+      try {
+        const bytes = await readFile(join(HOME_IMAGE_DIR, homeImage[1]!));
+        res.writeHead(200, { 'content-type': IMAGE_MIME[extname(homeImage[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
+    }
     const voicePath = /^\/api\/rooms\/voice\/([0-9a-f]{16}\.(?:mp3|ogg|wav|m4a))$/.exec(url.pathname);
     if (req.method === 'GET' && voicePath) {
       try {
@@ -408,7 +443,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'in-game': '对局进行中，不能这样做',
   'room-full': '房间人数已满',
   banned: '你已被房主请出这个房间',
-  'players-silenced': '对局中房主关闭了棋手聊天',
+  'players-silenced': '对局中棋手不能聊天',
   'not-your-turn': '还没轮到你',
   occupied: '这里已经有棋子了',
   'out-of-board': '超出棋盘',
@@ -573,6 +608,15 @@ wss.on('connection', (ws: WebSocket) => {
       case 'move':
         err = room.move(userId, Number(msg.x), Number(msg.y));
         break;
+      case 'duoPoint':
+        err = room.duoPoint(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        break;
+      case 'duoAim':
+        err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        break;
+      case 'duoPower':
+        err = room.duoPower(userId, String(msg.key));
+        break;
       case 'resign':
         err = room.resign(userId);
         break;
@@ -683,7 +727,7 @@ setInterval(() => {
 }, 60 * 60_000);
 
 server.listen(PORT, HOST, () => {
-  console.log(`五子棋多人混战服务已启动：http://${HOST}:${PORT}`);
+  console.log(`群弈五子棋服务已启动：http://${HOST}:${PORT}`);
 });
 
 // ---------- 本机控制接口：数据目录里的 unix socket，外网访问不到 ----------

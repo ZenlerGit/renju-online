@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
-import { decodeBoard, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
+import { decodeBoard, DUO_NAMES, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
 import { getAvatar, getNickname, getRecentRooms } from '../../identity.ts';
 import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { MiniBoard } from '../../components/MiniBoard.tsx';
-import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
+import { ModePlate } from '../../components/ModePlate.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { useMode } from '../../mode.ts';
 import { NAMED_EVENT } from '../../components/NicknameGate.tsx';
@@ -42,7 +42,7 @@ function useOpenRooms(): OpenRoomSummary[] | null {
 function RoomCard({ r }: { r: OpenRoomSummary }) {
   const total = r.teamSizes[0] + r.teamSizes[1];
   const playing = r.status === 'playing';
-  const rule = getRule(r.rule).name;
+  const rule = r.duo ? DUO_NAMES[r.duo] : `${r.teamSizes[0]}v${r.teamSizes[1]} · ${getRule(r.rule).name}`;
   return (
     <a href={`/r/${r.id}`} class="bt-room">
       <span class="bt-room-board">
@@ -50,7 +50,7 @@ function RoomCard({ r }: { r: OpenRoomSummary }) {
       </span>
       <span class="bt-room-mid">
         <b>{r.name || (r.hostName ? `${r.hostName}的房间` : `房间 ${r.id}`)}</b>
-        <span class="bt-room-rule">{r.teamSizes[0]}v{r.teamSizes[1]} · {rule}</span>
+        <span class="bt-room-rule">{rule}</span>
         <span class={`bt-room-st${playing ? ' on' : ''}`}>
           <i aria-hidden="true" />
           {playing ? `对局中 · 第 ${r.moveCount} 手` : `等待中 · ${r.seated[0] + r.seated[1]}/${total} 人`}
@@ -94,7 +94,7 @@ function JoinDialog({ onClose, onJoin }: { onClose: () => void; onJoin: (id: str
 }
 
 /** 首页对战页：简易模式和完整模式同一套样子，顶栏和切换按钮不同（见 docs/规划-简易与完整模式界面.md 第二节） */
-export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: { site: SiteConfig; creating: boolean; error: string; onOpenCreate: () => void; onJoinRoom: (roomId: string, byId?: boolean) => void }) {
+export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpenDuo, onJoinRoom }: { site: SiteConfig; creating: boolean; error: string; joinAsk: number; onOpenCreate: () => void; onOpenDuo: () => void; onJoinRoom: (roomId: string, byId?: boolean) => void }) {
   const mode = useMode(site);
   const simple = mode === 'simple';
   const rooms = useOpenRooms();
@@ -103,12 +103,14 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
   const [avatar, setAvatarS] = useState(getAvatar);
   const [profile, setProfile] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
-  const [switchTo, setSwitchTo] = useState<'simple' | 'full' | null>(null);
   useEffect(() => {
     const on = () => setName(getNickname());
     addEventListener(NAMED_EVENT, on);
     return () => removeEventListener(NAMED_EVENT, on);
   }, []);
+  useEffect(() => {
+    if (joinAsk) setJoinOpen(true);
+  }, [joinAsk]);
 
   return (
     <div class="tab-pane bt">
@@ -122,42 +124,23 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
             </span>
           </button>
           <span class="grow" />
-          <span class="bt-plate light">简易模式</span>
+          <ModePlate mode="simple" />
           <span class="bt-gear"><HomeSettings /></span>
         </header>
       ) : (
         <header class="bt-head">
-          <span class="bt-logo">五子棋多人混战</span>
+          <h1 class="bt-title">好友对战</h1>
           <span class="grow" />
-          <span class="bt-plate dark">完整模式</span>
           <span class="bt-gear"><HomeSettings /></span>
         </header>
       )}
 
       {simple ? (
-        <>
-          <button class="bt-unlock" onClick={() => setSwitchTo('full')}>
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#f2b84b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg>
-            <span class="grow">
-              <b>切到完整模式</b>
-              <small>解锁战绩、复盘分析、残局和更多规则</small>
-            </span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f6d48a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-          </button>
-          <div class="bt-hero">
-            <h1>五子棋 多人混战</h1>
-            <p>{site.texts.slogan}</p>
-          </div>
-        </>
-      ) : (
-        <div class="bt-slogan">
-          <span class="grow">{site.texts.slogan}</span>
-          <button class="bt-to-simple" onClick={() => setSwitchTo('simple')}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg>
-            切到简易模式
-          </button>
+        <div class="bt-hero">
+          <h1>群弈五子棋</h1>
+          <p>{site.texts.slogan}</p>
         </div>
-      )}
+      ) : null}
 
       <div class="bt-actions">
         <button class="bt-create" onClick={onOpenCreate} disabled={creating} data-guide="create">
@@ -175,6 +158,13 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
           </span>
         </button>
       </div>
+      {site.duo.modes.length ? (
+        <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
+          <span aria-hidden="true">👥</span>
+          <b>趣味玩法</b>
+          <small>搅局：两人合下一方，真假点猜着下</small>
+        </button>
+      ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}
 
       {recent.length ? (
@@ -218,7 +208,6 @@ export function BattleTab({ site, creating, error, onOpenCreate, onJoinRoom }: {
         )}
       </Presence>
       {joinOpen ? <JoinDialog onClose={() => setJoinOpen(false)} onJoin={(id) => onJoinRoom(id, true)} /> : null}
-      {switchTo ? <ModeSwitchDialog to={switchTo} onClose={() => setSwitchTo(null)} /> : null}
     </div>
   );
 }

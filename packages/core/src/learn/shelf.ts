@@ -1,0 +1,150 @@
+import type { Point } from '../board.ts';
+import { KIFU_ROOT, type KifuTree } from '../kifu/tree.ts';
+import { bookCodeOf, lookupOpeningBook, type BookMapper, type BookVerdict, type OpeningBook } from '../opening-book.ts';
+import { STANDARD_OPENING_LABELS } from '../openings-label.ts';
+import type { BranchStates } from './book.ts';
+
+/**
+ * 棋谱学习的三级目录：开局 → 白 4（「四」）→ 黑 5 的打点。骨架是开局知识库（漱星阁）的 26 个开局，
+ * 传上来的开局谱按前三手自动对上；后台给每一级选状态，没选的跟上一级，最上面没选就是隐藏。
+ * 键：开局是书里编号（d1），四是「d1/寒预」，打点是「d1/寒预/1,-1」（书里坐标）。
+ */
+
+export type ShelfState = 'open' | 'lock' | 'soon' | 'hide';
+export type ShelfStates = Record<string, ShelfState>;
+export const SHELF_STATES: readonly ShelfState[] = ['open', 'lock', 'soon', 'hide'];
+
+export interface ShelfPoint {
+  key: string;
+  at: Point;
+  /** 第几打 */
+  rank: number;
+  /** 补充打点（书里带 ′） */
+  prime: boolean;
+  verdict: BookVerdict;
+  state: ShelfState;
+  /** 对上的谱里这一点的着法串 */
+  move?: string;
+  /** 谱里这一点往下有变化 */
+  more?: boolean;
+}
+
+export interface ShelfFour {
+  key: string;
+  name: string;
+  at: Point;
+  state: ShelfState;
+  move?: string;
+  points: ShelfPoint[];
+}
+
+export interface ShelfOpening {
+  key: string;
+  title: string;
+  /** 黑 1、白 2、黑 3 */
+  stones: Point[];
+  state: ShelfState;
+  /** 对上的开局谱（学习内容里的 id） */
+  id?: string;
+  fours: ShelfFour[];
+}
+
+const parentOf = (key: string): string | null => (key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : null);
+
+export function shelfState(states: ShelfStates, key: string): ShelfState {
+  for (let k: string | null = key; k !== null; k = parentOf(k)) {
+    const s = states[k];
+    if (s) return s;
+  }
+  return 'hide';
+}
+
+/** 改一级：和上一级一样就不单独记 */
+export function changeShelf(states: ShelfStates, key: string, s: ShelfState): ShelfStates {
+  const next = { ...states };
+  delete next[key];
+  if (shelfState(next, key) !== s) next[key] = s;
+  return next;
+}
+
+/** 「1」「2′」 */
+export const rankText = (p: Pick<ShelfPoint, 'rank' | 'prime'>): string => `${p.rank}${p.prime ? '′' : ''}`;
+
+/** 谱的前三手 */
+function headOf(tree: KifuTree): number {
+  let at = KIFU_ROOT;
+  for (let i = 0; i < 3; i++) {
+    const next = tree.moveChildren(at)[0];
+    if (next === undefined) return -1;
+    at = next;
+  }
+  return at;
+}
+
+/** 整个目录（隐藏的也在），books 是传上来的开局谱，同一个开局有几份时用前面的 */
+export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly { id: string; tree: KifuTree }[]): ShelfOpening[] {
+  const bound = new Map<string, { id: string; tree: KifuTree; top: number; maps: BookMapper[] }>();
+  for (const b of books) {
+    const top = headOf(b.tree);
+    if (top < 0) continue;
+    const hit = lookupOpeningBook(kb, b.tree.moves(top));
+    if (hit && !bound.has(hit.opening.code)) bound.set(hit.opening.code, { ...b, top, maps: hit.maps });
+  }
+  return STANDARD_OPENING_LABELS.flatMap((label): ShelfOpening[] => {
+    const code = bookCodeOf(label.id);
+    const o = kb.openings.find((x) => x.code === code);
+    if (!code || !o) return [];
+    const b = bound.get(code);
+    // 没有谱时按开局名称里的朝向摆
+    const maps = b?.maps ?? lookupOpeningBook(kb, label.pattern.slice(0, 3).map(([x, y, stone]) => ({ x: 7 + x, y: 7 + y, stone })))?.maps ?? [];
+    if (!maps.length) return [];
+    const fours = o.variants.map((v): ShelfFour => {
+      const key = `${code}/${v.name}`;
+      // 前三手对称的开局有两种朝向，跟谱里这个四的朝向
+      const map = (b && maps.find((m) => b.tree.moveAt(b.top, m(...v.w4)) >= 0)) || maps[0]!;
+      const w4 = b ? b.tree.moveAt(b.top, map(...v.w4)) : -1;
+      const points = v.points.map((p): ShelfPoint => {
+        const pk = `${key}/${p.x},${p.y}`;
+        const at = map(p.x, p.y);
+        const node = b && w4 >= 0 ? b.tree.moveAt(w4, at) : -1;
+        return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
+      });
+      return { key, name: v.name, at: map(...v.w4), state: shelfState(states, key), ...(w4 >= 0 ? { move: b!.tree.moveKey(w4) } : {}), points };
+    });
+    return [{ key: code, title: label.name, stones: o.stones.map(([x, y]) => maps[0]!(x, y)), state: shelfState(states, code), ...(b ? { id: b.id } : {}), fours }];
+  });
+}
+
+/** 给玩家的：去掉隐藏的。自己隐藏、下面有单独放出来的，照样列出来当过路 */
+export function publicShelf(shelf: readonly ShelfOpening[]): ShelfOpening[] {
+  return shelf.flatMap((o) => {
+    const fours = o.fours.flatMap((f) => {
+      const points = f.points.filter((p) => p.state !== 'hide');
+      return f.state !== 'hide' || points.length ? [{ ...f, points }] : [];
+    });
+    return o.state !== 'hide' || fours.length ? [{ ...o, fours }] : [];
+  });
+}
+
+/** 按目录的状态裁开局谱用的分支状态 */
+export function shelfBranches(o: ShelfOpening): BranchStates {
+  // 只记和上一级不一样的：上一级锁定、下一级也写成锁定，就成了「下面有开放的过路点」
+  const s: BranchStates = { '': o.state };
+  for (const f of o.fours) {
+    if (f.move && f.state !== o.state) s[f.move] = f.state;
+    for (const p of f.points) if (p.move && p.state !== f.state) s[p.move] = p.state;
+  }
+  return s;
+}
+
+/** 点进去能看变化 */
+export const canEnter = (p: Pick<ShelfPoint, 'state' | 'more'>): boolean => !!p.more && (p.state === 'open' || p.state === 'lock');
+
+/** 后台排的开局顺序：排过的在前，按排的；没排过的跟在后面，按原来的顺序 */
+export function sortShelf(shelf: readonly ShelfOpening[], order: readonly string[]): ShelfOpening[] {
+  const at = (o: ShelfOpening) => {
+    const i = order.indexOf(o.key);
+    return i < 0 ? order.length : i;
+  };
+  return shelf.map((o, i) => ({ o, i })).sort((a, b) => at(a.o) - at(b.o) || a.i - b.i).map((x) => x.o);
+}

@@ -1,0 +1,465 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import {
+  bookRoot,
+  branchSplits,
+  buildShelf,
+  publicShelf,
+  SHELF_STATES,
+  shelfBranches,
+  sortShelf,
+  branchView,
+  LEARN_PHRASES,
+  lockAtFork,
+  movesFromString,
+  packBook,
+  saysOf,
+  unpackBook,
+  voiceKey,
+  type BranchStates,
+  type KifuTree,
+  type ShelfOpening,
+  type ShelfStates,
+  type LearnAdmin,
+  type LearnCard,
+  type LearnCheck,
+  type LearnIndex,
+  type LearnItem,
+  type LearnOutline,
+  type LearnRow,
+  type Lesson,
+  type LessonFile,
+  type Opening,
+  type OpeningFile,
+  type Theory,
+  type TheoryCard,
+} from '@renju/core';
+import { checkPack, holdsOf } from '@renju/core/learn';
+import type { Store } from '../db.ts';
+import { openingBook } from '../openingBook.ts';
+import { LEARN_PERM } from '../perms.ts';
+import { selfCheck, type Analyze } from './selfCheck.ts';
+
+type Json = (res: ServerResponse, status: number, body: unknown) => void;
+
+/** 单个文件（一句语音、一段开局谱）的上限；线上 nginx 对 /api/manage/ 的单次上限是 600k */
+const FILE_MAX = 590_000;
+const JSON_MAX = 590_000;
+
+class Refuse extends Error {}
+
+/**
+ * 学习模块。后台传上来的先是草稿，点「发布」才给玩家：
+ * 按分支状态切好开局谱、把名词和语音网址放进每一课，写成按内容命名的文件，再记一条发布。
+ */
+export class LearnService {
+  private readonly store: Store;
+  private readonly dir: string;
+  private readonly authUserId: (req: IncomingMessage) => string | null;
+  /** 服务器上的引擎，没有就不自检 */
+  private readonly engine: () => Analyze | null;
+  private checking: LearnAdmin['checking'] = null;
+
+  constructor(store: Store, dir: string, authUserId: (req: IncomingMessage) => string | null, engine: () => Analyze | null) {
+    this.store = store;
+    this.dir = dir;
+    this.authUserId = authUserId;
+    this.engine = engine;
+  }
+
+  private get db() {
+    return this.store.learn;
+  }
+
+  // ---------- 玩家读取 ----------
+
+  async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: Json): Promise<boolean> {
+    if (req.method !== 'GET' || !url.pathname.startsWith('/learndata/')) return false;
+    const name = url.pathname.slice('/learndata/'.length);
+    if (name === 'index.json') {
+      json(res, 200, this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex));
+      return true;
+    }
+    if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
+    else if (/^v\/[0-9a-f]{16}\.webm$/.test(name)) await this.send(res, join(this.dir, 'voice', name.slice(2)), 'audio/webm', false, 'public', json);
+    else if (/^lock\/[0-9a-f]{16}\.(json|bin)$/.test(name)) {
+      if (this.store.perms.canRead(this.authUserId(req), { state: 'lock', need: LEARN_PERM })) await this.send(res, join(this.dir, name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'private', json);
+      else json(res, 403, { error: '还没解锁' });
+    } else json(res, 404, { error: 'not-found' });
+    return true;
+  }
+
+  /** gz：文件存的就是压好的，原样发给浏览器解 */
+  private async send(res: ServerResponse, file: string, type: string, gz: boolean, scope: 'public' | 'private', json: Json): Promise<void> {
+    let body: Buffer;
+    try {
+      body = await readFile(file);
+    } catch {
+      return json(res, 404, { error: 'not-found' });
+    }
+    res.writeHead(200, {
+      'content-type': type,
+      'content-length': body.length,
+      'cache-control': scope === 'public' ? 'public, max-age=31536000, immutable' : 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...(gz ? { 'content-encoding': 'gzip' } : {}),
+    });
+    res.end(body);
+  }
+
+  // ---------- 后台 ----------
+
+  /** /api/manage/learn 开头的，已经验过登录 */
+  async manage(req: IncomingMessage, res: ServerResponse, url: URL, json: Json, readBody: (limit: number) => Promise<unknown>): Promise<boolean> {
+    if (url.pathname !== '/api/manage/learn' && !url.pathname.startsWith('/api/manage/learn/')) return false;
+    const what = `${req.method} ${url.pathname.slice('/api/manage/learn'.length)}`;
+    const q = url.searchParams;
+    const body = async <T>() => ((await readBody(JSON_MAX)) ?? {}) as Partial<T>;
+    try {
+      switch (what) {
+        case 'GET ':
+          break;
+        case 'GET /lesson': {
+          const l = this.db.get('lesson', q.get('id') ?? '') as Lesson | null;
+          if (!l) throw new Refuse('没有这一课');
+          json(res, 200, await this.lessonFile(l, this.all('theory')));
+          return true;
+        }
+        case 'GET /opening': {
+          const o = this.db.get('opening', q.get('id') ?? '') as Opening | null;
+          if (!o) throw new Refuse('没有这个开局');
+          json(res, 200, { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs: Object.fromEntries(o.segs.map((s) => [s.at, s.file])) } satisfies OpeningFile);
+          return true;
+        }
+        case 'GET /book': {
+          const file = q.get('file') ?? '';
+          if (!/^[0-9a-f]{16}$/.test(file)) throw new Refuse('文件名不对');
+          await this.send(res, join(this.dir, 'book', `${file}.bin`), 'application/octet-stream', true, 'private', json);
+          return true;
+        }
+        case 'POST /file':
+          await this.saveFile(q.get('name') ?? '', await rawBody(req, FILE_MAX));
+          json(res, 200, { ok: true });
+          return true;
+        case 'POST /items':
+          json(res, 200, this.saveItems(await body<{ items: unknown[] }>()));
+          return true;
+        case 'POST /outline':
+          this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
+          break;
+        case 'POST /shelf':
+          this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
+          break;
+        case 'POST /shelf-order':
+          this.db.put('shelf', 'order', readOrder((await body<{ order: unknown }>()).order));
+          break;
+        case 'POST /remove': {
+          const b = await body<{ kind: string; id: string }>();
+          this.db.remove(String(b.kind), String(b.id));
+          if (b.kind === 'lesson') this.db.remove('check', String(b.id));
+          break;
+        }
+        case 'POST /publish':
+          this.db.addRelease('发布', await this.build());
+          break;
+        case 'POST /rollback': {
+          const b = await body<{ id: number }>();
+          const old = this.db.release(Number(b.id));
+          if (!old) throw new Refuse('没有这个版本');
+          this.db.addRelease(`退回到第 ${Number(b.id)} 版`, old);
+          break;
+        }
+        default:
+          json(res, 404, { error: 'not-found' });
+          return true;
+      }
+      json(res, 200, await this.overview());
+    } catch (e) {
+      if (!(e instanceof Refuse)) throw e;
+      json(res, 400, { error: e.message });
+    }
+    return true;
+  }
+
+  private async saveFile(name: string, bytes: Buffer): Promise<void> {
+    const m = /^(voice|book)\/([0-9a-f]{16})\.(webm|bin)$/.exec(name);
+    if (!m || (m[1] === 'voice') !== (m[3] === 'webm')) throw new Refuse(`文件名不对：${name}`);
+    if (m[1] === 'voice' && bytes.readUInt32BE(0) !== 0x1a45dfa3) throw new Refuse('语音要是 WebM 格式');
+    if (m[1] === 'book') {
+      try {
+        const { tree, at } = bookRoot('');
+        unpackBook(tree, at, gunzipSync(bytes, { maxOutputLength: 20_000_000 }));
+      } catch {
+        throw new Refuse(`开局谱文件读不出来：${name}`);
+      }
+    }
+    await mkdir(join(this.dir, m[1]!), { recursive: true });
+    // 先写临时文件再换上：不会读到半截，文件夹的修改时间也跟着变（overview 靠它知道语音换过）
+    await writeFile(join(this.dir, `${name}.new`), bytes);
+    await rename(join(this.dir, `${name}.new`), join(this.dir, name));
+  }
+
+  /** 检查并存成草稿。有错的那条不收，其他照收 */
+  private saveItems(b: { items?: unknown[] }): { saved: number; errors: string[]; warns: string[] } {
+    const r = checkPack({ format: 'renju-learn', version: 1, items: b.items });
+    if (r.error) throw new Refuse(r.error);
+    const errors: string[] = [];
+    const warns: string[] = [];
+    let saved = 0;
+    // 同一批里的名字检查过了，再和已经存着的比
+    const names = new Map(this.all<Theory>('theory').flatMap((t) => [t.name, ...(t.alias ?? [])].map((n) => [n, t.id] as const)));
+    for (const { item, label, errors: bad, warns: soft } of r.items) {
+      if (item?.kind === 'opening') for (const s of item.segs) if (!existsSync(join(this.dir, 'book', `${s.file}.bin`))) bad.push(`少了开局谱文件 ${s.file}`);
+      if (item?.kind === 'theory') for (const n of [item.name, ...(item.alias ?? [])]) if (names.has(n) && names.get(n) !== item.id) bad.push(`「${n}」已经有了（${names.get(n)}）`);
+      warns.push(...soft.map((w) => `${label}：${w}`));
+      if (!item || bad.length) {
+        errors.push(...bad.map((e) => `${label}：${e}`));
+        continue;
+      }
+      this.db.put(item.kind, item.id, item);
+      saved++;
+    }
+    return { saved, errors, warns };
+  }
+
+  private all<T extends LearnItem>(kind: T['kind']): T[] {
+    return this.db.items().filter((r) => r.kind === kind).map((r) => JSON.parse(r.json) as T);
+  }
+
+  /** 目录：去掉已经删掉的，新传的课接在最后一段 */
+  private outline(rows = this.db.items()): LearnOutline {
+    const saved = (this.db.get('outline', 'main') as LearnOutline | null) ?? { sections: [], openings: [], off: [] };
+    const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id);
+    const lessons = ids('lesson');
+    const sections = saved.sections.map((s) => ({ ...s, lessons: s.lessons.filter((id) => lessons.includes(id)) }));
+    const fresh = lessons.filter((id) => !sections.some((s) => s.lessons.includes(id)));
+    if (fresh.length && !sections.length) sections.push({ id: 's1', name: '课程', lessons: [] });
+    sections.at(-1)?.lessons.push(...fresh);
+    return {
+      sections,
+      off: saved.off.filter((id) => rows.some((r) => r.id === id)),
+    };
+  }
+
+  private async voices(): Promise<Set<string>> {
+    const files = await readdir(join(this.dir, 'voice')).catch(() => [] as string[]);
+    return new Set(files.map((f) => f.replace('.webm', '')));
+  }
+
+  private async overview(): Promise<LearnAdmin> {
+    void this.runChecks();
+    const { checking } = this;
+    const all = this.db.items();
+    const checks = new Map(all.filter((r) => r.kind === 'check').map((r) => [r.id, JSON.parse(r.json) as LearnCheck]));
+    const rows = all.filter((r) => r.kind !== 'check');
+    const releases = this.db.releases();
+    const live = releases[0]?.at ?? 0;
+    const have = await this.voices();
+    const newest = await stat(join(this.dir, 'voice')).then((s) => s.mtimeMs, () => 0);
+    const items = rows
+      .filter((r) => r.kind === 'lesson' || r.kind === 'theory' || r.kind === 'opening')
+      .map((r): LearnRow => {
+        const item = JSON.parse(r.json) as LearnItem;
+        const says = item.kind === 'lesson' ? [...saysOf(item)] : [];
+        return {
+          kind: item.kind,
+          id: item.id,
+          title: item.kind === 'theory' ? item.name : item.title,
+          at: r.at,
+          changed: r.at > live,
+          holds: holdsOf(item),
+          says: says.length,
+          voiced: says.filter((s) => have.has(voiceKey(s))).length,
+          check: checks.get(r.id)?.hash === hashOf(r.json) ? checks.get(r.id)!.issues : null,
+          nodes: item.kind === 'opening' ? item.segs.reduce((n, s) => n + s.nodes, 0) : 0,
+        };
+      });
+    const index = this.db.release();
+    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? [])].some((c) => !rows.some((r) => r.id === c.id));
+    return {
+      items,
+      outline: this.outline(rows),
+      shelf: await this.shelf(),
+      shelfStates: this.shelfStates(),
+      shelfOrder: this.shelfOrder(),
+      releases,
+      checking,
+      engine: !!this.engine(),
+      dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
+    };
+  }
+
+  private shelfOrder(): string[] {
+    return (this.db.get('shelf', 'order') as string[] | null) ?? [];
+  }
+
+  private shelfStates(): ShelfStates {
+    return (this.db.get('shelf', 'main') as ShelfStates | null) ?? {};
+  }
+
+  /** 传上来的开局谱到黑 5 为止（对目录用），按段的文件名留着 */
+  private trunks = new Map<string, KifuTree>();
+  private async books(): Promise<{ id: string; tree: KifuTree }[]> {
+    const out: { id: string; tree: KifuTree }[] = [];
+    for (const o of this.all<Opening>('opening')) {
+      const segs = o.segs.filter((s) => movesFromString(s.at).length <= 4).sort((x, y) => x.at.length - y.at.length);
+      if (!segs.length || segs[0]!.at) continue;
+      const id = segs.map((s) => s.file).join();
+      let tree = this.trunks.get(id);
+      if (!tree) {
+        tree = bookRoot('').tree;
+        for (const s of segs) {
+          const at = tree.find(movesFromString(s.at));
+          if (at >= 0) unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
+        }
+        this.trunks.set(id, tree);
+      }
+      out.push({ id: o.id, tree });
+    }
+    return out;
+  }
+
+  /** 棋谱学习的目录：开局知识库做骨架，对上传上来的谱 */
+  private async shelf(): Promise<ShelfOpening[]> {
+    const kb = openingBook();
+    return kb ? sortShelf(buildShelf(kb, this.shelfStates(), await this.books()), this.shelfOrder()) : [];
+  }
+
+  // ---------- 自检 ----------
+
+  /** 还没查过（或者改过）的课，一课一课查，结果存着。引擎一次只算一个局面，不和对局抢 */
+  private async runChecks(): Promise<void> {
+    const analyze = this.engine();
+    if (this.checking || !analyze) return;
+    this.checking = { title: '', done: 0, all: 0 };
+    try {
+      for (;;) {
+        const row = this.db.items().find((r) => r.kind === 'lesson' && (this.db.get('check', r.id) as LearnCheck | null)?.hash !== hashOf(r.json));
+        if (!row) break;
+        const lesson = JSON.parse(row.json) as Lesson;
+        const issues = await selfCheck(lesson, analyze, (done, all) => (this.checking = { title: lesson.title, done, all }));
+        this.db.put('check', row.id, { hash: hashOf(row.json), issues } satisfies LearnCheck);
+      }
+    } catch (e) {
+      console.warn(`[learn] 自检没做完：${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.checking = null;
+  }
+
+  // ---------- 发布 ----------
+
+  /** 写成按内容命名的文件，返回文件名。lock 里的要有权限才发 */
+  private async emit(bytes: Uint8Array | string, ext: 'json' | 'bin', dir: 'out' | 'lock' = 'out'): Promise<string> {
+    const file = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+    const path = join(this.dir, dir, file);
+    if (!existsSync(path)) {
+      await mkdir(join(this.dir, dir), { recursive: true });
+      await writeFile(path, gzipSync(bytes, { level: 9 }));
+    }
+    return file;
+  }
+
+  private async lessonFile(l: Lesson, theory: Theory[]): Promise<LessonFile> {
+    const says = [...saysOf(l)];
+    const text = says.join('\n');
+    const voice: Record<string, string> = {};
+    for (const s of [...says, ...Object.values(LEARN_PHRASES)]) {
+      const key = voiceKey(s);
+      const v = await stat(join(this.dir, 'voice', `${key}.webm`)).catch(() => null);
+      if (v) voice[key] = Math.floor(v.mtimeMs).toString(36);
+    }
+    const terms = theory.filter((t) => t.type === 'term' && !holdsOf(t).length && [t.name, ...(t.alias ?? [])].some((n) => text.includes(n))).map(theoryCard);
+    return { id: l.id, title: l.title, rule: l.rule, steps: l.steps, recap: l.recap, terms, voice };
+  }
+
+  private async openingFile(o: Opening, states: BranchStates, dir: 'out' | 'lock' = 'out'): Promise<OpeningFile> {
+    const segs: Record<string, string> = {};
+    for (const s of o.segs) {
+      const view = branchView(states, s.at);
+      // 锁定、隐藏的段不发；敬请期待的只发到黑 5
+      if (s.at && view !== 'open' && view !== 'path' && !(view === 'soon' && movesFromString(s.at).length < 5)) continue;
+      const { tree, at } = bookRoot(s.at);
+      unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
+      if (!s.at) states = lockAtFork(tree, states);
+      const cut = view !== 'open' || branchSplits(states, s.at);
+      const { bytes, nodes } = packBook(tree, at, cut ? { states } : {});
+      if (nodes) segs[s.at] = await this.emit(bytes, 'bin', dir);
+      await new Promise((r) => setImmediate(r)); // 大谱段多，段和段之间让对局先处理
+    }
+    return { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs };
+  }
+
+  private async build(): Promise<LearnIndex> {
+    const rows = this.db.items();
+    const outline = this.outline(rows);
+    const shown = (item: LearnItem | null): item is LearnItem => !!item && !outline.off.includes(item.id) && !holdsOf(item).length;
+    const theory = this.all<Theory>('theory').filter(shown);
+    const card = async (item: Lesson | Opening, file: unknown): Promise<LearnCard> => ({ id: item.id, title: item.title, cover: item.cover, file: await this.emit(JSON.stringify(file), 'json') });
+
+    const sections: LearnIndex['sections'] = [];
+    for (const s of outline.sections) {
+      const lessons: LearnCard[] = [];
+      for (const id of s.lessons) {
+        const l = this.db.get('lesson', id) as Lesson | null;
+        if (shown(l)) lessons.push(await card(l, await this.lessonFile(l, theory)));
+      }
+      if (lessons.length) sections.push({ id: s.id, name: s.name, lessons });
+    }
+    const shelf = await this.shelf();
+    const listed = publicShelf(shelf);
+    const openings: LearnCard[] = [];
+    for (const so of shelf) {
+      const o = so.id && listed.some((x) => x.key === so.key) ? (this.db.get('opening', so.id) as Opening | null) : null;
+      if (!o || holdsOf(o).length) continue;
+      const states = shelfBranches(so);
+      const file = await this.openingFile(o, states);
+      if (!file.segs['']) continue;
+      const c = await card(o, file);
+      if (Object.values(states).includes('lock')) {
+        // 解锁的人看另外一整份：锁定的都当成开放
+        const all = Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s === 'lock' ? 'open' : s])) as BranchStates;
+        c.lock = await this.emit(JSON.stringify(await this.openingFile(o, all, 'lock')), 'json', 'lock');
+      }
+      openings.push(c);
+    }
+    const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
+  }
+}
+
+const hashOf = (json: string) => createHash('sha256').update(json).digest('hex').slice(0, 16);
+const theoryCard = (t: Theory): TheoryCard => ({ id: t.id, type: t.type, name: t.name, text: t.text, when: t.when, alias: t.alias, pos: t.pos, marks: t.marks, group: t.group });
+
+async function rawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) {
+    parts.push(c as Buffer);
+    n += (c as Buffer).length;
+    if (n > limit) throw new Refuse('文件太大了');
+  }
+  if (n < 8) throw new Refuse('文件是空的');
+  return Buffer.concat(parts);
+}
+
+function readOutline(b: Partial<LearnOutline>): LearnOutline {
+  const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length <= 60);
+  const ok = Array.isArray(b.sections) && b.sections.every((s) => typeof s?.id === 'string' && typeof s.name === 'string' && s.name.trim() && s.name.length <= 20 && strs(s.lessons));
+  if (!ok || !strs(b.off)) throw new Refuse('目录格式不对');
+  return { sections: b.sections!.map((s) => ({ id: s.id, name: s.name.trim(), lessons: s.lessons })), off: b.off };
+}
+
+function readOrder(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 100 || !v.every((k) => typeof k === 'string' && /^[di]\d{1,2}$/.test(k))) throw new Refuse('开局顺序不对');
+  return v as string[];
+}
+
+function readShelf(v: unknown): ShelfStates {
+  const all = Object.entries((v ?? {}) as Record<string, unknown>);
+  if (all.length > 5000 || !all.every(([k, s]) => /^[di]\d{1,2}(?:\/[^/]{1,12}(?:\/-?\d{1,2},-?\d{1,2})?)?$/.test(k) && SHELF_STATES.includes(s as never))) throw new Refuse('目录状态不对');
+  return Object.fromEntries(all) as ShelfStates;
+}

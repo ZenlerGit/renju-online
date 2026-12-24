@@ -1,7 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { BOARD_SKINS, PREF_ITEMS, type BoardSkinId, type FxSwitch, type GameConfig, type PrefKey, type PrefSwitch } from '@renju/core';
 import { Presence } from './Presence.tsx';
-import { getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
+import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
@@ -193,12 +193,30 @@ function BlockedList({ blocked, onUnblock }: { blocked: BlockedUser[]; onUnblock
   );
 }
 
-/** 意见反馈：任何玩家都能提交，herz 在管理后台查看（入口在首页） */
+interface FeedbackRow {
+  id: number;
+  at: number;
+  nickname: string;
+  text: string;
+  /** 自己写的、被采纳了 */
+  adopted?: true;
+}
+
+/** 意见反馈：任何玩家都能提交和看到大家的反馈，后台可以隐藏单条（入口在首页） */
 export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const site = useSite();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [rows, setRows] = useState<FeedbackRow[] | null>(null);
+  const loadList = () =>
+    fetch('/api/rooms/feedback', { headers: authHeaders() })
+      .then((r) => (r.ok ? (r.json() as Promise<{ feedback: FeedbackRow[] }>) : null))
+      .then((d) => setRows(d?.feedback ?? []))
+      .catch(() => setRows([]));
+  useEffect(() => {
+    void loadList();
+  }, []);
   const submit = async () => {
     if (text.trim() === DEBUG_CODE) {
       setText('');
@@ -210,10 +228,15 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      await ensureAccount();
+      const post = () => fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      let res = await post();
+      // 服务器不认识本机的账号：换一个新的再交，不然采纳了也对不上人
+      if (res.status === 401 && (await ensureAccount(true))) res = await post();
       if (res.ok) {
         setMsg('谢谢，已收到');
         setText('');
+        void loadList();
       } else setMsg(res.status === 429 ? '提交太频繁，过一会再来' : '没提交成功，请检查内容（1–500 字）');
     } catch {
       setMsg('网络不通，稍后再试');
@@ -227,11 +250,23 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
         <span class="bold" style={{ fontSize: '17px' }}>意见反馈</span>
         <span class="small muted">有什么想说的，直接写。最多 500 字。</span>
         <textarea class="input" rows={6} maxLength={500} value={text} onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} aria-label="意见内容" />
-        <span class="tiny muted">{Array.from(text).length}/500</span>
+        <span class="tiny muted">{Array.from(text).length}/500 · 提交后所有人都能看到，别写手机号、微信号、住址等个人信息</span>
         {msg ? <span class="small">{msg}</span> : null}
         <div class="row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
           <button class="btn btn-sm" onClick={onClose}>关闭</button>
           <button class="btn btn-accent" disabled={busy || !text.trim()} onClick={() => void submit()}>提交</button>
+        </div>
+        <span class="bold small">大家的反馈</span>
+        <div class="stack" style={{ gap: '8px', maxHeight: '40vh', overflowY: 'auto' }}>
+          {rows === null ? <span class="tiny muted">正在读取…</span> : null}
+          {rows && rows.length === 0 ? <span class="tiny muted">还没有反馈</span> : null}
+          {rows?.map((r) => (
+            <div key={r.id} class="small" style={{ wordBreak: 'break-word' }}>
+              <span class="tiny muted">{new Date(r.at).toLocaleDateString('zh-CN')} </span>
+              <b>{r.nickname}</b>：<span style={{ whiteSpace: 'pre-wrap' }}>{r.text}</span>
+              {r.adopted ? <b style={{ color: 'var(--accent)' }}> ✓ 已采纳</b> : null}
+            </div>
+          ))}
         </div>
       </div>
     </div>

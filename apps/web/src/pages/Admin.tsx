@@ -1,7 +1,8 @@
+import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
-import type { OpeningBook } from '@renju/core';
+import type { BalancedCounts, OpeningBook } from '@renju/core';
 import {
   OPENINGS,
   MAX_QUICK_PHRASES,
@@ -24,7 +25,7 @@ import {
   type CustomPuzzle,
 } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
-import { puzzleStones } from '../custom/parts.tsx';
+import { puzzleSize, puzzleStones } from '../custom/parts.tsx';
 import { RuleHelpView } from '../components/RuleHelp.tsx';
 import { DragHandle, moveItem } from '../components/DragSort.tsx';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -32,8 +33,12 @@ import { invalidateSite } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
 import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
+import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
+import { EdgePointsCard } from './admin/EdgeForm.tsx';
+import { DuoCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
+import { LearnManager } from './admin/LearnManager.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
@@ -54,7 +59,7 @@ export function AdminPage() {
   const [configured, setConfigured] = useState(true);
 
   useEffect(() => {
-    document.title = '管理后台 · 五子棋多人混战';
+    document.title = '管理后台 · 群弈五子棋';
     let meta = document.querySelector('meta[name="robots"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -96,7 +101,7 @@ function Login({ configured, onIn }: { configured: boolean; onIn: () => void }) 
           <span class="adm-dot w" />
         </div>
         <h1>管理后台</h1>
-        <p class="adm-muted">五子棋多人混战</p>
+        <p class="adm-muted">群弈五子棋</p>
         {!configured ? <p class="adm-warn">服务器还没有设置后台密码（ADMIN_PASSWORD_HASH），暂时不能登录。</p> : null}
         <label class="adm-label" for="adm-pw">
           密码
@@ -237,6 +242,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'chat': return <PhrasesForm {...form} onError={notices.onError} onOut={onOut} />;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
+      case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
       default: return null;
     }
   };
@@ -310,6 +316,8 @@ function Console({ onOut }: { onOut: () => void }) {
         <div class="adm-body adm-stack">
           {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
           {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
+          {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
+          {page.id === 'rules' && !editingRule ? <DuoCard {...form} /> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}
@@ -323,6 +331,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
           {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
+          {page.id === 'learn' ? <LearnManager {...notices} /> : null}
           {page.id === 'puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
           {page.id === 'logs' && tab === 'users' ? <UserEventsList /> : null}
           {page.id === 'logs' && tab === 'debug' ? <DebugLog {...form} /> : null}
@@ -349,40 +358,58 @@ function Console({ onOut }: { onOut: () => void }) {
   );
 }
 
+interface FeedbackItem {
+  id: number;
+  at: number;
+  userId: string | null;
+  nickname: string;
+  text: string;
+  hidden: boolean;
+  adopted: boolean;
+}
+
 function FeedbackList() {
-  const [rows, setRows] = useState<{ id: number; at: number; userId: string | null; nickname: string; text: string }[] | null>(null);
+  const [only, setOnly] = useState(false);
+  const [rows, setRows] = useState<FeedbackItem[] | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
-    void call<{ feedback: { id: number; at: number; userId: string | null; nickname: string; text: string }[] }>('GET', '/api/manage/feedback').then((r) => {
+    void call<{ feedback: FeedbackItem[] }>('GET', `/api/manage/feedback${only ? '?adopted=1' : ''}`).then((r) => {
       if (r.ok && r.data) setRows(r.data.feedback);
       else setErr(r.data?.error ?? '读取失败');
     });
-  }, []);
+  }, [only]);
+  const adopt = async (id: number, adopted: boolean) => {
+    const r = await call('POST', '/api/manage/feedback/adopt', { id, adopted });
+    if (!r.ok) return setErr(r.data?.error ?? '操作失败');
+    setRows((l) => l!.map((x) => (x.id === id ? { ...x, adopted } : x)));
+  };
+  const toggle = async (id: number, hidden: boolean) => {
+    const r = await call('POST', '/api/manage/feedback/hide', { id, hidden: !hidden });
+    if (!r.ok) return setErr(r.data?.error ?? '操作失败');
+    setRows((l) => l!.map((x) => (x.id === id ? { ...x, hidden: !hidden } : x)));
+  };
   if (err) return <p class="adm-hint">{err}</p>;
   if (!rows) return <p class="adm-hint">正在读取…</p>;
-  if (!rows.length) return <p class="adm-hint">还没有意见。</p>;
   return (
-    <div class="adm-table-wrap">
-      <table class="adm-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>昵称</th>
-            <th>用户 ID</th>
-            <th>意见</th>
-          </tr>
-        </thead>
-        <tbody>
+    <div class="adm-stack">
+      <div class="adm-seg" role="tablist">
+        {[false, true].map((v) => <button key={String(v)} type="button" role="tab" aria-selected={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{v ? '已采纳' : '全部'}</button>)}
+      </div>
+      <p class="adm-hint">采纳后，这个人就能看学习里锁定的分支，再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
+      {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : (
+        <div class="adm-card" style={{ padding: '4px 16px' }}>
           {rows.map((r) => (
-            <tr key={r.id}>
-              <td class="num">{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</td>
-              <td>{r.nickname}</td>
-              <td class="num">{r.userId ?? '—'}</td>
-              <td style={{ whiteSpace: 'pre-wrap' }}>{r.text}</td>
-            </tr>
+            <div key={r.id} class="adm-learn-row" style={r.hidden ? { opacity: 0.5 } : undefined}>
+              <span class="adm-learn-name">
+                <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.text}</span>
+                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</span>
+              </span>
+              {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : null}
+              <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
+            </div>
           ))}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1332,35 +1359,35 @@ function ToolIcon({ t }: { t: Tool }) {
 
 
 function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
-  const [poolInfo, setPoolInfo] = useState<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean } | null>(null);
+  const [poolInfo, setPoolInfo] = useState<{ counts: BalancedCounts; engineReady: boolean } | null>(null);
   const [generating, setGenerating] = useState<'' | 'freestyle' | 'renju'>('');
+  const [moves, setMoves] = useState<3 | 5>(5);
   const [poolMessage, setPoolMessage] = useState('');
   const [book, setBook] = useState<OpeningBook | null>(null);
   const [expandedId, setExpandedId] = useState<string>('');
-  const refreshPools = () => void call<{ counts: { freestyle: number; renju: number }; legacyCounts?: { freestyle: number; renju: number }; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
+  const refreshPools = () => void call<{ counts: BalancedCounts; engineReady: boolean }>('GET', '/api/manage/balanced').then((r) => r.ok && setPoolInfo(r.data));
   useEffect(() => { refreshPools(); void loadOpeningBook().then(setBook); }, []);
+  const ruleName = (rule: 'freestyle' | 'renju') => (rule === 'freestyle' ? '无禁' : '有禁');
   const generate = async (rule: 'freestyle' | 'renju') => {
     if (generating) return;
-    setGenerating(rule); setPoolMessage('正在用 Rapfi 生成并评分 5 手开局（最多 25 秒）…');
-    const r = await call<{ accepted: number; attempts?: number; timedOut?: boolean; count: number; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 5 });
+    setGenerating(rule); setPoolMessage(`正在用 Rapfi 生成并评分${ruleName(rule)} ${moves} 手开局（最多 25 秒）…`);
+    const r = await call<{ accepted: number; attempts?: number; timedOut?: boolean; counts: BalancedCounts; error?: string }>('POST', '/api/manage/balanced/generate', { rule, count: 5, moves });
     setGenerating('');
     if (r.ok) {
       const tip = r.data.timedOut ? '（已达单次超时上限，可再点一次继续生成）' : '';
       const extra = r.data.attempts ? `（尝试 ${r.data.attempts} 次）` : '';
       const err = r.data.error ? ` · ${r.data.error}` : '';
-      setPoolMessage(`本次收录 ${r.data.accepted} 条${extra}，库中共 ${r.data.count} 条${tip}${err}`);
+      setPoolMessage(`本次收录 ${r.data.accepted} 条${extra}，${ruleName(rule)} ${moves} 手共 ${r.data.counts[rule][moves]} 条${tip}${err}`);
     } else {
       setPoolMessage(r.data.error ?? '生成失败');
     }
     refreshPools();
   };
-  const clearPool = async (rule: 'freestyle' | 'renju', mode: 'lt5' | 'all') => {
+  const clearPool = async (rule: 'freestyle' | 'renju') => {
     if (generating) return;
-    const label = rule === 'freestyle' ? '无禁手' : '有禁手';
-    const msg = mode === 'lt5' ? `确认清理${label}库中少于 5 手的旧开局？` : `确认清空全部${label}平衡开局库？`;
-    if (!window.confirm(msg)) return;
-    const r = await call<{ removed: number; count: number; error?: string }>('POST', '/api/manage/balanced/clear', { rule, mode });
-    setPoolMessage(r.ok ? `已清理 ${r.data.removed} 条，${label}库剩余 ${r.data.count} 条。` : r.data.error ?? '清理失败');
+    if (!window.confirm(`确认清空${ruleName(rule)} ${moves} 手的平衡开局？`)) return;
+    const r = await call<{ removed: number; error?: string }>('POST', '/api/manage/balanced/clear', { rule, moves });
+    setPoolMessage(r.ok ? `已清空 ${r.data.removed} 条${ruleName(rule)} ${moves} 手的开局。` : r.data.error ?? '清空失败');
     refreshPools();
   };
   const standards = c.openingLabels.filter((x) => x.kind === 'standard');
@@ -1462,24 +1489,25 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
       </section>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">平衡开局库</h2>
-        <p class="adm-hint">使用服务器 Rapfi 由 AI 试下前 5 手（全盘 15×15 不限落子范围）并按胜率范围筛选平衡局面。每次生成 5 条（单次最长 25 秒，避免网关超时），可多次点击叠加。建房时会从对应规则的库中随机抽取，执黑方随机。先保存胜率范围，再手动点击生成。</p>
+        <p class="adm-hint">用服务器上的 Rapfi 试下前 3 手或 5 手（全盘 15×15 不限落子范围），按胜率范围筛出平衡局面，给「AI 随机」用。每次生成 5 条（单次最长 25 秒），可多次点击叠加。建房时从对应规则、手数的库里随机抽，执黑方随机；库里没有的那种不出现在建房里。先保存胜率范围，再点生成。</p>
         <div class="adm-form">
           <Field label="黑方估算胜率下限" hint="0–100%，例如 46"><input class="adm-input" type="number" min="0" max="100" step="1" value={Math.round(c.balancedWinrate.min * 100)} onInput={(e) => set((site) => (site.balancedWinrate.min = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
           <Field label="黑方估算胜率上限" hint="需高于下限"><input class="adm-input" type="number" min="1" max="100" step="1" value={Math.round(c.balancedWinrate.max * 100)} onInput={(e) => set((site) => (site.balancedWinrate.max = Number((e.target as HTMLInputElement).value) / 100))} /></Field>
         </div>
         <div class="adm-row-between" style={{ marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
           <span class="small">
-            无禁手库：{poolInfo?.counts.freestyle ?? '…'} 条{poolInfo?.legacyCounts?.freestyle ? `（旧<5手 ${poolInfo.legacyCounts.freestyle}）` : ''}
-            　·　有禁手库：{poolInfo?.counts.renju ?? '…'} 条{poolInfo?.legacyCounts?.renju ? `（旧<5手 ${poolInfo.legacyCounts.renju}）` : ''}
+            无禁：5 手 {poolInfo?.counts.freestyle[5] ?? '…'} 条、3 手 {poolInfo?.counts.freestyle[3] ?? '…'} 条
+            　·　有禁：5 手 {poolInfo?.counts.renju[5] ?? '…'} 条、3 手 {poolInfo?.counts.renju[3] ?? '…'} 条
             　·　Rapfi：{poolInfo ? (poolInfo.engineReady ? '可用' : '不可用') : '检查中'}
           </span>
           <span class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('freestyle')}>{generating === 'freestyle' ? '生成中…' : '生成无禁平衡'}</button>
-            <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate('renju')}>{generating === 'renju' ? '生成中…' : '生成有禁平衡'}</button>
-            {poolInfo?.legacyCounts?.freestyle ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('freestyle', 'lt5')}>清理无禁旧&lt;5手</button> : null}
-            {poolInfo?.legacyCounts?.renju ? <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating} onClick={() => void clearPool('renju', 'lt5')}>清理有禁旧&lt;5手</button> : null}
-            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts.freestyle} onClick={() => void clearPool('freestyle', 'all')}>清空无禁库</button>
-            <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts.renju} onClick={() => void clearPool('renju', 'all')}>清空有禁库</button>
+            <Select<'3' | '5'> label="手数" value={String(moves) as '3' | '5'} options={[['5', '5 手'], ['3', '3 手']]} onChange={(v) => setMoves(Number(v) as 3 | 5)} />
+            {(['freestyle', 'renju'] as const).map((rule) => (
+              <Fragment key={rule}>
+                <button class="adm-btn adm-btn-sm" disabled={!!generating || !poolInfo?.engineReady} onClick={() => void generate(rule)}>{generating === rule ? '生成中…' : `生成${ruleName(rule)} ${moves} 手`}</button>
+                <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={!!generating || !poolInfo?.counts[rule][moves]} onClick={() => void clearPool(rule)}>清空{ruleName(rule)} {moves} 手</button>
+              </Fragment>
+            ))}
           </span>
         </div>
         {poolMessage ? <p class="adm-hint" role="status">{poolMessage}</p> : null}
@@ -2674,7 +2702,7 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
       {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
       {list?.map((p) => (
         <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
-          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} /></span>
+          <span style={{ width: '58px', flex: 'none' }}><BoardThumb stones={puzzleStones(p)} size={puzzleSize(p)} /></span>
           <span class="stack grow" style={{ gap: '2px', overflowWrap: 'anywhere' }}>
             <b>{p.title}</b>
             {p.note ? <span class="small">{p.note}</span> : null}

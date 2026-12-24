@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
 import type { SiteConfig } from '@renju/core';
 import { authHeaders, ensureAccount, getAvatar, getNickname } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
@@ -7,6 +8,7 @@ import { useBadges } from '../../custom/api.ts';
 import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
+import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
 
@@ -29,6 +31,7 @@ export function MeTab({
   onOpenDownload: () => void;
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [modeAsk, setModeAsk] = useState(false);
   const [name, setName] = useState(getNickname());
   const [avatar, setAvatarState] = useState(getAvatar());
   const [stats, setStats] = useState<{ total: number; wins: number; losses: number; draws: number } | null>(null);
@@ -147,6 +150,21 @@ export function MeTab({
       </div>
 
       <div class="stack" style={{ gap: '6px' }}>
+        <span class="tiny muted" style={{ paddingLeft: '6px' }}>设置</span>
+        <div class="card me-list">
+          <button type="button" class="me-list-row" onClick={() => setModeAsk(true)}>
+            <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M7 7h11l-3-3M17 17H6l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="grow" style={{ textAlign: 'left' }}>界面模式</span>
+            <span class="tiny muted">完整</span>
+            <span class="me-list-arrow" aria-hidden="true">›</span>
+          </button>
+        </div>
+      </div>
+      {modeAsk ? <ModeSwitchDialog to="simple" onClose={() => setModeAsk(false)} /> : null}
+
+      <div class="stack" style={{ gap: '6px' }}>
         <span class="tiny muted" style={{ paddingLeft: '6px' }}>帮助与反馈</span>
         <div class="card me-list">
           <button type="button" class="me-list-row" onClick={onStartGuide}>
@@ -164,13 +182,15 @@ export function MeTab({
             <span class="grow" style={{ textAlign: 'left' }}>意见反馈</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
           </button>
-          <button type="button" class="me-list-row" onClick={onOpenDownload}>
-            <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span class="grow" style={{ textAlign: 'left' }}>下载到本地</span>
-            <span class="me-list-arrow" aria-hidden="true">›</span>
-          </button>
+          {inAndroidApp() ? null : (
+            <button type="button" class="me-list-row" onClick={onOpenDownload}>
+              <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="grow" style={{ textAlign: 'left' }}>下载到本地</span>
+              <span class="me-list-arrow" aria-hidden="true">›</span>
+            </button>
+          )}
         </div>
       </div>
 

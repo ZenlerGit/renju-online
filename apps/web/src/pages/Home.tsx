@@ -2,14 +2,16 @@ import { useEffect, useState } from 'preact/hooks';
 import { Fragment } from 'preact';
 import { lazy } from 'preact/compat';
 import {
-  groupedRules,
   MAX_TEAM_SIZE,
   ROOM_NAME_MAX,
   selectableRules,
   shortDuration,
   stepLabel,
+  type BotLevel,
   type ConfigPatch,
   type SiteConfig,
+  isDuoMode,
+  duoRules,
 } from '@renju/core';
 import { getUserId, hasChosenNickname } from '../identity.ts';
 import { trackedMode } from '../track.ts';
@@ -19,19 +21,22 @@ import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/G
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from '../components/Presence.tsx';
-import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { RulePicker } from '../components/RulePicker.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { BattleTab } from './home/BattleTab.tsx';
+import { HomeFront } from './home/HomeFront.tsx';
 import { PracticeTab } from './home/PracticeTab.tsx';
+import { LearnTab } from './home/LearnTab.tsx';
 import { MeTab } from './home/MeTab.tsx';
 import { RecordsPage } from './home/RecordsPage.tsx';
 import { MyGamesPage } from './home/MyGamesPage.tsx';
 import { FavoritesPage } from './home/FavoritesPage.tsx';
 import { TabBar } from './home/TabBar.tsx';
 import { SimpleCreate } from '../components/SimpleCreate.tsx';
+
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
-import { go, up } from '../nav.ts';
+import { go, up, useSearch } from '../nav.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
 
@@ -60,7 +65,12 @@ export function Home() {
   const route: HomeRoute = parseHomePath(usePathname());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
+  /** 建房弹窗；'fun' 是从「趣味玩法」点进来 */
+  const [showCreate, setShowCreate] = useState<boolean | 'fun'>(false);
+  /** 首页轮播、快捷入口跳过来时带的：建房预选的规则、要不要打开输房间号 */
+  const [presetRule, setPresetRule] = useState<string | null>(null);
+  const [joinAsk, setJoinAsk] = useState(0);
+  const search = useSearch();
 
   const navigate = (path: string, replace = false) => go(path, replace);
 
@@ -68,21 +78,34 @@ export function Home() {
   const goSub = (page: MeSubPage, query = '') => navigate(`${subPath(page)}${query}`);
 
   useEffect(() => {
-    document.title = '五子棋多人混战';
-    // 旧的 /?lobby=1 直接显示对战 tab
+    document.title = '群弈五子棋';
+    // 旧的 /?lobby=1 直接去好友对战
     if (location.pathname === '/' && new URLSearchParams(location.search).get('lobby') === '1') {
-      go('/', true);
+      go('/battle', true);
     }
   }, []);
 
-  const create = async (config: ConfigPatch) => {
+  // /battle?create=1&rule=… 直接打开建房（预选规则），/battle?join=1 直接打开输房间号，/battle?master=1 直接开一间对面坐着大师的 1 对 1 房间；打开后把参数去掉，返回不会再弹
+  useEffect(() => {
+    if (route.kind !== 'tab' || route.tab !== 'battle') return;
+    const q = new URLSearchParams(search);
+    if (q.get('create') === '1') {
+      setPresetRule(q.get('rule'));
+      setShowCreate(true);
+    } else if (q.get('join') === '1') setJoinAsk((n) => n + 1);
+    else if (q.get('master') === '1') void create({ teamSizes: [1, 1] }, 5);
+    else return;
+    go('/battle', true);
+  }, [route.kind === 'tab' ? route.tab : route.page, search]);
+
+  const create = async (config: ConfigPatch, bot?: BotLevel) => {
     setCreating(true);
     setError('');
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: getUserId(), config, uiMode: trackedMode() ?? undefined }),
+        body: JSON.stringify({ userId: getUserId(), config, bot, uiMode: trackedMode() ?? undefined }),
       });
       const data = (await res.json()) as { roomId?: string; error?: string };
       if (!res.ok || !data.roomId) throw new Error(data.error === 'rate-limit' ? '创建太频繁，请稍后再试' : '创建失败，请重试');
@@ -195,11 +218,15 @@ export function Home() {
           site={site}
           creating={creating}
           error={error}
+          joinAsk={joinAsk}
           onOpenCreate={() => setShowCreate(true)}
+          onOpenDuo={() => setShowCreate('fun')}
           onJoinRoom={goRoom}
         />
       ) : null}
+      {tab === 'home' ? <HomeFront site={site} /> : null}
       {tab === 'practice' ? <PracticeTab site={site} /> : null}
+      {tab === 'learn' ? <LearnTab /> : null}
       {tab === 'me' ? (
         <MeTab
           site={site}
@@ -210,14 +237,23 @@ export function Home() {
         />
       ) : null}
 
-      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} dot={badges.toReview + badges.newResults > 0} />}
+      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} learn={site.web.features.learn} dot={badges.toReview + badges.newResults > 0} />}
 
-      <Presence show={showCreate}>
+      <Presence show={!!showCreate}>
         {() =>
           mode === 'simple' ? (
-            <SimpleCreate creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+            <SimpleCreate creating={creating} fun={showCreate === 'fun'} onClose={() => setShowCreate(false)} onCreate={create} />
           ) : (
-            <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+            <CreateSheet
+              creating={creating}
+              fun={showCreate === 'fun'}
+              preset={presetRule}
+              onClose={() => {
+                setShowCreate(false);
+                setPresetRule(null);
+              }}
+              onCreate={create}
+            />
           )
         }
       </Presence>
@@ -251,7 +287,7 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
         <div class="row" style={{ gap: '12px' }}>
           <Logo />
           <span id="welcome-title" class="bold" style={{ fontSize: '18px', lineHeight: 1.4 }}>
-            {a.title || '欢迎来到五子棋多人混战'}
+            {a.title || '欢迎来到群弈五子棋'}
           </span>
         </div>
         {a.body ? <div class="welcome-body">{a.body}</div> : null}
@@ -274,7 +310,7 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
   const startAndroidDownload = () => {
     const a = document.createElement('a');
     a.href = '/download/renju.apk';
-    a.download = '五子棋多人混战.apk';
+    a.download = '群弈五子棋.apk';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -320,18 +356,28 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
 
 /**
  * 建房弹窗（屏幕中间）：三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时）；
- * 不常用的（房主执色、房间名）收在「高级设置」里。
+ * 不常用的（房主执色、房间名）收在「高级设置」里。搅局的人数是固定的，只选时间。fun：打开时先停在搅局
  */
-function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
+function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: boolean; fun: boolean; preset: string | null; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
   const site = useSite();
   const d = site.defaults;
   const o = site.options;
-  const rules = selectableRules(site);
-  const groups = groupedRules(site, rules);
-  const [key, setKey] = useState(d.ruleKey);
+  const normal = selectableRules(site);
+  const rules = [...duoRules(site.duo.modes), ...normal];
+  const [key, setKey] = useState<string>(fun ? (site.duo.modes[0] ?? d.ruleKey) : (preset ?? d.ruleKey));
+  const [picks, setPicks] = useState<string[] | undefined>(undefined);
+  const duo = isDuoMode(key) ? key : null;
+  /** 搅局的默认时间和普通玩法不一样，互换时跟着换 */
+  const time = duo ? site.duo : d;
+  const pickKey = (k: string) => {
+    setKey(k);
+    if (isDuoMode(k) === !!duo) return;
+    setMinutes(isDuoMode(k) ? site.duo.minutes : d.minutes);
+    setStep(isDuoMode(k) ? site.duo.moveSeconds : d.moveSeconds);
+  };
   const [color, setColor] = useState<HostColor>(d.hostColor);
-  const [minutes, setMinutes] = useState(d.minutes);
-  const [step, setStep] = useState(d.moveSeconds);
+  const [minutes, setMinutes] = useState(time.minutes);
+  const [step, setStep] = useState(time.moveSeconds);
   const [inc, setInc] = useState(d.incrementSeconds);
   const [undo, setUndo] = useState(d.undoLimit);
   const [sizes, setSizes] = useState<[number, number]>(d.teamSizes);
@@ -340,20 +386,21 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [touched, setTouched] = useState(false);
   useEffect(() => {
     if (touched) return;
-    setKey(d.ruleKey);
     setColor(d.hostColor);
-    setMinutes(d.minutes);
-    setStep(d.moveSeconds);
+    setMinutes(time.minutes);
+    setStep(time.moveSeconds);
     setInc(d.incrementSeconds);
     setSizes(d.teamSizes);
     setUndo(d.undoLimit);
+    if (!fun) setKey(preset ?? d.ruleKey);
   }, [d]);
-  const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
-  const group = groups.find((g) => g.key === choice.group) ?? groups[0];
+  const choice = rules.find((c) => c.key === key) ?? normal[0] ?? site.rules[0]!;
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const colorName = choice.opening === 'none' ? { random: '随机', black: '执黑', white: '执白' } : { random: '随机', black: '先手', white: '后手' };
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
   const submit = () => {
+    const clock = { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc };
+    if (duo) return onCreate({ name: name.trim(), duo, clock, firstTeam: 0, autoStart: d.autoStartInvite });
     const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
     const teamSizes: [number, number] = firstTeam === 0 ? [sizes[0], sizes[1]] : [sizes[1], sizes[0]];
     onCreate({
@@ -361,8 +408,9 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
       teamSizes,
       rule: choice.rule,
       opening: choice.opening,
+      ...(picks ? { picks } : {}),
       firstTeam,
-      clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc },
+      clock,
       autoStart: d.autoStartInvite,
       undoLimit: undo,
       chatMode: d.chatMode,
@@ -375,15 +423,23 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="bold" style={{ fontSize: '17px' }}>创建房间</span>
           <button class="btn btn-sm" style={{ background: 'var(--chip)', border: 'none' }} onClick={onClose}>取消</button>
         </div>
-        <div class="cs-row" data-guide="create-rules">
-          <span class="cs-label">规则</span>
-          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => setKey(groups.find((x) => x.key === g)?.rules[0]?.key ?? key)} wide />
-          <Pick label="规则" value={choice.key} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={setKey} wide />
-          <RuleHelpButton ruleKey={choice.key} />
-        </div>
+        <RulePicker
+          site={site}
+          rules={rules}
+          value={choice.key}
+          picks={picks}
+          onPick={(r) => {
+            setTouched(true);
+            pickKey(r.key);
+          }}
+          onPicks={(p) => {
+            setTouched(true);
+            setPicks(p);
+          }}
+        />
         <div class="cs-row" data-guide="create-size">
           <span class="cs-label">人数</span>
-          {([0, 1] as const).map((t) => (
+          {duo ? <span class="bold">{duo === 'stir' ? '2人 vs 2人' : '2人 vs 机器人'}</span> : ([0, 1] as const).map((t) => (
             <Fragment key={t}>
               {t === 1 ? <span class="muted cs-vs">vs</span> : null}
               <span class="cs-side">{t === 0 ? '黑方' : '白方'}</span>
@@ -402,9 +458,9 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="cs-sub">局时</span>
           <Pick label="每方局时" value={minutes} options={withCur(o.minutes, minutes).map((m) => [m, `${m}分`])} onChange={setMinutes} wide />
           <span class="cs-sub">步时</span>
-          <Pick label="步时" value={step} options={withCur(o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
-          <span class="cs-sub">加时</span>
-          <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide />
+          <Pick label="步时" value={step} options={withCur(duo ? o.moveSeconds.filter(Boolean) : o.moveSeconds, step).map((v) => [v, stepLabel(v)])} onChange={setStep} wide />
+          {duo ? null : <><span class="cs-sub">加时</span>
+          <Pick label="每步加时" value={inc} options={withCur(o.incrementSeconds, inc).map((v) => [v, v === 0 ? '不加' : shortDuration(v)])} onChange={setInc} wide /></>}
         </div>
         <span class="small muted cs-desc">{choice.desc}</span>
         <button class="cs-adv" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
@@ -412,14 +468,14 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
         </button>
         {advanced ? (
           <div class="stack" style={{ gap: '10px' }}>
-            <div class="cs-row">
+            {duo ? null : <><div class="cs-row">
               <span class="cs-label">{choice.opening === 'none' ? '房主执色' : '房主先后手'}</span>
               <Pick label="房主执色" value={color} options={(['random', 'black', 'white'] as HostColor[]).map((c) => [c, colorName[c]])} onChange={setColor} wide />
             </div>
             <div class="cs-row">
               <span class="cs-label">悔棋次数</span>
               <Pick label="悔棋次数" value={undo} options={Array.from({ length: o.maxUndo + 1 }, (_, n) => [n, n ? `每局每队 ${n} 次` : '不能悔棋'] as [number, string])} onChange={setUndo} wide />
-            </div>
+            </div></>}
             <div class="cs-row">
               <span class="cs-label">房间名</span>
               <input class="input grow" maxLength={ROOM_NAME_MAX} placeholder={`选填，最多 ${ROOM_NAME_MAX} 字`} value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />

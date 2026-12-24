@@ -9,9 +9,9 @@ export class VcfJudge {
   readonly board: Board;
   private budget = 0;
 
-  constructor(rule: RuleId, stones: readonly (Point & { stone: Stone })[]) {
+  constructor(rule: RuleId, stones: readonly (Point & { stone: Stone })[], board = new Board()) {
     this.rule = getRule(rule);
-    this.board = new Board();
+    this.board = board;
     for (const s of stones) this.board.place(s.x, s.y, s.stone);
   }
 

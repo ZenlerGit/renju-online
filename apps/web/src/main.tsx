@@ -33,9 +33,11 @@ import { usePrefSync } from './prefs.ts';
  */
 const AdminPage = lazy(() => import('./pages/Admin.tsx').then((m) => m.AdminPage));
 const StudyPage = lazy(() => import('./pages/StudyPage.tsx').then((m) => m.StudyPage));
+const LearnPages = lazy(() => import('./learn/pages.tsx').then((m) => m.LearnPages));
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
+const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPage));
 
 function App() {
   usePrefSync(useSite());
@@ -47,11 +49,15 @@ function App() {
           <Route path="/manage" component={AdminPage} />
           {/* 复盘推演：自己导入、摆变化、AI 分析；不用起昵称 */}
           <Route path="/study" component={StudyPage} />
+          {/* 学习：上课、练开局、名词、自己的谱 */}
+          <Route path={/^\/learn\/.+$/} component={LearnPages} />
           {/* 残局：VCF、三手胜、PK */}
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
           {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
           <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
+          {/* 首页资讯：全部、一条的正文；不用起昵称 */}
+          <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx） */}

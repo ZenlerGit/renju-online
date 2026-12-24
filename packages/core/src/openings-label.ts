@@ -103,3 +103,15 @@ export function matchOpeningLabel(moves: readonly { x: number; y: number; stone:
   }
   return best;
 }
+
+/**
+ * 指定开局：标准开局 id 对应的前三手（黑 1 在天元），按 8 种对称里的第 t 种摆。找不到返回 null。
+ */
+export function standardOpeningStones(id: string, t = 0): { x: number; y: number }[] | null {
+  const label = STANDARD_OPENING_LABELS.find((x) => x.id === id);
+  if (!label) return null;
+  return label.pattern.map(([x, y]) => {
+    const [tx, ty] = transforms(x, y)[((t % 8) + 8) % 8]!;
+    return { x: CENTER + tx, y: CENTER + ty };
+  });
+}
