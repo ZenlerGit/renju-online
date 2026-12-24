@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>群弈五子棋开屏动画</title>
-<meta name="claude:search" content="五子棋开屏动画的预览页。四个小人轮流落子，镜头转一圈，棋子拼成标志，再弹出名字收到左上角。可以切换三种快慢和三种落子声，点一下重新播放。深棕色背景，手机竖屏画面。">
+<meta name="claude:search" content="五子棋开屏动画的预览页。四个小人轮流落子，镜头转一圈，棋子拼成标志，再弹出名字收到左上角。可以切换三种落子旋律和三种叮声，点一下重新播放。深棕色背景，手机竖屏画面。">
 <style>
 @font-face{font-family:NS;font-weight:700;src:url(ns-700.woff2)}@font-face{font-family:NS;font-weight:900;src:url(ns-900.woff2)}
 *{box-sizing:border-box;min-width:0}
@@ -10,35 +10,33 @@ main{display:flex;gap:40px;align-items:center;justify-content:center;flex-wrap:w
 #phone{position:relative;height:min(68dvh,820px);aspect-ratio:9/20;border-radius:26px;overflow:hidden;background:#1c1b19;box-shadow:0 0 0 6px #0e0a07,0 24px 60px #0008}
 #film{width:100%;height:100%;display:block}
 #play{position:absolute;inset:0;width:100%;border:0;background:#0006;color:#fff;font:700 20px/1 inherit;font-family:inherit;border-radius:0}
-#play:disabled{background:#1c1b19}#play.off{opacity:0}#play.end{background:none;color:#7a5a30}
+#play:disabled{background:#1c1b19f7}#play.off{opacity:0}#play.end{background:none;color:#7a5a30}
 section{width:300px;max-width:100%}
 h2{font-size:16px;margin:18px 0 8px;font-weight:700}h2:first-child{margin-top:0}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .row button{min-height:52px;border:0;border-radius:12px;background:#4a3423;color:inherit;font:inherit;line-height:1.25;cursor:pointer}
-.row button small{display:block;font-size:13px;color:#e3cda9}
-.row button[aria-pressed=true]{background:#f0b64a;color:#241a12;font-weight:700}.row button[aria-pressed=true] small{color:#4a3423}
+.row button[aria-pressed=true]{background:#f0b64a;color:#241a12;font-weight:700}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media(max-width:640px){main{gap:16px}#phone{height:62dvh}h2{margin-top:10px}}
 </style></head><body><main>
 <div id="phone"><canvas id="film"></canvas><button id="play" disabled>加载中…</button></div>
-<section><h2>快慢</h2><div class="row" id="speeds"></div><h2>落子声</h2><div class="row" id="kinds"></div></section>
+<section><h2>落子旋律</h2><div class="row" id="tunes"></div><h2>「叮」</h2><div class="row" id="dings"></div></section>
 </main>
 <script type="module">
 const $ = (id) => document.getElementById(id), play = $('play');
 try {
   await Promise.all([document.fonts.load('900 40px NS', '群弈五子棋'), document.fonts.load('700 40px NS', '赫兹出品')]);
-  const { SPEEDS, HITS, setSpeed, draw } = await import('./scene.js'), { KINDS, hit } = await import('./sound.js');
-  let speed = 'mid', kind = 'crisp', ac, playing = [], raf = 0;
-  const made = {}, clips = () => (made[kind] ??= HITS.map((_, i) => { const d = hit(kind, ac.sampleRate, i), b = ac.createBuffer(1, d.length, ac.sampleRate); b.copyToChannel(d, 0); return b; }));
-  const sound = (from) => { HITS.forEach((t, i) => { const n = ac.createBufferSource(); n.buffer = clips()[i]; n.connect(ac.destination); n.start(from + t); playing.push(n); }); };
-  const stop = () => { cancelAnimationFrame(raf); playing.forEach((n) => { try { n.stop(); } catch {} }); playing = []; };
+  const { V, HITS, draw } = await import('./scene.js'), { TUNES, DINGS, track } = await import('./sound.js');
+  let tune = 'up', ding = 'two', ac, playing, raf = 0;
+  const made = {}, clip = () => (made[tune + ding] ??= (() => { const d = track(tune, ding, ac.sampleRate, HITS, V.twist, V.dur + 0.5), b = ac.createBuffer(1, d.length, ac.sampleRate); b.copyToChannel(d, 0); return b; })());
+  const stop = () => { cancelAnimationFrame(raf); playing?.stop(); playing = null; };
   const start = () => {
-    stop(); setSpeed(speed); play.className = 'off'; ac ??= new AudioContext(); ac.resume(); clips(); const dur = SPEEDS[speed].dur, a0 = ac.currentTime + 0.12, t0 = performance.now() + 120; sound(a0); window.frames_ = [];
+    stop(); play.className = 'off'; ac ??= new AudioContext(); ac.resume(); playing = ac.createBufferSource(); playing.buffer = clip(); playing.connect(ac.destination); const dur = V.dur, a0 = ac.currentTime + 0.12, t0 = performance.now() + 120; playing.start(a0); window.frames_ = [];
     const step = (now) => { const t = Math.max(0, (now - t0) / 1000); window.frames_.push(now); draw(Math.min(t, dur)); if (t < dur) raf = requestAnimationFrame(step); else { play.className = 'end'; play.textContent = '↻ 再放一次'; window.ended = true; } }; raf = requestAnimationFrame(step);
   };
-  const row = (id, all, note, get, pick) => { const el = $(id); el.innerHTML = Object.entries(all).map(([k, v]) => `<button data-k="${k}">${v.name}${note(v)}</button>`).join(''); const mark = () => el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === get())); el.onclick = (e) => { const k = e.target.closest('button')?.dataset.k; if (k) { pick(k); mark(); start(); } }; mark(); };
-  row('speeds', SPEEDS, (v) => `<small>${v.dur} 秒</small>`, () => speed, (k) => (speed = k));
-  row('kinds', KINDS, () => '', () => kind, (k) => (kind = k));
-  setSpeed(speed); draw(0.5); play.disabled = false; play.textContent = '▶ 播放'; play.setAttribute('aria-label', '播放'); play.onclick = start; window.pageReady = true;
+  const row = (id, all, get, pick) => { const el = $(id); el.innerHTML = Object.entries(all).map(([k, v]) => `<button data-k="${k}">${v.name}</button>`).join(''); const mark = () => el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === get())); el.onclick = (e) => { const k = e.target.closest('button')?.dataset.k; if (k) { pick(k); mark(); start(); } }; mark(); };
+  row('tunes', TUNES, () => tune, (k) => (tune = k));
+  row('dings', DINGS, () => ding, (k) => (ding = k));
+  draw(0.5); play.disabled = false; play.textContent = '▶ 播放'; play.setAttribute('aria-label', '播放'); play.onclick = start; window.pageReady = true;
 } catch (e) { play.textContent = '这个浏览器放不了'; window.pageError = String(e?.stack || e); }
 </script></body></html>

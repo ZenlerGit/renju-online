@@ -1,14 +1,23 @@
-// 陶瓷棋子敲木棋盘。每一下 = 极短的碰撞声 + 陶瓷的几个高音 + 木盘的几个共鸣，音高固定、几十毫秒就收住
-export const KINDS = {
-  crisp: { name: '清脆', stone: [[3150, 1, 20], [4870, 0.62, 14], [7260, 0.4, 10], [9900, 0.2, 7]], wood: [[640, 0.5, 26], [1130, 0.5, 19], [1870, 0.32, 13]] },
-  warm: { name: '温润', stone: [[2380, 0.7, 24], [3720, 0.42, 16], [5600, 0.2, 10]], wood: [[470, 0.75, 34], [905, 0.6, 25], [1490, 0.3, 16]] },
-  solid: { name: '厚木盘', stone: [[2720, 0.5, 15], [4350, 0.25, 10]], wood: [[330, 0.85, 42], [690, 0.8, 30], [1240, 0.45, 19]] },
+// 整段声音：四下落子是等距的四个八分音符，每下 = 陶瓷碰木盘的一声轻响 + 木琴一样的音高；整组扭动时「叮」一声，音高接着旋律走
+const N = { D5: 587.33, E5: 659.26, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, D6: 1174.66, E6: 1318.51, G6: 1567.98, A6: 1760, C7: 2093, D7: 2349.32 };
+export const TUNES = {
+  up: { name: '上扬', notes: ['G5', 'C6', 'E6', 'G6'], ding: ['G6', 'C7'] },
+  guo: { name: '国风', notes: ['D6', 'A5', 'C6', 'D6'], ding: ['A6', 'D7'] },
+  play: { name: '俏皮', notes: ['E6', 'C6', 'D6', 'G5'], ding: ['G6', 'C7'] },
 };
-export function hit(kind, sr, n = 0) {
-  const k = KINDS[kind], len = Math.round(sr * 0.4), dry = new Float32Array(len), detune = [1, 1.035, 0.98, 1.015][n % 4];
-  let seed = 97 + n * 31; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
-  const strike = (at, g, bright) => { let last = 0; for (let i = Math.round(at * sr); i < len; i++) { const t = i / sr - at, a = Math.min(1, t * 6000), x = rnd(), hp = x - last; last = x; let v = hp * 0.45 * Math.exp(-t * 1100); for (const [f, amp, ms] of k.stone) v += amp * bright * 0.5 * Math.sin(6.28318 * f * detune * t) * Math.exp((-t * 1000) / ms); for (const [f, amp, ms] of k.wood) v += amp * 0.6 * Math.sin(6.28318 * f * detune * t) * Math.exp((-t * 1000) / ms); dry[i] += v * a * g; } };
-  strike(0, 1, 1); strike(0.058, 0.13, 1.2); // 落稳时轻轻磕第二下
-  const out = Float32Array.from(dry); for (const [ms, g] of [[9, 0.14], [16, 0.1], [27, 0.07], [41, 0.045]]) { const d = Math.round((ms * sr) / 1000); for (let i = d; i < len; i++) out[i] += dry[i - d] * g; }
-  let m = 0; for (const v of out) m = Math.max(m, Math.abs(v)); return out.map((v, i) => (v / m) * 0.85 * Math.min(1, (len - i) / (sr * 0.03)));
+export const DINGS = { two: { name: '两声连' }, one: { name: '单声' }, bell: { name: '铃铛' } };
+const TAU = Math.PI * 2;
+/** 把几个泛音叠到 out 上：每个是 [倍数, 音量, 衰减秒数]，起音 2 毫秒 */
+const ring = (out, sr, at, f, g, parts) => { const i0 = Math.round(at * sr); for (let i = i0; i < out.length; i++) { const t = (i - i0) / sr; let v = 0; for (const [m, a, d] of parts) v += a * Math.exp(-t / d) * Math.sin(TAU * f * m * t); out[i] += v * g * Math.min(1, t / 0.002); } };
+const clack = (out, sr, at, g) => { let seed = 97, last = 0; const i0 = Math.round(at * sr); for (let i = i0; i < Math.min(out.length, i0 + sr * 0.12); i++) { const t = (i - i0) / sr, x = ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1, hp = x - last; last = x; out[i] += g * Math.min(1, t * 6000) * (hp * 0.45 * Math.exp(-t * 1100) + 0.4 * Math.sin(TAU * 3150 * t) * Math.exp(-t / 0.016) + 0.25 * Math.sin(TAU * 4870 * t) * Math.exp(-t / 0.011) + 0.25 * Math.sin(TAU * 1130 * t) * Math.exp(-t / 0.018)); } };
+const WOOD = [[1, 1, 0.17], [4, 0.28, 0.05], [9.2, 0.08, 0.02]];
+const GLASS = [[1, 1, 0.42], [2, 0.22, 0.26], [3, 0.1, 0.14], [5.4, 0.05, 0.05]];
+const BELL = [[1, 1, 0.55], [2.76, 0.38, 0.28], [5.4, 0.18, 0.12], [8.93, 0.07, 0.05]];
+export function track(tune, ding, sr, hits, dingAt, len) {
+  const out = new Float32Array(Math.round(sr * len)), T = TUNES[tune], [lo, hi] = T.ding;
+  hits.forEach((at, i) => { clack(out, sr, at, 0.3); ring(out, sr, at, N[T.notes[i]], 0.34, WOOD); });
+  if (ding === 'two') { ring(out, sr, dingAt, N[lo], 0.24, GLASS); ring(out, sr, dingAt + 0.09, N[hi], 0.3, GLASS); }
+  else ring(out, sr, dingAt, N[hi], 0.32, ding === 'one' ? GLASS : BELL);
+  const dry = out.slice(); for (const [ms, g] of [[23, 0.12], [41, 0.09], [67, 0.06], [97, 0.04]]) { const d = Math.round((ms * sr) / 1000); for (let i = d; i < out.length; i++) out[i] += dry[i - d] * g; }
+  const fade = sr * 0.15; return out.map((v, i) => Math.tanh(v * 1.25) * Math.min(1, (out.length - i) / fade));
 }

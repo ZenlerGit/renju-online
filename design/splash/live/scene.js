@@ -2,13 +2,8 @@ import * as THREE from './three.module.min.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 const phone = matchMedia('(pointer: coarse)').matches, qs_ = new URLSearchParams(location.search), W = +qs_.get('w') || (phone ? 540 : 720), H = Math.round(W / 0.45), SUB = +qs_.get('sub') || 1;
 export const FPS = 60;
-/** 前 1.3 秒（四人落子、转一圈）都一样，后面三种快慢。时间单位秒：文字推标志、扭一下、收到左上角 */
-export const SPEEDS = {
-  fast: { name: '利落', dur: 4, slogan: 1.45, name0: 1.7, push: 0.5, twist: 2.35, home: 3.2, homeDur: 0.55 },
-  mid: { name: '适中', dur: 5, slogan: 1.5, name0: 1.9, push: 0.72, twist: 2.8, home: 3.95, homeDur: 0.75 },
-  slow: { name: '舒缓', dur: 6, slogan: 1.55, name0: 2.1, push: 0.95, twist: 3.3, home: 4.75, homeDur: 0.95 },
-};
-let V = SPEEDS.mid; export const setSpeed = (k) => { V = SPEEDS[k]; };
+/** 标志 1.4 秒成形以后的节奏，单位秒：标语、名字推标志、扭一下（同时「叮」）、收到左上角 */
+export const V = { dur: 3.25, slogan: 1.42, name0: 1.52, push: 0.38, twist: 1.88, home: 2.65, homeDur: 0.5 };
 const INK = 0x1c1b19, CREAM = 0xfbf8f1, AMBER = 0xf0a23a;
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + (b - a) * rnd();
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), seg = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, k) => a + (b - a) * k;
@@ -76,7 +71,7 @@ function burst(p, at, color, big, soft) {
   });
 }
 /** 四个人各站一边，按顺序轮流：[谁, 什么时候, 落哪几颗] */
-const BEATS = [[0, 0.2, [[41.5, 41.5], [41.5, 33], [33, 50], [16, 33], [16, 41.5], [24.5, 50]]], [1, 0.45, [[75.5, 50], [67, 41.5], [75.5, 41.5], [84, 41.5], [58.5, 41.5]]], [2, 0.69, [[41.5, 58.5], [41.5, 50], [41.5, 67], [16, 67], [16, 58.5], [16, 50]]], [3, LAST, [[67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]]]];
+const BEATS = [[0, 0.2, [[41.5, 41.5], [41.5, 33], [33, 50], [16, 33], [16, 41.5], [24.5, 50]]], [1, 0.44, [[75.5, 50], [67, 41.5], [75.5, 41.5], [84, 41.5], [58.5, 41.5]]], [2, 0.68, [[41.5, 58.5], [41.5, 50], [41.5, 67], [16, 67], [16, 58.5], [16, 50]]], [3, LAST, [[67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]]]];
 const SIZE = 2.9, men = [[0, -46.5], [46.5, 0], [0, 46.5], [-46.5, 0]].map(([x, z], i) => { const m = person(i % 2 ? M.amberCloth : M.creamCloth, [1, 2, 3, 0][i]); m.g.position.set(x, 0, z); m.yaw = Math.atan2(-x, -z); m.home = new THREE.Vector3(x, 0, z); m.beats = BEATS.filter((b) => b[0] === i).map((b) => b[1]); return m; });
 men.forEach((m, i) => { const held = mesh(G.stone, i % 2 ? M.amber : M.cream); scene.add(held); acts.push((t) => {
   let arm = 0.55, lean = 0, hop = Math.abs(Math.sin(t * 9 + i)) * 0.35, h = 0;
@@ -147,9 +142,9 @@ export const draw = (t, sub = SUB) => {
   r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / 30)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 0.9, 1.25)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
   outM.uniforms.vg.value = 1 - seg(t, 0.9, 1.25) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.07)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
 };
-window.shot = (t, k, sub) => { setSpeed(k); draw(t, sub); return cv.toDataURL("image/jpeg", 0.9); };
+window.shot = (t, sub) => { draw(t, sub); return cv.toDataURL("image/jpeg", 0.9); };
 /** 落子的时间，给声音用 */
 export const HITS = BEATS.map((b) => b[1]);
-// 先画几张，把着色器编译好，放的时候才不卡
-let warm = 0; for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : 0.05) { draw(t); if (++warm % 6 === 0) await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
+// 先整段画一遍，把显卡要用的都备好，放的时候才不卡；扭动那段画密一点
+for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : Math.abs(t - V.twist - 0.2) < 0.25 ? 0.0167 : 0.05) { draw(t); await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
 window.ready = true;
