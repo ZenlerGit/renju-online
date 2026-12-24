@@ -293,6 +293,11 @@ async function canUseMulti(): Promise<boolean> {
   return nativeUsable() || (!multiBroken() && (await hasMultiEngine()));
 }
 
+/** 这台设备只能用单线程网页版（不在 App 里，也起不了多线程） */
+export async function singleOnly(): Promise<boolean> {
+  return !(await canUseMulti());
+}
+
 /** 这台设备大概率能用多线程（同步判断，连房间时报给服务器） */
 export function multiLikely(): boolean {
   return nativeUsable() || (threadsSupported() && !multiBroken());

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { SINGLE_TIP } from './SingleTip.tsx';
 import type { ComponentChildren } from 'preact';
 import {
   Board as BoardModel,
@@ -740,6 +741,7 @@ export function StudyBoard({
                   {done.strong
                     ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可重新分析' : ''}`
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
+                  {done.engineMode === '单线程' ? <><br />{SINGLE_TIP}</> : null}
                 </span>
                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
                   {/* 多线程版和原生引擎、记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
