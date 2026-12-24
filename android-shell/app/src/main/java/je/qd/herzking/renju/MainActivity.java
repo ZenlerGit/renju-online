@@ -3,6 +3,12 @@ package je.qd.herzking.renju;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.os.Environment;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
@@ -25,6 +31,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -62,7 +69,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " RenjuApp"); // 网页靠它认出在 App 里，不显示「下载到本地」
+        s.setUserAgentString(s.getUserAgentString() + " RenjuApp/" + appVersionCode()); // 网页靠它认出在 App 里，不显示「下载到本地」；后面的数字是版本号，网页据此要求旧版更新
         s.setAllowFileAccess(true);
 
         webView.setWebViewClient(new WebViewClient() {
@@ -89,6 +96,21 @@ public class MainActivity extends Activity {
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                String path = Uri.parse(url).getPath();
+                if (path != null && path.endsWith(".apk")) {
+                    // 新版安装包：App 里下载，下完直接弹系统安装界面
+                    File old = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), UPDATE_APK);
+                    if (old.exists()) old.delete();
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url))
+                            .setTitle("群弈五子棋")
+                            .setMimeType("application/vnd.android.package-archive")
+                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, UPDATE_APK);
+                    updateDownloadId = dm.enqueue(req);
+                    Toast.makeText(MainActivity.this, "开始下载，下完会弹出安装", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 try {
                     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     startActivity(intent);
@@ -97,6 +119,10 @@ public class MainActivity extends Activity {
                 }
             }
         });
+
+        IntentFilter done = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateDone, done, Context.RECEIVER_EXPORTED);
+        else registerReceiver(updateDone, done);
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -250,8 +276,45 @@ public class MainActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
+    private static final String UPDATE_APK = "renju-update.apk";
+    private long updateDownloadId = -1;
+
+    /** 新版安装包下完：拿到文件（Android 7 以上用 DownloadManager 给的 content 地址）交给系统安装器 */
+    private final BroadcastReceiver updateDone = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+            if (id == -1 || id != updateDownloadId) return;
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Uri apk = Build.VERSION.SDK_INT >= 24 ? dm.getUriForDownloadedFile(id) : null;
+            if (apk == null) {
+                Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+                if (c != null && c.moveToFirst()) apk = Uri.parse(c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)));
+                if (c != null) c.close();
+            }
+            if (apk == null) return;
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(apk, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(install);
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(MainActivity.this, "无法打开安装界面", Toast.LENGTH_SHORT).show();
+            }
+        }
+    };
+
+    private int appVersionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        unregisterReceiver(updateDone);
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
