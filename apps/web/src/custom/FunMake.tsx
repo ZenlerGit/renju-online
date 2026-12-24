@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { FUN_MAX, FUN_MIN, funCode, type BoardSize, type FunPosition, type Point } from '@renju/core';
+import { checkFunPosition, FUN_MAX, FUN_MIN, funCode, parseFunCode, type BoardSize, type FunPosition, type Point } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { hasChosenNickname } from '../identity.ts';
 import { go } from '../nav.ts';
 import { publishPuzzle, PuzzleError } from './api.ts';
-import { CopyCode } from './fun/CopyCode.tsx';
+import { CodeButton } from './CodeButton.tsx';
 import { FunTry } from './fun/FunTry.tsx';
 import { cutText, textToCells } from './fun/glyph.ts';
 import { MAKE_MAX, MAKE_MIN, type FunBest } from './fun/maker.ts';
@@ -103,6 +103,20 @@ export function FunMake() {
   };
 
   const made = best && !running ? toPosition(size, best.stones) : null;
+  /** 按代码换成现成的局面，和刚生成好一样；留空就清掉 */
+  const load = async (code: string) => {
+    const pos = parseFunCode(code);
+    if (code && !pos) return '代码不对：开头要有棋盘大小，比如 24x13;b:h8i9;w:j10';
+    const bad = pos && checkFunPosition(pos, 'renju', 'black');
+    if (bad) return bad;
+    setText('');
+    setMsg(null);
+    setPoints(pos ? [...pos.black, ...pos.white] : []);
+    if (pos) setSize(pos.size);
+    const stones: BoardStone[] = pos ? [...pos.black.map((p) => ({ ...p, stone: 'black' as const })), ...pos.white.map((p) => ({ ...p, stone: 'white' as const }))] : [];
+    setBest(pos ? { stones, moves: 0, used: 0, score: 0 } : null);
+  };
+  const codeButton = <CodeButton code={made ? funCode(made) : ''} hint="开头是棋盘大小，比如 24x13;b:h8i9;w:j10。" placeholder="24x13;b:h8i9;w:j10" onOk={load} />;
   const publish = async () => {
     if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
@@ -139,7 +153,7 @@ export function FunMake() {
           <FunTry key={funCode(made)} pos={made} />
           <div class="pz-row">
             <button type="button" class="btn" onClick={() => setBest(null)}>改字形</button>
-            <CopyCode code={funCode(made)} />
+            {codeButton}
           </div>
           <button type="button" class="btn btn-accent btn-block" disabled={busy} onClick={() => void publish()}>{busy ? '正在发布…' : '加到题目广场'}</button>
         </>
@@ -149,11 +163,14 @@ export function FunMake() {
             <Board size={size} stones={best?.stones ?? points.map((p) => ({ ...p, stone: 'black' as const }))} onPick={running ? undefined : toggle} hideLastMark />
           </ZoomBoard>
           {running ? null : (
-            <div class="pz-row small muted">
-              <span class="grow">点棋盘加减棋子</span>
-              <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
-              <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
-            </div>
+            <>
+              <div class="pz-row small muted">
+                <span class="grow">点棋盘加减棋子</span>
+                <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
+                <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
+              </div>
+              <div class="study-acts">{codeButton}</div>
+            </>
           )}
         </>
       )}

@@ -9,9 +9,10 @@ import { getMode } from '../mode.ts';
 import { goBack } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { getPuzzle, PuzzleError, rememberDone, sendAnswer } from './api.ts';
+import { CodeButton } from './CodeButton.tsx';
 import { FunPlay } from './FunPlay.tsx';
 import { VctPlay } from './VctPages.tsx';
-import { bookInfo, Empty, LikeButton, ownSteps, PageHead, puzzleStones, ruleName, sideName, stoneName } from './parts.tsx';
+import { bookInfo, Empty, LikeButton, ownSteps, PageHead, puzzleCode, puzzleStones, ruleName, sideName, stoneName } from './parts.tsx';
 
 /** 做题：VCF 题按顺序点自己一方的棋，交上去当场判；VCT 题摆整棵树，等出题人批改 */
 export function PlayPage({ id }: { id: string }) {
@@ -135,6 +136,7 @@ export function PlayPage({ id }: { id: string }) {
         )}
         {err ? <div class="pz-err" role="alert">{err}</div> : null}
         <div class="pz-row">
+          {puzzle.mine ? <CodeButton code={puzzleCode(puzzle)} /> : null}
           {puzzle.mine ? (
             <Link href={`/p/${id}/answers`} class="btn btn-accent">看答案</Link>
           ) : (

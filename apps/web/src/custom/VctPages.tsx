@@ -78,7 +78,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
         {puzzle.note ? <div>{puzzle.note}</div> : null}
         {working ? <div class="small muted">{me}每一手点一个点；轮到对方时，把每种防法都点出来，一种一种往下摆，直到{me}连五。</div> : null}
       </div>
-      <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={setTree} />
+      <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={setTree} copy={puzzle.mine} />
       {closed && !editing ? <div class="pz-note"><b>{closed}</b>{last?.verdict ? <> · <TagView tag={VERDICT_TAG[last.verdict]} /></> : null}</div> : null}
       {err ? <div class="pz-err" role="alert">{err}</div> : null}
       <div class="pz-row">

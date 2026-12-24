@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkPuzzlePosition, parsePositionCode, positionCode, PUZZLE_KIND_NAMES, PUZZLE_KINDS, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
-import { copyText } from '../components/Invite.tsx';
+import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence } from '../components/Presence.tsx';
-import { CodeDialog } from '../components/Study.tsx';
+import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
 import { getNickname, hasChosenNickname } from '../identity.ts';
 import { go, goBack, setSearch, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
+import { CodeButton } from './CodeButton.tsx';
 import { FunMake } from './FunMake.tsx';
 import { PageHead } from './parts.tsx';
 
@@ -19,29 +19,41 @@ const TOOL_NAME: Record<Tool, string> = { alt: '', black: '黑', white: '白', e
 
 const posOf =(stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
 
-/** 出题：上面选类型，VCT VCF 自己摆局面，趣味 VCF 输入字自动生成 */
+/** 出题：上面选 VCT（下分有禁 / 无禁）或 VCF（只有有禁，下分普通 / 趣味）；趣味是输入字自动生成，其余自己摆局面 */
 export function MakePage() {
-  const fun = new URLSearchParams(useSearch()).get('type') === 'fun';
+  const q = new URLSearchParams(useSearch());
+  const kind: PuzzleKind = q.get('kind') === 'vct' ? 'vct' : 'vcf';
+  const rule: PuzzleRule = kind === 'vct' && q.get('rule') === 'freestyle' ? 'freestyle' : 'renju';
+  const fun = kind === 'vcf' && q.get('style') === 'fun';
   useEffect(() => {
     document.title = '出题 · 群弈五子棋';
   }, []);
+  const chip = (name: string, on: boolean, next: Record<string, string>) => (
+    <button key={name} type="button" class={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setSearch(next)}>{name}</button>
+  );
   return (
     <div class="page">
       <PageHead title="出题" onBack={() => goBack('/plaza')} />
       <div class="pz-body">
-        <div class="pz-seg" role="group" aria-label="类型">
-          {([['', 'VCT VCF'], ['fun', '趣味 VCF']] as const).map(([type, name]) => (
-            <button key={type} type="button" class={fun === !!type ? 'on' : ''} aria-pressed={fun === !!type} onClick={() => setSearch({ type })}>{name}</button>
-          ))}
+        <div class="pz-filters">
+          <div class="pz-group" role="group" aria-label="题型">
+            {chip('VCT', kind === 'vct', { kind: 'vct' })}
+            {chip('VCF', kind === 'vcf', { kind: 'vcf' })}
+          </div>
+          <div class="pz-group" role="group" aria-label={kind === 'vct' ? '规则' : '样式'}>
+            {kind === 'vct'
+              ? [chip('有禁', rule === 'renju', { kind }), chip('无禁', rule === 'freestyle', { kind, rule: 'freestyle' })]
+              : [chip('普通', !fun, { kind }), chip('趣味', fun, { kind, style: 'fun' })]}
+          </div>
         </div>
-        {fun ? <FunMake /> : <GameMake />}
+        {fun ? <FunMake /> : <GameMake kind={kind} rule={rule} />}
       </div>
     </div>
   );
 }
 
-/** VCT / VCF 题：摆局面、选先手和规则，发布到广场 */
-function GameMake() {
+/** 自己摆局面出题：选先手，发布到广场。VCF 做题人只摆自己一方、系统判；VCT 做题人摆整棵树（含对方的防法）、出题人批 */
+function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const limits = useSite().customPuzzle;
   /** 摆子的每一步都留着，at 是现在停在哪一步 */
   const [hist, setHist] = useState<{ steps: BoardStone[][]; at: number }>({ steps: [[]], at: 0 });
@@ -49,12 +61,8 @@ function GameMake() {
   const [tool, setTool] = useState<Tool>('alt');
   const [toolOpen, setToolOpen] = useState(false);
   const [side, setSide] = useState<Stone>('black');
-  const [rule, setRule] = useState<PuzzleRule>('renju');
-  /** VCF：做题人只摆自己一方、系统判；VCT：做题人摆整棵树（含对方的防法）、你来批 */
-  const [kind, setKind] = useState<PuzzleKind>('vcf');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [codeOpen, setCodeOpen] = useState(false);
   const [image, setImage] = useState<File | null>(null);
   const [naming, setNaming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,29 +78,20 @@ function GameMake() {
     setErr(null);
     setHist((h) => ({ ...h, at }));
   };
-  /** 一颗一颗接在后面，每颗都是一步，撤回也只退一颗 */
-  const appendSteps = (seq: BoardStone[]) => {
-    if (seq.length === 0) return;
-    setErr(null);
-    const steps: BoardStone[][] = [];
-    let cur = stones;
-    for (const s of seq) {
-      cur = [...cur, s];
-      steps.push(cur);
-    }
-    setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), ...steps], at: h.at + steps.length }));
-  };
-  /** 导入的局面按黑白交替一颗颗接上 */
+  /** 按导入的局面从空棋盘重新摆，黑白交替一颗颗下，每颗都是一步 */
   const importPos = (pos: { black: Point[]; white: Point[] }) => {
-    const seq: BoardStone[] = [];
+    const steps: BoardStone[][] = [];
+    let cur: BoardStone[] = [];
+    const add = (p: Point, stone: Stone) => steps.push((cur = [...cur, { ...p, stone }]));
     const n = Math.max(pos.black.length, pos.white.length);
     for (let i = 0; i < n; i++) {
       const b = pos.black[i];
       const w = pos.white[i];
-      if (b) seq.push({ ...b, stone: 'black' });
-      if (w) seq.push({ ...w, stone: 'white' });
+      if (b) add(b, 'black');
+      if (w) add(w, 'white');
     }
-    appendSteps(seq);
+    setErr(null);
+    setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), ...steps], at: h.at + steps.length }));
   };
   const pick = (p: Point) => {
     const old = stones.find((s) => s.x === p.x && s.y === p.y);
@@ -131,11 +130,21 @@ function GameMake() {
   const last = hist.steps.length - 1;
   return (
     <>
-      <div class="pz-row pz-wrap">
-        <button type="button" class="chip" onClick={() => setCodeOpen(true)}>局面代码</button>
-        <button type="button" class="chip" onClick={() => file.current?.click()}>图片识谱</button>
-        <button type="button" class="chip" disabled={!stones.length} onClick={() => put([])}>清空</button>
-        <button type="button" class="chip" disabled={!stones.length} onClick={() => void copyText(code).then((ok) => setErr({ text: ok ? `局面代码已复制：${code}` : code }))}>复制局面代码</button>
+      <div class="study-acts">
+        <CodeButton
+          code={stones.length ? code : ''}
+          hint="黑白分开写，比如 b:h8i9;w:j10；也认按落子顺序写的 h8i9j10。"
+          placeholder="b:h8i9;w:j10"
+          onOk={async (text) => {
+            const pos = parsePositionCode(text);
+            if (text && !pos) return '代码不对，检查一下坐标';
+            if (pos?.black.length || pos?.white.length) importPos(pos);
+            else put([]);
+          }}
+        />
+        <IconAction label="图片识谱" onClick={() => file.current?.click()} icon={<CameraIcon />} />
+        <IconAction label="清空" disabled={!stones.length} onClick={() => put([])} icon={<TrashIcon />} />
+        <IconAction label={tool === 'alt' ? '擦除/改色' : TOOL_NAME[tool]} title="擦除、改色" on={tool !== 'alt'} onClick={() => setToolOpen((v) => !v)} icon={<EraserIcon />} />
         <input
           ref={file}
           type="file"
@@ -148,17 +157,16 @@ function GameMake() {
             if (f) setImage(f);
           }}
         />
-        <button type="button" class={`chip${tool !== 'alt' ? ' on' : ''}`} aria-expanded={toolOpen} onClick={() => setToolOpen((v) => !v)}>
-          擦除/改色{tool !== 'alt' ? `：${TOOL_NAME[tool]}` : ''}
-        </button>
-        {toolOpen
-          ? (['black', 'white', 'erase'] as const).map((t) => (
-              <button key={t} type="button" class={`chip${tool === t ? ' on' : ''}`} aria-pressed={tool === t} onClick={() => setTool(tool === t ? 'alt' : t)}>
-                {t === 'black' ? '● 黑' : t === 'white' ? '○ 白' : '擦除'}
-              </button>
-            ))
-          : null}
       </div>
+      {toolOpen ? (
+        <div class="pz-row">
+          {(['black', 'white', 'erase'] as const).map((t) => (
+            <button key={t} type="button" class={`chip${tool === t ? ' on' : ''}`} aria-pressed={tool === t} onClick={() => setTool(tool === t ? 'alt' : t)}>
+              {t === 'black' ? '● 黑' : t === 'white' ? '○ 白' : '擦除'}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <Board stones={stones} onPick={pick} hideLastMark />
       <div class="pz-row">
         <button type="button" class="btn" aria-label="回到开头" disabled={hist.at === 0} onClick={() => jump(0)}>⏮</button>
@@ -170,17 +178,8 @@ function GameMake() {
         {([['black', '黑先'], ['white', '白先']] as const).map(([s, name]) => (
           <button key={s} type="button" class={`chip${side === s ? ' on' : ''}`} aria-pressed={side === s} onClick={() => setSide(s)}>{name}</button>
         ))}
-        <span class="grow" />
-        {([['freestyle', '无禁'], ['renju', '有禁']] as const).map(([r, name]) => (
-          <button key={r} type="button" class={`chip${rule === r ? ' on' : ''}`} aria-pressed={rule === r} onClick={() => setRule(r)}>{name}</button>
-        ))}
+        <span class="tiny muted">{kind === 'vcf' ? '只能冲四，做题人只摆自己一方，系统判对错' : '做题人连对方的防法一起摆，你来批改'}</span>
       </div>
-      <div class="pz-row" role="group" aria-label="题型">
-          {PUZZLE_KINDS.map((k) => (
-            <button key={k} type="button" class={`chip${kind === k ? ' on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{PUZZLE_KIND_NAMES[k]}</button>
-          ))}
-          <span class="tiny muted">{kind === 'vcf' ? '只能冲四，做题人只摆自己一方，系统判对错' : '做题人连对方的防法一起摆，你来批改'}</span>
-        </div>
       <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={hasChosenNickname() ? `${getNickname()}出的题` : '标题（选填）'} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
       <textarea class="input pz-note-input" aria-label="描述（选填）" rows={2} maxLength={limits.noteMax} placeholder="可以写本局考点或提示，玩家能看到" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {err ? (
@@ -192,20 +191,6 @@ function GameMake() {
       <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
         {busy ? '正在发布…' : '发布到广场'}
       </button>
-      <Presence show={codeOpen}>
-        {() => (
-          <CodeDialog
-            code={stones.length ? positionCode(posOf(stones)) : ''}
-            hint="黑白分开写，比如 b:h8i9;w:j10；也认按落子顺序写的 h8i9j10。"
-            placeholder="b:h8i9;w:j10"
-            onClose={() => setCodeOpen(false)}
-            onOk={async (text) => {
-              if (!parsePositionCode(text)) return '代码不对，检查一下坐标';
-              importPos(parsePositionCode(text)!);
-            }}
-          />
-        )}
-      </Presence>
       <Presence show={!!image}>
         {() =>
           image && (

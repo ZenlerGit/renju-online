@@ -5,21 +5,22 @@ import { goBack, setSearch, useSearch } from '../nav.ts';
 import { getLocal, listPuzzles } from './api.ts';
 import { Empty, PageHead, PlazaCard } from './parts.tsx';
 
-/** 筛选：每组最多选一个，组和组可以一起选；再点一下取消 */
+/** 筛选：每组最多选一个，组和组可以一起选；再点一下取消。rule 只在 VCT 下有，style 只在 VCF 下有 */
 const GROUPS = {
-  type: [['', '全部'], ['game', 'VCT VCF'], ['fun', '趣味 VCF']],
-  side: [['black', '黑先'], ['white', '白先']],
+  kind: [['', '全部'], ['vct', 'VCT'], ['vcf', 'VCF']],
   rule: [['renju', '有禁'], ['freestyle', '无禁']],
+  style: [['plain', '普通'], ['fun', '趣味']],
+  side: [['black', '黑先'], ['white', '白先']],
   /** 按本机记录；自己出的题两边都不算 */
   done: [['yes', '做过'], ['no', '没做过']],
 } as const;
 type Group = keyof typeof GROUPS;
 
-/** 题目广场：最新 / 点赞最多，按类型、先手、规则、做没做过筛；选了什么记在网址里 */
+/** 题目广场：最新 / 点赞最多，按题型、先手、做没做过筛；选了什么记在网址里 */
 export function PlazaPage() {
   const search = useSearch();
   const q = Object.fromEntries(new URLSearchParams(search)) as Partial<Record<Group | 'sort', string>>;
-  const pick = (key: Group | 'sort', value: string) => setSearch({ ...q, [key]: value });
+  const pick = (key: Group | 'sort', value: string) => setSearch({ ...q, ...(key === 'kind' ? { rule: '', style: '' } : {}), [key]: value });
   const [list, setList] = useState<CustomPuzzle[]>([]);
   const [more, setMore] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -40,7 +41,7 @@ export function PlazaPage() {
       let found = false;
       // 整页都不合「做过 / 没做过」就接着往下拿
       while (next && !found) {
-        const d = await listPuzzles({ sort: q.sort ?? '', type: q.type ?? '', side: q.side ?? '', rule: q.rule ?? '', offset: String(all.length) });
+        const d = await listPuzzles({ sort: q.sort ?? '', kind: q.kind ?? '', rule: q.rule ?? '', style: q.style ?? '', side: q.side ?? '', offset: String(all.length) });
         if (my !== run.current) return;
         all = [...all, ...d.puzzles];
         next = d.more;
@@ -82,13 +83,13 @@ export function PlazaPage() {
           ))}
         </div>
         <div class="pz-filters">
-          {chips('type')}
-          <div class="pz-filter-row">{(['side', 'rule', 'done'] as const).map(chips)}</div>
+          {chips('kind')}
+          <div class="pz-filter-row">{([...(q.kind === 'vct' ? ['rule'] : q.kind === 'vcf' ? ['style'] : []), 'side', 'done'] as Group[]).map(chips)}</div>
         </div>
         {shown.map((p) => <PlazaCard key={p.id} p={p} />)}
         {err ? <Empty text={err} /> : loading ? <Empty text="加载中…" /> : !shown.length ? <Empty text="还没有这样的题" /> : more ? <button type="button" class="btn" onClick={() => void load(list)}>加载更多</button> : null}
         <div class="pz-dock">
-          <Link href={q.type === 'fun' ? '/p/new?type=fun' : '/p/new'} class="btn btn-accent btn-block">＋ 我要出题</Link>
+          <Link href={`/p/new?${new URLSearchParams({ kind: q.kind ?? '', rule: q.rule ?? '', style: q.style ?? '' })}`} class="btn btn-accent btn-block">＋ 我要出题</Link>
         </div>
       </div>
     </div>

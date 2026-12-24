@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { endsInFive, leafPaths, nodeStone, nodesOnPath, parseCoord, positionCode, toCoord, type CustomPuzzle, type Point, type TreeMark, type TreeNode } from '@renju/core';
 import { Board } from '../components/Board.tsx';
-import { copyText } from '../components/Invite.tsx';
+import { CodeButton } from './CodeButton.tsx';
 import { puzzleStones, stoneName } from './parts.tsx';
 
 /**
@@ -49,7 +49,7 @@ export function TreeBoard({
   onChange?: (t: TreeNode[]) => void;
   /** AI 扫过的结果：按路线（pathKey）放 AI 提的点和一句话 */
   ai?: Map<string, { points: Point[]; text: string }>;
-  /** 出题人才有「复制局面代码」 */
+  /** 出题人才有「局面代码」，只能复制 */
   copy?: boolean;
 }) {
   const [path, setPath] = useState<number[]>([]);
@@ -96,10 +96,6 @@ export function TreeBoard({
     const i = here[here.length - 1]!;
     onChange!(withKids(tree, parent, (list) => list.map((n, j) => (j === i ? { ...n, mark: n.mark === m ? undefined : m } : n))));
   };
-  const copy = async () => {
-    const code = pathCode(puzzle, tree, here);
-    setMsg((await copyText(code)) ? `局面代码已复制：${code}` : code);
-  };
 
   const hints = [
     ...kids.map((n, i) => ({ ...pointOf(n), rank: 1, text: attacking ? '▶' : LETTERS[i] ?? '?' })),
@@ -137,7 +133,7 @@ export function TreeBoard({
             <button type="button" class={`btn pz-verdict bad${cur.mark === 'bad' ? ' on' : ''}`} aria-pressed={cur.mark === 'bad'} onClick={() => setMark('bad')}>✗ 这手错</button>
           </>
         ) : null}
-        {canCopy ? <button type="button" class="btn" onClick={() => void copy()}>复制局面代码</button> : null}
+        {canCopy ? <CodeButton key={pathCode(puzzle, tree, here)} code={pathCode(puzzle, tree, here)} /> : null}
       </div>
       <TreeOutline tree={tree} side={side} path={here} onGo={go} />
     </div>

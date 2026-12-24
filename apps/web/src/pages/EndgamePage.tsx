@@ -1119,7 +1119,7 @@ export function EndgamePage() {
             <span class="eg-pk-go">进入</span>
           </button>
 
-          <Link class="eg-pk-entry eg-fun-entry" href="/plaza?type=fun">
+          <Link class="eg-pk-entry eg-fun-entry" href="/plaza?kind=vcf&style=fun">
             <span class="eg-pk-icon" aria-hidden="true">字</span>
             <span class="grow">
               <span class="eg-pk-name">趣味 VCF</span>

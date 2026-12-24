@@ -115,13 +115,15 @@ export class CustomPuzzleService {
     if (p === '/api/puzzles') {
       const side = q.get('side');
       const rule = q.get('rule');
-      const type = q.get('type');
+      const kind = q.get('kind');
+      const style = q.get('style');
       const size = Math.min(PAGE, Math.max(1, Math.floor(Number(q.get('limit'))) || PAGE));
       const rows = this.puzzles.list({
         sort: q.get('sort') === 'hot' ? 'hot' : 'new',
         side: side === 'black' || side === 'white' ? side : undefined,
         rule: rule === 'renju' || rule === 'freestyle' ? rule : undefined,
-        type: type === 'game' || type === 'fun' ? type : undefined,
+        kind: kind === 'vct' || kind === 'vcf' ? kind : undefined,
+        style: style === 'plain' || style === 'fun' ? style : undefined,
         offset,
         limit: size + 1,
       });
@@ -243,6 +245,7 @@ export class CustomPuzzleService {
     const { rule, side } = body;
     if (rule !== 'freestyle' && rule !== 'renju') throw new Refuse(400, '请选有禁或无禁');
     const kind = body.kind === 'vct' ? 'vct' : 'vcf';
+    if (kind === 'vcf' && rule !== 'renju') throw new Refuse(400, 'VCF 题只有有禁');
     if (side !== 'black' && side !== 'white') throw new Refuse(400, '请选黑先或白先');
     const code = typeof body.code === 'string' ? body.code : '';
     const fun = parseFunCode(code);

@@ -74,7 +74,7 @@ describe('自己出题', () => {
   it('筛选和排序', async () => {
     const a = user('甲');
     const one = await publish(a);
-    const two = await publish(a, { side: 'white', rule: 'freestyle' });
+    const two = await publish(a, { side: 'white', rule: 'freestyle', kind: 'vct' });
     await call(user('乙'), `/api/puzzles/${one}/like`, {});
     const ids = async (q: string) => (await call(null, `/api/puzzles?${q}`)).body.puzzles.map((x: { id: string }) => x.id);
     expect(await ids('sort=hot')).toEqual([one, two]);
@@ -90,7 +90,8 @@ describe('自己出题', () => {
     const dup = await call(b, '/api/puzzles', { ...QUIZ, code: 'b:h8i7;w:h6' });
     expect(dup.status).toBe(409);
     expect(dup.body.sameId).toBe(id);
-    expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle' })).status).toBe(200);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle', kind: 'vct' })).status).toBe(200);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle' })).status).toBe(400);
     expect((await call(b, `/api/puzzles/${id}/status`, { open: false })).status).toBe(403);
     expect((await call(a, `/api/puzzles/${id}/status`, { open: false })).status).toBe(200);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: 'b:h8i7;w:h6' })).status).toBe(200);
@@ -211,16 +212,18 @@ describe('自己出题', () => {
   it('趣味题：带棋盘大小发布，广场能单独筛，同样的不能重复发，不收答案', async () => {
     const a = user('甲');
     const b = user('乙');
-    await publish(a);
+    const plain = await publish(a);
+    const vct = await publish(a, { kind: 'vct', code: 'b:h8i9;w:j9' });
     const code = '24x13;b:a1x13;w:b1';
     const id = await publish(a, { code });
-    const fun = (await call(null, '/api/puzzles?type=fun')).body.puzzles;
+    const fun = (await call(null, '/api/puzzles?kind=vcf&style=fun')).body.puzzles;
     expect(fun).toHaveLength(1);
     expect(fun[0]).toMatchObject({ id, board: '24x13', black: 'x13a1', white: 'b1' });
-    const all = (await call(null, '/api/puzzles')).body.puzzles as { id: string }[];
-    const game = (await call(null, '/api/puzzles?type=game')).body.puzzles as { id: string; board: string }[];
-    expect(game.map((p) => p.id)).toEqual(all.filter((p) => p.id !== id).map((p) => p.id));
-    expect((await call(null, '/api/puzzles')).body.puzzles.map((p: { board: string }) => p.board).sort()).toEqual(['', '24x13']);
+    const ids = async (query: string) => ((await call(null, `/api/puzzles${query}`)).body.puzzles as { id: string }[]).map((p) => p.id).sort();
+    expect(await ids('')).toEqual([plain, vct, id].sort());
+    expect(await ids('?kind=vcf')).toEqual([plain, id].sort());
+    expect(await ids('?kind=vcf&style=plain')).toEqual([plain]);
+    expect(await ids('?kind=vct')).toEqual([vct]);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: '24x13;b:x13a1;w:b1' })).body.sameId).toBe(id);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: '25x13;b:x13a1;w:b1' })).status).toBe(200);
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'c1' })).status).toBe(400);

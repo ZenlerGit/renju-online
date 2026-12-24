@@ -44,8 +44,9 @@ export interface ListFilter {
   sort: 'new' | 'hot';
   side?: Stone;
   rule?: PuzzleRule;
-  /** game 是 15 路的 VCF / VCT 题，fun 是趣味 VCF */
-  type?: 'game' | 'fun';
+  kind?: PuzzleKind;
+  /** plain 是 15 路的题，fun 是趣味 VCF */
+  style?: 'plain' | 'fun';
   offset: number;
   limit: number;
 }
@@ -187,7 +188,11 @@ export class PuzzleStore {
       where.push('p.rule = ?');
       args.push(f.rule);
     }
-    if (f.type) where.push(f.type === 'fun' ? `p.board <> ''` : `p.board = ''`);
+    if (f.kind) {
+      where.push('p.kind = ?');
+      args.push(f.kind);
+    }
+    if (f.style) where.push(f.style === 'fun' ? `p.board <> ''` : `p.board = ''`);
     const order = f.sort === 'hot' ? 'p.likes DESC, p.published_at DESC' : 'p.published_at DESC';
     return this.db.prepare(`${PUZZLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, f.limit, f.offset) as unknown as PuzzleRow[];
   }

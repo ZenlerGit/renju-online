@@ -1,6 +1,6 @@
 import { parseFunCode, type CustomPuzzle } from '@renju/core';
 import { rememberDone } from './api.ts';
-import { CopyCode } from './fun/CopyCode.tsx';
+import { CodeButton } from './CodeButton.tsx';
 import { FunTry } from './fun/FunTry.tsx';
 import { LikeButton, PageHead, puzzleCode, ruleName, sideName } from './parts.tsx';
 
@@ -18,7 +18,7 @@ export function FunPlay({ puzzle, onBack }: { puzzle: CustomPuzzle; onBack: () =
           {puzzle.note ? <div>{puzzle.note}</div> : null}
         </div>
         <FunTry pos={parseFunCode(code)!} side={puzzle.side} rule={puzzle.rule} onSolved={() => rememberDone(puzzle.id, 'ok')} />
-        {puzzle.mine ? <div class="pz-row"><CopyCode code={code} /></div> : null}
+        {puzzle.mine ? <div class="study-acts"><CodeButton code={code} /></div> : null}
       </div>
     </div>
   );
