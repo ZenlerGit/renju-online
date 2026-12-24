@@ -599,7 +599,7 @@ export class Room {
     if (row[seat]) return 'seat-taken';
     const id = makeBotId(level, randomUUID().slice(0, 8));
     row[seat] = id;
-    this.system(`${this.nick(userId)} 在${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
+    this.system(`${this.members.has(userId) ? `${this.nick(userId)} 在` : ''}${this.side(team)} ${seat + 1} 号位添加了${botNickname(level)}`);
     this.captainFirst(team);
     return undefined;
   }

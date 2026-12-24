@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOME_CONFIG, fixLink, homePagePath, homeVisible, normalizeHome, normalizeNewsInput, normalizeSiteConfig, parseNewsBody } from '../src/index.ts';
+import { checkFunPosition, DEFAULT_HOME_CONFIG, fixLink, fixPicture, parseFunCode, homePagePath, homeVisible, normalizeHome, normalizeNewsInput, normalizeSiteConfig, parseNewsBody } from '../src/index.ts';
 
 describe('首页设置', () => {
   it('没存过用出厂的，旧站点配置也补上', () => {
@@ -45,6 +45,14 @@ describe('首页设置', () => {
     for (const path of ['', 'learn', '//evil.com', '/\\evil.com', '/manage', '/manage?p=home', '/debug/room', '/api/site', '/a b', 'https://x.com/', 'javascript:alert(1)']) expect(fixLink({ kind: 'path', path })).toBeNull();
     const code = 'h8i9'.repeat(40);
     expect(fixLink({ kind: 'page', target: 'study', params: { code } })).toEqual({ kind: 'page', target: 'study', params: { code } });
+  });
+
+  it('配图认站内插画；出厂那道 HZ 题是合格的趣味 VCF', () => {
+    expect(fixPicture({ kind: 'art', name: 'master' })).toEqual({ kind: 'art', name: 'master' });
+    expect(fixPicture({ kind: 'art', name: 'nope' })).toBeNull();
+    const pic = DEFAULT_HOME_CONFIG.carousel.items.find((x) => x.id === 'c-custom')!.picture!;
+    const pos = parseFunCode(pic.kind === 'board' ? pic.code : '')!;
+    expect(checkFunPosition(pos, 'renju', 'black')).toBeNull();
   });
 
   it('资讯：没标题不收，看正文但没跳转就看正文', () => {

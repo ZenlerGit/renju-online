@@ -16,7 +16,7 @@
 .hc-tags { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .hc-tag { height: 22px; padding: 0 9px; border-radius: 11px; background: var(--amber); color: #1c1b19; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
 .hc-title { font-size: 28px; font-weight: 900; letter-spacing: 1px; line-height: 1.15; }
-.hc-sub { font-size: 13px; line-height: 1.5; color: #efe6d6; }
+.hc-sub { white-space: pre-line; font-size: 13px; line-height: 1.5; color: #efe6d6; }
 .hc-btn { align-self: flex-start; height: 38px; padding: 0 16px; border-radius: 19px; border: 0; background: var(--cream); color: #1c1b19; font: inherit; font-size: 14px; font-weight: 700; }
 .hc-pic { position: absolute; right: 16px; bottom: 18px; border-radius: 14px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35); line-height: 0; }
 .hc-pic img { width: 124px; height: 124px; object-fit: cover; border-radius: 14px; }

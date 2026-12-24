@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import EmblaCarousel, { type EmblaCarouselType } from 'embla-carousel';
 import Autoplay from 'embla-carousel-autoplay';
-import { homeImageUrl, type CarouselItem } from '@renju/core';
-import { HomeBoard } from '../../components/HomeBoard.tsx';
+import type { CarouselItem } from '@renju/core';
+import { HomePictureView } from '../../components/HomeArt.tsx';
 import { homeSeen } from '../../homeSeen.ts';
 import { openHomeLink } from '../../homeLinks.ts';
 
@@ -77,7 +77,7 @@ export function HomeCarousel({ items, intervalSeconds }: { items: CarouselItem[]
                 </span>
                 {it.picture ? (
                   <span class="hc-pic" aria-hidden="true">
-                    {it.picture.kind === 'board' ? <HomeBoard code={it.picture.code} size={124} /> : <img src={homeImageUrl(it.picture.file)} alt="" />}
+                    <HomePictureView picture={it.picture} size={124} />
                   </span>
                 ) : null}
               </>

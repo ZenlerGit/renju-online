@@ -1,13 +1,14 @@
-import { movesFromString } from '@renju/core';
+import { movesFromString, parseFunCode } from '@renju/core';
 
 /**
  * 首页配图里的小棋盘（胡桃木底、金线、米白和琥珀子、最后一手红圈）：
- * 按局面代码摆子，只画棋子周围最少 7 路的一块。代码读不出来就画空棋盘。
+ * 按局面代码摆子，只画棋子周围最少 7 路的一块；带棋盘大小的代码（趣味 VCF）不标最后一手。代码读不出来就画空棋盘。
  */
 export function HomeBoard({ code, size }: { code: string; size: number }) {
+  const fun = parseFunCode(code);
   let moves: { x: number; y: number }[] = [];
   try {
-    moves = movesFromString(code);
+    moves = fun ? [...fun.black, ...fun.white] : movesFromString(code);
   } catch {
     moves = [];
   }
@@ -28,9 +29,9 @@ export function HomeBoard({ code, size }: { code: string; size: number }) {
       <rect x="4" y="4" width="92" height="92" rx="9" fill="#5C3A1E" />
       <path d={lines.map((v) => `M${m} ${v}H${100 - m}M${v} ${m}V${100 - m}`).join('')} fill="none" stroke="#C9A46A" stroke-width="0.8" />
       {moves.map((p, i) => (
-        <circle key={i} cx={m + (p.x - x0) * st} cy={m + (p.y - y0) * st} r={st * 0.44} fill={i % 2 === 0 ? '#FBF8F1' : '#F2B84B'} />
+        <circle key={i} cx={m + (p.x - x0) * st} cy={m + (p.y - y0) * st} r={st * 0.44} fill={(fun ? i < fun.black.length : i % 2 === 0) ? '#FBF8F1' : '#F2B84B'} />
       ))}
-      {last ? <circle cx={m + (last.x - x0) * st} cy={m + (last.y - y0) * st} r={st * 0.66} fill="none" stroke="#FF6B4F" stroke-width="1.8" /> : null}
+      {last && !fun ? <circle cx={m + (last.x - x0) * st} cy={m + (last.y - y0) * st} r={st * 0.66} fill="none" stroke="#FF6B4F" stroke-width="1.8" /> : null}
     </svg>
   );
 }

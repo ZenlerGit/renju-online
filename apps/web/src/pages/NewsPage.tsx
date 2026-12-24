@@ -6,6 +6,7 @@ import { useSite } from '../site.ts';
 import { up } from '../nav.ts';
 import { openHomeLink } from '../homeLinks.ts';
 import { markHomeSeen } from '../homeSeen.ts';
+import { HomePictureView } from '../components/HomeArt.tsx';
 import { HomeBoard } from '../components/HomeBoard.tsx';
 import { NewsCat, NewsRow } from './home/NewsList.tsx';
 import './home/home.css';
@@ -126,7 +127,7 @@ function NewsArticle({ id }: { id: string }) {
         <h1>{item.title}</h1>
         {item.cover ? (
           <div class="news-cover-big" aria-hidden="true">
-            {item.cover.kind === 'board' ? <HomeBoard code={item.cover.code} size={150} /> : <img src={homeImageUrl(item.cover.file)} alt="" />}
+            <HomePictureView picture={item.cover} size={150} />
           </div>
         ) : null}
         <div class="news-body">

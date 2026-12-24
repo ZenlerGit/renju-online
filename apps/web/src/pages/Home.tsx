@@ -7,6 +7,7 @@ import {
   selectableRules,
   shortDuration,
   stepLabel,
+  type BotLevel,
   type ConfigPatch,
   type SiteConfig,
   isDuoMode,
@@ -84,7 +85,7 @@ export function Home() {
     }
   }, []);
 
-  // /battle?create=1&rule=… 直接打开建房（预选规则），/battle?join=1 直接打开输房间号；打开后把参数去掉，返回不会再弹
+  // /battle?create=1&rule=… 直接打开建房（预选规则），/battle?join=1 直接打开输房间号，/battle?master=1 直接开一间对面坐着大师的 1 对 1 房间；打开后把参数去掉，返回不会再弹
   useEffect(() => {
     if (route.kind !== 'tab' || route.tab !== 'battle') return;
     const q = new URLSearchParams(search);
@@ -92,18 +93,19 @@ export function Home() {
       setPresetRule(q.get('rule'));
       setShowCreate(true);
     } else if (q.get('join') === '1') setJoinAsk((n) => n + 1);
+    else if (q.get('master') === '1') void create({ teamSizes: [1, 1] }, 5);
     else return;
     go('/battle', true);
   }, [route.kind === 'tab' ? route.tab : route.page, search]);
 
-  const create = async (config: ConfigPatch) => {
+  const create = async (config: ConfigPatch, bot?: BotLevel) => {
     setCreating(true);
     setError('');
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: getUserId(), config, uiMode: trackedMode() ?? undefined }),
+        body: JSON.stringify({ userId: getUserId(), config, bot, uiMode: trackedMode() ?? undefined }),
       });
       const data = (await res.json()) as { roomId?: string; error?: string };
       if (!res.ok || !data.roomId) throw new Error(data.error === 'rate-limit' ? '创建太频繁，请稍后再试' : '创建失败，请重试');

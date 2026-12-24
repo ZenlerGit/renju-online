@@ -9,20 +9,26 @@ export interface HomeAudience {
   simple: boolean;
 }
 
-/** 配图：用局面代码画胡桃木小棋盘，或后台上传的图片（服务端文件名） */
-export type HomePicture = { kind: 'board'; code: string } | { kind: 'image'; file: string };
+/** 站内画好的插画，图在前端 HomeArt.tsx */
+export const HOME_ART = { master: '大师机器人' } as const;
+export type HomeArtName = keyof typeof HOME_ART;
+
+/** 配图：用局面代码画胡桃木小棋盘（也认带棋盘大小的趣味 VCF 代码）、站内插画，或后台上传的图片（服务端文件名） */
+export type HomePicture = { kind: 'board'; code: string } | { kind: 'art'; name: HomeArtName } | { kind: 'image'; file: string };
 
 /** 站内能跳去的页面：后台下拉和前端跳转都只认这张表 */
 export const HOME_TARGETS = {
   home: { name: '首页', path: '/', params: [] },
   battle: { name: '好友对战', path: '/battle', params: [] },
   create: { name: '建房（可预选规则）', path: '/battle?create=1', params: ['rule'] },
+  master: { name: '挑战大师（直接和大师机器人开一局）', path: '/battle?master=1', params: [] },
   join: { name: '加入房间（输房间号）', path: '/battle?join=1', params: [] },
   endgame: { name: '残局主页', path: '/endgame', params: [] },
   vcf: { name: '残局 · VCF 练习', path: '/endgame?s=vcf_practice', params: [] },
   sanshou: { name: '残局 · 三手胜', path: '/endgame?s=sanshou', params: [] },
   plaza: { name: '题目广场', path: '/plaza', params: [] },
   customPuzzle: { name: '自己出题', path: '/p/new', params: [] },
+  textPuzzle: { name: '自己出题 · 根据文字出题', path: '/p/new?kind=vcf&style=fun', params: [] },
   study: { name: '复盘推演（可带局面）', path: '/study', params: ['code'] },
   practice: { name: '练习 tab', path: '/practice', params: [] },
   learn: { name: '学习 tab', path: '/learn', params: [] },
@@ -60,7 +66,7 @@ export interface CarouselItem {
   /** 左上小标签，空就不显示 */
   tag: string;
   title: string;
-  /** 一句话 */
+  /** 一句话，可以分两行 */
   sub: string;
   /** 按钮文字；空就不画按钮，整张可点 */
   button: string;
@@ -163,8 +169,8 @@ export const DEFAULT_HOME_CONFIG: HomeConfig = {
     intervalSeconds: 5,
     items: [
       { id: 'c-pair', enabled: true, tag: '新玩法', title: '双人成棋', sub: '两人一队，对战或一起闯关', button: '去试试', badge: 'new', picture: { kind: 'board', code: 'h8i9j8i7i8' }, theme: 'walnut', link: page('battle'), audience: ALL, startAt: null, endAt: null },
-      { id: 'c-sanshou', enabled: true, tag: '新残局', title: '三手胜', sub: '三手之内做成杀，解出来就算对', button: '去做题', badge: 'new', picture: { kind: 'board', code: 'h8i8h9g7' }, theme: 'ink', link: page('endgame'), audience: ALL, startAt: null, endAt: null },
-      { id: 'c-custom', enabled: true, tag: '新功能', title: '自己出题', sub: '摆个局面发到题目广场，看谁能解', button: '去出题', badge: 'new', picture: { kind: 'board', code: 'h8i9g9' }, theme: 'green', link: page('customPuzzle'), audience: ALL, startAt: null, endAt: null },
+      { id: 'c-master', enabled: true, tag: '人机', title: '挑战大师', sub: '挑战顶级难度电脑', button: '去挑战', badge: 'new', picture: { kind: 'art', name: 'master' }, theme: 'ink', link: page('master'), audience: ALL, startAt: null, endAt: null },
+      { id: 'c-custom', enabled: true, tag: '新功能', title: '自己出题', sub: '摆个局面，看谁能解\n根据文字出题', button: '去出题', badge: 'new', picture: { kind: 'board', code: '13x13;b:h10i10j10k10f10b9k9f9f8c7b6b5i5f5h4j4;w:b10l10b8k8b7d7j7e7f7i6f6b4i4k4f4l4' }, theme: 'green', link: page('textPuzzle'), audience: ALL, startAt: null, endAt: null },
       { id: 'c-dapu', enabled: true, tag: '新功能', title: '打谱学习', sub: '跟着名谱一手一手下', button: '去学', badge: 'new', picture: { kind: 'board', code: 'h8h9i9j10' }, theme: 'wood', link: page('study'), audience: ALL, startAt: null, endAt: null },
       { id: 'c-openings', enabled: true, tag: '新规则', title: '更多开局', sub: '比赛规则和平衡开局都能选', button: '去开房', badge: 'none', picture: null, theme: 'indigo', link: page('create'), audience: ALL, startAt: null, endAt: null },
     ],
@@ -213,6 +219,7 @@ export function fixAudience(x: unknown): HomeAudience {
 export function fixPicture(x: unknown): HomePicture | null {
   if (!isObj(x)) return null;
   if (x.kind === 'board' && typeof x.code === 'string' && x.code.trim()) return { kind: 'board', code: x.code.trim().slice(0, 600) };
+  if (x.kind === 'art' && typeof x.name === 'string' && x.name in HOME_ART) return { kind: 'art', name: x.name as HomeArtName };
   if (x.kind === 'image' && typeof x.file === 'string' && HOME_IMAGE_FILE.test(x.file)) return { kind: 'image', file: x.file };
   return null;
 }

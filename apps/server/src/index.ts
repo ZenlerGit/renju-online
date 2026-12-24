@@ -175,11 +175,13 @@ const server = createServer(async (req, res) => {
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; client?: unknown; uiMode?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
       if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
       const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
       const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
       if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
+      // 对面先坐一个机器人；这个难度后台没开、或规则用不了，就开空房
+      if (isBotLevel(body.bot)) room.addBot(body.userId, 1, 0, body.bot);
       store.addUserEvent({
         event: 'room_create',
         userId: body.userId,

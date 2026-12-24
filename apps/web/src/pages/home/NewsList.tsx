@@ -1,5 +1,5 @@
-import { homeImageUrl, type NewsCategory, type NewsSummary } from '@renju/core';
-import { HomeBoard } from '../../components/HomeBoard.tsx';
+import type { NewsCategory, NewsSummary } from '@renju/core';
+import { HomePictureView } from '../../components/HomeArt.tsx';
 import { homeSeen } from '../../homeSeen.ts';
 import { openHomeLink } from '../../homeLinks.ts';
 
@@ -30,7 +30,7 @@ export function NewsRow({ item, cats, withSummary = false }: { item: NewsSummary
       </span>
       {item.cover ? (
         <span class="news-cover" aria-hidden="true">
-          {item.cover.kind === 'board' ? <HomeBoard code={item.cover.code} size={64} /> : <img src={homeImageUrl(item.cover.file)} alt="" />}
+          <HomePictureView picture={item.cover} size={64} />
         </span>
       ) : null}
     </button>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
+  HOME_ART,
   HOME_BADGE_NAMES,
   HOME_LIMITS,
   HOME_TARGETS,
@@ -11,6 +12,7 @@ import {
   homeImageUrl,
   selectableRules,
   type CarouselItem,
+  type HomeArtName,
   type HomeBadge,
   type HomeLink,
   type HomePicture,
@@ -23,6 +25,7 @@ import {
   type SiteConfig,
 } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
+import { HomePictureView } from '../../components/HomeArt.tsx';
 import { HomeBoard } from '../../components/HomeBoard.tsx';
 import { QuickIconSvg } from '../home/QuickEntries.tsx';
 import { call, Card, Field, Num, Select, Toggle, type FormProps, type Notices } from './kit.tsx';
@@ -142,8 +145,8 @@ function LinkEditor({ site, value, onChange, news }: { site: SiteConfig; value: 
 /** 配图：不要、用局面代码画棋盘、上传图片 */
 function PictureEditor({ value, onChange, n }: { value: HomePicture | null; onChange: (p: HomePicture | null) => void; n: Notices }) {
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<'none' | 'board' | 'image'>(value?.kind ?? 'none');
-  const opts: ['none' | 'board' | 'image', string][] = [['none', '不要'], ['board', '用局面画棋盘'], ['image', '上传图片']];
+  const [mode, setMode] = useState<'none' | HomePicture['kind']>(value?.kind ?? 'none');
+  const opts: ['none' | HomePicture['kind'], string][] = [['none', '不要'], ['board', '用局面画棋盘'], ['art', '站内插画'], ['image', '上传图片']];
   return (
     <div class="adm-home-pic">
       <Select
@@ -154,12 +157,19 @@ function PictureEditor({ value, onChange, n }: { value: HomePicture | null; onCh
           setMode(k);
           if (k === 'none') onChange(null);
           if (k === 'board') onChange({ kind: 'board', code: value?.kind === 'board' ? value.code : 'h8i9j8' });
+          if (k === 'art') onChange({ kind: 'art', name: 'master' });
         }}
       />
       {mode === 'board' && value?.kind === 'board' ? (
         <span class="adm-home-pic-row">
           <input class="adm-input" aria-label="局面代码" placeholder="如 h8i9j8" value={value.code} onInput={(e) => onChange({ kind: 'board', code: (e.target as HTMLInputElement).value })} />
           <HomeBoard code={value.code} size={56} />
+        </span>
+      ) : null}
+      {mode === 'art' && value?.kind === 'art' ? (
+        <span class="adm-home-pic-row">
+          <Select label="插画" value={value.name} options={Object.entries(HOME_ART) as [HomeArtName, string][]} onChange={(name) => onChange({ kind: 'art', name })} />
+          <HomePictureView picture={value} size={56} />
         </span>
       ) : null}
       {mode === 'image' ? (
@@ -254,8 +264,8 @@ export function HomeCarouselForm({ c, set, notices }: FormProps & { notices: Not
                   <Field label="标题">
                     <input class="adm-input" maxLength={HOME_LIMITS.title} value={it.title} onInput={(e) => up(i, (x) => (x.title = (e.target as HTMLInputElement).value))} />
                   </Field>
-                  <Field label="一句话">
-                    <input class="adm-input" maxLength={HOME_LIMITS.sub} value={it.sub} onInput={(e) => up(i, (x) => (x.sub = (e.target as HTMLInputElement).value))} />
+                  <Field label="一句话" hint="可以换行写两行">
+                    <textarea class="adm-input" rows={2} maxLength={HOME_LIMITS.sub} value={it.sub} onInput={(e) => up(i, (x) => (x.sub = (e.target as HTMLTextAreaElement).value))} />
                   </Field>
                   <Field label="小标签" hint="左上角，比如「新玩法」；空就不显示">
                     <input class="adm-input" maxLength={HOME_LIMITS.tag} value={it.tag} onInput={(e) => up(i, (x) => (x.tag = (e.target as HTMLInputElement).value))} />
