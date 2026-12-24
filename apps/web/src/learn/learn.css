@@ -55,9 +55,11 @@
 .ln-theory .card { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-bottom: 8px; padding: 12px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .ln-theory .card span { font-size: 14px; color: var(--muted); }
 
-.ln-home h1 { margin: 4px 0 12px; font-size: 21px; }
 .ln-home a { color: inherit; text-decoration: none; }
-.ln-now { display: flex; align-items: center; gap: 14px; padding: 12px; font-size: 18px; }
+.ln-home .ln-now { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 20px; background: linear-gradient(150deg, #6b4423, #3a2412); color: #fbf8f1; font-size: 18px; }
+.ln-now .grow { display: flex; flex-direction: column; gap: 4px; }
+.ln-now small { font-size: 12px; color: #efe6d6; }
+.ln-now .ln-play { color: #f2b84b; }
 .ln-now .ln-thumb { width: 92px; flex: none; }
 .ln-play { width: 48px; height: 48px; flex: none; border-radius: 50%; background: var(--ok); color: #fff; font-size: 18px; line-height: 48px; text-align: center; }
 .ln-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -88,6 +90,19 @@
 .ln-count b { min-width: 16px; text-align: center; }
 
 /* 学习首页的两个模块 */
-.ln-mods { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
-.ln-mods .card { display: flex; flex-direction: column; gap: 4px; padding: 22px 14px; text-align: center; font-size: 17px; }
-.ln-mods small { color: var(--muted); font-size: 12px; }
+/* 学习 tab 两大块：各自一张皮，边角故意不对称 */
+.ln-mod { position: relative; display: flex; align-items: flex-end; min-height: 176px; padding: 20px 22px; overflow: hidden; text-decoration: none; box-shadow: 0 6px 18px rgba(28, 27, 25, 0.16); }
+.ln-mod:active { transform: scale(0.985); }
+.ln-mod-text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; }
+.ln-mod-text b { font-family: 'Noto Serif SC', 'Songti SC', serif; font-weight: 900; font-size: 30px; letter-spacing: 4px; line-height: 1.1; }
+.ln-mod-text small { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+.ln-mod-art { position: absolute; width: 168px; height: 168px; pointer-events: none; }
+.ln-home .ln-mod-basics { border-radius: 30px 72px 30px 46px / 30px 52px 30px 64px; color: #fbf8f1; background: repeating-radial-gradient(ellipse 140% 60% at 10% 120%, rgba(255, 255, 255, 0) 0 14px, rgba(255, 255, 255, 0.05) 14px 16px), linear-gradient(150deg, #6b4423, #3a2412); }
+.ln-mod-basics small { color: #f6d48a; }
+.ln-mod-basics .ln-mod-art { right: -18px; top: -14px; }
+.ln-home .ln-mod-book { border-radius: 64px 30px 52px 30px / 46px 30px 70px 30px; color: #f2b84b; background: radial-gradient(circle at 85% 20%, rgba(242, 184, 75, 0.16), transparent 55%), linear-gradient(160deg, #34312c, #1c1b19); }
+.ln-mod-book small { color: #efe6d6; }
+.ln-mod-book .ln-mod-art { right: -10px; top: -6px; }
+.ln-mod-art text { font-size: 11px; font-weight: 800; text-anchor: middle; }
+.ln-mod-art text.b { fill: #3a2412; }
+.ln-mod-art text.w { fill: #1c1b19; }
