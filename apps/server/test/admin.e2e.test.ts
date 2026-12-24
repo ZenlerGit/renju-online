@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
+import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
 import { hashPassword } from '../src/admin.ts';
 
 /**
@@ -312,10 +312,9 @@ describe('开屏', () => {
   it('传文件 → 保存 → App 拉到列表和文件；没登录、太大、格式不对的不收', async () => {
     const cookie = await login();
     // 没存过：App 和网页都是自带的，文件内容和名字里的哈希对得上（App 按它核对）
-    for (const q of ['', '?for=web']) {
-      const [x] = (await api(BASE, 'GET', `/api/home/splash${q}`)).body.items as { file: string }[];
-      const b = Buffer.from(await (await fetch(`${BASE}/api/home/splash/${x!.file}`)).arrayBuffer());
-      expect(createHash('sha256').update(b).digest('hex').slice(0, 16)).toBe(x!.file.slice(0, 16));
+    for (const file of [(await api(BASE, 'GET', '/api/home/splash')).body.items[0].file, BUILTIN_WEB]) {
+      const b = Buffer.from(await (await fetch(`${BASE}/api/home/splash/${file}`)).arrayBuffer());
+      expect(createHash('sha256').update(b).digest('hex').slice(0, 16)).toBe(file.slice(0, 16));
     }
     const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(50, 1)]);
     const send = (b: Buffer, c = cookie) => fetch(`${BASE}/api/manage/splash-file`, { method: 'POST', headers: { cookie: c, origin: BASE }, body: new Uint8Array(b) });
@@ -328,7 +327,6 @@ describe('开屏', () => {
     const saved = await api(BASE, 'PUT', '/api/manage/site', { cookie, body: { config: { ...site, splash } } });
     expect(saved.status).toBe(200);
     expect((await api(BASE, 'GET', '/api/home/splash')).body).toEqual({ items: [{ file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }] });
-    expect((await api(BASE, 'GET', '/api/home/splash?for=web')).body).toEqual({ items: [] });
     const got = await fetch(`${BASE}/api/home/splash/${file}`);
     expect(got.headers.get('content-type')).toBe('image/gif');
     expect(Buffer.from(await got.arrayBuffer()).equals(gif)).toBe(true);

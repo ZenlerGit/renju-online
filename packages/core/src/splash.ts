@@ -1,6 +1,6 @@
 /**
  * 开屏：后台「内容 → 开屏」里选动画或传文件、排顺序、定时上下架，App 和网页各有一个开关，存在站点配置 `splash` 里。
- * App 和网页都一样：每次打开在后台拉 SPLASH_URL（网页带 ?for=web），把文件下好，下次打开放自己那份里排最前面、正在上架的那一条。
+ * 各放自己那份里排最前面、正在上架的那一条：App 每次打开在后台拉 SPLASH_URL 把文件下好，下次打开放；网页由服务器写在首页里，当场放。
  * 规格见 docs/规划-安卓开屏.md，放的那一头在 android-shell 的 Splash.java、SplashStore.java 和网页的 apps/web/src/splash.ts。
  */
 
@@ -59,7 +59,7 @@ export const SPLASH_BUILTIN = [
   { file: 'a620851b537f2d9b.mp4', sound: '木鱼' },
   { file: 'e8fcf20fd8bafad6.mp4', sound: '轻落子' },
 ] as const;
-const BUILTIN_WEB = 'f7da12d5bb42bfe3.mp4';
+export const BUILTIN_WEB = 'f7da12d5bb42bfe3.mp4';
 export const isBuiltinSplash = (file: string): boolean => SPLASH_BUILTIN.some((x) => x.file === file);
 export const builtinSplash = (id: string): SplashItem => ({ id, name: '3D 落子', app: true, web: true, file: SPLASH_BUILTIN[0].file, seconds: SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null });
 

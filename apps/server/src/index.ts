@@ -28,7 +28,9 @@ import {
   SPLASH_KINDS,
   SPLASH_URL,
   splashExt,
+  splashFileUrl,
   splashFor,
+  splashNow,
 } from '@renju/core';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
@@ -152,6 +154,15 @@ async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   }
 }
 
+/** 首页里写上网页现在该放的开屏，文件跟着页面一起先下；App（UA 带 RenjuApp）自己放，不写 */
+function homeSplash(html: Buffer, ua: string): Buffer {
+  const now = Date.now();
+  const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
+  if (!item) return html;
+  const tags = `<link rel="preload" as="fetch" crossorigin href="${splashFileUrl(item.file)}"><script type="application/json" id="splash">${JSON.stringify(item)}</script>`;
+  return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
@@ -164,6 +175,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
   try {
     const body = await readFile(file);
+    if (url.pathname === '/') return sendBody(res, 200, { 'content-type': MIME['.html']!, 'cache-control': 'no-cache' }, homeSplash(body, req.headers['user-agent'] ?? ''));
     // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
     const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
     const headers = {
@@ -388,8 +400,8 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
-    // App 和网页每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次
-    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor(url.searchParams.get('for') === 'web' ? 'web' : 'app', currentSite().splash, Date.now()));
+    // App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
+    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor('app', currentSite().splash, Date.now()));
     const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
     if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
       try {

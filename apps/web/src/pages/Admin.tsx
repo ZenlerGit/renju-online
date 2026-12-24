@@ -35,7 +35,6 @@ import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
 import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
 import { SplashForm } from './admin/SplashForm.tsx';
-import { splashSaved } from '../splash.ts';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
 import { DuoCard } from './admin/DuoForm.tsx';
@@ -199,7 +198,6 @@ function Console({ onOut }: { onOut: () => void }) {
     setSaved(c);
     setDraft(structuredClone(c));
     invalidateSite();
-    void splashSaved().catch(() => {});
     setLogTick((t) => t + 1);
     setToast({ kind: 'ok', text: '已保存，立即生效' });
   };

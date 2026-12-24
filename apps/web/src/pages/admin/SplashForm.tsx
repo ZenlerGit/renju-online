@@ -65,7 +65,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
   const firstApp = splashNow(items.filter((x) => x.app), now);
   const firstWeb = splashNow(items.filter((x) => x.web), now);
   return (
-    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="各放开着的里面最上面那条。App 里只放 App 的，不会放两次；网页打开首页才放。换了以后，玩家先打开一次下好，再下次看到；你自己存完去首页就能看到。">
+    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="各放开着的里面最上面那条。App 里只放 App 的，不会放两次；网页打开或刷新首页时放。换了以后网页马上是新的，App 要先打开一次下好，再下次看到。">
       <div class="adm-home-list">
         {items.map((it, i) => {
           const st = when(it.startAt, it.endAt);
