@@ -11,6 +11,7 @@ import {
   publicShelf,
   SHELF_STATES,
   shelfBranches,
+  sortShelf,
   branchView,
   LEARN_PHRASES,
   lockAtFork,
@@ -153,6 +154,9 @@ export class LearnService {
         case 'POST /shelf':
           this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
           break;
+        case 'POST /shelf-order':
+          this.db.put('shelf', 'order', readOrder((await body<{ order: unknown }>()).order));
+          break;
         case 'POST /remove': {
           const b = await body<{ kind: string; id: string }>();
           this.db.remove(String(b.kind), String(b.id));
@@ -281,11 +285,16 @@ export class LearnService {
       outline: this.outline(rows),
       shelf: await this.shelf(),
       shelfStates: this.shelfStates(),
+      shelfOrder: this.shelfOrder(),
       releases,
       checking,
       engine: !!this.engine(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  private shelfOrder(): string[] {
+    return (this.db.get('shelf', 'order') as string[] | null) ?? [];
   }
 
   private shelfStates(): ShelfStates {
@@ -317,7 +326,7 @@ export class LearnService {
   /** 棋谱学习的目录：开局知识库做骨架，对上传上来的谱 */
   private async shelf(): Promise<ShelfOpening[]> {
     const kb = openingBook();
-    return kb ? buildShelf(kb, this.shelfStates(), await this.books()) : [];
+    return kb ? sortShelf(buildShelf(kb, this.shelfStates(), await this.books()), this.shelfOrder()) : [];
   }
 
   // ---------- 自检 ----------
@@ -442,6 +451,11 @@ function readOutline(b: Partial<LearnOutline>): LearnOutline {
   const ok = Array.isArray(b.sections) && b.sections.every((s) => typeof s?.id === 'string' && typeof s.name === 'string' && s.name.trim() && s.name.length <= 20 && strs(s.lessons));
   if (!ok || !strs(b.off)) throw new Refuse('目录格式不对');
   return { sections: b.sections!.map((s) => ({ id: s.id, name: s.name.trim(), lessons: s.lessons })), off: b.off };
+}
+
+function readOrder(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 100 || !v.every((k) => typeof k === 'string' && /^[di]\d{1,2}$/.test(k))) throw new Refuse('开局顺序不对');
+  return v as string[];
 }
 
 function readShelf(v: unknown): ShelfStates {

@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { changeShelf, rankText, shelfState, toCoord, type ShelfOpening, type ShelfState, type ShelfStates } from '@renju/core';
 import { Board } from '../../components/Board.tsx';
 import { Card } from './kit.tsx';
@@ -22,13 +23,14 @@ function Seg({ name, now, onChange }: { name: string; now: ShelfState; onChange:
 }
 
 /** 棋谱学习的目录：开局 → 四 → 打点，每一级选 开放 / 锁定 / 敬请期待 / 隐藏，没单独选的跟上一级 */
-export function ShelfPicker({ shelf, states, onChange }: { shelf: ShelfOpening[]; states: ShelfStates; onChange: (s: ShelfStates) => void }) {
+export function ShelfPicker({ shelf, states, onChange, onOrder }: { shelf: ShelfOpening[]; states: ShelfStates; onChange: (s: ShelfStates) => void; onOrder: (order: string[]) => void }) {
   const [at, setAt] = useState<{ o: string; f?: string } | null>(null);
   const set = (key: string) => (s: ShelfState) => onChange(changeShelf(states, key, s));
   const now = (key: string) => shelfState(states, key);
   const own = (key: string) => Object.keys(states).filter((k) => k.startsWith(`${key}/`)).length;
-  const row = (key: string, name: preact.ComponentChildren, extra: preact.ComponentChildren, open?: () => void) => (
+  const row = (key: string, name: preact.ComponentChildren, extra: preact.ComponentChildren, open?: () => void, drag?: preact.ComponentChildren) => (
     <div class="adm-branch" key={key}>
+      {drag}
       {open ? <button type="button" class="adm-branch-name" onClick={open}>{name} ›</button> : <span class="adm-branch-name">{name}</span>}
       {extra}
       {own(key) ? <span class="adm-hint" title="下面有几个单独选过">⑂ {own(key)}</span> : null}
@@ -42,7 +44,15 @@ export function ShelfPicker({ shelf, states, onChange }: { shelf: ShelfOpening[]
     return (
       <Card title="棋谱学习" note={note}>
         <div class="adm-branch-list">
-          {shelf.map((x) => row(x.key, x.title, x.id ? <span class="adm-hint">有谱</span> : null, () => setAt({ o: x.key })))}
+          {shelf.map((x, i) =>
+            row(x.key, x.title, x.id ? <span class="adm-hint">有谱</span> : null, () => setAt({ o: x.key }), (
+              <DragHandle index={i} label={x.title} onMove={(a, b) => {
+                const keys = shelf.map((y) => y.key);
+                moveItem(keys, a, b);
+                onOrder(keys);
+              }} />
+            )),
+          )}
         </div>
       </Card>
     );

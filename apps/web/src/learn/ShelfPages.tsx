@@ -31,6 +31,23 @@ export function useShelf(): { shelf: ShelfOpening[] | null; error: string } {
   return { shelf, error: error || err };
 }
 
+/** 这台设备上次点开的开局，目录里排第一 */
+const RECENT_KEY = 'renju.learnRecent';
+const recent = () => {
+  try {
+    return localStorage.getItem(RECENT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+};
+const remember = (key: string) => {
+  try {
+    localStorage.setItem(RECENT_KEY, key);
+  } catch {
+    // 存不了就不记
+  }
+};
+
 /** 小图只画中间 9×9 */
 const thumb = (pts: readonly Point[]) => pts.map((p, i) => ({ x: p.x - 3, y: p.y - 3, stone: i % 2 ? ('white' as const) : ('black' as const) }));
 const SMALL = { w: 9, h: 9 };
@@ -91,15 +108,17 @@ function Shell({ title, back, children }: { title: string; back: string; childre
 export function ShelfPage() {
   const { shelf, error } = useShelf();
   const { guard, ask } = useLock();
+  const last = recent();
+  const list = shelf ? [...shelf].sort((a, b) => Number(b.key === last) - Number(a.key === last)) : null;
   return (
     <Shell title="棋谱学习" back="/learn">
       {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
       <div class="ln-grid">
-        {shelf?.map((o) => (
+        {list?.map((o) => (
           <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`} onClick={guard(openingLocked(o))}>
             <span class="ln-thumb"><BoardThumb stones={thumb(o.stones)} size={SMALL} /><Mark s={openingLocked(o)} /></span>
             <b>{o.title}</b>
-            <small>{o.fours.length} 个四</small>
+            <small>{o.key === last ? '上次看到这' : `${o.fours.length} 个四`}</small>
           </Link>
         ))}
       </div>
@@ -123,6 +142,9 @@ export function ShelfOpeningPage({ code }: { code: string }) {
   const { shelf, error } = useShelf();
   const o = shelf?.find((x) => x.key === code);
   const { guard, ask } = useLock();
+  useEffect(() => {
+    if (o) remember(o.key);
+  }, [o?.key]);
   return (
     <Shell title={o?.title ?? ''} back="/learn/book">
       {error ? <p class="ln-empty">{error}</p> : shelf && !o ? <p class="ln-empty">这里没有内容</p> : null}

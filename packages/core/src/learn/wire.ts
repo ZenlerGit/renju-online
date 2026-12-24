@@ -94,6 +94,8 @@ export interface LearnAdmin {
   /** 棋谱学习的目录（隐藏的也在）和后台单独选过的状态 */
   shelf: ShelfOpening[];
   shelfStates: ShelfStates;
+  /** 开局的顺序（开局的键） */
+  shelfOrder: string[];
   releases: { id: number; at: number; note: string }[];
   /** 正在自检哪一课，第几题 */
   checking: { title: string; done: number; all: number } | null;

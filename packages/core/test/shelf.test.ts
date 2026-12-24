@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildShelf, changeShelf, KIFU_ROOT, KifuTree, parseOpeningBook, publicShelf, rankText, shelfBranches, shelfState, type Point } from '../src/index.ts';
+import { buildShelf, changeShelf, sortShelf, KIFU_ROOT, KifuTree, parseOpeningBook, publicShelf, rankText, shelfBranches, shelfState, type Point } from '../src/index.ts';
 
 const kb = parseOpeningBook(JSON.parse(readFileSync(new URL('../../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
 
@@ -50,5 +50,14 @@ describe('棋谱学习目录', () => {
     expect(four.move).toBe(tree.moveKey(tree.parent(c)));
     expect(four.points[0]).toMatchObject({ more: true, state: 'lock' });
     expect(shelfBranches(hy)).toEqual({ '': 'open', [four.move!]: 'lock' });
+  });
+
+  it('后台排过的开局在前，没排过的按原来的顺序跟在后面', () => {
+    const shelf = buildShelf(kb, {}, []);
+    const hy = shelf.find((o) => o.title === '花月')!;
+    const py = shelf.find((o) => o.title === '浦月')!;
+    const sorted = sortShelf(shelf, [py.key, hy.key, 'd99']);
+    expect(sorted.slice(0, 2).map((o) => o.title)).toEqual(['浦月', '花月']);
+    expect(sorted.slice(2).map((o) => o.key)).toEqual(shelf.filter((o) => o !== hy && o !== py).map((o) => o.key));
   });
 });

@@ -139,3 +139,12 @@ export function shelfBranches(o: ShelfOpening): BranchStates {
 
 /** 点进去能看变化 */
 export const canEnter = (p: Pick<ShelfPoint, 'state' | 'more'>): boolean => !!p.more && (p.state === 'open' || p.state === 'lock');
+
+/** 后台排的开局顺序：排过的在前，按排的；没排过的跟在后面，按原来的顺序 */
+export function sortShelf(shelf: readonly ShelfOpening[], order: readonly string[]): ShelfOpening[] {
+  const at = (o: ShelfOpening) => {
+    const i = order.indexOf(o.key);
+    return i < 0 ? order.length : i;
+  };
+  return shelf.map((o, i) => ({ o, i })).sort((a, b) => at(a.o) - at(b.o) || a.i - b.i).map((x) => x.o);
+}

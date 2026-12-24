@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { LearnAdmin, LearnOutline, LearnRow, ShelfStates } from '@renju/core';
+import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { ShelfPicker } from './ShelfPicker.tsx';
 import { call, Card, fmtTime, Toggle, type Notices } from './kit.tsx';
@@ -50,6 +50,11 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
     f(next);
     setData((d) => d && { ...d, outline: next, dirty: true });
     void send('POST', '/outline', next);
+  };
+  // 先按新顺序排好，再存
+  const setOrder = (order: string[]) => {
+    setData((d) => d && { ...d, shelf: sortShelf(d.shelf, order), shelfOrder: order, dirty: true });
+    void send('POST', '/shelf-order', { order });
   };
   const setShelf = (states: ShelfStates) => {
     setData((d) => d && { ...d, shelfStates: states, dirty: true });
@@ -138,7 +143,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <ShelfPicker shelf={data.shelf} states={data.shelfStates} onChange={setShelf} />
+      <ShelfPicker shelf={data.shelf} states={data.shelfStates} onChange={setShelf} onOrder={setOrder} />
 
       {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
 
