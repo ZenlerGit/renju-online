@@ -14,6 +14,7 @@ import '../pages/kifu.css';
 /** 开局（/learn/o/<开局>?at=<着法串>）：从目录点进来停在那个四或打点；点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应。黑 5 的打点标第几打 */
 export function OpeningPage({ id }: { id: string }) {
   const site = useSite();
+  const notesOn = site.web.features.learnNotes;
   const [card, setCard] = useState<LearnCard | null>(null);
   const [side, setSide] = useState<Stone | null>(null);
   const [book, setBook] = useState<OpeningBook | null>(null);
@@ -114,8 +115,8 @@ export function OpeningPage({ id }: { id: string }) {
     practice.start(s);
   };
   const sides: Stone[] = side ? [side] : ['black', 'white'];
-  // 谱的作者写的批注，看谱时显示；练的时候不显示，免得说出答案
-  const note = drill ? null : splitComment(tree.comment(cur));
+  // 谱的作者写的批注：后台开了才显示，看谱时显示，练的时候不显示，免得说出答案
+  const note = drill || !notesOn ? null : splitComment(tree.comment(cur));
   return (
     <div class="page ln">
       {top}

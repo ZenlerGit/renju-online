@@ -533,6 +533,7 @@ export interface AwayConfig {
 export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
+  learnNotes: '学习：看谱时显示谱的批注',
   study: '首页“复盘推演”入口',
   studyCode: '复盘推演：粘贴局面代码导入',
   studyImage: '复盘推演：图片识谱导入',
@@ -627,7 +628,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { learn: true, learnKifu: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
