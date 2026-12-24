@@ -7,6 +7,7 @@ import { useBadges } from '../../custom/api.ts';
 import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
+import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
 
@@ -164,13 +165,15 @@ export function MeTab({
             <span class="grow" style={{ textAlign: 'left' }}>意见反馈</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
           </button>
-          <button type="button" class="me-list-row" onClick={onOpenDownload}>
-            <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span class="grow" style={{ textAlign: 'left' }}>下载到本地</span>
-            <span class="me-list-arrow" aria-hidden="true">›</span>
-          </button>
+          {inAndroidApp() ? null : (
+            <button type="button" class="me-list-row" onClick={onOpenDownload}>
+              <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="grow" style={{ textAlign: 'left' }}>下载到本地</span>
+              <span class="me-list-arrow" aria-hidden="true">›</span>
+            </button>
+          )}
         </div>
       </div>
 
