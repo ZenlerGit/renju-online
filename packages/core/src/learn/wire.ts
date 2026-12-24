@@ -1,4 +1,5 @@
 import type { Stone } from '../board.ts';
+import type { BranchStates } from './book.ts';
 import type { ShelfOpening, ShelfStates } from './shelf.ts';
 import type { LearnKind, Lesson, Theory } from './schema.ts';
 
@@ -12,8 +13,8 @@ export interface LearnCard {
   file: string;
   /** 开局只有结论，变化以后再补 */
   soon?: boolean;
-  /** 开局里有锁定的分支：解锁的人看的那一份（/learndata/lock/<lock>，要带身份） */
-  lock?: string;
+  /** 开局里的锁：目录的键 → 谱里的着法串（整个开局锁是空串）。解锁了的人到 /learndata/lock/<id>.json 拿自己那一份（要带身份） */
+  locks?: Record<string, string>;
 }
 
 /** GET /learndata/index.json */
@@ -25,6 +26,8 @@ export interface LearnIndex {
   shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
   theory: string;
+  /** 服务器自己用：每个开局谱发布时的分支状态，发给玩家前去掉 */
+  plan?: Record<string, BranchStates>;
 }
 
 export type TheoryCard = Pick<Theory, 'id' | 'type' | 'name' | 'text' | 'when' | 'alias' | 'pos' | 'marks' | 'group'>;

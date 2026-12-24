@@ -11,7 +11,7 @@ import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
-import { LEARN_PERM } from './perms.ts';
+import { ADOPTED_PERM, learnPerm } from './perms.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
@@ -467,15 +467,15 @@ export class Admin {
       json(res, 200, { feedback: this.store.listFeedback(url.searchParams.get('adopted') === '1') });
       return true;
     }
-    // 采纳一条意见：写它的人就能看学习里锁定的分支；取消采纳就收回
+    // 采纳一条意见：为了解锁提的，写它的人就能看那一把锁后面的内容；取消采纳就收回
     if (m === 'POST' && p === '/api/manage/feedback/adopt') {
       const body = (await readBody(1024)) as { id?: unknown; adopted?: unknown } | null;
-      const user = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
-      if (!user) {
+      const who = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
+      if (!who) {
         json(res, 404, { error: '这条意见不知道是谁写的，不能采纳' });
         return true;
       }
-      if (body!.adopted) this.store.perms.give(user, LEARN_PERM, 'feedback', String(body!.id));
+      if (body!.adopted) this.store.perms.give(who.user, who.unlock ? learnPerm(who.unlock) : ADOPTED_PERM, 'feedback', String(body!.id));
       else this.store.perms.revoke('feedback', String(body!.id));
       json(res, 200, { ok: true });
       return true;

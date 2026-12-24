@@ -39,6 +39,7 @@ import { EdgePointsCard } from './admin/EdgeForm.tsx';
 import { DuoCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
+import { UnlockList } from './admin/UnlockList.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
@@ -351,6 +352,7 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {page.id === 'feedback' ? <FeedbackList /> : null}
+          {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
         </div>
       </main>
@@ -366,6 +368,7 @@ interface FeedbackItem {
   text: string;
   hidden: boolean;
   adopted: boolean;
+  unlock?: string;
 }
 
 function FeedbackList() {
@@ -395,14 +398,14 @@ function FeedbackList() {
       <div class="adm-seg" role="tablist">
         {[false, true].map((v) => <button key={String(v)} type="button" role="tab" aria-selected={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{v ? '已采纳' : '全部'}</button>)}
       </div>
-      <p class="adm-hint">采纳后，这个人就能看学习里锁定的分支，再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
+      <p class="adm-hint">点锁提的意见带「申请解锁」，采纳就解开那一块（也可以在「解锁申请」里看）；别的意见采纳只是标一下。再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
       {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : (
         <div class="adm-card" style={{ padding: '4px 16px' }}>
           {rows.map((r) => (
             <div key={r.id} class="adm-learn-row" style={r.hidden ? { opacity: 0.5 } : undefined}>
               <span class="adm-learn-name">
                 <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.text}</span>
-                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</span>
+                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}{r.unlock ? `　申请解锁 ${r.unlock}` : ''}</span>
               </span>
               {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : null}
               <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>

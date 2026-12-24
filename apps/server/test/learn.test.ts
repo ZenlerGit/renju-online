@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cutBook, KIFU_ROOT, KifuTree, movesFromString, movesToString, packBook, saysOf, unpackBook, voiceKey, type LearnAdmin, type LearnIndex, type LessonFile, type OpeningFile, type ShelfOpening, type ShelfStates } from '@renju/core';
 import { Store } from '../src/db.ts';
-import { LEARN_PERM } from '../src/perms.ts';
+import { learnPerm } from '../src/perms.ts';
 import type { Analyze } from '../src/learn/selfCheck.ts';
 import { LearnService } from '../src/learn/service.ts';
 
@@ -190,32 +190,48 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect(a.shelf.find((o) => o.title === '花月')!.fours).toHaveLength(2);
   });
 
-  it('锁定的四：意见被采纳的人看得到，别人看不到，收回就看不到', async () => {
+  it('锁哪个解哪个：解了四只开这个四，解了打点只开这个打点，别人看不到，收回就看不到', async () => {
     await upload();
-    const { o, f1, lines } = await picks();
-    await shelve({ [o.key]: 'open', [f1.key]: 'lock' });
-    const { lock } = (await index()).openings[0]!;
-    const ask = (user?: string, file = lock) => fetch(`${base}/learndata/lock/${file}`, { headers: user ? { 'x-user-id': user } : {} });
-    const give = () => store.perms.give('user-aaa', LEARN_PERM, 'feedback', '1');
+    const { o, f1, p3, lines } = await picks();
+    await shelve({ [o.key]: 'open', [f1.key]: 'lock', [p3.key]: 'lock' });
+    const card = (await index()).openings[0]!;
+    expect(Object.keys(card.locks!).sort()).toEqual([f1.key, p3.key].sort());
+    expect((await index()).plan).toBeUndefined();
+    const ask = (user?: string, file = `${card.id}.json`) => fetch(`${base}/learndata/lock/${file}`, { headers: user ? { 'x-user-id': user } : {} });
+    const mine = async (user: string) => ((await (await fetch(`${base}/learndata/mine.json`, { headers: { 'x-user-id': user } })).json()) as { keys: string[] }).keys;
+    /** 这个人能看到的每条线，锁着的后面写「锁」 */
+    const seen = async (user: string) => {
+      const all = (await (await ask(user)).json()) as OpeningFile;
+      const tree = new KifuTree();
+      for (const at of Object.keys(all.segs).sort((x, y) => x.length - y.length)) {
+        expect((await ask('user-zzz', all.segs[at])).status).toBe(403);
+        unpackBook(tree, tree.find(movesFromString(at)), new Uint8Array(await (await ask(user, all.segs[at])).arrayBuffer()));
+      }
+      return lines.map((l) => {
+        const n = tree.find(movesFromString(l));
+        return n > 0 && !tree.isLocked(n) ? '开' : '锁';
+      });
+    };
     expect((await ask()).status).toBe(403);
-    give();
-    expect((await ask('user-bbb')).status).toBe(403);
-    const r = await ask('user-aaa');
-    expect(r.headers.get('cache-control')).toBe('no-store');
-    const all = (await r.json()) as OpeningFile;
-    const tree = new KifuTree();
-    for (const at of Object.keys(all.segs).sort((a, b) => a.length - b.length)) {
-      expect((await ask('user-bbb', all.segs[at])).status).toBe(403);
-      expect((await fetch(`${base}/learndata/${all.segs[at]}`)).status).toBe(404);
-      unpackBook(tree, tree.find(movesFromString(at)), new Uint8Array(await (await ask('user-aaa', all.segs[at])).arrayBuffer()));
-    }
-    const node = tree.find(movesFromString(lines[0]!));
-    expect(node).toBeGreaterThan(0);
-    expect(tree.isLocked(node)).toBe(false);
+    store.perms.give('user-aaa', learnPerm(f1.key), 'feedback', '1');
+    store.perms.give('user-bbb', learnPerm(p3.key), 'feedback', '2');
+    expect((await ask('user-zzz')).status).toBe(403);
+    expect(await mine('user-aaa')).toEqual([f1.key]);
+    expect(await seen('user-aaa')).toEqual(['开', '开', '锁']);
+    expect(await seen('user-bbb')).toEqual(['锁', '锁', '开']);
+    store.perms.give('user-bbb', learnPerm(f1.key), 'feedback', '3');
+    expect(await seen('user-bbb')).toEqual(['开', '开', '开']);
     store.perms.revoke('feedback', '1');
     expect((await ask('user-aaa')).status).toBe(403);
-    give();
-    expect((await ask('user-aaa')).status).toBe(200);
+    expect(await mine('user-aaa')).toEqual([]);
+  });
+
+  it('点锁提的意见记着要解哪一把锁，后台列表里看得到', () => {
+    store.addFeedback({ userId: 'user-aaa', nickname: '甲', text: '好', at: 1, unlock: 'd4/花欲' });
+    store.addFeedback({ userId: 'user-bbb', nickname: '乙', text: '一般', at: 2 });
+    expect(store.feedbackUser(1)).toEqual({ user: 'user-aaa', unlock: 'd4/花欲' });
+    expect(store.feedbackUser(2)).toEqual({ user: 'user-bbb', unlock: null });
+    expect(store.listFeedback().map((f) => f.unlock)).toEqual([undefined, 'd4/花欲']);
   });
 
   it('整个开局锁定：前三手照样看得到，锁在每个四上', async () => {
@@ -223,7 +239,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
     const { o, f1, f2, four } = await picks();
     await shelve({ [o.key]: 'lock' });
     expect(await visible()).toEqual([`${four(f1)}锁`, `${four(f2)}锁`].sort());
-    expect((await index()).openings[0]!.lock).toBeTruthy();
+    expect(Object.keys((await index()).openings[0]!.locks!)).toEqual([o.key]);
   });
 
   it('自检：引擎说答案会输、或者漏了别的赢法，后台能看到；改了课再查一次', async () => {

@@ -6,8 +6,10 @@ import { AbilityBuilder, createMongoAbility, subject } from '@casl/ability';
  * 内容只问「有没有这个权限」，不问怎么来的；以后加看广告、付费，就是多一种 source。
  */
 
-/** 学习里锁定的分支要的权限 */
-export const LEARN_PERM = 'learn';
+/** 学习里一把锁要的权限：learn:<目录的键>，锁在哪一级就是哪一级的键 */
+export const learnPerm = (key: string): string => `learn:${key}`;
+/** 采纳了、但不是为了解锁的意见：只记采纳，不开任何东西 */
+export const ADOPTED_PERM = 'adopted';
 
 export type GrantSource = 'feedback';
 
@@ -43,11 +45,16 @@ export class Perms {
     this.db.prepare('UPDATE grants SET revoked = ? WHERE source = ? AND ref = ? AND revoked IS NULL').run(Date.now(), source, ref);
   }
 
-  /** 这个人能不能看：没锁的都能看，锁了的要有 need 这个权限 */
-  canRead(userId: string | null, item: { state: 'open' | 'lock'; need?: string }): boolean {
-    const have = userId
+  /** 这个人现在有的权限 */
+  held(userId: string | null): string[] {
+    return userId
       ? (this.db.prepare('SELECT DISTINCT perm FROM grants WHERE user_id = ? AND revoked IS NULL AND (until IS NULL OR until > ?)').all(userId, Date.now()) as { perm: string }[]).map((r) => r.perm)
       : [];
+  }
+
+  /** 这个人能不能看：没锁的都能看，锁了的要有 need 这个权限 */
+  canRead(userId: string | null, item: { state: 'open' | 'lock'; need?: string }): boolean {
+    const have = this.held(userId);
     const { can, build } = new AbilityBuilder(createMongoAbility);
     can('read', 'Content', { state: 'open' });
     if (have.length) can('read', 'Content', { state: 'lock', need: { $in: have } });
