@@ -238,7 +238,10 @@ const server = createServer(async (req, res) => {
       });
       return json(res, 200, { ok: true });
     }
-    // 玩家意见反馈（任何人都能提交，后台查看）
+    // 玩家意见反馈：所有人都能看到没隐藏的，任何人都能提交（后台查看、可隐藏）
+    if (req.method === 'GET' && url.pathname === '/api/rooms/feedback') {
+      return json(res, 200, { feedback: store.listPublicFeedback() });
+    }
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };

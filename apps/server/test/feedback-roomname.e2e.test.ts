@@ -99,6 +99,17 @@ describe('意见反馈', () => {
     expect((await post({ text: '字'.repeat(501) })).status).toBe(400);
     expect((await post({})).status).toBe(400);
   });
+
+  it('所有人能看到反馈列表：有昵称和内容，没有用户 ID', async () => {
+    const marker = `列表测试${Date.now()}`;
+    await post({ userId: uid('fb-list'), nickname: '小蓝', text: marker });
+    const r = await fetch(`${BASE}/api/rooms/feedback`);
+    expect(r.status).toBe(200);
+    const { feedback } = (await r.json()) as { feedback: { nickname: string; text: string; userId?: unknown }[] };
+    const mine = feedback.find((f) => f.text === marker);
+    expect(mine?.nickname).toBe('小蓝');
+    expect(mine && 'userId' in mine).toBe(false);
+  });
 });
 
 describe('房间名称', () => {
