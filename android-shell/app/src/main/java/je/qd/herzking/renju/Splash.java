@@ -71,6 +71,8 @@ final class Splash {
     private final FrameLayout root;
     private MediaPlayer player;
     private boolean closed;
+    /** 正在放后台传的那条（不是自带的） */
+    private boolean custom;
 
     Splash(Activity activity) {
         this.activity = activity;
@@ -102,6 +104,7 @@ final class Splash {
         if (item == null) {
             builtin();
         } else {
+            custom = true;
             boolean same = file.equals(prefs.getString("file", ""));
             prefs.edit().putString("file", file).putInt("fails", same ? prefs.getInt("fails", 0) + 1 : 1).commit();
             main.postDelayed(this::close, READY_MS);
@@ -115,7 +118,7 @@ final class Splash {
         if (closed) return;
         closed = true;
         main.removeCallbacksAndMessages(null);
-        prefs.edit().putInt("fails", 0).apply();
+        if (custom) prefs.edit().putInt("fails", 0).apply();
         root.animate().alpha(0).setDuration(FADE_MS).withEndAction(this::destroy).start();
     }
 
