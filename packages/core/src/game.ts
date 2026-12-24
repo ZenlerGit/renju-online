@@ -133,7 +133,7 @@ export function createGame(config: GameConfig, roster: Roster, startedAt = 0): G
     clock: { remaining: [total, total], turnStart: startedAt },
     undoUsed: [0, 0],
     result: null,
-    opening: cfg.opening === 'none' || isSeededOpening(cfg.opening) ? null : createOpening(cfg.opening, first, cfg.edgePoints),
+    opening: cfg.opening === 'none' || isSeededOpening(cfg.opening) ? null : createOpening(cfg.opening, first, cfg.edgePoints, cfg.picks),
     openingMoves: 0,
   };
 }

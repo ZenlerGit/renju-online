@@ -1426,7 +1426,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               showNumbers={showNumbers}
               showCoords={showCoords}
               marks={hintsOn && myTurn && !opening ? blackForbidden : undefined}
-              allowed={forced?.points}
+              allowed={forced?.points ?? opening?.allowed}
               ghosts={opening?.ghosts}
               preview={preview && turn && !opening ? { ...preview, stone: turn.stone } : null}
               duoMarks={duo?.marks}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOpening, autoOpeningAction, createOpening, openingDone, openingStep, OpeningError, type OpeningState } from '../src/opening.ts';
+import { applyOpening, autoOpeningAction, createOpening, openingDone, openingStep, OpeningError, pickNextPoints, type OpeningState } from '../src/opening.ts';
 import { applyConfigPatch, defaultConfig, normalizeConfig, PICK_IDS, RULE_CHOICES, type OpeningId } from '../src/config.ts';
 import { applyAction, createGame, currentTurn } from '../src/game.ts';
 import { DEFAULT_EDGE_POINTS, DEFAULT_SITE_CONFIG, fixEdgePoints, normalizeSiteConfig, ruleMethods, ruleOptionName, ruleReady, selectableRules, symmetricPoints } from '../src/site.ts';
@@ -87,14 +87,39 @@ describe('指定开局', () => {
     expect(applyConfigPatch(base, { picks: ['direct-4', 'xx', 'indirect-7'] }).picks).toEqual(['direct-4', 'indirect-7']);
     expect(applyConfigPatch(base, { picks: [] }).picks).toBeUndefined();
   });
-  it('对局开始时直接摆上前三手，不交换', () => {
-    const cfg = { ...defaultConfig(), rule: 'renju' as const, opening: 'pick' as OpeningId };
-    let g = createGame(cfg, [['a'], ['b']]);
-    expect(g.opening).toBeNull();
-    g = applyAction(g, { type: 'balancedSeed', stones: standardOpeningStones('direct-4')!, at: 0 }, false);
-    expect(g.moves).toHaveLength(3);
-    expect(g.openingMoves).toBe(3);
-    expect(currentTurn(g)?.userId).toBe('b');
+  it('黑方自己摆前三手，只收勾选的开局（转过、翻过的也收），不交换', () => {
+    const s = createOpening('pick', 0, [], ['direct-4', 'xx']);
+    expect(s.picks).toEqual(['direct-4']);
+    expect(openingStep(s)).toMatchObject({ kind: 'place', team: 0, count: 3, picks: ['direct-4'] });
+    // 勾选外的开局（浦月）不收
+    expect(code(() => applyOpening(s, 0, { type: 'place', points: standardOpeningStones('indirect-1')! }))).toBe('opening-bad-area');
+    for (let t = 0; t < 8; t++) {
+      const done = applyOpening(s, 0, { type: 'place', points: standardOpeningStones('direct-4', t)! });
+      expect(openingDone(done)).toBe(true);
+    }
+    // 没勾就是 26 种都能摆
+    expect(createOpening('pick', 0).picks).toEqual(PICK_IDS);
+  });
+  it('边摆边提示：下一颗能下的点', () => {
+    expect(pickNextPoints(['direct-4'], [])).toEqual([P(7, 7)]);
+    // 直指的白 2 在天元上下左右
+    expect(pickNextPoints(['direct-4'], [P(7, 7)])).toHaveLength(4);
+    expect(pickNextPoints(['indirect-1'], [P(7, 7)])).toHaveLength(4);
+    expect(pickNextPoints(PICK_IDS, [P(7, 7)])).toHaveLength(8);
+    expect(pickNextPoints(['direct-4'], [P(7, 7), P(7, 6)]).length).toBeGreaterThan(0);
+  });
+  it('机器人摆的是勾选的一种', () => {
+    const s = createOpening('pick', 1, [], ['indirect-7']);
+    const a = autoOpeningAction(s)!;
+    const done = applyOpening(s, 1, a);
+    const moves = done.moves.map((p, i) => ({ ...p, stone: i % 2 === 0 ? ('black' as const) : ('white' as const) }));
+    expect(matchOpeningLabel(moves, STANDARD_OPENING_LABELS)?.id).toBe('indirect-7');
+  });
+  it('对局里先走开局流程', () => {
+    const cfg = { ...defaultConfig(), rule: 'renju' as const, opening: 'pick' as OpeningId, picks: ['direct-4'] };
+    const g = createGame(cfg, [['a'], ['b']]);
+    expect(g.opening?.stage).toBe('place3');
+    expect(currentTurn(g)?.opening).toMatchObject({ kind: 'place', picks: ['direct-4'] });
   });
 });
 

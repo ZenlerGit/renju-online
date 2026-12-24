@@ -73,10 +73,8 @@ import {
   VOTE_COOLDOWN_MS,
   cleanRoomName,
   encodeBoard,
-  PICK_IDS,
   randomMoves,
   ruleReady,
-  standardOpeningStones,
   duoStats,
 } from '@renju/core';
 
@@ -892,9 +890,6 @@ export class Room {
       this.system('后台还没标边角开局能下的点');
       return 'balanced-pool-empty';
     }
-    // 指定开局：从勾选的标准开局里抽一种，随机转一个方向摆上
-    const pickIds = this.config.picks?.length ? this.config.picks : PICK_IDS;
-    const pickStones = this.config.opening === 'pick' ? standardOpeningStones(pickIds[Math.floor(Math.random() * pickIds.length)]!, Math.floor(Math.random() * 8)) : null;
     this.clearCountdown();
     if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
@@ -908,7 +903,7 @@ export class Room {
     this.aiPaused = false;
     this.aiRedo = [];
     this.game = createGame(config, roster, now);
-    const seed = picked ? picked.stones.map(({ x, y }) => ({ x, y })) : pickStones;
+    const seed = picked ? picked.stones.map(({ x, y }) => ({ x, y })) : null;
     if (seed) {
       try {
         this.game = applyAction(this.game, { type: 'balancedSeed', stones: seed, at: now }, false);

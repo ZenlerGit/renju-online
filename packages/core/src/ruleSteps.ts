@@ -59,7 +59,7 @@ function edgeSteps(rest: string): RuleStep[] {
 
 function pickSteps(rest: string): RuleStep[] {
   return [
-    { title: '抽一种开局摆上', text: '从房主**勾选的开局**里随机抽一种，系统摆好前三手（黑 1、白 2、黑 3），不交换。', board: { stones: OPEN3 } },
+    { title: '黑摆前三手', text: '执黑的一方自己摆前三手（黑 1 天元、白 2、黑 3），只能摆成房主**勾选的开局**，可以旋转、翻转。不交换。', board: { stones: OPEN3 } },
     { title: '白下第 4 手', text: '执白的一方接着下第 4 手，然后正常轮流。' + rest, board: { stones: OPEN4 } },
   ];
 }

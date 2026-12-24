@@ -33,9 +33,9 @@ export const OPENINGS: { id: OpeningId; name: string }[] = [
 ];
 const OPENING_IDS = OPENINGS.map((o) => o.id);
 
-/** 开局前由房间直接摆上棋子的开局方式（AI 随机、指定） */
+/** 开局前由房间直接摆上棋子的开局方式（AI 随机） */
 export function isSeededOpening(id: OpeningId): boolean {
-  return id === 'random3' || id === 'random5' || id === 'pick';
+  return id === 'random3' || id === 'random5';
 }
 
 /** AI 随机从平衡开局库抽几手；不是 AI 随机返回 0 */
@@ -246,7 +246,7 @@ export interface RuleChoice {
 
 const randomDesc = (n: number) => `AI 先替双方下好 ${n} 手平衡的开局，随机决定谁执黑，再交给你们下。`;
 const EDGE_DESC = '黑第一手只能下在标出的边角点上，之后随便下。';
-const PICK_DESC = '从勾选的开局里随机抽一种摆好前三手，不交换，接着下。';
+const PICK_DESC = '执黑的一方自己摆前三手，只能摆房主勾选的开局，不交换，接着下。';
 
 export const RULE_CHOICES: RuleChoice[] = [
   { key: 'freestyle', group: '无禁手', name: '无禁手', rule: 'freestyle', opening: 'none', desc: '双方无禁手；五连或长连即获胜。' },
