@@ -99,6 +99,11 @@ tasks.named('preBuild') {
 }
 
 // 纯原生 Java WebView 壳：开屏的 Lottie 动画，和分享用的 AndroidX FileProvider
+// Lottie 带的 kotlin-stdlib-jdk8 和 kotlin-stdlib 1.8 重复，去掉它，否则 checkDebugDuplicateClasses 失败
+configurations.all {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
 dependencies {
     implementation 'com.airbnb.android:lottie:6.7.1'
     implementation 'androidx.core:core:1.13.1'
