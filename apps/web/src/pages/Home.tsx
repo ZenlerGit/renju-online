@@ -22,6 +22,7 @@ import { Presence } from '../components/Presence.tsx';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { BattleTab } from './home/BattleTab.tsx';
+import { HomeFront } from './home/HomeFront.tsx';
 import { PracticeTab } from './home/PracticeTab.tsx';
 import { MeTab } from './home/MeTab.tsx';
 import { RecordsPage } from './home/RecordsPage.tsx';
@@ -31,7 +32,7 @@ import { TabBar } from './home/TabBar.tsx';
 import { SimpleCreate } from '../components/SimpleCreate.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
-import { go, up } from '../nav.ts';
+import { go, up, useSearch } from '../nav.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
 
@@ -61,6 +62,10 @@ export function Home() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  /** 首页轮播、快捷入口跳过来时带的：建房预选的规则、要不要打开输房间号 */
+  const [presetRule, setPresetRule] = useState<string | null>(null);
+  const [joinAsk, setJoinAsk] = useState(0);
+  const search = useSearch();
 
   const navigate = (path: string, replace = false) => go(path, replace);
 
@@ -69,11 +74,23 @@ export function Home() {
 
   useEffect(() => {
     document.title = '群弈五子棋';
-    // 旧的 /?lobby=1 直接显示对战 tab
+    // 旧的 /?lobby=1 直接去好友对战
     if (location.pathname === '/' && new URLSearchParams(location.search).get('lobby') === '1') {
-      go('/', true);
+      go('/battle', true);
     }
   }, []);
+
+  // /battle?create=1&rule=… 直接打开建房（预选规则），/battle?join=1 直接打开输房间号；打开后把参数去掉，返回不会再弹
+  useEffect(() => {
+    if (route.kind !== 'tab' || route.tab !== 'battle') return;
+    const q = new URLSearchParams(search);
+    if (q.get('create') === '1') {
+      setPresetRule(q.get('rule'));
+      setShowCreate(true);
+    } else if (q.get('join') === '1') setJoinAsk((n) => n + 1);
+    else return;
+    go('/battle', true);
+  }, [route.kind === 'tab' ? route.tab : route.page, search]);
 
   const create = async (config: ConfigPatch) => {
     setCreating(true);
@@ -195,10 +212,12 @@ export function Home() {
           site={site}
           creating={creating}
           error={error}
+          joinAsk={joinAsk}
           onOpenCreate={() => setShowCreate(true)}
           onJoinRoom={goRoom}
         />
       ) : null}
+      {tab === 'home' ? <HomeFront site={site} /> : null}
       {tab === 'practice' ? <PracticeTab site={site} /> : null}
       {tab === 'me' ? (
         <MeTab
@@ -217,7 +236,15 @@ export function Home() {
           mode === 'simple' ? (
             <SimpleCreate creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
           ) : (
-            <CreateSheet creating={creating} onClose={() => setShowCreate(false)} onCreate={create} />
+            <CreateSheet
+              creating={creating}
+              preset={presetRule}
+              onClose={() => {
+                setShowCreate(false);
+                setPresetRule(null);
+              }}
+              onCreate={create}
+            />
           )
         }
       </Presence>
@@ -322,13 +349,13 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
  * 建房弹窗（屏幕中间）：三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时）；
  * 不常用的（房主执色、房间名）收在「高级设置」里。
  */
-function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
+function CreateSheet({ creating, preset, onClose, onCreate }: { creating: boolean; preset: string | null; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
   const site = useSite();
   const d = site.defaults;
   const o = site.options;
   const rules = selectableRules(site);
   const groups = groupedRules(site, rules);
-  const [key, setKey] = useState(d.ruleKey);
+  const [key, setKey] = useState(preset ?? d.ruleKey);
   const [color, setColor] = useState<HostColor>(d.hostColor);
   const [minutes, setMinutes] = useState(d.minutes);
   const [step, setStep] = useState(d.moveSeconds);
@@ -340,7 +367,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const [touched, setTouched] = useState(false);
   useEffect(() => {
     if (touched) return;
-    setKey(d.ruleKey);
+    setKey(preset ?? d.ruleKey);
     setColor(d.hostColor);
     setMinutes(d.minutes);
     setStep(d.moveSeconds);

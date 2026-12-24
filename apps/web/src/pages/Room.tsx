@@ -887,7 +887,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
-      location.href = '/';
+      location.href = '/battle';
     }, 150);
   };
   /** 对局中我这队只有我一个人：退出就认输 */
@@ -1109,7 +1109,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <header class="room-island glass">
         <a
           class="ri-icon plain"
-          href="/?lobby=1"
+          href="/battle"
           aria-label="返回房间列表"
           onClick={(e) => {
             // 返回就是离开房间

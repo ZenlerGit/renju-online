@@ -11,6 +11,8 @@
   "dependencies": {
     "@renju/core": "*",
     "@renju/engine": "*",
+    "embla-carousel": "^8.6.0",
+    "embla-carousel-autoplay": "^8.6.0",
     "motion": "^15.0.3",
     "onnxruntime-web": "1.24.1",
     "preact": "^10.24.0",

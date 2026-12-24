@@ -1,4 +1,4 @@
-export type HomeTab = 'battle' | 'practice' | 'me';
+export type HomeTab = 'home' | 'battle' | 'practice' | 'me';
 export type MeSubPage = 'records' | 'games' | 'favorites' | 'puzzles';
 
 export type HomeRoute =
@@ -13,7 +13,8 @@ const SUB_PATHS: Record<MeSubPage, string> = {
 };
 
 const TAB_PATHS: Record<HomeTab, string> = {
-  battle: '/',
+  home: '/',
+  battle: '/battle',
   practice: '/practice',
   me: '/me',
 };
@@ -29,17 +30,18 @@ export function subPath(page: MeSubPage): string {
 /** 将网址路径解析为首页 tab 或「我的」二级页 */
 export function parseHomePath(pathname: string): HomeRoute {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (clean === '/battle') return { kind: 'tab', tab: 'battle' };
   if (clean === '/practice') return { kind: 'tab', tab: 'practice' };
   if (clean === '/me') return { kind: 'tab', tab: 'me' };
   if (clean === '/me/records') return { kind: 'sub', page: 'records', tab: 'me' };
   if (clean === '/me/games') return { kind: 'sub', page: 'games', tab: 'me' };
   if (clean === '/me/favorites') return { kind: 'sub', page: 'favorites', tab: 'me' };
   if (clean === '/me/puzzles') return { kind: 'sub', page: 'puzzles', tab: 'me' };
-  return { kind: 'tab', tab: 'battle' };
+  return { kind: 'tab', tab: 'home' };
 }
 
 /** 当前路径是否显示底部 tab 栏（供悬浮岛避让使用） */
 export function isHomeTabPath(pathname: string): boolean {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  return clean === '/' || clean === '/practice' || clean === '/me';
+  return clean === '/' || clean === '/battle' || clean === '/practice' || clean === '/me';
 }
