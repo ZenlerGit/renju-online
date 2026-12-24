@@ -146,5 +146,5 @@ window.shot = (t, sub) => { draw(t, sub); return cv.toDataURL("image/jpeg", 0.9)
 /** 落子的时间，给声音用 */
 export const HITS = BEATS.map((b) => b[1]);
 // 先整段画一遍，把显卡要用的都备好，放的时候才不卡；扭动那段画密一点
-for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : Math.abs(t - V.twist - 0.2) < 0.25 ? 0.0167 : 0.05) { draw(t); await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
+let warm = 0; for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : Math.abs(t - V.twist - 0.2) < 0.25 ? 0.0167 : 0.05) { draw(t); if (++warm % 6 === 0) await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
 window.ready = true;
