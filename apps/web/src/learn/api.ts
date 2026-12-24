@@ -23,6 +23,14 @@ export function useLearnIndex(): { index: LearnIndex | null; error: string } {
   return { index: got, error };
 }
 
+/** 这个人解锁了没有：锁定的内容用同一个权限，能拿到任意一份带锁定内容的文件就是解锁了 */
+export async function unlocked(cards: readonly LearnCard[]): Promise<boolean> {
+  const card = cards.find((c) => c.lock);
+  if (!card || !getDeviceKey()) return false;
+  const r = await fetch(`/learndata/lock/${card.lock}`, { headers: authHeaders() }).catch(() => null);
+  return !!r?.ok;
+}
+
 /** 打开一个开局：锁定的分支解锁了就拿带锁定内容的那一份，没解锁拿公开的 */
 export async function openBook(card: LearnCard): Promise<{ file: OpeningFile; book: OpeningBook }> {
   const init = { headers: authHeaders() };

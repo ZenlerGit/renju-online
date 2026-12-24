@@ -5,15 +5,21 @@ import { BoardThumb } from '../components/BoardThumb.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { go, up } from '../nav.ts';
-import { getJson, useLearnIndex } from './api.ts';
+import { getJson, unlocked, useLearnIndex } from './api.ts';
 
 /** 结论的颜色（对黑棋说）：绿 = 必胜，蓝 = 平衡，红 = 必败 */
 export const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad', unknown: 'plain' } as const;
 const VERDICT_NAME = { win: '必胜', balance: '平衡', lose: '必败', unknown: '未定' } as const;
 const RANK_NAME = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
+/** 解锁了的人看到的目录：锁定的都当开放 */
+const openUp = (shelf: ShelfOpening[]): ShelfOpening[] => {
+  const st = (s: ShelfState): ShelfState => (s === 'lock' ? 'open' : s);
+  return shelf.map((o) => ({ ...o, state: st(o.state), fours: o.fours.map((f) => ({ ...f, state: st(f.state), points: f.points.map((p) => ({ ...p, state: st(p.state) })) })) }));
+};
+
 let cached: { file: string; shelf: ShelfOpening[] } | null = null;
-/** 棋谱学习的目录 */
+/** 棋谱学习的目录（解锁了的人锁定的当开放） */
 export function useShelf(): { shelf: ShelfOpening[] | null; error: string } {
   const { index, error } = useLearnIndex();
   const file = index?.shelf?.file;
@@ -23,9 +29,10 @@ export function useShelf(): { shelf: ShelfOpening[] | null; error: string } {
     if (index && !file) return setShelf([]);
     if (!file) return;
     if (cached?.file === file) return setShelf(cached.shelf);
-    getJson<ShelfOpening[]>(`/learndata/${file}`).then((s) => {
-      cached = { file, shelf: s };
-      setShelf(s);
+    Promise.all([getJson<ShelfOpening[]>(`/learndata/${file}`), unlocked(index?.openings ?? [])]).then(([s, open]) => {
+      const shelf = open ? openUp(s) : s;
+      cached = { file, shelf };
+      setShelf(shelf);
     }, (e: Error) => setErr(e.message));
   }, [index, file]);
   return { shelf, error: error || err };
