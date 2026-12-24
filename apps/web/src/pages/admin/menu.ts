@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，有的页里再分几块（tabs）。当前在哪一页、哪一块记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一块不跟着走的标 own。
  */
-export type PageId = 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy';
+export type PageId = 'home' | 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -42,6 +42,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '内容',
     pages: [
+      { id: 'home', name: '首页', desc: '轮播大图、快捷入口、资讯：排顺序、上下架、点了去哪', saves: true, tabs: [{ id: 'carousel', name: '轮播大图' }, { id: 'quick', name: '快捷入口' }, { id: 'news', name: '资讯' }] },
       { id: 'chat', name: '聊天与特效', desc: '特效总开关，快捷短语和语音', saves: true },
       { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报', saves: true },
       { id: 'features', name: '功能开关', desc: '网页版和小游戏显示哪些入口', saves: true },

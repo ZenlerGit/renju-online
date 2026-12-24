@@ -22,7 +22,14 @@
   --board-mark: #7a5428;
   --board-watermark: #8d714e;
   --radius: 14px;
-  --accent: #2f5d4a;
+  /* 群弈五子棋品牌色（design/brand/README.md） */
+  --accent: #5c3a1e;
+  --walnut: #5c3a1e;
+  --wood-soft: #f3e6d2;
+  --gold: #c9a46a;
+  --amber: #f2b84b;
+  --red-new: #ff6b4f;
+  --cream: #fbf8f1;
   font-family: 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -623,16 +630,15 @@ html, body { overflow-x: clip; }
 
 /* ---------- 悬浮岛：浅色毛玻璃（默认主题）。backdrop-filter 只加在首页的块上：它会困住 fixed 的弹层 ---------- */
 :root:not([data-skin]), :root[data-skin="pine"] {
-  --paper: #ece6dd; --card: rgba(255, 255, 255, 0.72); --ink: #1e2733; --muted: #5d6570;
-  --line: rgba(255, 255, 255, 0.85); --line-strong: rgba(30, 39, 51, 0.14); --chip: rgba(255, 255, 255, 0.6);
+  --paper: #f5f2eb; --card: #ffffff; --ink: #1c1b19; --muted: #6b665c;
+  --line: #e4ded2; --line-strong: #d6cfc0; --chip: #f0ece3;
 }
-:root:not([data-skin]) body, :root[data-skin="pine"] body {
-  background: radial-gradient(60% 40% at 10% 10%, rgba(214, 170, 110, 0.55), transparent 70%), radial-gradient(70% 45% at 100% 55%, rgba(120, 150, 170, 0.45), transparent 70%), radial-gradient(60% 40% at 20% 100%, rgba(196, 140, 90, 0.4), transparent 70%), #ece6dd fixed;
-}
-:root:not([data-skin]) :is(.sheet, .dialog, .pop, .spec-drawer-body), :root[data-skin="pine"] :is(.sheet, .dialog, .pop, .spec-drawer-body) { background: #fbfaf7; }
+:root:not([data-skin]) body, :root[data-skin="pine"] body { background: #f5f2eb; }
+:root:not([data-skin]) :is(.sheet, .dialog, .pop, .spec-drawer-body), :root[data-skin="pine"] :is(.sheet, .dialog, .pop, .spec-drawer-body) { background: #fff; }
+:root[data-skin="midnight"] { --wood-soft: #2b3546; --walnut: #f2b84b; }
 .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .tile { position: relative; box-sizing: border-box; border: none; text-align: left; color: var(--ink); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-.tile-hero { grid-column: span 2; height: 250px; padding: 22px; justify-content: flex-end; color: #fff; background: linear-gradient(150deg, #2e527a, #1a314b); clip-path: polygon(0 0, calc(100% - 34px) 0, 100% 34px, 100% 100%, 0 100%); cursor: pointer; }
+.tile-hero { grid-column: span 2; height: 250px; padding: 22px; justify-content: flex-end; color: var(--cream); background: linear-gradient(150deg, #6b4423, #3a2412); border-radius: 20px; cursor: pointer; }
 .tile-create { height: auto; min-height: 96px; justify-content: center; clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%); }
 .tile-text { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .tile-title { font-family: 'Noto Serif SC', 'Songti SC', serif; font-size: 32px; font-weight: 900; line-height: 1.12; }
@@ -1093,14 +1099,14 @@ html, body { overflow-x: clip; }
 .home-tab-item.on { color: var(--ink); font-weight: 700; }
 .home-tab-label { font-size: 11px; }
 
-.tile-home-hero { height: 120px; padding: 18px 20px; justify-content: flex-end; clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 0 100%); }
+.tile-home-hero { height: 112px; padding: 18px 20px; justify-content: flex-end; border-radius: 20px; }
 .tile-art-sm { width: 104px; height: 104px; right: -16px; top: 10px; background-size: 16px 16px, 16px 16px, 100% 100%; }
 .tile-art-sm i { width: 13px; height: 13px; }
-.tile-practice-study { background: linear-gradient(150deg, var(--accent), #1f3f32); }
+.tile-practice-study { background: linear-gradient(150deg, #34312c, #1c1b19); }
 /* 题目广场标题右边的「可以自己出题哦」 */
 .plaza-make { padding: 4px 11px; border: 1.5px solid var(--warn); border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; text-decoration: none; }
-.tile-practice-endgame { background: linear-gradient(150deg, #6e4a27, #483018); }
-.tile-practice-icon { position: absolute; right: 20px; top: 18px; color: rgba(255, 255, 255, 0.22); pointer-events: none; }
+.tile-practice-endgame { background: linear-gradient(150deg, #6b4423, #3a2412); }
+.tile-practice-icon { position: absolute; right: 20px; top: 18px; color: rgba(242, 184, 75, 0.5); pointer-events: none; }
 .tile-practice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .me-profile-card { padding: 16px; display: flex; align-items: center; gap: 14px; }
@@ -1291,3 +1297,16 @@ html, body { overflow-x: clip; }
 .home-tab-icon { position: relative; display: inline-flex; }
 .home-tab-icon .red-dot { position: absolute; top: -1px; right: -4px; }
 .rp-overlay { z-index: 30; }
+
+/* ---------- 全站通用：模式木牌、「新」角标、段落标题（设计稿「全站风格」页） ---------- */
+.mode-plate { height: 32px; padding: 0 9px 0 11px; border-radius: 9px; font-family: 'Noto Serif SC', 'Songti SC', serif; font-weight: 900; font-size: 13px; letter-spacing: 2px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 8px rgba(0, 0, 0, 0.18); }
+.mode-plate.dark { background: #6b4423; border: 2px solid #3f2611; color: #f6d48a; }
+.mode-plate.light { background: #c99a5b; border: 2px solid #8a5a2b; color: #3a2208; }
+.badge-new { height: 20px; padding: 0 7px; border-radius: 10px; background: var(--red-new); color: #1c1b19; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; flex: none; line-height: 1; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; }
+.sec-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.sec-more { font-size: 13px; color: var(--muted); text-decoration: none; }
+/* 首页、练习顶栏：标志 + 名字 + 模式木牌 + 设置 */
+.home-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.home-brand { display: flex; align-items: center; gap: 8px; }
+.home-name { font-family: 'Noto Sans SC', 'PingFang SC', sans-serif; font-weight: 900; font-size: 21px; letter-spacing: 1px; line-height: 1; white-space: nowrap; }

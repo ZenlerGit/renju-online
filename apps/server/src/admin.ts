@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
+import { VOICE_MAX_BYTES, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
@@ -55,6 +55,25 @@ export function audioKind(b: Buffer): 'mp3' | 'ogg' | 'wav' | 'm4a' | null {
   return null;
 }
 
+/** 首页配图：认 png、jpg、webp */
+export function imageKind(b: Buffer): 'png' | 'jpg' | 'webp' | null {
+  if (b.length < 12) return null;
+  if (b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+export const HOME_IMAGE_MAX_BYTES = 400 * 1024;
+
+/** 给玩家的首页设置：去掉没上架和已经过了下架时间的（没到上架时间的留着，前端按时间显示） */
+function publicHome(h: HomeConfig, now: number): HomeConfig {
+  return {
+    ...h,
+    carousel: { ...h.carousel, items: h.carousel.items.filter((x) => x.enabled && !(x.endAt && x.endAt <= now)) },
+    quick: h.quick.filter((x) => x.enabled),
+  };
+}
+
 export type Json = (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
 
 /** 校验密码：hash 形如 scrypt$<saltHex>$<hashHex> */
@@ -90,13 +109,15 @@ export class Admin {
   private readonly fails = new Map<string, { count: number; lockedUntil: number }>();
 
   private readonly voiceDir: string;
+  private readonly homeImageDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images') {
     this.store = store;
+    this.homeImageDir = homeImageDir;
     this.vcf = vcf;
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
@@ -176,8 +197,10 @@ export class Admin {
     const m = req.method;
     if (m === 'GET' && p === '/api/site') {
       // 平衡开局库是空的就先不让选那条规则（库在后台「开局名称」里生成）
+      const site = currentSite();
       json(res, 200, {
-        ...currentSite(),
+        ...site,
+        home: publicHome(site.home, Date.now()),
         balancedCounts: this.balancedCounts(),
         vcfPkCounts: this.readVcfPkCounts(),
       });
@@ -321,6 +344,65 @@ export class Admin {
       await mkdir(this.voiceDir, { recursive: true });
       await writeFile(join(this.voiceDir, name), bytes);
       json(res, 200, { voice: name });
+      return true;
+    }
+    // 首页配图：传上来存成文件，返回文件名；用到哪条上要在「首页」里保存才生效
+    if (m === 'POST' && p === '/api/manage/home-image') {
+      const body = (await readBody(Math.ceil(HOME_IMAGE_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
+      const d = typeof body.data === 'string' ? /^data:[^;,]*;base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;
+      const bytes = d ? Buffer.from(d[1]!, 'base64') : null;
+      const ext = bytes ? imageKind(bytes) : null;
+      if (!bytes || !ext) {
+        json(res, 400, { error: '只支持 png、jpg、webp 格式的图片' });
+        return true;
+      }
+      if (bytes.length > HOME_IMAGE_MAX_BYTES) {
+        json(res, 400, { error: '图片太大了，最多 400 KB（轮播图 750×400 左右就够）' });
+        return true;
+      }
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+      await mkdir(this.homeImageDir, { recursive: true });
+      await writeFile(join(this.homeImageDir, name), bytes);
+      json(res, 200, { file: name });
+      return true;
+    }
+    // 首页资讯：每条单独存，不跟站点配置的「保存」走
+    if (m === 'GET' && p === '/api/manage/news') {
+      json(res, 200, { items: this.store.news.listAll() });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/news') {
+      const input = normalizeNewsInput(await readBody(64 * 1024));
+      if (!input) {
+        json(res, 400, { error: '标题不能为空' });
+        return true;
+      }
+      json(res, 200, { item: this.store.news.create(input, Date.now()) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/news/order') {
+      const body = (await readBody(32 * 1024)) as { ids?: unknown };
+      if (!Array.isArray(body.ids) || !body.ids.every((x) => typeof x === 'string')) {
+        json(res, 400, { error: '顺序格式不对' });
+        return true;
+      }
+      this.store.news.reorder(body.ids as string[]);
+      json(res, 200, { items: this.store.news.listAll() });
+      return true;
+    }
+    const newsId = /^\/api\/manage\/news\/(n-[0-9a-f]{12})$/.exec(p)?.[1];
+    if (newsId && m === 'PUT') {
+      const input = normalizeNewsInput(await readBody(64 * 1024));
+      if (!input) {
+        json(res, 400, { error: '标题不能为空' });
+        return true;
+      }
+      const item = this.store.news.update(newsId, input, Date.now());
+      json(res, item ? 200 : 404, item ? { item } : { error: '这条资讯已经删掉了' });
+      return true;
+    }
+    if (newsId && m === 'DELETE') {
+      json(res, 200, { ok: this.store.news.remove(newsId) });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/room-layout') {

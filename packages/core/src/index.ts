@@ -15,6 +15,7 @@ export * from './balanced.ts';
 export * from './review.ts';
 export * from './share.ts';
 export * from './site.ts';
+export * from './home.ts';
 export * from './ruleSteps.ts';
 export * from './vcfJudge.ts';
 export * from './opening-book.ts';

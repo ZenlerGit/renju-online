@@ -13,6 +13,7 @@ import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
+import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -189,6 +190,8 @@ export interface SiteConfig {
   roomLayout: { layout: unknown; opening: unknown } | null;
   /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
   simple: SimpleConfig;
+  /** 完整模式首页：轮播大图、快捷入口、资讯的设置（见 docs/规划-首页推广位.md） */
+  home: HomeConfig;
 }
 
 export type BalancedCounts = Record<'freestyle' | 'renju', { 3: number; 5: number }>;
@@ -631,6 +634,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   roomLayout: null,
   simple: DEFAULT_SIMPLE_CONFIG,
   edgePoints: DEFAULT_EDGE_POINTS,
+  home: DEFAULT_HOME_CONFIG,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
@@ -687,6 +691,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
     simple: fixSimpleConfig(r.simple),
     edgePoints: fixEdgePoints(r.edgePoints),
+    home: normalizeHome(r.home),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

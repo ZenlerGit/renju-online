@@ -72,7 +72,9 @@ customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
 const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR);
+/** 后台上传的首页配图（轮播、快捷入口、资讯封面） */
+const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'home-images');
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -109,6 +111,7 @@ function clientIp(req: IncomingMessage): string {
 
 class BadBody extends Error {}
 
+const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
 const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
 const CLIENT_EVENTS = new Set([
@@ -345,6 +348,28 @@ const server = createServer(async (req, res) => {
       try {
         const bytes = await readFile(join(AVATAR_DIR, avatarPath[1]!));
         res.writeHead(200, { 'content-type': AVATAR_MIME[extname(avatarPath[1]!)]!, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
+    }
+    // 首页资讯：已发布的，按后台顺序；列表不带正文
+    if (req.method === 'GET' && url.pathname === '/api/news') {
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const category = url.searchParams.get('category') ?? undefined;
+      return json(res, 200, { items: store.news.listPublished({ now: Date.now(), limit, offset, category: category && /^[\w-]{1,40}$/.test(category) ? category : undefined }) });
+    }
+    const newsPath = /^\/api\/news\/(n-[0-9a-f]{12})$/.exec(url.pathname);
+    if (req.method === 'GET' && newsPath) {
+      const item = store.news.getPublished(newsPath[1]!, Date.now());
+      return item ? json(res, 200, { item }) : json(res, 404, { error: 'not-found' });
+    }
+    const homeImage = /^\/api\/home\/image\/([0-9a-f]{16}\.(?:png|jpg|webp))$/.exec(url.pathname);
+    if (req.method === 'GET' && homeImage) {
+      try {
+        const bytes = await readFile(join(HOME_IMAGE_DIR, homeImage[1]!));
+        res.writeHead(200, { 'content-type': IMAGE_MIME[extname(homeImage[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });

@@ -8,8 +8,23 @@ interface TabItem {
 
 const TABS: TabItem[] = [
   {
+    id: 'home',
+    label: '首页',
+    renderIcon: (active) => (
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <path
+          d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"
+          fill={active ? 'currentColor' : 'none'}
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     id: 'battle',
-    label: '对战',
+    label: '好友对战',
     renderIcon: (active) => (
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
         <circle cx="9.5" cy="12" r="5.5" fill={active ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.8" />

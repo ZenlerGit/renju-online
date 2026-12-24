@@ -5,6 +5,7 @@ import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
 import { PuzzleStore } from './puzzleStore.ts';
 import { LearnStore } from './learn/store.ts';
 import { Perms } from './perms.ts';
+import { NewsStore } from './newsStore.ts';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -37,6 +38,8 @@ export class Store {
   readonly puzzles: PuzzleStore;
   readonly learn: LearnStore;
   readonly perms: Perms;
+  /** 首页资讯 */
+  readonly news: NewsStore;
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -160,6 +163,7 @@ export class Store {
     this.puzzles = new PuzzleStore(this.db);
     this.learn = new LearnStore(this.db);
     this.perms = new Perms(this.db);
+    this.news = new NewsStore(this.db);
     this.backfillGamePlayers();
     const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');
