@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { isSoon, KIFU_ROOT, labelTone, rankText, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
+import { isSoon, KIFU_ROOT, labelTone, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { IconAction } from '../components/Study.tsx';
@@ -114,6 +114,8 @@ export function OpeningPage({ id }: { id: string }) {
     practice.start(s);
   };
   const sides: Stone[] = side ? [side] : ['black', 'white'];
+  // 谱的作者写的批注，看谱时显示；练的时候不显示，免得说出答案
+  const note = drill ? null : splitComment(tree.comment(cur));
   return (
     <div class="page ln">
       {top}
@@ -132,6 +134,12 @@ export function OpeningPage({ id }: { id: string }) {
           </>
         ) : soon ? <span>后面的变化敬请期待</span> : null}
       </div>
+      {note && (note.title || note.body) ? (
+        <div class="card kifu-comment ln-note">
+          {note.title ? <div class="bold">{note.title}</div> : null}
+          {note.body ? <div class="kifu-comment-body">{note.body}</div> : null}
+        </div>
+      ) : null}
       {drill ? (
         <div class="study-acts ln-acts">
           <IconAction icon={<span class="kifu-num-icon">↶</span>} label="悔棋" disabled={!drill.back.length} onClick={practice.undo} />

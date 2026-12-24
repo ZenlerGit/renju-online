@@ -8,7 +8,7 @@ import { movesFromString } from '../record.ts';
  * 一份谱切成「主干」和若干段：主干从空棋盘开始，段接在某个局面下面，走到那里才下载。
  * 一段的内容是那个局面往下的树，前序排列，每个节点 2 字节起：
  *   点（0-224，225 是不在棋盘上）、标记（位 0 棋盘文字、1 虚手、2 带字、3 锁定，高 4 位是孩子数，15 表示后面另写）。
- * 文件开头是用到的字。谱的作者写的长批注不带。
+ * 文件开头是用到的字（棋盘文字和批注共用）；节点后面是批注：条数，每条「离上一条隔几个节点、第几个字」。锁定的点不带批注。
  */
 
 const LABEL = 1;
@@ -107,7 +107,12 @@ class Writer {
 export function packBook(tree: KifuTree, at: number, opt: { cuts?: ReadonlySet<number>; states?: BranchStates } = {}): { bytes: Uint8Array<ArrayBuffer>; nodes: number } {
   const { cuts, states } = opt;
   const texts = new Map<string, number>();
+  const textOf = (t: string) => {
+    if (!texts.has(t)) texts.set(t, texts.size);
+    return texts.get(t)!;
+  };
   const body = new Writer();
+  const notes: [number, number][] = [];
   let nodes = 0;
 
   const write = (i: number, key: string) => {
@@ -117,14 +122,13 @@ export function packBook(tree: KifuTree, at: number, opt: { cuts?: ReadonlySet<n
     const view = states && !label ? branchView(states, here) : 'open';
     const text = view === 'lock' ? '' : tree.boardText(i);
     const kids = view === 'lock' || cuts?.has(i) || (view === 'soon' && depthOf(here) >= 5) ? [] : visible(i, here, view === 'open');
+    const note = view === 'lock' ? '' : tree.comment(i);
+    if (note) notes.push([nodes, textOf(note)]);
     nodes++;
     body.byte(p ? p.y * BOARD_SIZE + p.x : NO_POINT);
     body.byte((label ? LABEL : 0) | (tree.isVirtual(i) ? VIRTUAL : 0) | (text ? TEXT : 0) | (view === 'lock' ? LOCKED : 0) | (Math.min(kids.length, 15) << 4));
     if (kids.length >= 15) body.num(kids.length);
-    if (text) {
-      if (!texts.has(text)) texts.set(text, texts.size);
-      body.num(texts.get(text)!);
-    }
+    if (text) body.num(textOf(text));
     for (const k of kids) write(k, here);
   };
   const visible = (i: number, key: string, open: boolean) =>
@@ -133,6 +137,13 @@ export function packBook(tree: KifuTree, at: number, opt: { cuts?: ReadonlySet<n
   const root = states ? tree.moveKey(at) : '';
   const top = visible(at, root, !states || branchState(states, root) === 'open');
   for (const k of top) write(k, root);
+  body.num(notes.length);
+  let last = 0;
+  for (const [n, t] of notes) {
+    body.num(n - last);
+    body.num(t);
+    last = n;
+  }
 
   const out = new Writer();
   out.num(texts.size);
@@ -171,6 +182,7 @@ export function unpackBook(tree: KifuTree, at: number, bytes: Uint8Array): void 
     texts.push(new TextDecoder().decode(bytes.subarray(o, o + len)));
     o += len;
   }
+  const made: number[] = [];
   const read = (parent: number) => {
     const c = byte();
     const f = byte();
@@ -180,9 +192,17 @@ export function unpackBook(tree: KifuTree, at: number, bytes: Uint8Array): void 
     if (!(f & LABEL) && !p) throw new Error('开局谱文件不对');
     const i = f & LABEL ? tree.addLabel(parent, p, text) : tree.addMove(parent, p!, (f & VIRTUAL ? KifuFlag.Virtual : 0) | (f & LOCKED ? KifuFlag.Locked : 0));
     if (text && !(f & LABEL)) tree.setBoardText(i, text);
+    made.push(i);
     for (let k = 0; k < kids; k++) read(i);
   };
   for (let n = num(); n > 0; n--) read(at);
+  let n = 0;
+  for (let k = num(); k > 0; k--) {
+    n += num();
+    const i = made[n];
+    if (i === undefined) throw new Error('开局谱文件不对');
+    tree.setComment(i, texts[num()] ?? '');
+  }
 }
 
 /** 空棋盘走到 key 的树，段接在返回的节点下面 */

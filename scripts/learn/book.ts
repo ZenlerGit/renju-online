@@ -14,7 +14,8 @@ import { fail } from './pack.ts';
  * 名字写「预告」就把一个「通」的白 4 都没有的开局全放进「开局-预告.zip」，只有结论。
  * 只读：数据库用 immutable 方式打开，前后看一眼文件有没有变，变了就说明整合脚本正在写，这次不算。
  * 只导出「整合报告/一打汇总.md」里写「通」的白 4。黑只留算好的那一手，另外引擎算过能赢的点标「也行」；
- * 白留谱里写过的全部防点，强的在前，骗招标「骗」。谱名、作者、批注都不带。
+ * 白留谱里写过的全部防点，强的在前。谱里标了强防的点标「强」、骗招标「骗」（全谱的 data/tips.json 和谱里的「强」字）。
+ * 谱的作者写的批注跟着局面带上，只留有中文的行，对局记录的抬头（对手、文件名、日期、比分、规则）和留了联系方式的行去掉；谱名、作者名不带。
  * 站内开局知识库（漱星阁）里有、还没算通的白 4 和黑 5 也放进去，黑 5 写上结论「胜 / 平 / 负」，后面的变化以后再补。
  */
 
@@ -25,6 +26,23 @@ const { keyAll, unpackRow, F } = await import(pathToFileURL(join(root, 'opdb.mjs
 const cellOf = (c: string) => (BOARD_SIZE - +c.slice(1)) * BOARD_SIZE + c.charCodeAt(0) - 65;
 const split = (s: string): number[] => (s.match(/[A-O]\d+/g) ?? []).map(cellOf);
 const pointOf = (c: number): Point => ({ x: c % BOARD_SIZE, y: Math.floor(c / BOARD_SIZE) });
+
+/** 对局记录的抬头 */
+const HEADER = /File:|Date:|^5A:|RIF rule|Timing:|Game won by|<Renju Board|\b[01]\s*[-:]\s*[01]\b|__|Chmp|^[+-]?\d+$|^\W*$/i;
+/** 留了联系方式的行（QQ、微信、群号） */
+const CONTACT = /QQ|微信|wechat|群号|联系|\d{5,}/i;
+/** 一个局面上各份谱的批注，合成一条；空的就是没有能用的 */
+function noteOf(rows: readonly { t: string }[]): string {
+  const lines = rows.flatMap((r) => r.t.replace(/\x08/g, '\n').split('\n')).map((l) => l.trim()).filter((l) => /[\u4e00-\u9fff]/.test(l) && !HEADER.test(l) && !CONTACT.test(l));
+  return [...new Set(lines)].join('\n').slice(0, 600);
+}
+
+/** 全谱整理出的强防、骗招：局面 → 种类和原注 */
+const tips = new Map<string, { kind: string; t: string[] }[]>();
+for (const x of JSON.parse(readFileSync(join(root, 'data/tips.json'), 'utf8')) as { kind: string; m: string; t: string[] }[]) {
+  const k = String(keyAll(split(x.m)).k);
+  tips.set(k, [...(tips.get(k) ?? []), x]);
+}
 
 const kb = parseOpeningBook(JSON.parse(readFileSync(new URL('../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
 
@@ -119,6 +137,15 @@ for (const name of names) {
   const db = new DatabaseSync(url, { readOnly: true });
   const pos = db.prepare('SELECT v FROM pos WHERE k = ?');
   const res = db.prepare('SELECT s, n, mv, src FROM res WHERE k = ?');
+  const notes = db.prepare('SELECT t FROM note WHERE k = ?');
+  /** 批注写上；返回谱里给这一手的标记（骗 / 强） */
+  const say = (node: number, cells: readonly number[]): string => {
+    const k = keyAll(cells).k;
+    const tip = tips.get(String(k)) ?? [];
+    const t = noteOf([...(notes.all(k) as { t: string }[]), ...tip.flatMap((x) => x.t.map((t) => ({ t })))]);
+    if (t) tree.setComment(node, t);
+    return tip.some((x) => x.kind === '骗') ? '骗' : tip.length ? '强' : '';
+  };
 
   const tree = new KifuTree();
   const cuts = new Set<number>();
@@ -131,6 +158,7 @@ for (const name of names) {
       const p = turn(pointOf(c));
       const old = tree.moveAt(at, p);
       at = old >= 0 ? old : tree.addMove(at, p);
+      if (old < 0) say(at, cells.slice(0, i + 1));
       if (i === 3) tree.setBoardText(at, done[k]![2]!);
     }
     // 每种白 6 往下各自去重：换次序走成同一个局面的，后来的只写一个点，走到那里会自动接回先写的那处
@@ -154,7 +182,7 @@ for (const name of names) {
         }
       } else {
         const strong = [...moves].sort((a, b) => Number(!!(b.f & F.STRONG)) - Number(!!(a.f & F.STRONG)));
-        for (const m of strong) kids.push({ c: back(m.c), text: m.f & F.TRAP ? '骗' : '' });
+        for (const m of strong) kids.push({ c: back(m.c), text: m.f & F.TRAP ? '骗' : m.f & F.STRONG ? '强' : '' });
       }
       for (const m of kids) {
         if (here.includes(m.c)) continue;
@@ -162,7 +190,8 @@ for (const name of names) {
         if (tree.moveAt(node, p) >= 0) continue;
         const next = [...here, m.c];
         const child = tree.addMove(node, p);
-        if (m.text) tree.setBoardText(child, m.text);
+        const mark = say(child, next);
+        if (m.text || mark) tree.setBoardText(child, mark === '骗' ? mark : m.text || mark);
         if (m.end) continue;
         const same = (odd: number) => next.filter((_, i) => i % 2 === odd).sort((a, b) => a - b).join();
         const id = `${same(0)}|${same(1)}`;

@@ -60,6 +60,27 @@ describe('开局谱分段', () => {
     expect(t.boardText(t.labelChildren(t.find(movesFromString('h8h9')))[0]!)).toBe('强');
   });
 
+  it('批注跟着节点走，切开的段里也有；锁定的点不带批注', () => {
+    const c = new KifuTree();
+    for (const l of ['h8h9i9i8j7', 'h8h9i9h10g9']) add(c, l);
+    const say = (k: string, t: string) => c.setComment(c.find(movesFromString(k)), t);
+    say('h8h9i9', '花月');
+    say('h8h9i9i8j7', '黑必胜');
+    say('h8h9i9h10g9', '花月');
+    say('h8h9i9i8', '锁着的批注');
+    const cut = c.find(movesFromString('h8h9i9h10'));
+    const t = new KifuTree();
+    unpackBook(t, KIFU_ROOT, packBook(c, KIFU_ROOT, { cuts: new Set([cut]) }).bytes);
+    unpackBook(t, t.find(movesFromString('h8h9i9h10')), packBook(c, cut).bytes);
+    const note = (k: string) => t.comment(t.find(movesFromString(k)));
+    expect([note('h8h9i9'), note('h8h9i9i8j7'), note('h8h9i9h10g9'), note('h8h9')]).toEqual(['花月', '黑必胜', '花月', '']);
+    const l = new KifuTree();
+    unpackBook(l, KIFU_ROOT, packBook(c, KIFU_ROOT, { states: { '': 'open', h8h9i9i8: 'lock' } }).bytes);
+    expect(l.isLocked(l.find(movesFromString('h8h9i9i8')))).toBe(true);
+    expect(l.comment(l.find(movesFromString('h8h9i9')))).toBe('花月');
+    expect(l.comment(l.find(movesFromString('h8h9i9i8')))).toBe('');
+  });
+
   it('隐藏的不写，锁定的只留一个点，h1 和 h10 不会混', () => {
     const view = (states: Record<string, 'open' | 'lock' | 'hide'>) => {
       const t = new KifuTree();
