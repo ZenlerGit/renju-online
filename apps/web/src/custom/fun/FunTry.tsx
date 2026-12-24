@@ -10,13 +10,15 @@ interface Props {
   pos: FunPosition;
   side?: Stone;
   rule?: PuzzleRule;
+  /** 不给看答案（复盘推演里导入的局面） */
+  noAnswer?: boolean;
   /** 没看过答案、自己摆出了正解 */
   onSolved?: () => void;
 }
 
 /** 趣味 VCF 的棋盘：黑白都由玩家自己轮流摆，能进能退。点一下是预览，再点一下落子。
  * 答案藏在底下的小字里，确认后才算出来，画成半透明带序号的子，不动玩家摆的棋 */
-export function FunTry({ pos, side = 'black', rule = 'renju', onSolved }: Props) {
+export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved }: Props) {
   /** line 是摆过的每一手，at 是现在停在第几手 */
   const [{ line, at }, setHist] = useState<{ line: Point[]; at: number }>({ line: [], at: 0 });
   const [aim, setAim] = useState<Point | null>(null);
@@ -91,7 +93,7 @@ export function FunTry({ pos, side = 'black', rule = 'renju', onSolved }: Props)
           </>
         )}
       </div>
-      {!peek && side === 'black' && rule === 'renju' ? (
+      {!noAnswer && !peek && side === 'black' && rule === 'renju' ? (
         <button type="button" class="pz-peek" onClick={() => (answer ? setPeek(true) : setAsking(true))}>看答案</button>
       ) : null}
       <Presence show={asking}>
