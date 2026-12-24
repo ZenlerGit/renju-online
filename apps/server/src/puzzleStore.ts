@@ -208,6 +208,12 @@ export class PuzzleStore {
   }
 
   /** open 时同时更新发布时间 */
+  /** 删掉一道题和它收到的答案 */
+  remove(id: string): void {
+    this.db.prepare('DELETE FROM puzzle_answers WHERE puzzle_id = ?').run(id);
+    this.db.prepare('DELETE FROM custom_puzzles WHERE id = ?').run(id);
+  }
+
   setStatus(id: string, status: PuzzleStatus, now: number): void {
     if (status === 'open') this.db.prepare(`UPDATE custom_puzzles SET status = 'open', published_at = ? WHERE id = ?`).run(now, id);
     else this.db.prepare('UPDATE custom_puzzles SET status = ? WHERE id = ?').run(status, id);

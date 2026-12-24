@@ -62,7 +62,7 @@ const PUZZLE_LIMITS: [keyof SiteConfig['customPuzzle'], string, number, number, 
 ];
 export function PuzzleLimitsCard({ c, set }: FormProps) {
   return (
-    <Card title="上限和清理" note="清理只是下架，不删题，出题人能重新发布。">
+    <Card title="上限和清理" note="清理只是下架，不删题；下架的题出题人只能删。">
       <div class="adm-form">
         {PUZZLE_LIMITS.map(([k, label, lo, hi, unit, hint]) => (
           <Field key={k} label={label} hint={hint}>

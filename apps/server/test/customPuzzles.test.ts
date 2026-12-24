@@ -83,7 +83,7 @@ describe('自己出题', () => {
     expect(await ids('side=white&rule=renju')).toEqual([]);
   });
 
-  it('旋转、镜像后一样的局面不能重复发布，下架后可以，重新发布时再查一次', async () => {
+  it('旋转、镜像后一样的局面不能重复发布，出题人删了以后可以；别人删不了', async () => {
     const a = user('甲');
     const b = user('乙');
     const id = await publish(a);
@@ -92,10 +92,10 @@ describe('自己出题', () => {
     expect(dup.body.sameId).toBe(id);
     expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle', kind: 'vct' })).status).toBe(200);
     expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle' })).status).toBe(400);
-    expect((await call(b, `/api/puzzles/${id}/status`, { open: false })).status).toBe(403);
-    expect((await call(a, `/api/puzzles/${id}/status`, { open: false })).status).toBe(200);
+    expect((await call(b, `/api/puzzles/${id}/delete`, {})).status).toBe(403);
+    expect((await call(a, `/api/puzzles/${id}/delete`, {})).status).toBe(200);
+    expect((await call(a, `/api/puzzles/${id}`)).status).toBe(404);
     expect((await call(b, '/api/puzzles', { ...QUIZ, code: 'b:h8i7;w:h6' })).status).toBe(200);
-    expect((await call(a, `/api/puzzles/${id}/status`, { open: true })).status).toBe(409);
   });
 
   it('局面不对、已有连五、标题太长、当天出满都拒绝', async () => {
@@ -195,13 +195,15 @@ describe('自己出题', () => {
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'g7' })).body.error).toContain('最多交 3 次');
   });
 
-  it('下架后不能作答和点赞，已有答案还能看、还能批改', async () => {
+  it('定期清理下架后不能作答和点赞，已有答案还能看、还能批改', async () => {
     const a = user('甲');
     const b = user('乙');
     const id = await publish(a, { kind: 'vct' });
     const tree = [{ at: 'g7' }];
     const s = await call(b, `/api/puzzles/${id}/answers`, { tree });
-    await call(a, `/api/puzzles/${id}/status`, { open: false });
+    limits.cleanupEveryDays = 1;
+    limits.cleanupOlderThanDays = 1;
+    expect(service.cleanup(Date.now() + 2 * 86_400_000)).toBe(1);
     expect((await call(null, '/api/puzzles')).body.puzzles).toEqual([]);
     expect((await call(user('丙'), `/api/puzzles/${id}/answers`, { tree })).status).toBe(410);
     expect((await call(user('丁'), `/api/puzzles/${id}/like`, {})).status).toBe(410);
@@ -255,15 +257,16 @@ describe('自己出题', () => {
     expect(got[60]).toBe(429);
   });
 
-  it('后台屏蔽：路人看不到，出题人不能重新发布；取消屏蔽回到下架', async () => {
+  it('后台屏蔽：路人看不到；取消屏蔽回到广场上；出题人照样能删', async () => {
     const a = user('甲');
     const id = await publish(a);
     expect(service.adminHide(id, true)).toBe(true);
     expect((await call(null, `/api/puzzles/${id}`)).status).toBe(404);
-    expect((await call(a, `/api/puzzles/${id}/status`, { open: true })).status).toBe(403);
     service.adminHide(id, false);
-    expect((await call(a, `/api/puzzles/${id}`)).body.puzzle.status).toBe('off');
-    expect((await call(a, `/api/puzzles/${id}/status`, { open: true })).status).toBe(200);
+    expect((await call(null, `/api/puzzles/${id}`)).body.puzzle.status).toBe('open');
+    service.adminHide(id, true);
+    expect((await call(a, `/api/puzzles/${id}/delete`, {})).status).toBe(200);
+    expect(service.adminHide(id, false)).toBe(false);
     expect(service.adminHide('nope', true)).toBe(false);
   });
 
@@ -279,6 +282,5 @@ describe('自己出题', () => {
     expect(service.cleanup(now + 16 * DAY)).toBe(0); // 离上次不到 7 天
     expect(service.cleanup(now + 40 * DAY)).toBe(1);
     expect((await call(a, `/api/puzzles/${id}`)).body.puzzle.status).toBe('off');
-    expect((await call(a, `/api/puzzles/${id}/status`, { open: true })).status).toBe(200);
   });
 });

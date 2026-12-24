@@ -2701,7 +2701,7 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
   return (
     <section class="adm-card adm-pad">
       <h2 class="adm-h2">玩家出的题</h2>
-      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      <p class="small muted">屏蔽后别人看不到；取消屏蔽回到广场上。</p>
       {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
       {list?.map((p) => (
         <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
