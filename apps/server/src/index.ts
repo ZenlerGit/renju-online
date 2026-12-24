@@ -24,6 +24,11 @@ import {
   type ErrorCode,
   type ServerMessage,
   SHELF_KEY,
+  SPLASH_FILE,
+  SPLASH_KINDS,
+  SPLASH_URL,
+  splashExt,
+  splashForApp,
 } from '@renju/core';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
@@ -75,7 +80,9 @@ setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
 /** 后台上传的首页配图（轮播、快捷入口、资讯封面） */
 const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'home-images');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR);
+/** 后台上传的 App 开屏文件 */
+const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -374,6 +381,18 @@ const server = createServer(async (req, res) => {
       try {
         const bytes = await readFile(join(HOME_IMAGE_DIR, homeImage[1]!));
         res.writeHead(200, { 'content-type': IMAGE_MIME[extname(homeImage[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
+    }
+    // 安卓 App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次
+    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashForApp(currentSite().splash, Date.now()));
+    const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
+    if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
+      try {
+        const bytes = await readFile(join(SPLASH_DIR, splashFile));
+        res.writeHead(200, { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });

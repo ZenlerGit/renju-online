@@ -14,6 +14,7 @@ import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
+import { normalizeSplash, type SplashConfig } from './splash.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -192,6 +193,8 @@ export interface SiteConfig {
   simple: SimpleConfig;
   /** 完整模式首页：轮播大图、快捷入口、资讯的设置（见 docs/规划-首页推广位.md） */
   home: HomeConfig;
+  /** 安卓 App 的开屏 */
+  splash: SplashConfig;
 }
 
 export type BalancedCounts = Record<'freestyle' | 'renju', { 3: number; 5: number }>;
@@ -636,6 +639,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   simple: DEFAULT_SIMPLE_CONFIG,
   edgePoints: DEFAULT_EDGE_POINTS,
   home: DEFAULT_HOME_CONFIG,
+  splash: { items: [] },
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
@@ -693,6 +697,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     simple: fixSimpleConfig(r.simple),
     edgePoints: fixEdgePoints(r.edgePoints),
     home: normalizeHome(r.home),
+    splash: normalizeSplash(r.splash),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

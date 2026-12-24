@@ -29,8 +29,8 @@ android {
         applicationId 'je.qd.herzking.renju'
         minSdk 21
         targetSdk 34
-        versionCode 5
-        versionName '1.4'
+        versionCode 6
+        versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
@@ -56,9 +56,12 @@ android {
         }
     }
 
+    // 正式发的也是 debug 包：删掉 Lottie 带进来但用不到的代码和资源
     buildTypes {
-        release {
-            minifyEnabled false
+        debug {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
 
@@ -72,6 +75,7 @@ tasks.named('preBuild') {
     dependsOn copyEngineFiles
 }
 
-// 纯原生 Java WebView 壳，无需任何 AndroidX 或第三方依赖
+// 纯原生 Java WebView 壳，只有开屏的 Lottie 动画用一个库
 dependencies {
+    implementation 'com.airbnb.android:lottie:6.7.1'
 }

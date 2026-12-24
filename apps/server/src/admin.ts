@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { VOICE_MAX_BYTES, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
@@ -110,14 +110,16 @@ export class Admin {
 
   private readonly voiceDir: string;
   private readonly homeImageDir: string;
+  private readonly splashDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.homeImageDir = homeImageDir;
+    this.splashDir = splashDir;
     this.vcf = vcf;
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
@@ -363,6 +365,30 @@ export class Admin {
       const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
       await mkdir(this.homeImageDir, { recursive: true });
       await writeFile(join(this.homeImageDir, name), bytes);
+      json(res, 200, { file: name });
+      return true;
+    }
+    // 开屏文件：请求体就是文件本身，存好返回文件名；用到哪条上要在「开屏」里保存才生效
+    if (m === 'POST' && p === '/api/manage/splash-file') {
+      const parts: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size <= SPLASH_LIMITS.bytes) parts.push(c as Buffer);
+      }
+      if (size > SPLASH_LIMITS.bytes) {
+        json(res, 400, { error: '文件太大了，最多 2 MB' });
+        return true;
+      }
+      const bytes = Buffer.concat(parts);
+      const kind = splashKind(bytes);
+      if ('error' in kind) {
+        json(res, 400, kind);
+        return true;
+      }
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${kind.ext}`;
+      await mkdir(this.splashDir, { recursive: true });
+      await writeFile(join(this.splashDir, name), bytes);
       json(res, 200, { file: name });
       return true;
     }

@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private EngineBridge engine;
+    private Splash splash;
     private ValueCallback<Uri[]> filePathCallback;
     private WebChromeClient.FileChooserParams pendingParams;
     private Uri cameraPhotoUri;
@@ -51,6 +52,7 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#F5F2EB"));
         setContentView(webView);
 
         WebSettings s = webView.getSettings();
@@ -116,6 +118,12 @@ public class MainActivity extends Activity {
         });
 
         webView.loadUrl(HOME_URL);
+
+        // 系统回收后恢复的不算重新打开
+        if (savedInstanceState == null) {
+            splash = new Splash(this);
+            splash.show();
+        }
     }
 
     private boolean hasCameraPermission() {
@@ -250,6 +258,7 @@ public class MainActivity extends Activity {
         }
         cleanupCameraPhoto();
         if (engine != null) engine.stopAll();
+        if (splash != null) splash.destroy();
         super.onDestroy();
     }
 }

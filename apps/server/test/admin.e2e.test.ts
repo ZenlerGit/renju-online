@@ -306,3 +306,24 @@ describe('自己出题', () => {
     expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });
+
+describe('App 开屏', () => {
+  it('传文件 → 保存 → App 拉到列表和文件；没登录、太大、格式不对的不收', async () => {
+    const cookie = await login();
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(50, 1)]);
+    const send = (b: Buffer, c = cookie) => fetch(`${BASE}/api/manage/splash-file`, { method: 'POST', headers: { cookie: c, origin: BASE }, body: new Uint8Array(b) });
+    expect((await send(gif, '')).status).toBe(401);
+    expect((await send(Buffer.from('hello'))).status).toBe(400);
+    expect((await send(Buffer.concat([gif, Buffer.alloc(2 * 1024 * 1024)]))).status).toBe(400);
+    const { file } = (await (await send(gif)).json()) as { file: string };
+    const site = (await api(BASE, 'GET', '/api/manage/site', { cookie })).body.config as SiteConfig;
+    const splash = { items: [{ id: 's-1', name: '元旦', enabled: true, file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }] };
+    const saved = await api(BASE, 'PUT', '/api/manage/site', { cookie, body: { config: { ...site, splash } } });
+    expect(saved.status).toBe(200);
+    expect((await api(BASE, 'GET', '/api/home/splash')).body).toEqual({ items: [{ file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }] });
+    const got = await fetch(`${BASE}/api/home/splash/${file}`);
+    expect(got.headers.get('content-type')).toBe('image/gif');
+    expect(Buffer.from(await got.arrayBuffer()).equals(gif)).toBe(true);
+    expect((await fetch(`${BASE}/api/home/splash/0000000000000000.gif`)).status).toBe(404);
+  });
+});

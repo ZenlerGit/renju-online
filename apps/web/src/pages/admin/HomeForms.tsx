@@ -34,7 +34,7 @@ import '../home/home.css';
 /** 后台「内容 → 首页」：轮播大图、快捷入口、资讯（docs/规划-首页推广位.md 第七节） */
 export type HomeAdminTab = 'carousel' | 'quick' | 'news';
 
-const newId = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;
+export const newId = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;
 const FULL = { full: true, simple: false };
 
 function readDataUrl(f: File): Promise<string> {
@@ -70,14 +70,14 @@ function fromLocal(v: string): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
-function when(start: number | null, end: number | null): { text: string; kind: 'on' | 'wait' | 'off' } {
+export function when(start: number | null, end: number | null): { text: string; kind: 'on' | 'wait' | 'off' } {
   const now = Date.now();
   if (end && end <= now) return { text: '已下架', kind: 'off' };
   if (start && start > now) return { text: `${toLocal(start).replace('T', ' ')} 上架`, kind: 'wait' };
   return { text: '上架中', kind: 'on' };
 }
 
-function Status({ text, kind }: { text: string; kind: 'on' | 'wait' | 'off' }) {
+export function Status({ text, kind }: { text: string; kind: 'on' | 'wait' | 'off' }) {
   return <span class={`adm-home-st ${kind}`}>{text}</span>;
 }
 
@@ -201,7 +201,7 @@ function PictureEditor({ value, onChange, n }: { value: HomePicture | null; onCh
   );
 }
 
-function Times({ start, end, onChange }: { start: number | null; end: number | null; onChange: (s: number | null, e: number | null) => void }) {
+export function Times({ start, end, onChange }: { start: number | null; end: number | null; onChange: (s: number | null, e: number | null) => void }) {
   return (
     <>
       <Field label="上架时间" hint="不填就马上上架">

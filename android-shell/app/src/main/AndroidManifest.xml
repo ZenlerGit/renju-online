@@ -18,7 +18,7 @@
         android:roundIcon="@drawable/ic_launcher"
         android:label="${label}"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:theme="@style/AppTheme"
         android:usesCleartextTraffic="${cleartext}">
         <activity
             android:name=".MainActivity"
