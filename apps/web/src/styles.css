@@ -37,7 +37,7 @@ html { -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; }
 a { color: inherit; text-decoration: none; }
 
-.page { max-width: 480px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
+.page { max-width: 480px; margin: 0 auto; min-height: calc(100dvh - var(--open-bar-h, 0px)); display: flex; flex-direction: column; }
 .pad { padding: 0 16px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -82,6 +82,11 @@ a { color: inherit; text-decoration: none; }
 .dialog { margin: auto; width: min(320px, 90vw); background: var(--card); border-radius: 18px; padding: 22px 18px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
 
 .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 90vw; }
+/* 页面最上面的「在浏览器打开 / 在 App 中打开」一条（OpenBar.tsx），在页面流里，不盖住顶栏 */
+.open-bar { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px 0 14px; background: var(--card); border-bottom: 1px solid var(--line); color: var(--ink); font-size: 15px; }
+.open-bar-text { flex: 1; font-weight: 700; }
+.open-bar-go { flex: 1; }
+.open-bar .open-bar-x { margin-left: 0; width: 40px; height: 40px; color: var(--muted); }
 
 
 .board-wrap { padding: 8px 16px 0; }
@@ -956,7 +961,7 @@ html, body { overflow-x: clip; }
 .board-mark { text-align: center; font-size: 11px; letter-spacing: 2px; color: var(--muted); opacity: 0.7; line-height: 16px; margin-top: -4px; pointer-events: none; }
 
 /* ---- 房间布局（12-18）：座位在棋盘上方，聊天在棋盘下方，观战条悬浮在底栏上方，整页尽量不滑 ---- */
-.room-page { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+.room-page { height: calc(100dvh - var(--open-bar-h, 0px)); overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
 .ri-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; }
 .ri-name svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
 /* 座位区永远单排固定 108px 高：无论 1～4 人，头像统一按 4 人尺寸固定（34px），名字下步时倒计时稳稳留在框内 */

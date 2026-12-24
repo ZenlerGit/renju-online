@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "je.qd.herzking.renju",
+      "sha256_cert_fingerprints": ["把 APK 签名证书的 SHA-256 指纹填在这里，格式 AB:CD:...（GitHub Actions 打包日志里 Print signing certificate 一步会打出来）"]
+    }
+  }
+]

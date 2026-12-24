@@ -33,5 +33,11 @@
       "sizes": "any",
       "type": "image/svg+xml"
     }
+  ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "je.qd.herzking.renju"
+    }
   ]
 }
