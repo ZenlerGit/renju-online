@@ -623,7 +623,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { learn: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { learn: true, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
