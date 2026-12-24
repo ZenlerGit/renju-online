@@ -168,11 +168,10 @@ export const DEFAULT_HOME_CONFIG: HomeConfig = {
   carousel: {
     intervalSeconds: 5,
     items: [
-      { id: 'c-pair', enabled: true, tag: '新玩法', title: '双人成棋', sub: '两人一队，对战或一起闯关', button: '去试试', badge: 'new', picture: { kind: 'board', code: 'h8i9j8i7i8' }, theme: 'walnut', link: page('battle'), audience: ALL, startAt: null, endAt: null },
+      { id: 'c-multi', enabled: true, tag: '特色', title: '多人混战', sub: '2 人、3 人、3 对 2 都能打\n支持任意人数对战', button: '去开房', badge: 'none', picture: null, theme: 'walnut', link: page('create'), audience: ALL, startAt: null, endAt: null },
+      { id: 'c-duo', enabled: true, tag: '趣味玩法', title: '双人搅局', sub: '两人一队，打一局有趣的对战', button: '去试试', badge: 'new', picture: null, theme: 'indigo', link: page('battle'), audience: ALL, startAt: null, endAt: null },
+      { id: 'c-custom', enabled: true, tag: '新功能', title: '趣味 VCF', sub: '自己出题，根据文字生成残局', button: '去出题', badge: 'new', picture: { kind: 'board', code: '13x13;b:h10i10j10k10f10b9k9f9f8c7b6b5i5f5h4j4;w:b10l10b8k8b7d7j7e7f7i6f6b4i4k4f4l4' }, theme: 'green', link: page('textPuzzle'), audience: ALL, startAt: null, endAt: null },
       { id: 'c-master', enabled: true, tag: '人机', title: '挑战大师', sub: '挑战顶级难度电脑', button: '去挑战', badge: 'new', picture: { kind: 'art', name: 'master' }, theme: 'ink', link: page('master'), audience: ALL, startAt: null, endAt: null },
-      { id: 'c-custom', enabled: true, tag: '新功能', title: '自己出题', sub: '摆个局面，看谁能解\n根据文字出题', button: '去出题', badge: 'new', picture: { kind: 'board', code: '13x13;b:h10i10j10k10f10b9k9f9f8c7b6b5i5f5h4j4;w:b10l10b8k8b7d7j7e7f7i6f6b4i4k4f4l4' }, theme: 'green', link: page('textPuzzle'), audience: ALL, startAt: null, endAt: null },
-      { id: 'c-dapu', enabled: true, tag: '新功能', title: '打谱学习', sub: '跟着名谱一手一手下', button: '去学', badge: 'new', picture: { kind: 'board', code: 'h8h9i9j10' }, theme: 'wood', link: page('study'), audience: ALL, startAt: null, endAt: null },
-      { id: 'c-openings', enabled: true, tag: '新规则', title: '更多开局', sub: '比赛规则和平衡开局都能选', button: '去开房', badge: 'none', picture: null, theme: 'indigo', link: page('create'), audience: ALL, startAt: null, endAt: null },
     ],
   },
   quick: [
