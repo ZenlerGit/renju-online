@@ -49,7 +49,7 @@ export function PlazaPage() {
     setLoading(false);
   };
   useEffect(() => {
-    document.title = '题目广场 · 五子棋多人混战';
+    document.title = '题目广场 · 群弈五子棋';
   }, []);
   useEffect(() => {
     setList([]);

@@ -35,7 +35,7 @@ android {
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
                 cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
-                label    : testUrl ? '五子棋测试' : '五子棋多人混战'
+                label    : testUrl ? '五子棋测试' : '群弈五子棋'
         ]
         ndk {
             abiFilters 'arm64-v8a'

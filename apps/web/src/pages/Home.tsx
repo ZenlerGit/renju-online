@@ -68,7 +68,7 @@ export function Home() {
   const goSub = (page: MeSubPage, query = '') => navigate(`${subPath(page)}${query}`);
 
   useEffect(() => {
-    document.title = '五子棋多人混战';
+    document.title = '群弈五子棋';
     // 旧的 /?lobby=1 直接显示对战 tab
     if (location.pathname === '/' && new URLSearchParams(location.search).get('lobby') === '1') {
       go('/', true);
@@ -251,7 +251,7 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
         <div class="row" style={{ gap: '12px' }}>
           <Logo />
           <span id="welcome-title" class="bold" style={{ fontSize: '18px', lineHeight: 1.4 }}>
-            {a.title || '欢迎来到五子棋多人混战'}
+            {a.title || '欢迎来到群弈五子棋'}
           </span>
         </div>
         {a.body ? <div class="welcome-body">{a.body}</div> : null}
@@ -274,7 +274,7 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
   const startAndroidDownload = () => {
     const a = document.createElement('a');
     a.href = '/download/renju.apk';
-    a.download = '五子棋多人混战.apk';
+    a.download = '群弈五子棋.apk';
     document.body.appendChild(a);
     a.click();
     a.remove();

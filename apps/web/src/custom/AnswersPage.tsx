@@ -28,7 +28,7 @@ export function AnswersPage({ id }: { id: string }) {
     getPuzzle(id).then((d) => {
       if (!d.puzzle.mine) return go(`/p/${id}`, true);
       setPuzzle(d.puzzle);
-      document.title = `${d.puzzle.title} · 五子棋多人混战`;
+      document.title = `${d.puzzle.title} · 群弈五子棋`;
     }, fail);
   }, [id]);
   const load = async (offset: number) => {

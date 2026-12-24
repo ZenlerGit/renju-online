@@ -54,7 +54,7 @@ export function AdminPage() {
   const [configured, setConfigured] = useState(true);
 
   useEffect(() => {
-    document.title = '管理后台 · 五子棋多人混战';
+    document.title = '管理后台 · 群弈五子棋';
     let meta = document.querySelector('meta[name="robots"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -96,7 +96,7 @@ function Login({ configured, onIn }: { configured: boolean; onIn: () => void }) 
           <span class="adm-dot w" />
         </div>
         <h1>管理后台</h1>
-        <p class="adm-muted">五子棋多人混战</p>
+        <p class="adm-muted">群弈五子棋</p>
         {!configured ? <p class="adm-warn">服务器还没有设置后台密码（ADMIN_PASSWORD_HASH），暂时不能登录。</p> : null}
         <label class="adm-label" for="adm-pw">
           密码

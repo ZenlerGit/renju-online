@@ -27,7 +27,7 @@ export function PlayPage({ id }: { id: string }) {
       const d = await getPuzzle(id);
       setData(d);
       if (d.answers[0]) rememberDone(id, d.answers[0].verdict);
-      document.title = `${d.puzzle.title} · 五子棋多人混战`;
+      document.title = `${d.puzzle.title} · 群弈五子棋`;
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
       setErr(e.message);

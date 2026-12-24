@@ -102,7 +102,7 @@ function drawPoster(theme: PosterTheme, roomId: string, config: GameConfig): str
   g.fillStyle = theme.ink;
   g.textBaseline = 'alphabetic';
   g.font = font(56, 900);
-  g.fillText('五子棋多人混战', 40, 150);
+  g.fillText('群弈五子棋', 40, 150);
   g.font = font(150, 900);
   g.fillText(versusLabel(config), 36, 340);
 
