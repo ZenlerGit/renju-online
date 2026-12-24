@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
-import { configSummary, ruleChoiceOf, versusLabel, type GameConfig } from '@renju/core';
+import { configSummary, DUO_NAMES, ruleChoiceOf, versusLabel, type GameConfig } from '@renju/core';
 
 export const inviteUrl = (roomId: string) => `${location.origin}/r/${roomId}`;
 
 /** 邀请标题：复制的文案第一行、微信卡片标题（document.title）、海报上的字都用这一句 */
 /** 分享标题：重点放前面，「五子棋 2v2 有禁手 · 房间 123456」 */
-export const inviteTitle = (roomId: string, config: GameConfig) => `五子棋 ${versusLabel(config)} ${ruleChoiceOf(config).name} · 房间 ${roomId}`;
+export const inviteTitle = (roomId: string, config: GameConfig) => `五子棋 ${config.duo ? DUO_NAMES[config.duo] : `${versusLabel(config)} ${ruleChoiceOf(config).name}`} · 房间 ${roomId}`;
 export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle(roomId, config)}\n点开直接加入：${inviteUrl(roomId)}`;
 
 export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
+
+/** 在安卓 App（android-shell）里打开：新版 App 的 UA 带 RenjuApp，旧版带原生引擎的 App 有 RenjuEngine */
+export const inAndroidApp = () => /\bRenjuApp\b/.test(navigator.userAgent) || 'RenjuEngine' in globalThis;
 
 /** 复制到剪贴板；不支持 clipboard API 的内置浏览器退回到 execCommand */
 export async function copyText(text: string): Promise<boolean> {
@@ -102,7 +105,7 @@ function drawPoster(theme: PosterTheme, roomId: string, config: GameConfig): str
   g.fillStyle = theme.ink;
   g.textBaseline = 'alphabetic';
   g.font = font(56, 900);
-  g.fillText('五子棋多人混战', 40, 150);
+  g.fillText('群弈五子棋', 40, 150);
   g.font = font(150, 900);
   g.fillText(versusLabel(config), 36, 340);
 

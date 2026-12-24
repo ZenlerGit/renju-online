@@ -1,6 +1,7 @@
 import {
   BOT_LEVELS,
   DEFAULT_SITE_CONFIG,
+  fixDuoConfig,
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
@@ -24,6 +25,8 @@ import {
   fixRoomBar,
   fixViewDefaults,
   fixSimpleConfig,
+  fixEdgePoints,
+  RULES_VERSION,
   type GameConfig,
   type OpeningId,
   type RuleId,
@@ -84,14 +87,11 @@ export function siteDefaultConfig(site: SiteConfig = current): GameConfig {
   };
 }
 
-/**
- * 这个规则 + 开局组合能不能用：有启用的站点规则完全对得上；
- * 或者有开局规则时，按开局名对得上（和 ruleChoiceOf 一致，“无禁手 + RIF”这类组合算 RIF）。
- */
+/** 这个规则 + 开局组合能不能用：有启用的站点规则对得上 */
 export function isRuleComboEnabled(c: { rule: RuleId; opening: OpeningId; client?: 'web' | 'minigame' }, site: SiteConfig = current): boolean {
   // 网页版建的房间看“启用”，小游戏建的房间看小游戏的规则列表
   const on = (r: SiteRule) => (c.client === 'minigame' ? site.minigame.rules.includes(r.key) : r.enabled);
-  return site.rules.some((r) => on(r) && r.opening === c.opening && (r.rule === c.rule || c.opening !== 'none'));
+  return site.rules.some((r) => on(r) && r.opening === c.opening && r.rule === c.rule);
 }
 
 // ---------- 校验 ----------
@@ -524,7 +524,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -567,6 +567,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same([before.away, idle0], [after.away, idle1])) parts.push('掉线与托管');
   if (!same(poster0, poster1)) parts.push('邀请海报');
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
+  if (!same(before.duo, after.duo)) parts.push('搅局');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');

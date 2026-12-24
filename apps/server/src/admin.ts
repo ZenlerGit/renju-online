@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { VOICE_MAX_BYTES, normalizeSiteConfig } from '@renju/core';
-import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedOpening, type RuleId } from '@renju/core';
+import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { sharedEngine } from './engine.ts';
@@ -136,6 +136,15 @@ export class Admin {
     return this.checkToken(parseCookies(req)[COOKIE]);
   }
 
+  /** 平衡开局库各有几条：按规则、按手数（3 手 / 5 手） */
+  private balancedCounts(): BalancedCounts {
+    const by = (rule: RuleId) => {
+      const pool = this.readBalanced(rule);
+      return { 3: pool.filter((x) => x.stones.length === 3).length, 5: pool.filter((x) => x.stones.length === 5).length };
+    };
+    return { freestyle: by('freestyle'), renju: by('renju') };
+  }
+
   private readBalanced(rule: RuleId): BalancedOpening[] {
     try {
       const raw = this.store.getMeta(`balanced:${rule}`);
@@ -169,7 +178,7 @@ export class Admin {
       // 平衡开局库是空的就先不让选那条规则（库在后台「开局名称」里生成）
       json(res, 200, {
         ...currentSite(),
-        balancedCounts: { freestyle: this.readBalanced('freestyle').length, renju: this.readBalanced('renju').length },
+        balancedCounts: this.balancedCounts(),
         vcfPkCounts: this.readVcfPkCounts(),
       });
       return true;
@@ -222,39 +231,33 @@ export class Admin {
       return true;
     }
     if (m === 'GET' && p === '/api/manage/balanced') {
-      const free = this.readBalanced('freestyle');
-      const renju = this.readBalanced('renju');
       json(res, 200, {
-        counts: { freestyle: free.length, renju: renju.length },
-        legacyCounts: {
-          freestyle: free.filter((x) => x.stones.length < 5).length,
-          renju: renju.filter((x) => x.stones.length < 5).length,
-        },
+        counts: this.balancedCounts(),
         range: currentSite().balancedWinrate,
         engineReady: sharedEngine().strongAvailable,
       });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/clear') {
-      const body = (await readBody(1024)) as { rule?: unknown; mode?: unknown };
-      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
-        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+      const body = (await readBody(1024)) as { rule?: unknown; moves?: unknown };
+      if ((body.rule !== 'freestyle' && body.rule !== 'renju') || (body.moves !== 3 && body.moves !== 5)) {
+        json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
-      const mode = body.mode === 'lt5' ? 'lt5' : 'all';
       const pool = this.readBalanced(body.rule);
-      const next = mode === 'lt5' ? pool.filter((x) => x.stones.length >= 5) : [];
+      const next = pool.filter((x) => x.stones.length !== body.moves);
       const removed = pool.length - next.length;
       this.store.setMeta(`balanced:${body.rule}`, JSON.stringify(next));
-      json(res, 200, { removed, count: next.length });
+      json(res, 200, { removed, counts: this.balancedCounts() });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/generate') {
-      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown };
-      if (body.rule !== 'freestyle' && body.rule !== 'renju') {
-        json(res, 400, { error: '请选择无禁手或有禁手规则' });
+      const body = (await readBody(4096)) as { rule?: unknown; count?: unknown; moves?: unknown };
+      if ((body.rule !== 'freestyle' && body.rule !== 'renju') || (body.moves !== 3 && body.moves !== 5)) {
+        json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
+      const moves = body.moves;
       const rule = body.rule;
       const count = typeof body.count === 'number' && Number.isInteger(body.count) ? Math.max(1, Math.min(20, body.count)) : 5;
       const engine = sharedEngine();
@@ -271,7 +274,7 @@ export class Admin {
       const maxAttempts = Math.max(count * 4, 12);
       while (attempts < maxAttempts && accepted < count && Date.now() < deadline) {
         attempts++;
-        const seed = await generateBalanced5Moves(rule, engine);
+        const seed = await generateBalancedMoves(rule, engine, moves);
         if (!seed) continue;
         try {
           const analysis = await engine.analyze(positionFromMoves(rule, seed), { timeMs: 250, nbest: 1 });
@@ -282,7 +285,7 @@ export class Admin {
           const key = seed.map((p) => `${p.x},${p.y}`).join(';');
           if (pool.some((item) => item.stones.map((p) => `${p.x},${p.y}`).join(';') === key)) continue;
           const id = randomUUID();
-          pool.push({ id, name: `平衡开局 ${pool.length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
+          pool.push({ id, name: `平衡 ${moves} 手 ${pool.filter((x) => x.stones.length === moves).length + 1}`, stones: seed.map((p, i) => ({ ...p, stone: i % 2 === 0 ? 'black' : 'white' })), blackWinrate, engine: analysis.engine, createdAt: Date.now() });
           accepted++;
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);
@@ -293,7 +296,7 @@ export class Admin {
         accepted,
         attempts,
         timedOut: Date.now() >= deadline && accepted < count,
-        count: pool.length,
+        counts: this.balancedCounts(),
         range,
         engineReady: engine.strongAvailable,
         ...(accepted === 0 && lastError ? { error: lastError } : {}),
@@ -393,6 +396,12 @@ export class Admin {
       if (body!.adopted) this.store.perms.give(user, LEARN_PERM, 'feedback', String(body!.id));
       else this.store.perms.revoke('feedback', String(body!.id));
       json(res, 200, { ok: true });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/feedback/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/feedback/hide') {
@@ -684,12 +693,13 @@ export class Admin {
   }
 }
 
-/** 由 AI（Rapfi）下出前 5 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
-async function generateBalanced5Moves(
+/** 由 AI（Rapfi）下出前 moves 手、全盘 15×15 不限落子范围且按规则合法的平衡候选。 */
+async function generateBalancedMoves(
   rule: RuleId,
   engine: ReturnType<typeof sharedEngine>,
+  moves: number,
 ): Promise<{ x: number; y: number }[] | null> {
-  const TARGET_MOVES = 5;
+  const TARGET_MOVES = moves;
   const points: { x: number; y: number }[] = [];
   let state = createGame({
     teamSizes: [1, 1], rule, opening: 'none', firstTeam: 0,
@@ -709,7 +719,7 @@ async function generateBalanced5Moves(
     return null;
   }
 
-  // 第 2～5 手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
+  // 之后每手由 Rapfi 从靠前的候选点里选（带轻微随机性，避免每局都一模一样）
   for (let i = 1; i < TARGET_MOVES; i++) {
     const turn = currentTurn(state);
     if (!turn) return null;

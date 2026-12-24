@@ -95,6 +95,12 @@ export function up(target: string | (() => string | null), fallback = '/'): void
   });
 }
 
+/** 只换当前页网址里的参数（筛选、页签），不播换页动画，历史里不多一层 */
+export function setSearch(params: Record<string, string>): void {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  navigate(location.pathname + (q ? `?${q}` : ''), { replace: true, state: history.state });
+}
+
 export function goBack(fallback: string): void {
   run('out', () => leave(fallback));
 }

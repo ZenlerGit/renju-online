@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { toCoord, type ClientMessage, type GameView, type OpeningAction, type OpeningStep, type Point, type Stone, type Turn } from '@renju/core';
+import { pickNextPoints, toCoord, type ClientMessage, type GameView, type OpeningAction, type OpeningStep, type Point, type Stone, type Turn } from '@renju/core';
 import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
 /**
@@ -46,6 +46,9 @@ export function useOpeningInput(
     setStaged([]);
   };
 
+  /** 下一颗只能下的点（边角开局、指定开局），棋盘上用绿圈标出；轮到我时才算 */
+  const allowed = !myTurn || step.kind !== 'place' ? undefined : step.picks ? pickNextPoints(step.picks, staged) : step.allowed;
+
   const maxPoints = step.kind === 'place' ? step.count : step.kind === 'swap2' ? (swap2 === 'white' ? 1 : swap2 === 'more' ? 2 : 0) : step.kind === 'offer' ? Math.max(...step.counts) : step.kind === 'pick' ? 1 : 0;
 
   const onPick = myTurn && maxPoints > 0
@@ -57,6 +60,12 @@ export function useOpeningInput(
           return;
         }
         if (occupied(p)) return;
+        if (step.kind === 'place' && step.picks && has(p)) {
+          // 指定开局按顺序摆：拿掉一颗，它后面的也一起拿掉
+          setStaged(staged.slice(0, staged.findIndex((q) => q.x === p.x && q.y === p.y)));
+          return;
+        }
+        if (allowed && !allowed.some((q) => q.x === p.x && q.y === p.y)) return;
         if (quickPlace) {
           if (oneTap || has(p)) submit({ type: 'place', points: [p] });
           else setStaged([p]);
@@ -192,7 +201,7 @@ export function useOpeningInput(
     )
   ) : null;
 
-  return { ghosts, onPick, panel, hint };
+  return { ghosts, onPick, panel, hint, allowed };
 }
 
 const AREA_NAMES: Record<number, string> = { 1: '天元', 3: '3×3内', 5: '5×5内', 7: '7×7内', 9: '9×9内' };
@@ -200,6 +209,8 @@ const AREA_NAMES: Record<number, string> = { 1: '天元', 3: '3×3内', 5: '5×5
 function shortDescribe(step: OpeningStep, n: number, mine: boolean): string {
   switch (step.kind) {
     case 'place': {
+      if (step.picks) return '摆前三手（绿圈的点）';
+      if (step.allowed) return `下第 ${n + 1} 手（绿圈的点）`;
       if (step.count === 3) {
         const canon = step.area[0] !== undefined ? '天元/3×3/5×5' : '任意位置';
         return `摆前三手(${canon})${step.needCount ? '并选打点数' : ''}`;

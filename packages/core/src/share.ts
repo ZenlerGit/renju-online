@@ -62,9 +62,9 @@ export function sharedVersus(g: SharedGame): string {
   return `${side(a)} vs ${side(b)}`;
 }
 
-/** 网页标题（微信 ··· 分享卡片的标题取它）：“A vs B · 黑胜 · 47手 | 五子棋多人混战” */
+/** 网页标题（微信 ··· 分享卡片的标题取它）：“A vs B · 黑胜 · 47手 | 群弈五子棋” */
 export function sharedTitle(g: SharedGame): string {
-  return `${sharedVersus(g)} · ${sharedResultShort(g)} · ${g.moves.length}手${g.openingName ? ` · ${g.openingName}` : ''} | 五子棋多人混战`;
+  return `${sharedVersus(g)} · ${sharedResultShort(g)} · ${g.moves.length}手${g.openingName ? ` · ${g.openingName}` : ''} | 群弈五子棋`;
 }
 
 export function sharedRuleName(g: SharedGame): string {

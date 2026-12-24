@@ -713,7 +713,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const setSim = (patch: Partial<SimFlags>) => setSimState((old) => ({ ...old, ...patch }));
 
   useEffect(() => {
-    document.title = '房间布局调试台 · 五子棋多人混战';
+    document.title = '房间布局调试台 · 群弈五子棋';
   }, []);
 
   useEffect(() => {

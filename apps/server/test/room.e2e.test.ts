@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { answerBotJob } from './botHelper.ts';
-import { PROTOCOL_VERSION, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
+import { matchOpeningLabel, PROTOCOL_VERSION, STANDARD_OPENING_LABELS, standardOpeningStones, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 
 /**
  * 服务端端到端测试：启动真正的服务进程（临时数据库），用 WebSocket 客户端模拟多个玩家。
@@ -655,7 +655,7 @@ describe('开局规则（端到端）', () => {
   it('机器人按 RIF 走完开局', { timeout: 20_000 }, async () => {
     const id = await createRoom('o3');
     const a = await Player.join(id, 'o3');
-    a.send({ t: 'config', patch: { opening: 'rif' } });
+    a.send({ t: 'config', patch: { rule: 'renju', opening: 'rif' } });
     await a.until((r) => r.config.opening === 'rif');
     a.send({ t: 'addBot', team: 0, seat: 0, level: 1 });
     a.send({ t: 'sit', team: 1, seat: 0 });
@@ -678,6 +678,39 @@ describe('开局规则（端到端）', () => {
     r = await a.until((r) => r.game!.moves.length === 5 && !r.game!.turn!.opening, '开局结束');
     expect(r.game!.turn).toMatchObject({ userId: uid('o3'), stone: 'white' });
     a.close();
+  });
+
+  it('指定开局：黑方自己摆、只收勾选的；边角开局：黑第一手只能下在边角点', async () => {
+    const id = await createRoom('o4');
+    const a = await Player.join(id, 'o4');
+    const b = await Player.join(id, 'o5');
+    a.send({ t: 'config', patch: { rule: 'renju', opening: 'pick', picks: ['direct-4'] } });
+    await a.until((r) => r.config.opening === 'pick');
+    await startGame([a, b], [[0, 0], [1, 0]], a);
+    let r = await a.until((r) => r.game?.turn?.opening?.kind === 'place', '轮到黑摆');
+    const first = r.game!.turn!.userId === uid('o4') ? a : b;
+    first.send({ t: 'opening', action: { type: 'place', points: standardOpeningStones('indirect-1')! } });
+    await first.untilError('opening-bad-area');
+    first.send({ t: 'opening', action: { type: 'place', points: standardOpeningStones('direct-4', 3)! } });
+    r = await a.until((r) => r.game?.moves.length === 3, '摆好前三手');
+    expect(r.game!.moves.map((m) => m.stone)).toEqual(['black', 'white', 'black']);
+    expect(matchOpeningLabel(r.game!.moves, STANDARD_OPENING_LABELS)?.name).toBe('花月');
+    a.send({ t: 'resign' });
+    await a.until((r) => !!r.game?.result || !r.game, '认输');
+
+    a.send({ t: 'config', patch: { rule: 'freestyle', opening: 'edge' } });
+    await a.until((r) => r.config.opening === 'edge' && r.config.rule === 'freestyle');
+    for (const p of [a, b]) p.send({ t: 'ready', ready: true });
+    await a.until((r) => r.seats.flat().every((s) => s?.ready), '全员准备');
+    a.send({ t: 'start' });
+    r = await a.until((r) => !!r.game && !r.game.result && r.game.moves.length === 0, '第二局开始');
+    const black = r.game!.turn!.userId === uid('o4') ? a : b;
+    black.send({ t: 'opening', action: { type: 'place', points: [{ x: 7, y: 7 }] } });
+    await black.untilError('opening-bad-area');
+    black.send({ t: 'opening', action: { type: 'place', points: [{ x: 7, y: 13 }] } });
+    r = await a.until((r) => r.game?.moves.length === 1 && !r.game.turn!.opening, '黑下了边角点');
+    a.close();
+    b.close();
   });
 });
 

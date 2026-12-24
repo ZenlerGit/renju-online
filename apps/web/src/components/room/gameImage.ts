@@ -192,7 +192,7 @@ export async function drawGameCard(card: GameCard): Promise<string> {
   g.textAlign = 'left';
   g.fillStyle = '#3a2a10';
   g.font = font(28, 800);
-  g.fillText('五子棋多人混战', qx + qs + 28, qy + 44);
+  g.fillText('群弈五子棋', qx + qs + 28, qy + 44);
   g.fillStyle = '#6b5a40';
   g.font = font(20, 500);
   g.fillText('长按识别二维码，看这盘棋', qx + qs + 28, qy + 82);

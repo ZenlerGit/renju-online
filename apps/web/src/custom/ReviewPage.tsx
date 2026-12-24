@@ -4,9 +4,10 @@ import { Board } from '../components/Board.tsx';
 import { go, up } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { getAnswer, loadBadges, PuzzleError, reviewAnswer } from './api.ts';
+import { VctReview } from './VctPages.tsx';
 import { Empty, lineStones, ownSteps, PageHead, puzzleStones, stoneName } from './parts.tsx';
 
-/** 批改：判对或错，从题目局面摆一条变化（黑白自动交替），一起发给做题人 */
+/** 批改：VCT 题在答案树上打标记、补分支；以前没判的 VCF 答案判对或错，从题目局面摆一条变化（黑白自动交替），一起发给做题人 */
 export function ReviewPage({ id, aid }: { id: string; aid: string }) {
   const max = useSite().customPuzzle.maxMoves;
   const [data, setData] = useState<{ puzzle: CustomPuzzle; answer: PuzzleAnswer } | null>(null);
@@ -18,7 +19,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
   const back = () => up(list);
 
   useEffect(() => {
-    document.title = '批改 · 五子棋多人混战';
+    document.title = '批改 · 群弈五子棋';
     getAnswer(aid).then(
       (d) => {
         // 批过的、不是自己出的题，都去看结果
@@ -38,6 +39,16 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
     );
   }
   const { puzzle, answer } = data;
+  if (puzzle.kind === 'vct') {
+    return (
+      <div class="page">
+        <PageHead title={`批改 · ${answer.nickname}的答案`} onBack={back} />
+        <div class="pz-body">
+          <VctReview puzzle={puzzle} answer={answer} onSent={() => (void loadBadges(), back())} />
+        </div>
+      </div>
+    );
+  }
   const base = puzzleStones(puzzle);
   const placed = lineStones(line, puzzle.side);
   const own = ownSteps(movesFromString(answer.moves), puzzle.side);

@@ -10,6 +10,13 @@
 .pz-row { display: flex; align-items: center; gap: 8px; }
 .pz-row > .btn { flex: 1; padding: 0 8px; }
 .pz-wrap { flex-wrap: wrap; }
+.pz-wrap > .chip { white-space: nowrap; }
+/* 广场筛选：一组一个浅底框，组里只能选一个 */
+.pz-filters, .pz-filter-row { display: flex; gap: 8px; }
+.pz-filters { flex-direction: column; }
+.pz-group { display: flex; flex: 1 1 auto; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip); }
+.pz-group .chip { flex: 1; min-height: 34px; padding: 0 6px; border: 0; background: none; font-size: 13px; white-space: nowrap; }
+.pz-group .chip.on { background: var(--ink); }
 .pz-end { margin-top: auto; }
 
 .pz-seg { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--line); }
@@ -45,3 +52,21 @@
 .pz-make { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
 .pz-body > .pz-card-link { flex: none; }
 .pz-body:has(> .pz-dock) { padding-bottom: 0; }
+
+/* 趣味 VCF：棋盘外框里能放大、拖动 */
+.pz-zoom { overflow: auto; touch-action: pan-x pan-y; border-radius: 6px; flex: none; }
+.pz-size { width: 72px; text-align: center; }
+
+/* VCT 答案树：所有分支一行一条 */
+.pz-tree { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.pz-tree-line { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; border: 1px solid transparent; border-radius: 6px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pz-tree-line.on { border-color: var(--accent); }
+.pz-tree-step { padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.pz-tree-step.black { background: #222; color: #fff; }
+.pz-tree-step.white { background: #fff; color: #222; border: 1px solid #999; }
+.pz-tree-step b { margin-left: 2px; }
+.pz-tree-step.ok b { color: var(--ok); }
+.pz-tree-step.bad { outline: 2px solid #c23a2b; }
+.pz-tree-step.bad b { color: #c23a2b; }
+.pz-tree-step.add { outline: 2px dashed var(--accent); }
+.pz-row > .pz-go { flex: none; padding: 0 16px; }

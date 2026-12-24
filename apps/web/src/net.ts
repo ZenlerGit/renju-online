@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
 import { computeBotMove } from './engine/bot.ts';
 import { engineUsable, multiLikely } from './engine/analyze.ts';
-import { ensureAccount, getDeviceKey } from './identity.ts';
+import { ensureAccount, getDeviceKey, getUserId } from './identity.ts';
 import { trackedMode } from './track.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
@@ -112,7 +112,14 @@ export class RoomClient {
           if (msg.code === 'banned') return this.fatal('kicked');
           if (msg.code === 'auth' && !this.authRetried) {
             this.authRetried = true;
-            void ensureAccount(true).then(() => this.reconnect());
+            const before = this.identity().userId;
+            void ensureAccount(true).then((key) => {
+              // 没注册上：重连后再试一次注册
+              if (!key) this.authRetried = false;
+              // 换了新编号：整页重进，页面里的「我」才跟着换
+              if (key && getUserId() !== before) location.reload();
+              else this.reconnect();
+            });
             return;
           }
           this.ev.onError(msg.message, msg.code);
