@@ -18,6 +18,7 @@ import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
@@ -240,7 +241,7 @@ final class Splash {
         return d;
     }
 
-    /** 静音放一遍 */
+    /** 放一遍；视频带声音就出声，手机调了静音或振动时不出声 */
     private void video(JSONObject item, File file) {
         TextureView v = new TextureView(activity);
         v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
@@ -251,7 +252,8 @@ final class Splash {
                 try {
                     player.setDataSource(file.getPath());
                     player.setSurface(new Surface(st));
-                    player.setVolume(0, 0);
+                    AudioManager audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                    if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) player.setVolume(0, 0);
                     player.setOnPreparedListener(p -> {
                         fit(v, p.getVideoWidth(), p.getVideoHeight(), cover(item));
                         p.start();
