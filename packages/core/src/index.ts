@@ -22,3 +22,4 @@ export * from './gameAnalysis.ts';
 export * from './mine.ts';
 export * from './customPuzzle.ts';
 export * from './funPuzzle.ts';
+export * from './answerTree.ts';

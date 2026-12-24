@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleRule, PuzzleStatus, PuzzleVerdict, Stone } from '@renju/core';
+import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleKind, PuzzleRule, PuzzleStatus, PuzzleVerdict, Stone } from '@renju/core';
 
 /** 玩家自己出的题和收到的答案（custom_puzzles、puzzle_answers 两张表） */
 
@@ -8,6 +8,7 @@ export interface PuzzleRow {
   author_id: string;
   rule: PuzzleRule;
   side: Stone;
+  kind: PuzzleKind;
   board: string;
   black: string;
   white: string;
@@ -31,6 +32,8 @@ export interface AnswerRow {
   verdict: PuzzleVerdict;
   review_line: string;
   seen: number;
+  opened_at: number | null;
+  judge_note: string;
   created_at: number;
   reviewed_at: number | null;
   nickname: string;
@@ -58,6 +61,7 @@ export function toPuzzle(r: PuzzleRow, uid: string | null): CustomPuzzle {
     mine,
     rule: r.rule,
     side: r.side,
+    kind: r.kind,
     board: r.board,
     black: r.black,
     white: r.white,
@@ -82,6 +86,8 @@ export function toAnswer(r: AnswerRow, uid: string): PuzzleAnswer {
     verdict: r.verdict,
     line: r.review_line,
     seen: !!r.seen,
+    opened: r.opened_at !== null,
+    note: r.judge_note,
     createdAt: r.created_at,
     reviewedAt: r.reviewed_at,
   };
@@ -131,6 +137,11 @@ export class PuzzleStore {
     `);
     const cols = db.prepare('PRAGMA table_info(custom_puzzles)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'board')) db.exec(`ALTER TABLE custom_puzzles ADD COLUMN board TEXT NOT NULL DEFAULT ''`);
+    // 题型：以前出的题都是只摆自己一方的，算 VCF
+    if (!cols.some((c) => c.name === 'kind')) db.exec(`ALTER TABLE custom_puzzles ADD COLUMN kind TEXT NOT NULL DEFAULT 'vcf'`);
+    const answerCols = db.prepare('PRAGMA table_info(puzzle_answers)').all() as { name: string }[];
+    if (!answerCols.some((c) => c.name === 'opened_at')) db.exec('ALTER TABLE puzzle_answers ADD COLUMN opened_at INTEGER');
+    if (!answerCols.some((c) => c.name === 'judge_note')) db.exec(`ALTER TABLE puzzle_answers ADD COLUMN judge_note TEXT NOT NULL DEFAULT ''`);
   }
 
   private tx(f: () => void): void {
@@ -158,10 +169,10 @@ export class PuzzleStore {
     return (this.db.prepare('SELECT COUNT(*) AS c FROM custom_puzzles WHERE author_id = ? AND created_at >= ?').get(authorId, since) as { c: number }).c;
   }
 
-  insert(p: { id: string; authorId: string; rule: PuzzleRule; side: Stone; board: string; black: string; white: string; posKey: string; title: string; note: string; at: number }): void {
+  insert(p: { id: string; authorId: string; rule: PuzzleRule; side: Stone; kind: PuzzleKind; board: string; black: string; white: string; posKey: string; title: string; note: string; at: number }): void {
     this.db
-      .prepare(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, title, note, status, created_at, published_at, board) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`)
-      .run(p.id, p.authorId, p.rule, p.side, p.black, p.white, p.posKey, p.title, p.note, p.at, p.at, p.board);
+      .prepare(`INSERT INTO custom_puzzles (id, author_id, rule, side, kind, black, white, pos_key, title, note, status, created_at, published_at, board) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`)
+      .run(p.id, p.authorId, p.rule, p.side, p.kind, p.black, p.white, p.posKey, p.title, p.note, p.at, p.at, p.board);
   }
 
   /** 广场列表 */
@@ -220,8 +231,8 @@ export class PuzzleStore {
     return this.db.prepare(`${ANSWER} WHERE s.puzzle_id = ? AND s.verdict = ? ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(puzzleId, verdict, limit, offset) as unknown as AnswerRow[];
   }
 
-  answerCounts(puzzleId: string): { pending: number; ok: number; wrong: number } {
-    const out = { pending: 0, ok: 0, wrong: 0 };
+  answerCounts(puzzleId: string): Record<Exclude<PuzzleVerdict, ''> | 'pending', number> {
+    const out = { pending: 0, ok: 0, partial: 0, mixed: 0, wrong: 0 };
     for (const r of this.db.prepare('SELECT verdict, COUNT(*) AS c FROM puzzle_answers WHERE puzzle_id = ? GROUP BY verdict').all(puzzleId) as { verdict: PuzzleVerdict; c: number }[]) {
       out[r.verdict || 'pending'] = r.c;
     }
@@ -233,16 +244,29 @@ export class PuzzleStore {
     return this.db.prepare(`${ANSWER} WHERE s.account_id = ? ORDER BY (s.verdict <> '' AND s.seen = 0) DESC, s.created_at DESC LIMIT 500`).all(uid) as unknown as AnswerRow[];
   }
 
-  addAnswer(puzzleId: string, uid: string, moves: string, now: number): number {
+  /** judged：系统当场判好的（VCF 题），不算待批改，做题人当场就看到了 */
+  addAnswer(puzzleId: string, uid: string, moves: string, now: number, judged?: { verdict: 'ok' | 'wrong'; note: string }): number {
     let id = 0;
     this.tx(() => {
-      id = Number(this.db.prepare('INSERT INTO puzzle_answers (puzzle_id, account_id, moves, created_at) VALUES (?, ?, ?, ?)').run(puzzleId, uid, moves, now).lastInsertRowid);
-      this.db.prepare('UPDATE custom_puzzles SET answers = answers + 1, pending = pending + 1 WHERE id = ?').run(puzzleId);
+      id = judged
+        ? Number(this.db.prepare('INSERT INTO puzzle_answers (puzzle_id, account_id, moves, verdict, judge_note, seen, created_at, reviewed_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)').run(puzzleId, uid, moves, judged.verdict, judged.note, now, now).lastInsertRowid)
+        : Number(this.db.prepare('INSERT INTO puzzle_answers (puzzle_id, account_id, moves, created_at) VALUES (?, ?, ?, ?)').run(puzzleId, uid, moves, now).lastInsertRowid);
+      this.db.prepare(`UPDATE custom_puzzles SET answers = answers + 1, pending = pending + ${judged ? 0 : 1} WHERE id = ?`).run(puzzleId);
     });
     return id;
   }
 
-  review(answer: AnswerRow, verdict: 'ok' | 'wrong', line: string, now: number): void {
+  /** 做题人在出题人点开之前改答案 */
+  editAnswer(id: number, moves: string, now: number): void {
+    this.db.prepare('UPDATE puzzle_answers SET moves = ?, created_at = ? WHERE id = ? AND opened_at IS NULL').run(moves, now, id);
+  }
+
+  /** 出题人点开了这份答案：之后做题人不能改 */
+  markOpened(id: number, now: number): void {
+    this.db.prepare('UPDATE puzzle_answers SET opened_at = ? WHERE id = ? AND opened_at IS NULL').run(now, id);
+  }
+
+  review(answer: AnswerRow, verdict: Exclude<PuzzleVerdict, ''>, line: string, now: number): void {
     this.tx(() => {
       this.db.prepare('UPDATE puzzle_answers SET verdict = ?, review_line = ?, reviewed_at = ? WHERE id = ?').run(verdict, line, now, answer.id);
       this.db.prepare('UPDATE custom_puzzles SET pending = pending - 1 WHERE id = ?').run(answer.puzzle_id);
