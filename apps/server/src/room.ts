@@ -361,8 +361,9 @@ export class Room {
     }
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
-    // 没人在线时机器人暂停；有人回来就接着下（派过的活没人接时，派给新来的人）
+    // 没人在线时机器人暂停；有人回来就接着下（派过的活没人接时，派给新来的人；他重连前接的活重新派）
     this.botTurn();
+    this.helperGone(userId);
     this.dispatchBotJob();
     return undefined;
   }
