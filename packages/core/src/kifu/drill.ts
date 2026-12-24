@@ -1,4 +1,5 @@
 import { BOARD_SIZE, type Point } from '../board.ts';
+import { isSoon, onlyVerdicts } from '../learn/book.ts';
 import { KIFU_ROOT, type KifuTree } from './tree.ts';
 
 /**
@@ -22,9 +23,11 @@ export function skipVirtual(tree: KifuTree, i: number): number {
   return c;
 }
 
-/** 机器人按谱应哪一手：这次还没练过的优先，再随机；谱里没有就 -1 */
+/** 机器人按谱应哪一手：有后续变化的优先，再是这次还没练过的，再随机；谱里没有就 -1 */
 export function bookReply(tree: KifuTree, i: number, seen: ReadonlySet<number>, random: () => number = Math.random): number {
-  const all = bookMoves(tree, i);
+  const kids = bookMoves(tree, i);
+  const deep = kids.filter((c) => !isSoon(tree, c) && !onlyVerdicts(tree, c));
+  const all = deep.length ? deep : kids;
   const fresh = all.filter((c) => !seen.has(c));
   const pool = fresh.length ? fresh : all;
   return pool.length ? pool[Math.floor(random() * pool.length)]! : -1;

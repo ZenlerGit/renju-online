@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { KIFU_ROOT, labelTone, type LearnCard, type Point, type Stone } from '@renju/core';
+import { isSoon, KIFU_ROOT, labelTone, verdictOf, type LearnCard, type Point, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { IconAction } from '../components/Study.tsx';
@@ -9,6 +9,9 @@ import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
 import { loadIndex, openBook, type OpeningBook } from './api.ts';
 import '../pages/kifu.css';
+
+/** 结论的颜色：绿 = 黑必胜，蓝 = 平衡，红 = 黑必败 */
+const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad' } as const;
 
 /** 开局（/learn/o/<开局>）：点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应 */
 export function OpeningPage({ id }: { id: string }) {
@@ -78,14 +81,17 @@ export function OpeningPage({ id }: { id: string }) {
   if (!tree || error) return <div class="page ln">{top}<p class="ln-empty">{error}</p></div>;
 
   const stones = tree.moves(cur).filter((m) => !m.virtual);
+  /** 停在只有结论的一支上 */
+  const soon = isSoon(tree, cur);
   const labels = (!drill || (drill.hint && practice.yours) ? tree.children(cur) : []).flatMap((c) => {
     const p = tree.point(c);
     if (!p || tree.isVirtual(c) || tree.isUser(c)) return [];
     if (tree.isLocked(c)) return [{ ...p, text: '🔒', tone: 'plain' as const }];
     const text = tree.boardText(c);
     if (tree.isLabel(c)) return text ? [{ ...p, text, tone: labelTone(text) }] : [];
+    const verdict = verdictOf(tree, c);
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
-    return [{ ...p, text: text || undefined, tone: text ? labelTone(text) : ('good' as const) }];
+    return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });
   const walk = (p: Point) => {
     const c = tree.moveAt(cur, p);
@@ -114,7 +120,7 @@ export function OpeningPage({ id }: { id: string }) {
             <span class="grow">🔒 提一条有用的意见，被采纳就能解锁</span>
             <button type="button" class="btn btn-sm" onClick={() => setFeedback(true)}>去提</button>
           </>
-        ) : null}
+        ) : soon ? <span>后面的变化敬请期待</span> : null}
       </div>
       {drill ? (
         <div class="study-acts ln-acts">
@@ -127,7 +133,7 @@ export function OpeningPage({ id }: { id: string }) {
       ) : (
         <footer class="ln-foot">
           <button type="button" class="btn ln-nav" aria-label="后退" disabled={cur === KIFU_ROOT} onClick={() => setCur(tree.parent(cur))}>‹</button>
-          {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
+          {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready || soon} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
         </footer>
       )}
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}

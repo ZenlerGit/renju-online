@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { branchState, bookRoot, cutBook, KIFU_ROOT, KifuTree, landOn, movesFromString, packBook, saysOf, unpackBook, voiceKey } from '../src/index.ts';
+import { bookReply, branchState, bookRoot, cutBook, isSoon, KIFU_ROOT, KifuTree, landOn, movesFromString, packBook, saysOf, unpackBook, verdictOf, voiceKey } from '../src/index.ts';
 import { checkPack } from '../src/learn/index.ts';
 
 const sample = JSON.parse(readFileSync(new URL('../../../docs/学习包样例/花月第一课.json', import.meta.url), 'utf8'));
@@ -94,5 +94,34 @@ describe('开局谱分段', () => {
     add(x, 'h8h9i9i8j7a1');
     const end = add(x, 'j7h9i9i8h8');
     expect(x.moveKey(landOn(x, end))).toBe('h8h9i9i8j7');
+  });
+});
+
+describe('开局：只有结论的分支', () => {
+  const tree = new KifuTree();
+  const add = (key: string, text = '') => {
+    let at = KIFU_ROOT;
+    for (const p of movesFromString(key)) at = tree.moveAt(at, p) >= 0 ? tree.moveAt(at, p) : tree.addMove(at, p);
+    if (text) tree.setBoardText(at, text);
+    return at;
+  };
+  const soon = add('h8h9i9g7f7', '胜');
+  add('h8h9i9g7f6', '平');
+  add('h8h9i9g8f7', '平');
+  add('h8h9i9g8f6', '负');
+  add('h8h9i9i8j7', '胜');
+  add('h8h9i9i8j7a1');
+
+  it('结论取黑棋最好的一手，走到头才算敬请期待', () => {
+    expect(isSoon(tree, soon)).toBe(true);
+    expect(isSoon(tree, add('h8h9i9i8j7'))).toBe(false);
+    expect(verdictOf(tree, add('h8h9i9g7'))).toBe('win');
+    expect(verdictOf(tree, add('h8h9i9g8'))).toBe('balance');
+    expect(verdictOf(tree, add('h8h9i9g8f6'))).toBe('lose');
+    expect(verdictOf(tree, add('h8h9i9'))).toBeNull();
+  });
+
+  it('跟谱练时对方只走有后续变化的分支', () => {
+    for (const r of [0, 0.5, 0.99]) expect(bookReply(tree, add('h8h9i9'), new Set(), () => r)).toBe(add('h8h9i9i8'));
   });
 });

@@ -44,6 +44,38 @@ export function branchSplits(states: BranchStates, key: string): boolean {
   return Object.keys(states).some((k) => k !== key && under(k, key));
 }
 
+/** 只有结论、还没有后续的点，棋盘文字就是结论（都是对黑棋说的） */
+export const VERDICT_MARK = { win: '胜', balance: '平', lose: '负' } as const;
+const VERDICTS: readonly string[] = Object.values(VERDICT_MARK);
+
+/** 只有结论，后面的变化还没有 */
+export function isSoon(tree: KifuTree, i: number): boolean {
+  return VERDICTS.includes(tree.boardText(i)) && !tree.moveChildren(i).length;
+}
+
+/** 下面每一支都只有结论 */
+export function onlyVerdicts(tree: KifuTree, i: number): boolean {
+  const kids = tree.moveChildren(i);
+  return kids.length > 0 && kids.every((c) => isSoon(tree, c));
+}
+
+/** 这一点对黑棋的结论：自己写了就按写的；没写就看黑棋下一步里最好的 */
+export function verdictOf(tree: KifuTree, i: number): keyof typeof VERDICT_MARK | null {
+  const texts = VERDICTS.includes(tree.boardText(i)) ? [tree.boardText(i)] : tree.nextStone(i) === 'black' ? tree.moveChildren(i).map((c) => tree.boardText(c)) : [];
+  for (const [k, v] of Object.entries(VERDICT_MARK)) if (texts.includes(v)) return k as keyof typeof VERDICT_MARK;
+  return null;
+}
+
+/** 整个开局锁定时，锁挂在第一个岔口的每一支上，前面几手照样摆出来 */
+export function lockAtFork(tree: KifuTree, states: BranchStates): BranchStates {
+  if (states[''] !== 'lock') return states;
+  let at = KIFU_ROOT;
+  for (let kids = tree.moveChildren(at); kids.length === 1; kids = tree.moveChildren(at)) at = kids[0]!;
+  const { '': _, ...rest } = states;
+  for (const c of tree.moveChildren(at)) rest[tree.moveKey(c)] ??= 'lock';
+  return rest;
+}
+
 class Writer {
   private buf = new Uint8Array(1024);
   private n = 0;

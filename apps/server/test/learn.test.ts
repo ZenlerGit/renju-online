@@ -172,6 +172,16 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect((await ask('user-aaa')).status).toBe(200);
   });
 
+  it('整个开局锁定：前三手照样看得到，锁在每个白 4 上；只有结论的点带着结论', async () => {
+    await upload();
+    expect(await (async () => {
+      await post('/states', { id: 'o-huayue', states: { '': 'lock' } });
+      await post('/publish');
+      return visible();
+    })()).toEqual(['h8h9i9g8锁', 'h8h9i9h10锁', 'h8h9i9i8锁']);
+    expect((await index()).openings[0]!.lock).toBeTruthy();
+  });
+
   it('自检：引擎说答案会输、或者漏了别的赢法，后台能看到；改了课再查一次', async () => {
     const lesson = {
       kind: 'lesson', id: 'l-t', title: '测试', cover: 'h8', source: [{ from: 'own', name: '测试', use: 'ok' }],

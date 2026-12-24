@@ -9,6 +9,7 @@ import {
   branchSplits,
   branchView,
   LEARN_PHRASES,
+  lockAtFork,
   packBook,
   saysOf,
   unpackBook,
@@ -337,6 +338,7 @@ export class LearnService {
       if (s.at && view !== 'open' && view !== 'path') continue;
       const { tree, at } = bookRoot(s.at);
       unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
+      if (!s.at) states = lockAtFork(tree, states);
       const cut = view !== 'open' || branchSplits(states, s.at);
       const { bytes, nodes } = packBook(tree, at, cut ? { states } : {});
       if (nodes) segs[s.at] = await this.emit(bytes, 'bin', dir);
@@ -369,6 +371,7 @@ export class LearnService {
       const file = await this.openingFile(o, states);
       if (!file.segs['']) continue;
       const c = await card(o, file);
+      if (o.soon) c.soon = true;
       if (Object.values(states).includes('lock')) {
         // 解锁的人看另外一整份：锁定的都当成开放
         const all = Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s === 'lock' ? 'open' : s])) as BranchStates;

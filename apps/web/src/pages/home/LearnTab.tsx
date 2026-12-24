@@ -20,6 +20,7 @@ export function LearnTab() {
     <Link key={c.id} class="ln-tile" href={href}>
       <span class="ln-thumb"><BoardThumb stones={learnStones(c.cover)} />{mark ? <i>{mark}</i> : null}</span>
       <b>{c.title}</b>
+      {c.soon ? <small>敬请期待</small> : null}
     </Link>
   );
   return (

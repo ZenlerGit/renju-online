@@ -84,6 +84,8 @@ const theory = z.strictObject({
 /** 开局谱。seg 是从某个局面往下的一段，内容在包里的 book/<file>.bin（book.ts 的格式）；at 为空的是主干 */
 const opening = z.strictObject({
   kind: z.literal('opening'),
+  /** 每一支都只有结论，变化以后再补 */
+  soon: z.boolean().optional(),
   id: id('o'),
   title: z.string().trim().min(1).max(20),
   cover: position,

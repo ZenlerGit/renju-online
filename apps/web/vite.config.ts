@@ -17,6 +17,7 @@ export default defineConfig({
       '/avatars': backend,
       '/vcf': backend,
       '/sanshou': backend,
+      '/learndata': backend,
       '/ws': { target: backend.replace(/^http/, 'ws'), ws: true },
     },
   },

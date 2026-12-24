@@ -5,15 +5,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { strToU8, zipSync } from 'fflate';
-import { BOARD_SIZE, KIFU_ROOT, KifuTree, packBook, STANDARD_OPENING_LABELS, toCoord, type Opening, type OpeningPatternStone, type Point } from '@renju/core';
+import { BOARD_SIZE, bookCodeOf, KIFU_ROOT, KifuTree, packBook, parseOpeningBook, STANDARD_OPENING_LABELS, toCoord, VERDICT_MARK, type Opening, type OpeningPatternStone, type Point } from '@renju/core';
 import { checkPack } from '@renju/core/learn';
 import { fail } from './pack.ts';
 
 /**
  * 把本机「全谱」整合好的开局导出成学习包：npm run learn:book -- <全谱文件夹> <输出文件夹> 花月 浦月
+ * 名字写「预告」就把一个「通」的白 4 都没有的开局全放进「开局-预告.zip」，只有结论。
  * 只读：数据库用 immutable 方式打开，前后看一眼文件有没有变，变了就说明整合脚本正在写，这次不算。
  * 只导出「整合报告/一打汇总.md」里写「通」的白 4。黑只留算好的那一手，另外引擎算过能赢的点标「也行」；
  * 白留谱里写过的全部防点，强的在前，骗招标「骗」。谱名、作者、批注都不带。
+ * 站内开局知识库（漱星阁）里有、还没算通的白 4 和黑 5 也放进去，黑 5 写上结论「胜 / 平 / 负」，后面的变化以后再补。
  */
 
 const [root, outDir, ...names] = process.argv.slice(2);
@@ -23,6 +25,8 @@ const { keyAll, unpackRow, F } = await import(pathToFileURL(join(root, 'opdb.mjs
 const cellOf = (c: string) => (BOARD_SIZE - +c.slice(1)) * BOARD_SIZE + c.charCodeAt(0) - 65;
 const split = (s: string): number[] => (s.match(/[A-O]\d+/g) ?? []).map(cellOf);
 const pointOf = (c: number): Point => ({ x: c % BOARD_SIZE, y: Math.floor(c / BOARD_SIZE) });
+
+const kb = parseOpeningBook(JSON.parse(readFileSync(new URL('../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
 
 /** 保持前两手不动的翻转：直指左右翻，斜指沿斜线翻 */
 const FLIPS: ((p: Point) => Point)[] = [(p) => p, (p) => ({ x: 14 - p.x, y: p.y }), (p) => ({ x: 14 - p.y, y: 14 - p.x })];
@@ -35,7 +39,71 @@ function turnFor(name: string, pattern: readonly OpeningPatternStone[], first: r
   return hit;
 }
 
+/** 知识库里的白 4、黑 5 接进来。前三手对称的开局有两种朝向，跟算好的那一支一致 */
+function addVerdicts(tree: KifuTree, label: (typeof STANDARD_OPENING_LABELS)[number], known: ReadonlySet<string>) {
+  const o = kb.openings.find((x) => x.code === bookCodeOf(label.id));
+  if (!o) fail(`知识库里没有「${label.name}」`);
+  const at3 = label.pattern.slice(0, 3).map(([x, y]) => ({ x: 7 + x, y: 7 + y }));
+  const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+  const turns = FLIPS.map((f) => (x: number, y: number) => f({ x: 7 + x, y: 7 + y })).filter((f) => o.stones.every(([x, y], i) => same(f(x, y), at3[i]!)));
+  if (!turns.length) fail(`知识库里「${label.name}」的朝向对不上`);
+  let top = KIFU_ROOT;
+  for (const p of at3) top = tree.moveAt(top, p) >= 0 ? tree.moveAt(top, p) : tree.addMove(top, p);
+  for (const v of o.variants) {
+    const has = (f: (typeof turns)[number]) => tree.moveAt(top, f(...v.w4));
+    const done = turns.filter((f) => has(f) >= 0);
+    const five = (f: (typeof turns)[number]) => v.points.some((p) => tree.moveAt(has(f), f(p.x, p.y)) >= 0);
+    if (known.has(v.name) && !done.length) fail(`${v.name} 的白 4 和知识库对不上`);
+    const turn = done.find(five) ?? done[0] ?? turns[0]!;
+    const w4 = done.length ? has(turn) : tree.addMove(top, turn(...v.w4));
+    tree.setBoardText(w4, v.name);
+    for (const c of tree.moveChildren(w4)) tree.setBoardText(c, VERDICT_MARK.win);
+    for (const p of v.points) {
+      const q = turn(p.x, p.y);
+      if (p.verdict !== 'unknown' && tree.moveAt(w4, q) < 0) tree.setBoardText(tree.addMove(w4, q), VERDICT_MARK[p.verdict]);
+    }
+  }
+}
+
+/** 切段，放进 files，返回这个开局的条目 */
+function pack(tree: KifuTree, cuts: ReadonlySet<number>, label: (typeof STANDARD_OPENING_LABELS)[number], files: Record<string, Uint8Array>, soon: boolean): Opening {
+  const segs: Opening['segs'] = [KIFU_ROOT, ...cuts].map((n) => {
+    const { bytes, nodes } = packBook(tree, n, { cuts });
+    const id = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    files[`book/${id}.bin`] = gzipSync(bytes, { level: 9 });
+    return { at: tree.moveKey(n), file: id, nodes };
+  });
+  const cover = label.pattern.slice(0, 3).map(([x, y]) => toCoord({ x: 7 + x, y: 7 + y }).toLowerCase()).join('');
+  return { kind: 'opening', id: `o-${label.id}`, title: label.name, cover, side: 'black', ...(soon ? { soon } : {}), segs, source: [{ from: 'own', name: '全谱整合', use: 'ok' }] };
+}
+
+function write(name: string, items: Opening[], files: Record<string, Uint8Array>) {
+  const pack = { format: 'renju-learn', version: 1, items };
+  const bad = checkPack(pack);
+  const errors = bad.error ?? bad.items.flatMap((i) => i.errors).join('；');
+  if (errors) fail(`包不合格：${errors}`);
+  files['pack.json'] = strToU8(JSON.stringify(pack));
+  const out = join(outDir!, `开局-${name}.zip`);
+  writeFileSync(out, zipSync(files, { level: 0 }));
+  const sizes = Object.entries(files).filter(([f]) => f.startsWith('book/')).map(([, b]) => b.length);
+  console.log(`好了：${out}　${items.length} 个开局，${sizes.length} 段，一共 ${(sizes.reduce((a, b) => a + b, 0) / 1024).toFixed(0)} KB，最大一段 ${(Math.max(...sizes) / 1024).toFixed(0)} KB`);
+}
+
+const report = readFileSync(join(root, '整合报告/一打汇总.md'), 'utf8').split('\n').map((l) => l.split('|').map((x) => x.trim()));
+/** 这个开局里「通」的白 4：[, 开局, 白 4, 第几打, 手顺, 结果] */
+const doneOf = (name: string) => report.filter((c) => c[1] === name && c[5]?.startsWith('通'));
+
 for (const name of names) {
+  if (name === '预告') {
+    const files: Record<string, Uint8Array> = {};
+    const items = STANDARD_OPENING_LABELS.filter((x) => !doneOf(x.name).length).map((label) => {
+      const tree = new KifuTree();
+      addVerdicts(tree, label, new Set());
+      return pack(tree, new Set(), label, files, true);
+    });
+    write(name, items, files);
+    continue;
+  }
   const label = STANDARD_OPENING_LABELS.find((x) => x.name === name);
   if (!label) fail(`站内没有「${name}」这个开局`);
   const file = join(root, 'data/开局', `${name}.db`);
@@ -43,8 +111,7 @@ for (const name of names) {
   const mark = () => [file, `${file}-wal`].map((f) => (existsSync(f) ? `${statSync(f).size}/${statSync(f).mtimeMs}` : '0')).join();
   const before = mark();
   if (existsSync(`${file}-wal`) && statSync(`${file}-wal`).size) fail(`${name} 正在整合，等它跑完再导出`);
-  const report = readFileSync(join(root, '整合报告/一打汇总.md'), 'utf8');
-  const done = report.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((c) => c[1] === name && c[5]?.startsWith('通'));
+  const done = doneOf(name);
   if (!done.length) fail(`${name} 还没有「通」的白 4`);
 
   const url = pathToFileURL(file);
@@ -114,21 +181,7 @@ for (const name of names) {
   db.close();
   if (mark() !== before) fail(`${name} 导出的时候库变了，这次不算，等整合跑完再来`);
 
+  addVerdicts(tree, label, new Set(done.map((c) => c[2]!)));
   const files: Record<string, Uint8Array> = {};
-  const segs: Opening['segs'] = [KIFU_ROOT, ...cuts].map((n) => {
-    const { bytes, nodes } = packBook(tree, n, { cuts });
-    const gz = gzipSync(bytes, { level: 9 });
-    const id = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-    files[`book/${id}.bin`] = gz;
-    return { at: tree.moveKey(n), file: id, nodes };
-  });
-  const id = `o-${label.id}`;
-  const pack = { format: 'renju-learn', version: 1, items: [{ kind: 'opening', id, title: name, cover: starts[0]!.slice(0, 3).map((c) => toCoord(turn(pointOf(c))).toLowerCase()).join(''), side: 'black', segs, source: [{ from: 'own', name: '全谱整合', use: 'ok' }] } satisfies Opening] };
-  const bad = checkPack(pack);
-  if (bad.error || bad.items[0]!.errors.length) fail(`包不合格：${bad.error ?? bad.items[0]!.errors.join('；')}`);
-  files['pack.json'] = strToU8(JSON.stringify(pack));
-  const out = join(outDir, `开局-${name}.zip`);
-  writeFileSync(out, zipSync(files, { level: 0 }));
-  const sizes = Object.entries(files).filter(([f]) => f.startsWith('book/')).map(([, b]) => b.length);
-  console.log(`好了：${out}　${done.length} 个白 4，${segs.length} 段，一共 ${(sizes.reduce((a, b) => a + b, 0) / 1024).toFixed(0)} KB，最大一段 ${(Math.max(...sizes) / 1024).toFixed(0)} KB`);
+  write(name, [pack(tree, cuts, label, files, false)], files);
 }

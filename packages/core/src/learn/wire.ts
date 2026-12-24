@@ -10,6 +10,8 @@ export interface LearnCard {
   cover: string;
   /** 内容文件名（/learndata/<file>），内容变了名字就变 */
   file: string;
+  /** 开局只有结论，变化以后再补 */
+  soon?: boolean;
   /** 开局里有锁定的分支：解锁的人看的那一份（/learndata/lock/<lock>，要带身份） */
   lock?: string;
 }

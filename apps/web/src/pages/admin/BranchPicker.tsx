@@ -11,11 +11,22 @@ const STATES: [BranchState, string, string][] = [
 ];
 
 /** 改一个分支：和上级一样就不用单独记 */
-function change(states: BranchStates, key: string, s: BranchState): BranchStates {
+export function changeState(states: BranchStates, key: string, s: BranchState): BranchStates {
   const next = { ...states };
   delete next[key];
   if (branchState(next, key) !== s) next[key] = s;
   return next;
+}
+
+/** 开放 / 锁定 / 隐藏 三选一 */
+export function StateSeg({ name, now, onChange }: { name: string; now: BranchState | null; onChange: (s: BranchState) => void }) {
+  return (
+    <span class="adm-seg">
+      {STATES.map(([s, mark, label]) => (
+        <button key={s} type="button" class={now === s ? 'on' : ''} title={label} aria-label={`${name} ${label}`} aria-pressed={now === s} onClick={() => onChange(s)}>{mark}</button>
+      ))}
+    </span>
+  );
 }
 
 /** 挑一个开局给玩家看哪些分支：点棋盘或走法往里走，每一支选 开放 / 锁定 / 隐藏，下面没单独选的跟着它 */
@@ -64,11 +75,7 @@ export function BranchPicker({ id, title, states, onChange, onBack }: { id: stri
       <div class="adm-branch" key={key}>
         {open ? <button type="button" class="adm-branch-name" onClick={open}>{name} ›</button> : <b class="adm-branch-name">{name}</b>}
         {below ? <span class="adm-hint" title="下面有几支单独选过">⑂ {below}</span> : null}
-        <span class="adm-seg">
-          {STATES.map(([s, mark, label]) => (
-            <button key={s} type="button" class={now === s ? 'on' : ''} title={label} aria-label={`${name} ${label}`} aria-pressed={now === s} onClick={() => onChange(change(states, key, s))}>{mark}</button>
-          ))}
-        </span>
+        <StateSeg name={name} now={now} onChange={(s) => onChange(changeState(states, key, s))} />
       </div>
     );
   };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { BranchStates, LearnAdmin, LearnOutline, LearnRow } from '@renju/core';
+import type { BranchState, BranchStates, LearnAdmin, LearnOutline, LearnRow } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { BranchPicker } from './BranchPicker.tsx';
+import { BranchPicker, changeState, StateSeg } from './BranchPicker.tsx';
 import { call, Card, fmtTime, Toggle, type Notices } from './kit.tsx';
 import { uploadLearn, type UploadResult } from './learnUpload.ts';
 
@@ -49,12 +49,23 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
   const edit = (f: (o: LearnOutline) => void) => {
     const next = structuredClone(outline);
     f(next);
-    setData({ ...data, outline: next, dirty: true });
+    setData((d) => d && { ...d, outline: next, dirty: true });
     void send('POST', '/outline', next);
   };
   const setStates = (id: string, states: BranchStates) => {
-    setData({ ...data, states: { ...data.states, [id]: states }, dirty: true });
+    setData((d) => d && { ...d, states: { ...d.states, [id]: states }, dirty: true });
     void send('POST', '/states', { id, states });
+  };
+  /** 整个开局现在怎么给玩家；只单独放了其中几支的，哪个都不算 */
+  const shown = (id: string): BranchState | null => {
+    const states = data.states[id] ?? {};
+    if (outline.off.includes(id) || Object.values(states).every((s) => s === 'hide')) return 'hide';
+    return states[''] ?? null;
+  };
+  /** 不显示时留着挑好的分支，再打开还是原来那样 */
+  const show = (id: string, s: BranchState) => {
+    if ((s === 'hide') !== outline.off.includes(id)) edit((o) => (o.off = s === 'hide' ? [...o.off, id] : o.off.filter((x) => x !== id)));
+    if (s !== 'hide') setStates(id, changeState(data.states[id] ?? {}, '', s));
   };
   if (opening) {
     return <BranchPicker id={opening.id} title={opening.title} states={data.states[opening.id] ?? {}} onChange={(s) => setStates(opening.id, s)} onBack={() => setOpening(null)} />;
@@ -74,7 +85,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         {r.kind === 'lesson' && r.check ? <span class="adm-hint" title="引擎自检">{r.check.some((c) => c.level === 'bad') ? '✗' : '✓'} 自检</span> : null}
         {r.nodes ? <span class="adm-hint">{r.nodes >= 10000 ? `${(r.nodes / 10000).toFixed(0)} 万` : r.nodes} 个局面</span> : null}
         {extra}
-        <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />
+        {r.kind === 'opening' ? null : <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />}
         <button type="button" class="adm-chip-x" aria-label={`删除 ${r.title}`} onClick={() => confirm(`删除「${r.title}」？`) && void send('POST', '/remove', { kind: r.kind, id: r.id })}>×</button>
       </div>
     );
@@ -136,9 +147,17 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <Card title="开局" note="新传的开局默认全部隐藏，点「分支」挑给玩家看的。">
+      <Card title="开局" note="👁 开放，🔒 要解锁，✕ 不显示。新传的默认不显示；只想放其中几支，点「分支」。" right={
+        // 只动还没选过的
+        outline.openings.some((id) => !data.states[id]) ? <button type="button" class="adm-btn" onClick={() => outline.openings.filter((id) => !data.states[id]).forEach((id) => setStates(id, { '': 'open' }))}>没选过的全部开放</button> : undefined
+      }>
         <div>
-          {outline.openings.map((id, i) => line(row(id), i, (a, b) => edit((o) => moveItem(o.openings, a, b)), <button type="button" class="adm-btn" onClick={() => setOpening(row(id))}>分支</button>))}
+          {outline.openings.map((id, i) => line(row(id), i, (a, b) => edit((o) => moveItem(o.openings, a, b)), (
+            <>
+              <StateSeg name={row(id).title} now={shown(id)} onChange={(s) => show(id, s)} />
+              <button type="button" class="adm-btn" onClick={() => setOpening(row(id))}>分支</button>
+            </>
+          )))}
         </div>
       </Card>
 
