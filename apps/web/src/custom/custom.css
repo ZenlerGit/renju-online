@@ -8,6 +8,7 @@
 .pz-note { background: var(--chip); border-radius: 12px; padding: 9px 12px; font-size: 13px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
 .pz-note b { color: var(--ink); }
 .pz-row { display: flex; align-items: center; gap: 8px; }
+.pz-peek { align-self: flex-end; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 12px; text-decoration: underline dotted; cursor: pointer; }
 .pz-row > .btn { flex: 1; padding: 0 8px; }
 .pz-wrap { flex-wrap: wrap; }
 .pz-wrap > .chip { white-space: nowrap; }
