@@ -11,6 +11,9 @@ export const inviteText = (roomId: string, config: GameConfig) => `${inviteTitle
 
 export const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
 
+/** 在安卓 App（android-shell）里打开：新版 App 的 UA 带 RenjuApp，旧版带原生引擎的 App 有 RenjuEngine */
+export const inAndroidApp = () => /\bRenjuApp\b/.test(navigator.userAgent) || 'RenjuEngine' in globalThis;
+
 /** 复制到剪贴板；不支持 clipboard API 的内置浏览器退回到 execCommand */
 export async function copyText(text: string): Promise<boolean> {
   try {

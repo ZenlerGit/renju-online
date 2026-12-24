@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " RenjuApp"); // 网页靠它认出在 App 里，不显示「下载到本地」
         s.setAllowFileAccess(true);
 
         webView.setWebViewClient(new WebViewClient() {
