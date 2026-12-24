@@ -309,6 +309,7 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .adm-learn-name { flex: 1 1 160px; min-width: 0; }
 .adm-learn-name i { margin-left: 6px; font-style: normal; font-size: 10px; color: #e08700; }
 .adm-learn-hold { display: block; font-size: 13px; color: var(--adm-danger); }
+.adm-learn-name .adm-hint { display: block; }
 .adm-learn-sec > div:last-child { padding-left: 22px; }
 .adm-branch-body { display: grid; grid-template-columns: minmax(0, 460px) minmax(260px, 1fr); gap: 20px; align-items: start; }
 .adm-branch-list { max-height: 70vh; overflow-y: auto; }

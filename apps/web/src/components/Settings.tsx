@@ -229,7 +229,10 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
     setMsg(null);
     try {
       await ensureAccount();
-      const res = await fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      const post = () => fetch('/api/rooms/feedback', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ userId: getUserId(), nickname: getNickname(), text }) });
+      let res = await post();
+      // 服务器不认识本机的账号：换一个新的再交，不然采纳了也对不上人
+      if (res.status === 401 && (await ensureAccount(true))) res = await post();
       if (res.ok) {
         setMsg('谢谢，已收到');
         setText('');

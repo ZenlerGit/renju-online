@@ -384,40 +384,25 @@ function FeedbackList() {
   if (err) return <p class="adm-hint">{err}</p>;
   if (!rows) return <p class="adm-hint">正在读取…</p>;
   return (
-    <div class="adm-table-wrap">
+    <div class="adm-stack">
       <div class="adm-seg" role="tablist">
         {[false, true].map((v) => <button key={String(v)} type="button" role="tab" aria-selected={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{v ? '已采纳' : '全部'}</button>)}
       </div>
       <p class="adm-hint">采纳后，这个人就能看学习里锁定的分支，再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
-      {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : null}
-      <table class="adm-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>昵称</th>
-            <th>用户 ID</th>
-            <th>意见</th>
-            <th>采纳</th>
-            <th>公开</th>
-          </tr>
-        </thead>
-        <tbody>
+      {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : (
+        <div class="adm-card" style={{ padding: '4px 16px' }}>
           {rows.map((r) => (
-            <tr key={r.id} style={r.hidden ? { opacity: 0.5 } : undefined}>
-              <td class="num">{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</td>
-              <td>{r.nickname}</td>
-              <td class="num">{r.userId ?? '—'}</td>
-              <td style={{ whiteSpace: 'pre-wrap' }}>{r.text}</td>
-              <td>
-                {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : '—'}
-              </td>
-              <td>
-                <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
-              </td>
-            </tr>
+            <div key={r.id} class="adm-learn-row" style={r.hidden ? { opacity: 0.5 } : undefined}>
+              <span class="adm-learn-name">
+                <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.text}</span>
+                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</span>
+              </span>
+              {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : null}
+              <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
+            </div>
           ))}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 }

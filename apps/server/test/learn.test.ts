@@ -87,7 +87,8 @@ async function visible(): Promise<string[]> {
   return out.sort();
 }
 
-describe('学习模块', () => {
+// 要读写很多小文件，全量并行跑时比单独跑慢很多
+describe('学习模块', { timeout: 20_000 }, () => {
   it('课和语音：传上去是草稿，发布后玩家才看到，能退回', async () => {
     expect(await index()).toEqual({ sections: [], openings: [], theory: '' });
     const say = [...saysOf(pack)][0]!;

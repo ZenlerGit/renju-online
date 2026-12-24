@@ -247,6 +247,7 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { feedback: store.listPublicFeedback(account.authUserId(req)) });
     }
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
+      if (req.headers['x-device-key'] && !account.authUserId(req)) return json(res, 401, { error: 'bad-key' });
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };
       const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';

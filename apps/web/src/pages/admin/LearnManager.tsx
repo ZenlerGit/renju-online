@@ -103,7 +103,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         ) : null}
       </Card>
 
-      <Card title="课程" note={data.checking ? `引擎正在自检「${data.checking.title}」${data.checking.done} / ${data.checking.all} 题，不用等，可以先做别的。` : data.engine ? undefined : '服务器上没有引擎，答案没有自检。'} right={<button type="button" class="adm-btn" onClick={() => edit((o) => o.sections.push({ id: `s${Date.now().toString(36)}`, name: '新的一段', lessons: [] }))}>加一段</button>}>
+      <Card title="课程" note={data.checking ? `引擎正在自检「${data.checking.title}」${data.checking.done} / ${data.checking.all} 题，不用等，可以先做别的。` : data.engine ? undefined : '服务器的引擎现在用不了，答案没有自检。'} right={<button type="button" class="adm-btn" onClick={() => edit((o) => o.sections.push({ id: `s${Date.now().toString(36)}`, name: '新的一段', lessons: [] }))}>加一段</button>}>
         <div>
           {outline.sections.map((s, k) => (
             <div key={s.id} class="adm-learn-sec" data-sort-row>

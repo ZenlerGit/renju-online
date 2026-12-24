@@ -91,7 +91,7 @@ export interface LearnAdmin {
   releases: { id: number; at: number; note: string }[];
   /** 正在自检哪一课，第几题 */
   checking: { title: string; done: number; all: number } | null;
-  /** 服务器上有没有引擎，没有就不自检 */
+  /** 服务器上的引擎能不能用，不能就不自检 */
   engine: boolean;
   /** 有改动还没发布 */
   dirty: boolean;
