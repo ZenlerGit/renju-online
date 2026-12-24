@@ -143,7 +143,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <ShelfPicker shelf={data.shelf} states={data.shelfStates} onChange={setShelf} onOrder={setOrder} />
+      <ShelfPicker shelf={data.shelf} states={data.shelfStates} skeleton={data.skeleton} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
 
       {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
 

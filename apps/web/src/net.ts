@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION, type BotJob, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage } from '@renju/core';
-import { computeBotMove } from './engine/bot.ts';
+import { computeBotMove, type BotAnswer } from './engine/bot.ts';
 import { engineUsable, multiLikely } from './engine/analyze.ts';
 import { ensureAccount, getDeviceKey, getUserId } from './identity.ts';
 import { trackedMode } from './track.ts';
@@ -150,14 +150,15 @@ export class RoomClient {
     };
   }
 
-  /** 服务器请这台设备替机器人算一步：算好交回（同一步只算一次） */
-  private lastJob = '';
+  /** 服务器请这台设备替机器人算一步：算好交回。断线或超时后会再派同一步：算好了的直接再交一次，算失败的重新算 */
+  private job: { id: string; answer: Promise<BotAnswer | null> } | null = null;
   private botJob(job: BotJob): void {
-    if (job.id === this.lastJob) return;
-    this.lastJob = job.id;
-    void computeBotMove(job)
+    const cur = this.job?.id === job.id ? this.job : (this.job = { id: job.id, answer: computeBotMove(job) });
+    void cur.answer
       .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}), ...(a.ease !== undefined ? { ease: a.ease } : {}) }))
-      .catch(() => undefined);
+      .catch(() => {
+        if (this.job === cur) this.job = null;
+      });
   }
 
   /** 到点前没被清掉就断开重连 */

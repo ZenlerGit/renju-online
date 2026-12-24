@@ -5,7 +5,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
+  applySkeleton,
   bookRoot,
+  mergeSkeleton,
+  readSkeleton,
+  type Skeletons,
   branchSplits,
   buildShelf,
   publicShelf,
@@ -154,6 +158,22 @@ export class LearnService {
         case 'POST /shelf':
           this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
           break;
+        case 'POST /skeleton': {
+          const kb = openingBook();
+          if (!kb) throw new Refuse('没有开局知识库');
+          const { openings, errors } = readSkeleton((await body<{ data: unknown }>()).data, kb);
+          const sk = this.skeletons();
+          for (const o of openings) sk[o.code] = mergeSkeleton(sk[o.code] ?? [], o.fours);
+          if (openings.length) this.db.put('shelf', 'skeleton', sk);
+          json(res, 200, { saved: openings.reduce((n, o) => n + o.fours.length, 0), errors, warns: openings.map((o) => `${o.name}：${o.fours.length} 个四`) });
+          return true;
+        }
+        case 'POST /skeleton-reset': {
+          const sk = this.skeletons();
+          delete sk[String((await body<{ code: string }>()).code)];
+          this.db.put('shelf', 'skeleton', sk);
+          break;
+        }
         case 'POST /shelf-order':
           this.db.put('shelf', 'order', readOrder((await body<{ order: unknown }>()).order));
           break;
@@ -286,11 +306,17 @@ export class LearnService {
       shelf: await this.shelf(),
       shelfStates: this.shelfStates(),
       shelfOrder: this.shelfOrder(),
+      skeleton: Object.keys(this.skeletons()),
       releases,
       checking,
       engine: !!this.engine(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  /** 后台传上来的骨架（开局编号 → 四） */
+  private skeletons(): Skeletons {
+    return { ...((this.db.get('shelf', 'skeleton') as Skeletons | null) ?? {}) };
   }
 
   private shelfOrder(): string[] {
@@ -323,10 +349,10 @@ export class LearnService {
     return out;
   }
 
-  /** 棋谱学习的目录：开局知识库做骨架，对上传上来的谱 */
+  /** 棋谱学习的目录：开局知识库加上后台传的骨架，对上传上来的谱 */
   private async shelf(): Promise<ShelfOpening[]> {
     const kb = openingBook();
-    return kb ? sortShelf(buildShelf(kb, this.shelfStates(), await this.books()), this.shelfOrder()) : [];
+    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books()), this.shelfOrder()) : [];
   }
 
   // ---------- 自检 ----------

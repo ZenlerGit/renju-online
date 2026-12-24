@@ -60,4 +60,35 @@ describe('棋谱学习目录', () => {
     expect(sorted.slice(0, 2).map((o) => o.title)).toEqual(['浦月', '花月']);
     expect(sorted.slice(2).map((o) => o.key)).toEqual(shelf.filter((o) => o !== hy && o !== py).map((o) => o.key));
   });
+
+  it('谱里有、知识库里没有的四和打点也列上，标 extra；转了方向键也一样', () => {
+    const base = buildShelf(kb, {}, []).find((o) => o.title === '花月')!;
+    const f = base.fours[0]!;
+    const taken = [...base.stones, ...base.fours.map((x) => x.at)];
+    const free = (p: Point) => !taken.some((q) => q.x === p.x && q.y === p.y) && !f.points.some((q) => q.at.x === p.x && q.at.y === p.y);
+    const w4x = [{ x: 5, y: 5 }, { x: 9, y: 9 }, { x: 5, y: 9 }].find(free)!;
+    const b5x = [{ x: 4, y: 4 }, { x: 10, y: 10 }, { x: 4, y: 10 }].find((p) => free(p) && (p.x !== w4x.x || p.y !== w4x.y))!;
+    const make = (turn: (p: Point) => Point) => {
+      const tree = new KifuTree();
+      const line = (ps: Point[]) => {
+        let c = KIFU_ROOT;
+        for (const p of ps.map(turn)) c = tree.moveAt(c, p) >= 0 ? tree.moveAt(c, p) : tree.addMove(c, p);
+        return c;
+      };
+      line([...base.stones, f.at, f.points[0]!.at]);
+      tree.setBoardText(line([...base.stones, f.at, b5x]), '负');
+      line([...base.stones, w4x, b5x]);
+      return buildShelf(kb, {}, [{ id: 'o-hy', tree }]).find((o) => o.title === '花月')!;
+    };
+    const flat = make((p) => p);
+    const extra = flat.fours.find((x) => x.extra)!;
+    expect(flat.fours.filter((x) => x.extra)).toHaveLength(1);
+    expect(extra.at).toEqual(w4x);
+    expect(extra.points).toMatchObject([{ rank: 0, extra: true, verdict: 'unknown' }]);
+    const more = flat.fours[0]!.points.find((x) => x.extra)!;
+    expect(more).toMatchObject({ rank: 0, verdict: 'lose', at: b5x });
+    const turned = make((p) => ({ x: 14 - p.y, y: p.x }));
+    expect(turned.fours.map((x) => x.key)).toEqual(flat.fours.map((x) => x.key));
+    expect(turned.fours[0]!.points.map((x) => x.key)).toEqual(flat.fours[0]!.points.map((x) => x.key));
+  });
 });

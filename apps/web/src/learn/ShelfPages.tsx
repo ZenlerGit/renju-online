@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { canEnter, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { canEnter, rankOrder, toCoord, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { go, up } from '../nav.ts';
-import { getJson, useLearnIndex } from './api.ts';
+import { getJson, unlocked, useLearnIndex } from './api.ts';
 
 /** 结论的颜色（对黑棋说）：绿 = 必胜，蓝 = 平衡，红 = 必败 */
 export const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad', unknown: 'plain' } as const;
 const VERDICT_NAME = { win: '必胜', balance: '平衡', lose: '必败', unknown: '未定' } as const;
 const RANK_NAME = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
+/** 解锁了的人看到的目录：锁定的都当开放 */
+const openUp = (shelf: ShelfOpening[]): ShelfOpening[] => {
+  const st = (s: ShelfState): ShelfState => (s === 'lock' ? 'open' : s);
+  return shelf.map((o) => ({ ...o, state: st(o.state), fours: o.fours.map((f) => ({ ...f, state: st(f.state), points: f.points.map((p) => ({ ...p, state: st(p.state) })) })) }));
+};
+
 let cached: { file: string; shelf: ShelfOpening[] } | null = null;
-/** 棋谱学习的目录 */
+/** 棋谱学习的目录（解锁了的人锁定的当开放） */
 export function useShelf(): { shelf: ShelfOpening[] | null; error: string } {
   const { index, error } = useLearnIndex();
   const file = index?.shelf?.file;
@@ -23,9 +29,10 @@ export function useShelf(): { shelf: ShelfOpening[] | null; error: string } {
     if (index && !file) return setShelf([]);
     if (!file) return;
     if (cached?.file === file) return setShelf(cached.shelf);
-    getJson<ShelfOpening[]>(`/learndata/${file}`).then((s) => {
-      cached = { file, shelf: s };
-      setShelf(s);
+    Promise.all([getJson<ShelfOpening[]>(`/learndata/${file}`), unlocked(index?.openings ?? [])]).then(([s, open]) => {
+      const shelf = open ? openUp(s) : s;
+      cached = { file, shelf };
+      setShelf(shelf);
     }, (e: Error) => setErr(e.message));
   }, [index, file]);
   return { shelf, error: error || err };
@@ -152,7 +159,7 @@ export function ShelfOpeningPage({ code }: { code: string }) {
         {o?.fours.map((f) => (
           <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`} onClick={guard(fourLocked(f))}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} /></span>
-            <b class="grow">{f.name}</b>
+            <b class="grow">{f.name}{f.extra ? <small class="ln-tag"> 谱里的</small> : null}</b>
             <Counts f={f} />
             <Mark s={fourLocked(f)} />
           </Link>
@@ -179,7 +186,7 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
     if (canEnter(p) && o.id) return go(`/learn/o/${o.id}?at=${p.move}`);
     setSoon(true);
   };
-  const points = [...f.points].sort((a, b) => a.rank - b.rank || Number(a.prime) - Number(b.prime));
+  const points = [...f.points].sort((a, b) => rankOrder(a) - rankOrder(b) || Number(a.prime) - Number(b.prime));
   const whole = !!o.id && !!f.move && f.points.some(canEnter);
   return (
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`}>
@@ -189,7 +196,7 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
           <button key={p.key} type="button" class="card ln-row" onClick={() => open(p)}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} mark={{ x: p.at.x - 3, y: p.at.y - 3, color: VERDICT_COLOR[p.verdict] }} /></span>
             <span class="grow ln-pt">
-              <b>{RANK_NAME[p.rank] ?? p.rank}打{p.prime ? '′' : ''}</b>
+              <b>{p.rank ? `${RANK_NAME[p.rank] ?? p.rank}打${p.prime ? '′' : ''}` : '谱里的'}</b>
               <span>{toCoord(p.at)} <i class={`ln-verdict ${VERDICT_TONE[p.verdict]}`}>{VERDICT_NAME[p.verdict]}</i></span>
             </span>
             {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !canEnter(p) || !o.id ? <small class="ln-tag">敬请期待</small> : null}

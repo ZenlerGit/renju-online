@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONNECT_TIMEOUT_MS, JOIN_TIMEOUT_MS, PING_EVERY_MS, PONG_TIMEOUT_MS, RoomClient } from '../src/net.ts';
 
+import type { BotAnswer } from '../src/engine/bot.ts';
+
+const bot = vi.hoisted(() => ({ compute: vi.fn<() => Promise<unknown>>() }));
+vi.mock('../src/engine/bot.ts', () => ({ computeBotMove: bot.compute }));
+
 /**
  * 房间连接的重连逻辑：用假时钟、假 WebSocket、假页面事件驱动 RoomClient，
  * 只看它建了几个连接、发了什么、显示什么状态。
@@ -274,5 +279,46 @@ describe('本机账号服务器不认识（换过数据库）', () => {
     last().open();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(last().sent[0]).toMatchObject({ key: 'new-key-12345678' });
+  });
+});
+
+describe('替机器人算棋', () => {
+  const JOB = { t: 'botJob', job: { id: 'job-1', rule: 'renju', moves: [], level: 5, nodes: 1, maxMs: 1000 } };
+  const answers = (s: FakeSocket) => s.sent.filter((m) => m.t === 'botResult');
+  const settle = () => new Promise((r) => setImmediate(r));
+  beforeEach(() => void bot.compute.mockReset());
+
+  it('算好时正好断线：重连后服务器再派同一步，直接交回算好的点', async () => {
+    let done!: (a: BotAnswer) => void;
+    bot.compute.mockReturnValue(new Promise((ok) => (done = ok as typeof done)));
+    const a = last()!;
+    a.open();
+    a.recv(ROOM);
+    a.recv(JOB);
+    a.drop();
+    done({ move: { x: 7, y: 7 } });
+    await settle();
+    clock.advance(1_000);
+    const b = last()!;
+    expect(b).not.toBe(a);
+    b.open();
+    b.recv(ROOM);
+    b.recv(JOB);
+    await settle();
+    expect(bot.compute).toHaveBeenCalledTimes(1);
+    expect(answers(b)).toEqual([{ t: 'botResult', id: 'job-1', x: 7, y: 7 }]);
+  });
+
+  it('这次算失败了：服务器再派同一步时重新算', async () => {
+    bot.compute.mockRejectedValueOnce(new Error('引擎出错了')).mockResolvedValueOnce({ move: { x: 8, y: 8 } });
+    const a = last()!;
+    a.open();
+    a.recv(ROOM);
+    a.recv(JOB);
+    await settle();
+    expect(answers(a)).toEqual([]);
+    a.recv(JOB);
+    await settle();
+    expect(answers(a)).toEqual([{ t: 'botResult', id: 'job-1', x: 8, y: 8 }]);
   });
 });
