@@ -1,0 +1,359 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import {
+  bookRoot,
+  branchSplits,
+  branchView,
+  LEARN_PHRASES,
+  packBook,
+  saysOf,
+  unpackBook,
+  voiceKey,
+  type BranchStates,
+  type LearnAdmin,
+  type LearnCard,
+  type LearnIndex,
+  type LearnItem,
+  type LearnOutline,
+  type LearnRow,
+  type Lesson,
+  type LessonFile,
+  type Opening,
+  type OpeningFile,
+  type Theory,
+  type TheoryCard,
+} from '@renju/core';
+import { checkPack, holdsOf } from '@renju/core/learn';
+import type { Store } from '../db.ts';
+
+type Json = (res: ServerResponse, status: number, body: unknown) => void;
+
+/** 单个文件（一句语音、一段开局谱）的上限；线上 nginx 对 /api/manage/ 的单次上限是 600k */
+const FILE_MAX = 590_000;
+const JSON_MAX = 590_000;
+
+class Refuse extends Error {}
+
+/**
+ * 学习模块。后台传上来的先是草稿，点「发布」才给玩家：
+ * 按分支状态切好开局谱、把名词和语音网址放进每一课，写成按内容命名的文件，再记一条发布。
+ */
+export class LearnService {
+  private readonly store: Store;
+  private readonly dir: string;
+
+  constructor(store: Store, dir: string) {
+    this.store = store;
+    this.dir = dir;
+  }
+
+  private get db() {
+    return this.store.learn;
+  }
+
+  // ---------- 玩家读取 ----------
+
+  async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: Json): Promise<boolean> {
+    if (req.method !== 'GET' || !url.pathname.startsWith('/learndata/')) return false;
+    const name = url.pathname.slice('/learndata/'.length);
+    if (name === 'index.json') {
+      json(res, 200, this.db.release() ?? ({ sections: [], openings: [], theory: '' } satisfies LearnIndex));
+      return true;
+    }
+    if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
+    else if (/^v\/[0-9a-f]{16}\.webm$/.test(name)) await this.send(res, join(this.dir, 'voice', name.slice(2)), 'audio/webm', false, 'public', json);
+    else json(res, 404, { error: 'not-found' });
+    return true;
+  }
+
+  /** gz：文件存的就是压好的，原样发给浏览器解 */
+  private async send(res: ServerResponse, file: string, type: string, gz: boolean, scope: 'public' | 'private', json: Json): Promise<void> {
+    let body: Buffer;
+    try {
+      body = await readFile(file);
+    } catch {
+      return json(res, 404, { error: 'not-found' });
+    }
+    res.writeHead(200, {
+      'content-type': type,
+      'content-length': body.length,
+      'cache-control': scope === 'public' ? 'public, max-age=31536000, immutable' : 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...(gz ? { 'content-encoding': 'gzip' } : {}),
+    });
+    res.end(body);
+  }
+
+  // ---------- 后台 ----------
+
+  /** /api/manage/learn 开头的，已经验过登录 */
+  async manage(req: IncomingMessage, res: ServerResponse, url: URL, json: Json, readBody: (limit: number) => Promise<unknown>): Promise<boolean> {
+    if (url.pathname !== '/api/manage/learn' && !url.pathname.startsWith('/api/manage/learn/')) return false;
+    const what = `${req.method} ${url.pathname.slice('/api/manage/learn'.length)}`;
+    const q = url.searchParams;
+    const body = async <T>() => ((await readBody(JSON_MAX)) ?? {}) as Partial<T>;
+    try {
+      switch (what) {
+        case 'GET ':
+          break;
+        case 'GET /lesson': {
+          const l = this.db.get('lesson', q.get('id') ?? '') as Lesson | null;
+          if (!l) throw new Refuse('没有这一课');
+          json(res, 200, await this.lessonFile(l, this.all('theory')));
+          return true;
+        }
+        case 'GET /opening': {
+          const o = this.db.get('opening', q.get('id') ?? '') as Opening | null;
+          if (!o) throw new Refuse('没有这个开局');
+          json(res, 200, { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs: Object.fromEntries(o.segs.map((s) => [s.at, s.file])) } satisfies OpeningFile);
+          return true;
+        }
+        case 'GET /book': {
+          const file = q.get('file') ?? '';
+          if (!/^[0-9a-f]{16}$/.test(file)) throw new Refuse('文件名不对');
+          await this.send(res, join(this.dir, 'book', `${file}.bin`), 'application/octet-stream', true, 'private', json);
+          return true;
+        }
+        case 'POST /file':
+          await this.saveFile(q.get('name') ?? '', await rawBody(req, FILE_MAX));
+          json(res, 200, { ok: true });
+          return true;
+        case 'POST /items':
+          json(res, 200, this.saveItems(await body<{ items: unknown[] }>()));
+          return true;
+        case 'POST /outline':
+          this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
+          break;
+        case 'POST /states': {
+          const b = await body<{ id: string; states: BranchStates }>();
+          if (typeof b.id !== 'string' || !this.db.get('opening', b.id)) throw new Refuse('没有这个开局');
+          this.db.put('branch', b.id, readStates(b.states));
+          break;
+        }
+        case 'POST /remove': {
+          const b = await body<{ kind: string; id: string }>();
+          this.db.remove(String(b.kind), String(b.id));
+          if (b.kind === 'opening') this.db.remove('branch', String(b.id));
+          break;
+        }
+        case 'POST /publish':
+          this.db.addRelease('发布', await this.build());
+          break;
+        case 'POST /rollback': {
+          const b = await body<{ id: number }>();
+          const old = this.db.release(Number(b.id));
+          if (!old) throw new Refuse('没有这个版本');
+          this.db.addRelease(`退回到第 ${Number(b.id)} 版`, old);
+          break;
+        }
+        default:
+          json(res, 404, { error: 'not-found' });
+          return true;
+      }
+      json(res, 200, await this.overview());
+    } catch (e) {
+      if (!(e instanceof Refuse)) throw e;
+      json(res, 400, { error: e.message });
+    }
+    return true;
+  }
+
+  private async saveFile(name: string, bytes: Buffer): Promise<void> {
+    const m = /^(voice|book)\/([0-9a-f]{16})\.(webm|bin)$/.exec(name);
+    if (!m || (m[1] === 'voice') !== (m[3] === 'webm')) throw new Refuse(`文件名不对：${name}`);
+    if (m[1] === 'voice' && bytes.readUInt32BE(0) !== 0x1a45dfa3) throw new Refuse('语音要是 WebM 格式');
+    if (m[1] === 'book') {
+      try {
+        const { tree, at } = bookRoot('');
+        unpackBook(tree, at, gunzipSync(bytes, { maxOutputLength: 20_000_000 }));
+      } catch {
+        throw new Refuse(`开局谱文件读不出来：${name}`);
+      }
+    }
+    await mkdir(join(this.dir, m[1]!), { recursive: true });
+    // 先写临时文件再换上：不会读到半截，文件夹的修改时间也跟着变（overview 靠它知道语音换过）
+    await writeFile(join(this.dir, `${name}.new`), bytes);
+    await rename(join(this.dir, `${name}.new`), join(this.dir, name));
+  }
+
+  /** 检查并存成草稿。有错的那条不收，其他照收 */
+  private saveItems(b: { items?: unknown[] }): { saved: number; errors: string[]; warns: string[] } {
+    const r = checkPack({ format: 'renju-learn', version: 1, items: b.items });
+    if (r.error) throw new Refuse(r.error);
+    const errors: string[] = [];
+    const warns: string[] = [];
+    let saved = 0;
+    // 同一批里的名字检查过了，再和已经存着的比
+    const names = new Map(this.all<Theory>('theory').flatMap((t) => [t.name, ...(t.alias ?? [])].map((n) => [n, t.id] as const)));
+    for (const { item, label, errors: bad, warns: soft } of r.items) {
+      if (item?.kind === 'opening') for (const s of item.segs) if (!existsSync(join(this.dir, 'book', `${s.file}.bin`))) bad.push(`少了开局谱文件 ${s.file}`);
+      if (item?.kind === 'theory') for (const n of [item.name, ...(item.alias ?? [])]) if (names.has(n) && names.get(n) !== item.id) bad.push(`「${n}」已经有了（${names.get(n)}）`);
+      warns.push(...soft.map((w) => `${label}：${w}`));
+      if (!item || bad.length) {
+        errors.push(...bad.map((e) => `${label}：${e}`));
+        continue;
+      }
+      this.db.put(item.kind, item.id, item);
+      saved++;
+    }
+    return { saved, errors, warns };
+  }
+
+  private all<T extends LearnItem>(kind: T['kind']): T[] {
+    return this.db.items().filter((r) => r.kind === kind).map((r) => JSON.parse(r.json) as T);
+  }
+
+  /** 目录：去掉已经删掉的，新传的课接在最后一段、开局接在最后 */
+  private outline(rows = this.db.items()): LearnOutline {
+    const saved = (this.db.get('outline', 'main') as LearnOutline | null) ?? { sections: [], openings: [], off: [] };
+    const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id);
+    const lessons = ids('lesson');
+    const openings = ids('opening');
+    const sections = saved.sections.map((s) => ({ ...s, lessons: s.lessons.filter((id) => lessons.includes(id)) }));
+    const fresh = lessons.filter((id) => !sections.some((s) => s.lessons.includes(id)));
+    if (fresh.length && !sections.length) sections.push({ id: 's1', name: '课程', lessons: [] });
+    sections.at(-1)?.lessons.push(...fresh);
+    return {
+      sections,
+      openings: [...saved.openings.filter((id) => openings.includes(id)), ...openings.filter((id) => !saved.openings.includes(id))],
+      off: saved.off.filter((id) => rows.some((r) => r.id === id)),
+    };
+  }
+
+  private async voices(): Promise<Set<string>> {
+    const files = await readdir(join(this.dir, 'voice')).catch(() => [] as string[]);
+    return new Set(files.map((f) => f.replace('.webm', '')));
+  }
+
+  private async overview(): Promise<LearnAdmin> {
+    const rows = this.db.items();
+    const releases = this.db.releases();
+    const live = releases[0]?.at ?? 0;
+    const have = await this.voices();
+    const newest = await stat(join(this.dir, 'voice')).then((s) => s.mtimeMs, () => 0);
+    const items = rows
+      .filter((r) => r.kind === 'lesson' || r.kind === 'theory' || r.kind === 'opening')
+      .map((r): LearnRow => {
+        const item = JSON.parse(r.json) as LearnItem;
+        const says = item.kind === 'lesson' ? [...saysOf(item)] : [];
+        return {
+          kind: item.kind,
+          id: item.id,
+          title: item.kind === 'theory' ? item.name : item.title,
+          at: r.at,
+          changed: r.at > live,
+          holds: holdsOf(item),
+          says: says.length,
+          voiced: says.filter((s) => have.has(voiceKey(s))).length,
+          nodes: item.kind === 'opening' ? item.segs.reduce((n, s) => n + s.nodes, 0) : 0,
+        };
+      });
+    const index = this.db.release();
+    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? [])].some((c) => !rows.some((r) => r.id === c.id));
+    return {
+      items,
+      outline: this.outline(rows),
+      states: Object.fromEntries(rows.filter((r) => r.kind === 'branch').map((r) => [r.id, JSON.parse(r.json) as BranchStates])),
+      releases,
+      dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
+    };
+  }
+
+  // ---------- 发布 ----------
+
+  /** 写成按内容命名的文件，返回文件名 */
+  private async emit(bytes: Uint8Array | string, ext: 'json' | 'bin'): Promise<string> {
+    const file = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+    const path = join(this.dir, 'out', file);
+    if (!existsSync(path)) {
+      await mkdir(join(this.dir, 'out'), { recursive: true });
+      await writeFile(path, gzipSync(bytes, { level: 9 }));
+    }
+    return file;
+  }
+
+  private async lessonFile(l: Lesson, theory: Theory[]): Promise<LessonFile> {
+    const says = [...saysOf(l)];
+    const text = says.join('\n');
+    const voice: Record<string, string> = {};
+    for (const s of [...says, ...Object.values(LEARN_PHRASES)]) {
+      const key = voiceKey(s);
+      const v = await stat(join(this.dir, 'voice', `${key}.webm`)).catch(() => null);
+      if (v) voice[key] = Math.floor(v.mtimeMs).toString(36);
+    }
+    const terms = theory.filter((t) => t.type === 'term' && !holdsOf(t).length && [t.name, ...(t.alias ?? [])].some((n) => text.includes(n))).map(theoryCard);
+    return { id: l.id, title: l.title, rule: l.rule, steps: l.steps, recap: l.recap, terms, voice };
+  }
+
+  private async openingFile(o: Opening, states: BranchStates): Promise<OpeningFile> {
+    const segs: Record<string, string> = {};
+    for (const s of o.segs) {
+      const view = branchView(states, s.at);
+      if (s.at && view !== 'open' && view !== 'path') continue;
+      const { tree, at } = bookRoot(s.at);
+      unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
+      const cut = view !== 'open' || branchSplits(states, s.at);
+      const { bytes, nodes } = packBook(tree, at, cut ? { states } : {});
+      if (nodes) segs[s.at] = await this.emit(bytes, 'bin');
+      await new Promise((r) => setImmediate(r)); // 大谱段多，段和段之间让对局先处理
+    }
+    return { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs };
+  }
+
+  private async build(): Promise<LearnIndex> {
+    const rows = this.db.items();
+    const outline = this.outline(rows);
+    const shown = (item: LearnItem | null): item is LearnItem => !!item && !outline.off.includes(item.id) && !holdsOf(item).length;
+    const theory = this.all<Theory>('theory').filter(shown);
+    const card = async (item: Lesson | Opening, file: unknown): Promise<LearnCard> => ({ id: item.id, title: item.title, cover: item.cover, file: await this.emit(JSON.stringify(file), 'json') });
+
+    const sections: LearnIndex['sections'] = [];
+    for (const s of outline.sections) {
+      const lessons: LearnCard[] = [];
+      for (const id of s.lessons) {
+        const l = this.db.get('lesson', id) as Lesson | null;
+        if (shown(l)) lessons.push(await card(l, await this.lessonFile(l, theory)));
+      }
+      if (lessons.length) sections.push({ id: s.id, name: s.name, lessons });
+    }
+    const openings: LearnCard[] = [];
+    for (const id of outline.openings) {
+      const o = this.db.get('opening', id) as Opening | null;
+      if (!shown(o)) continue;
+      const file = await this.openingFile(o, (this.db.get('branch', id) as BranchStates | null) ?? {});
+      if (file.segs['']) openings.push(await card(o, file));
+    }
+    return { sections, openings, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
+  }
+}
+
+const theoryCard = (t: Theory): TheoryCard => ({ id: t.id, type: t.type, name: t.name, text: t.text, when: t.when, alias: t.alias, pos: t.pos, marks: t.marks, group: t.group });
+
+async function rawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) {
+    parts.push(c as Buffer);
+    n += (c as Buffer).length;
+    if (n > limit) throw new Refuse('文件太大了');
+  }
+  if (n < 8) throw new Refuse('文件是空的');
+  return Buffer.concat(parts);
+}
+
+function readOutline(b: Partial<LearnOutline>): LearnOutline {
+  const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length <= 60);
+  const ok = Array.isArray(b.sections) && b.sections.every((s) => typeof s?.id === 'string' && typeof s.name === 'string' && s.name.trim() && s.name.length <= 20 && strs(s.lessons));
+  if (!ok || !strs(b.openings) || !strs(b.off)) throw new Refuse('目录格式不对');
+  return { sections: b.sections!.map((s) => ({ id: s.id, name: s.name.trim(), lessons: s.lessons })), openings: b.openings, off: b.off };
+}
+
+function readStates(v: unknown): BranchStates {
+  const all = Object.entries((v ?? {}) as Record<string, unknown>);
+  if (!all.every(([k, s]) => /^(?:[a-o](?:1[0-5]|[1-9]))*$/.test(k) && (s === 'open' || s === 'lock' || s === 'hide'))) throw new Refuse('分支状态不对');
+  return Object.fromEntries(all) as BranchStates;
+}

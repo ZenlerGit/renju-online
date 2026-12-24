@@ -6,9 +6,9 @@ import { KIFU_ROOT, type KifuTree } from './tree.ts';
  * 「谱里的着法」不含虚手和玩家自己试下的（KifuFlag.User）。
  */
 
-/** 停在 i 时谱里接着的着法 */
+/** 停在 i 时谱里接着的着法，不含锁定的 */
 export function bookMoves(tree: KifuTree, i: number): number[] {
-  return tree.moveChildren(i).filter((c) => !tree.isUser(c) && !tree.isVirtual(c));
+  return tree.moveChildren(i).filter((c) => !tree.isUser(c) && !tree.isVirtual(c) && !tree.isLocked(c));
 }
 
 /** 只剩虚手可走就走过去（虚手不画，只换手） */
@@ -31,7 +31,7 @@ export function bookReply(tree: KifuTree, i: number, seen: ReadonlySet<number>, 
 }
 
 /**
- * 下到谱外以后换个次序又走成谱里有的局面：返回谱里那个节点，没有就 -1。
+ * 换个次序又走成谱里有的局面：返回谱里那个节点（有后续的优先），没有就 -1。
  * 只顺着当前棋盘上有的子往下找，最多看 limit 个节点。
  */
 export function rejoinBook(tree: KifuTree, i: number, limit = 50_000): number {
@@ -40,10 +40,20 @@ export function rejoinBook(tree: KifuTree, i: number, limit = 50_000): number {
   const key = (p: Point) => p.y * BOARD_SIZE + p.x;
   const stones = new Map(moves.map((m) => [key(m), m.stone]));
   const stack: [node: number, depth: number][] = [[KIFU_ROOT, 0]];
+  let leaf = -1;
   for (let n = 0; stack.length && n < limit; n++) {
     const [node, depth] = stack.pop()!;
-    if (depth === moves.length) return node;
+    if (depth === moves.length) {
+      if (bookMoves(tree, node).length) return node;
+      leaf = node;
+    }
     for (const c of bookMoves(tree, node)) if (stones.get(key(tree.point(c)!)) === tree.stone(c)) stack.push([c, depth + 1]);
   }
-  return -1;
+  return leaf;
+}
+
+/** 走到 node 以后实际停在哪：谱外的、走到头的，看看换个次序谱里还有没有；只剩虚手就走过去 */
+export function landOn(tree: KifuTree, node: number): number {
+  const book = tree.isUser(node) || !bookMoves(tree, node).length ? rejoinBook(tree, node) : -1;
+  return skipVirtual(tree, book >= 0 ? book : node);
 }

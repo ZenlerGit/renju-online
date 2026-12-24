@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { branchState, bookRoot, cutBook, KIFU_ROOT, KifuTree, landOn, movesFromString, packBook, saysOf, unpackBook, voiceKey } from '../src/index.ts';
+import { checkPack } from '../src/learn/index.ts';
+
+const sample = JSON.parse(readFileSync(new URL('../../../docs/学习包样例/花月第一课.json', import.meta.url), 'utf8'));
+const src = [{ from: 'own', name: '测试', use: 'ok' }];
+const lesson = (steps: unknown[]) => ({ format: 'renju-learn', version: 1, items: [{ kind: 'lesson', id: 'l-t', title: '测试', cover: 'h8', steps, source: src }] });
+const errorsOf = (steps: unknown[]) => checkPack(lesson(steps)).items.flatMap((i) => i.errors).join('\n');
+
+describe('学习包检查', () => {
+  it('样例全过', () => {
+    const r = checkPack(sample);
+    expect(r.error).toBeNull();
+    expect(r.items.flatMap((i) => i.errors)).toEqual([]);
+    expect(saysOf(sample).size).toBeGreaterThan(10);
+  });
+  it('写错的都说得出哪里错', () => {
+    expect(checkPack({ format: 'x' }).error).toContain('不是学习包');
+    expect(errorsOf([{ beats: [{ say: '话', drop: 'h8' }] }])).toContain('bh8 wh9');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'h8h9' }, { say: '话', drop: 'bh8' }] }])).toContain('第 2 句：H8 上已经有子了');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'h8h9' }], ask: { kind: 'point', good: 'h9' } }])).toContain('答案 H9 上已经有子了');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'h8h9' }], ask: { kind: 'point', good: 'i9', also: 'i9j7' } }])).toContain('I9 在答案里写了两次');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'b:g8i8h7h9;w:a1c1e1g1' }], ask: { kind: 'point', good: 'h8' } }])).toContain('H8 是禁手');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'h8h9' }], ask: { kind: 'choose', options: [{ text: '甲' }, { text: '乙' }] } }])).toContain('哪个选项是对的');
+    expect(errorsOf([{ beats: [{ say: '话', pos: 'h8h9' }], ask: { kind: 'point', good: 'i9', rest: [{ say: '话', drop: 'wa1' }] } }])).toContain('rest 的讲法对 A1');
+  });
+  it('话改了，语音文件名就变', () => {
+    expect(voiceKey('黑下 H8。')).toBe(voiceKey(' 黑下  H8。 '));
+    expect(voiceKey('黑下 H8。')).not.toBe(voiceKey('黑下 H9。'));
+    expect(voiceKey('a')).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+const add = (t: KifuTree, line: string) => {
+  let c = KIFU_ROOT;
+  for (const p of movesFromString(line)) c = t.moveAt(c, p) >= 0 ? t.moveAt(c, p) : t.addMove(c, p);
+  return c;
+};
+const lines = (t: KifuTree) => {
+  const out: string[] = [];
+  for (let i = 0; i < t.size; i++) if (t.isMove(i) && !t.moveChildren(i).length) out.push(t.moveKey(i) + (t.isLocked(i) ? '锁' : ''));
+  return out.sort();
+};
+
+describe('开局谱分段', () => {
+  const tree = new KifuTree();
+  for (const l of ['h8h9i9i8j7', 'h8h9i9i8j6', 'h8h9i9h1g1', 'h8h9i9h10g10', 'h8h9i9h10g9']) add(tree, l);
+  tree.setBoardText(tree.find(movesFromString('h8h9i9i8')), '花缅');
+  tree.addLabel(tree.find(movesFromString('h8h9')), { x: 0, y: 0 }, '强');
+
+  it('写出再读回来一样，切开再接上也一样', () => {
+    const cut = tree.find(movesFromString('h8h9i9h10'));
+    const t = new KifuTree();
+    unpackBook(t, KIFU_ROOT, packBook(tree, KIFU_ROOT, { cuts: new Set([cut]) }).bytes);
+    expect(lines(t)).toContain('h8h9i9h10');
+    unpackBook(t, t.find(movesFromString('h8h9i9h10')), packBook(tree, cut).bytes);
+    expect(lines(t)).toEqual(lines(tree));
+    expect(t.boardText(t.find(movesFromString('h8h9i9i8')))).toBe('花缅');
+    expect(t.boardText(t.labelChildren(t.find(movesFromString('h8h9')))[0]!)).toBe('强');
+  });
+
+  it('隐藏的不写，锁定的只留一个点，h1 和 h10 不会混', () => {
+    const view = (states: Record<string, 'open' | 'lock' | 'hide'>) => {
+      const t = new KifuTree();
+      unpackBook(t, KIFU_ROOT, packBook(tree, KIFU_ROOT, { states }).bytes);
+      return lines(t);
+    };
+    expect(view({})).toEqual([]);
+    expect(view({ '': 'open' })).toEqual(lines(tree));
+    expect(view({ '': 'open', h8h9i9h1: 'hide' })).toEqual(['h8h9i9h10g10', 'h8h9i9h10g9', 'h8h9i9i8j6', 'h8h9i9i8j7']);
+    expect(view({ '': 'open', h8h9i9h10: 'lock' })).toEqual(['h8h9i9h10锁', 'h8h9i9h1g1', 'h8h9i9i8j6', 'h8h9i9i8j7']);
+    expect(view({ h8h9i9i8: 'open' })).toEqual(['h8h9i9i8j6', 'h8h9i9i8j7']);
+    expect(view({ h8h9i9i8: 'open', h8h9i9i8j7: 'lock' })).toEqual(['h8h9i9i8j6', 'h8h9i9i8j7锁']);
+    expect(branchState({ '': 'open', h8h9: 'lock' }, 'h8h9i9')).toBe('lock');
+  });
+
+  it('大谱自动切段，每段接回去不多不少', () => {
+    const big = new KifuTree();
+    for (let a = 0; a < 6; a++) for (let b = 0; b < 40; b++) for (let c = 0; c < 15; c++) add(big, `h8h9i9${'abcdef'[a]}1${'abcdefghijklmno'[b % 15]}${2 + (b % 5)}${'abcdefghijklmno'[c]}15`);
+    const cuts = cutBook(big, 50, 400);
+    expect(cuts.size).toBeGreaterThan(1);
+    const t = new KifuTree();
+    unpackBook(t, KIFU_ROOT, packBook(big, KIFU_ROOT, { cuts }).bytes);
+    for (const c of cuts) unpackBook(t, t.find(big.moves(c)), packBook(big, c).bytes);
+    expect(t.size).toBe(big.size);
+    expect(lines(t)).toEqual(lines(big));
+  });
+
+  it('bookRoot 接得上，换次序走到头会接回有后续的地方', () => {
+    const { tree: t, at } = bookRoot('h8h9');
+    expect(t.moveKey(at)).toBe('h8h9');
+    const x = new KifuTree();
+    add(x, 'h8h9i9i8j7a1');
+    const end = add(x, 'j7h9i9i8h8');
+    expect(x.moveKey(landOn(x, end))).toBe('h8h9i9i8j7');
+  });
+});

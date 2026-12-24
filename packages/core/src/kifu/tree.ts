@@ -27,6 +27,8 @@ export const KifuFlag = {
   Mark: 16,
   /** 玩家自己摆的变化（试下），不属于原谱 */
   User: 32,
+  /** 锁定的分支：只有这个点，下面的没给 */
+  Locked: 64,
 } as const;
 
 export interface KifuMove extends Point {
@@ -165,6 +167,10 @@ export class KifuTree {
     return (this.flagsCol[i]! & KifuFlag.User) !== 0;
   }
 
+  isLocked(i: number): boolean {
+    return (this.flagsCol[i]! & KifuFlag.Locked) !== 0;
+  }
+
   point(i: number): Point | null {
     const v = this.pointCol[i]!;
     return v < 0 ? null : { x: v % BOARD_SIZE, y: Math.floor(v / BOARD_SIZE) };
@@ -240,6 +246,12 @@ export class KifuTree {
   /** 着法串（如 h8i9j10），备注等按它对应到局面 */
   moveKey(i: number): string {
     return movesToString(this.moves(i));
+  }
+
+  /** i 这一手在着法串里的写法；棋盘文字没有 */
+  moveKeyOf(i: number): string {
+    const p = this.isMove(i) ? this.point(i) : null;
+    return p ? movesToString([p]) : '';
   }
 
   /** 从 i 顺着第一个着法往下走到底 */

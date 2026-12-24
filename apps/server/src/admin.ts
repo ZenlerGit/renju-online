@@ -10,6 +10,7 @@ import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
+import type { LearnService } from './learn/service.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
@@ -91,12 +92,14 @@ export class Admin {
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
+  private readonly learn: LearnService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, voiceDir = 'voices') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices') {
     this.store = store;
     this.vcf = vcf;
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
+    this.learn = learn;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -212,6 +215,7 @@ export class Admin {
       json(res, 401, { error: '请先登录' });
       return true;
     }
+    if (await this.learn.manage(req, res, url, json, readBody)) return true;
     if (m === 'GET' && p === '/api/manage/site') {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
       return true;

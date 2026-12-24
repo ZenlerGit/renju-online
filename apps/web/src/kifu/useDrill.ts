@@ -9,7 +9,7 @@ import {
   KIFU_ROOT,
   KifuFlag,
   labelTone,
-  rejoinBook,
+  landOn,
   skipVirtual,
   type HumanProfile,
   type KifuTree,
@@ -44,7 +44,7 @@ export interface DrillState {
   miss: number;
 }
 
-export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }) {
+export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }, ready = true) {
   const [drill, setDrill] = useState<DrillState | null>(null);
   /** 重算同一个节点（引擎出错后重试） */
   const [retry, setRetry] = useState(0);
@@ -57,9 +57,7 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
   /** 在 at 下 p：有这手就走过去，没有就作为试下接上。返回新节点（换次序走回谱里时是谱里的节点） */
   const place = (at: number, p: Point): number => {
     const hit = tree!.moveAt(at, p);
-    const node = hit >= 0 ? hit : tree!.addMove(at, p, KifuFlag.User);
-    const book = tree!.isUser(node) ? rejoinBook(tree!, node) : -1;
-    return skipVirtual(tree!, book >= 0 ? book : node);
+    return landOn(tree!, hit >= 0 ? hit : tree!.addMove(at, p, KifuFlag.User));
   };
 
   const outcome = (node: number): 'black' | 'white' | 'draw' | null => {
@@ -107,7 +105,7 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
   };
 
   const pick = (p: Point) => {
-    if (!drill || !tree || drill.over || !yours) return;
+    if (!drill || !tree || !ready || drill.over || !yours) return;
     const moves = tree.moves(cur);
     if (moves.some((m) => m.x === p.x && m.y === p.y)) return;
     const board = new Board();
@@ -115,6 +113,11 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
     const kind = getRule(RULE).forbidden(board, p.x, p.y, drill.side);
     if (kind) {
       setDrill({ ...drill, text: `${FORBIDDEN_NAMES[kind]}禁手`, tone: 'bad' });
+      return;
+    }
+    const at = tree.moveAt(cur, p);
+    if (at >= 0 && tree.isLocked(at)) {
+      setDrill({ ...drill, text: '🔒 这个变化还没开放', tone: 'plain' });
       return;
     }
     const known = bookMoves(tree, cur).length;
@@ -133,7 +136,7 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
 
   // 轮到机器人：谱里有就按谱应，没有就让本机 Rapfi 算
   useEffect(() => {
-    if (!drill || !tree || drill.over || yours) return;
+    if (!drill || !tree || !ready || drill.over || yours) return;
     const ctrl = new AbortController();
     const started = Date.now();
     const pace: HumanProfile = { ...DEFAULT_HUMAN_PROFILE, ...strength, nbest: 1, looseness: 0, paceSeconds: 2, paceMaxSeconds: 5 };
@@ -145,10 +148,10 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       if (ctrl.signal.aborted) return;
       if (reply >= 0) seen.current.add(reply);
-      arrive(reply >= 0 ? skipVirtual(tree, reply) : place(cur, d.move), () => ({}));
+      arrive(reply >= 0 ? landOn(tree, reply) : place(cur, d.move), () => ({}));
     })().catch(() => !ctrl.signal.aborted && setFailed(true));
     return () => ctrl.abort();
-  }, [tree, cur, drill?.side, drill?.over, !!drill, yours, retry]);
+  }, [tree, cur, drill?.side, drill?.over, !!drill, yours, retry, ready]);
 
   return {
     drill,

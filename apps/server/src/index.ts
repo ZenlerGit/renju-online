@@ -39,6 +39,7 @@ import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFi
 import { AccountService } from './account/routes.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
+import { LearnService } from './learn/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -69,7 +70,9 @@ const account = new AccountService(store);
 const customPuzzles = new CustomPuzzleService(store, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, VOICE_DIR);
+/** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
+const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'));
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -165,6 +168,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
+    if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
