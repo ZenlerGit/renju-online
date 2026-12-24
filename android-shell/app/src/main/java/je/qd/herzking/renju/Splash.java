@@ -296,14 +296,14 @@ final class Splash {
         root.addView(v, match());
     }
 
-    /** 视频默认会被拉满变形，按原来的比例铺满或完整显示 */
+    /** 视频默认会被拉满变形，按原来的比例铺满或完整显示。铺满时顶边对齐，多出来的裁底下，这样收尾能和主页顶上的标志对上 */
     private static void fit(TextureView v, int w, int h, boolean cover) {
         if (w <= 0 || h <= 0) return;
         float sx = (float) v.getWidth() / w;
         float sy = (float) v.getHeight() / h;
         float s = cover ? Math.max(sx, sy) : Math.min(sx, sy);
         Matrix m = new Matrix();
-        m.setScale(s / sx, s / sy, v.getWidth() / 2f, v.getHeight() / 2f);
+        m.setScale(s / sx, s / sy, v.getWidth() / 2f, cover ? 0 : v.getHeight() / 2f);
         v.setTransform(m);
     }
 

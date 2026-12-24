@@ -117,7 +117,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
             notices={notices}
             onFile={(file, name) => {
               const id = newId('s');
-              set((x) => x.splash.items.unshift({ id, name, enabled: false, file, seconds: 3, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
+              set((x) => x.splash.items.unshift({ id, name, enabled: false, file, seconds: ['png', 'jpg', 'webp'].includes(splashExt(file)) ? 3 : SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
               setOpen(id);
             }}
           />
