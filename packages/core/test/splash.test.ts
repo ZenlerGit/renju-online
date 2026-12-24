@@ -16,8 +16,8 @@ it('按内容认类型，App 放不了的说明原因', () => {
   expect(splashKind(new Uint8Array())).toHaveProperty('error');
 });
 
-it('没存过放自带的 3D 落子（软木琴），App 和网页都开；后台删光了就是空的', () => {
-  expect(normalizeSplash(undefined).items).toMatchObject([{ file: SPLASH_BUILTIN[0].file, app: true, web: true }]);
+it('没存过放自带的 3D 落子（软木琴），只开 App；后台删光了就是空的', () => {
+  expect(normalizeSplash(undefined).items).toMatchObject([{ file: SPLASH_BUILTIN[0].file, app: true, web: false }]);
   expect(normalizeSplash({ items: [] })).toEqual({ items: [] });
 });
 
