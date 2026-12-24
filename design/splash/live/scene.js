@@ -151,5 +151,5 @@ window.shot = (t, k, sub) => { setSpeed(k); draw(t, sub); return cv.toDataURL("i
 /** 落子的时间，给声音用 */
 export const HITS = BEATS.map((b) => b[1]);
 // 先画几张，把着色器编译好，放的时候才不卡
-for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : 0.05) { draw(t); await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
+let warm = 0; for (let t = 0; t <= V.dur; t += t < 1.5 ? 0.1 : 0.05) { draw(t); if (++warm % 6 === 0) await new Promise((k) => { requestAnimationFrame(k); setTimeout(k, 40); }); }
 window.ready = true;
