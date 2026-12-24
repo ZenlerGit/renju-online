@@ -10,6 +10,7 @@ import { go, goBack } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
+import { FunMaker } from './fun/FunMaker.tsx';
 import { FunScroll } from './FunPlay.tsx';
 import { PageHead } from './parts.tsx';
 
@@ -19,8 +20,8 @@ const TOOL_NAME: Record<Tool, string> = { alt: '', black: '黑', white: '白', e
 const posOf =(stones: readonly BoardStone[]) => ({ black: stones.filter((s) => s.stone === 'black'), white: stones.filter((s) => s.stone === 'white') });
 
 /** 棋盘宽、高：填完离开输入框才生效，超出范围收到边界 */
-function SizeInput({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
-  return <input class="input pz-size" type="number" inputMode="numeric" aria-label={label} min={FUN_MIN} max={FUN_MAX} value={value} onChange={(e) => {
+function SizeInput({ label, value, disabled, onChange }: { label: string; value: number; disabled: boolean; onChange: (n: number) => void }) {
+  return <input class="input pz-size" type="number" inputMode="numeric" aria-label={label} min={FUN_MIN} max={FUN_MAX} value={value} disabled={disabled} onChange={(e) => {
     const n = Math.min(FUN_MAX, Math.max(FUN_MIN, Math.round(Number(e.currentTarget.value)) || value));
     e.currentTarget.value = String(n);
     onChange(n);
@@ -37,6 +38,8 @@ export function MakePage() {
   const [toolOpen, setToolOpen] = useState(false);
   /** 趣味 VCF 的棋盘大小；null 是普通题（15 路） */
   const [size, setSize] = useState<BoardSize | null>(null);
+  /** 正在自动出题时盘上显示的一版；这时不能改别的 */
+  const [live, setLive] = useState<BoardStone[] | null>(null);
   const [side, setSide] = useState<Stone>('black');
   const [rule, setRule] = useState<PuzzleRule>('renju');
   const [title, setTitle] = useState('');
@@ -132,9 +135,9 @@ export function MakePage() {
       <PageHead title="出题" onBack={() => goBack('/plaza')} />
       <div class="pz-body">
         <div class="pz-row">
-          <button type="button" class="chip" onClick={() => setCodeOpen(true)}>局面代码</button>
-          <button type="button" class="chip" onClick={() => file.current?.click()}>图片识谱</button>
-          <button type="button" class="chip" disabled={!stones.length} onClick={() => put([])}>清空</button>
+          <button type="button" class="chip" disabled={!!live} onClick={() => setCodeOpen(true)}>局面代码</button>
+          <button type="button" class="chip" disabled={!!live} onClick={() => file.current?.click()}>图片识谱</button>
+          <button type="button" class="chip" disabled={!!live || !stones.length} onClick={() => put([])}>清空</button>
           <input
             ref={file}
             type="file"
@@ -161,20 +164,37 @@ export function MakePage() {
             : null}
         </div>
         <div class="pz-row">
-          <button type="button" class={`chip${size ? ' on' : ''}`} aria-pressed={!!size} onClick={() => resize(size ? null : { w: 20, h: 20 })}>趣味 VCF</button>
+          <button type="button" class={`chip${size ? ' on' : ''}`} aria-pressed={!!size} disabled={!!live} onClick={() => resize(size ? null : { w: 20, h: 20 })}>趣味 VCF</button>
           {size ? (
             <>
-              <SizeInput label="棋盘宽" value={size.w} onChange={(w) => resize({ ...size, w })} />×
-              <SizeInput label="棋盘高" value={size.h} onChange={(h) => resize({ ...size, h })} />
+              <SizeInput label="棋盘宽" value={size.w} disabled={!!live} onChange={(w) => resize({ ...size, w })} />×
+              <SizeInput label="棋盘高" value={size.h} disabled={!!live} onChange={(h) => resize({ ...size, h })} />
             </>
           ) : null}
         </div>
-        <FunScroll size={size ?? undefined}><Board size={size ?? undefined} stones={stones} onPick={pick} hideLastMark /></FunScroll>
+        {size ? (
+          <FunMaker
+            size={size}
+            stones={stones}
+            onText={(name, next, points) => {
+              setSize(next);
+              put(points.map((p) => ({ ...p, stone: 'black' as const })));
+              setTitle(name);
+            }}
+            onLive={setLive}
+            onDone={(next) => {
+              put(next);
+              setSide('black');
+              setRule('renju');
+            }}
+          />
+        ) : null}
+        <FunScroll size={size ?? undefined}><Board size={size ?? undefined} stones={live ?? stones} onPick={live ? undefined : pick} hideLastMark /></FunScroll>
         <div class="pz-row">
-          <button type="button" class="btn" aria-label="回到开头" disabled={hist.at === 0} onClick={() => jump(0)}>⏮</button>
-          <button type="button" class="btn" aria-label="撤回一步" disabled={hist.at === 0} onClick={() => jump(hist.at - 1)}>‹</button>
-          <button type="button" class="btn" aria-label="重做一步" disabled={hist.at === last} onClick={() => jump(hist.at + 1)}>›</button>
-          <button type="button" class="btn" aria-label="回到最新" disabled={hist.at === last} onClick={() => jump(last)}>⏭</button>
+          <button type="button" class="btn" aria-label="回到开头" disabled={!!live || hist.at === 0} onClick={() => jump(0)}>⏮</button>
+          <button type="button" class="btn" aria-label="撤回一步" disabled={!!live || hist.at === 0} onClick={() => jump(hist.at - 1)}>‹</button>
+          <button type="button" class="btn" aria-label="重做一步" disabled={!!live || hist.at === last} onClick={() => jump(hist.at + 1)}>›</button>
+          <button type="button" class="btn" aria-label="回到最新" disabled={!!live || hist.at === last} onClick={() => jump(last)}>⏭</button>
         </div>
         <div class="pz-row">
           {([['black', '黑先'], ['white', '白先']] as const).map(([s, name]) => (
@@ -193,7 +213,7 @@ export function MakePage() {
             {err.sameId ? <> <Link href={`/p/${err.sameId}`}>去看那道题 ›</Link></> : null}
           </div>
         ) : null}
-        <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
+        <button type="button" class="btn btn-accent btn-block" disabled={busy || !!live || !stones.length} onClick={() => void publish()}>
           {busy ? '正在发布…' : '发布到广场'}
         </button>
       </div>
