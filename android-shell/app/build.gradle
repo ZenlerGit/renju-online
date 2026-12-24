@@ -6,6 +6,8 @@ plugins {
 // 换了网址的是测试包，包名和名字不一样，能和正式 App 同时装
 def testUrl = project.findProperty('homeUrl')
 def homeUrl = testUrl ?: 'https://herzking.qd.je/'
+// 浏览器里「在 App 中打开」用的协议，测试包单独一个，免得两个 App 抢
+def appScheme = testUrl ? 'qunyitest' : 'qunyi'
 
 // 固定签名：GitHub Actions 从 Secrets 里取（见 .github/workflows/build-apk.yml）；没配就用 Gradle 默认的调试签名，每台机器不一样
 def keystoreFile = System.getenv('RENJU_KEYSTORE_FILE')
@@ -36,10 +38,15 @@ android {
         versionCode (project.findProperty('versionCodeOverride') ?: '6').toInteger()
         versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
+        buildConfigField 'String', 'APP_SCHEME', "\"${appScheme}\""
+        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）
+        resValue 'string', 'asset_statements', "[{\\\"include\\\": \\\"${homeUrl}.well-known/assetlinks.json\\\"}]"
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
                 cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
-                label    : testUrl ? '五子棋测试' : '群弈五子棋'
+                label    : testUrl ? '五子棋测试' : '群弈五子棋',
+                appHost  : new URI(homeUrl).host,
+                appScheme: appScheme
         ]
         ndk {
             abiFilters 'arm64-v8a'
@@ -60,7 +67,6 @@ android {
         }
     }
 
-    // 正式发的也是 debug 包：删掉 Lottie 带进来但用不到的代码和资源
     // 正式发的是 debug 包，配了固定签名就把 debug 签名换成它
     signingConfigs {
         debug {
@@ -91,7 +97,8 @@ tasks.named('preBuild') {
     dependsOn copyEngineFiles
 }
 
-// 纯原生 Java WebView 壳，只有开屏的 Lottie 动画用一个库
+// 纯原生 Java WebView 壳：开屏的 Lottie 动画，和分享用的 AndroidX FileProvider
 dependencies {
     implementation 'com.airbnb.android:lottie:6.7.1'
+    implementation 'androidx.core:core:1.13.1'
 }
