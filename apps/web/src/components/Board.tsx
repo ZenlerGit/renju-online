@@ -54,6 +54,8 @@ const M = 22; // 边距（放坐标）
 const G = 24; // 格距
 const SIZE = M * 2 + G * (BOARD_SIZE - 1);
 const at = (i: number) => M + i * G;
+/** 盖在棋盘上的图层用：画布边长、第 i 路的位置 */
+export { SIZE as BOARD_VIEW, at as boardAt };
 const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
 
 /**

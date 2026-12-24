@@ -38,6 +38,17 @@ export interface OpeningFile {
   segs: Record<string, string>;
 }
 
+/** 学到哪了，一课或一个开局一条 */
+export interface LearnProgress {
+  id: string;
+  updatedAt: number;
+  /** 课：放到第几句 */
+  at: number;
+  done: boolean;
+  /** 开局：从哪些局面开始练赢过（着法串） */
+  won?: string[];
+}
+
 export interface LearnOutline {
   sections: { id: string; name: string; lessons: string[] }[];
   openings: string[];

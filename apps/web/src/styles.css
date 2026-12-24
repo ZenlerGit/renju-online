@@ -1076,7 +1076,7 @@ html, body { overflow-x: clip; }
   .tab-pane, .tab-pane > * { animation: none; }
 }
 
-.home-tabbar { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; z-index: 15; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(3, 1fr); background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
+.home-tabbar { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; z-index: 15; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
 .home-tab-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--faint); font-size: 11px; line-height: 1; text-decoration: none; }
 .home-tab-item.on { color: var(--ink); font-weight: 700; }
 .home-tab-label { font-size: 11px; }
@@ -1086,7 +1086,6 @@ html, body { overflow-x: clip; }
 .tile-art-sm i { width: 13px; height: 13px; }
 .tile-practice-study { background: linear-gradient(150deg, var(--accent), #1f3f32); }
 .tile-practice-endgame { background: linear-gradient(150deg, #6e4a27, #483018); }
-.tile-practice-kifu { background: linear-gradient(150deg, #2f4f7a, #1c3050); }
 .tile-practice-icon { position: absolute; right: 20px; top: 18px; color: rgba(255, 255, 255, 0.22); pointer-events: none; }
 .tile-practice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 

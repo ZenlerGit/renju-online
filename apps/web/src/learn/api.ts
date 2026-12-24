@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'preact/hooks';
+import { KIFU_ROOT, KifuTree, movesFromString, unpackBook, type LearnIndex, type OpeningFile } from '@renju/core';
+
+/** 学习内容的读取。文件名跟着内容走，浏览器会一直留着；目录每次重新问 */
+
+export async function getJson<T>(url: string): Promise<T> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status === 404 ? '这里没有内容' : '没有加载出来，检查一下网络');
+  return (await r.json()) as T;
+}
+
+let index: LearnIndex | null = null;
+export async function loadIndex(): Promise<LearnIndex> {
+  index = await getJson<LearnIndex>('/learndata/index.json');
+  return index;
+}
+
+export function useLearnIndex(): { index: LearnIndex | null; error: string } {
+  const [got, setGot] = useState(index);
+  const [error, setError] = useState('');
+  useEffect(() => void loadIndex().then(setGot, (e: Error) => setError(e.message)), []);
+  return { index: got, error };
+}
+
+/** 一个开局：先只有主干，走到哪一段才下载哪一段 */
+export class OpeningBook {
+  readonly tree = new KifuTree();
+  private readonly waiting = new Map<string, string>();
+  private readonly url: (file: string) => string;
+
+  constructor(file: OpeningFile, url = (f: string) => `/learndata/${f}`) {
+    for (const [at, f] of Object.entries(file.segs)) this.waiting.set(at, f);
+    this.url = url;
+  }
+
+  /** 停在 node 时，下面还有没有没下载的 */
+  pending(node: number): boolean {
+    return this.waiting.has(this.tree.moveKey(node));
+  }
+
+  async load(node: number): Promise<void> {
+    const key = this.tree.moveKey(node);
+    const file = this.waiting.get(key);
+    if (!file) return;
+    const r = await fetch(this.url(file));
+    if (!r.ok) throw new Error('没有加载出来，检查一下网络');
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (this.waiting.delete(key)) unpackBook(this.tree, node, bytes);
+  }
+
+  async open(): Promise<void> {
+    await this.load(KIFU_ROOT);
+  }
+
+  find(key: string): number {
+    return this.tree.find(movesFromString(key));
+  }
+}

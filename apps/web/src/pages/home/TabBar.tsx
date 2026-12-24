@@ -58,6 +58,16 @@ const TABS: TabItem[] = [
     ),
   },
   {
+    id: 'learn',
+    label: '学习',
+    renderIcon: (active) => (
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M2.5 9.5L12 5l9.5 4.5L12 14z" fill={active ? 'currentColor' : 'none'} />
+        <path d="M6.5 12v4.2c1.4 1.4 3.3 2.1 5.5 2.1s4.1-.7 5.5-2.1V12M21.5 9.5v5" fill="none" />
+      </svg>
+    ),
+  },
+  {
     id: 'me',
     label: '我的',
     renderIcon: (active) => (
@@ -83,11 +93,11 @@ const TABS: TabItem[] = [
   },
 ];
 
-/** dot：「我的」图标上亮红点 */
-export function TabBar({ active, onSelect, dot }: { active: HomeTab; onSelect: (tab: HomeTab) => void; dot: boolean }) {
+/** dot：「我的」图标上亮红点；learn：后台开了学习 */
+export function TabBar({ active, onSelect, dot, learn }: { active: HomeTab; onSelect: (tab: HomeTab) => void; dot: boolean; learn: boolean }) {
   return (
     <nav class="home-tabbar" aria-label="主导航">
-      {TABS.map((t) => {
+      {TABS.filter((t) => learn || t.id !== 'learn').map((t) => {
         const isActive = active === t.id;
         return (
           <a

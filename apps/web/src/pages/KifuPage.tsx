@@ -13,7 +13,7 @@ import { Board } from '../components/Board.tsx';
 import { AiIcon, IconAction, forbiddenOf } from '../components/Study.tsx';
 import { analyzeHere, type AnalyzeProgress, type LocalAnalysis } from '../engine/analyze.ts';
 import { useSite } from '../site.ts';
-import { go, goBack } from '../nav.ts';
+import { go, up } from '../nav.ts';
 import { kifuStore, type KifuSummary } from '../kifu/store.ts';
 import { parseKifu } from '../kifu/parse.ts';
 import { useDrill } from '../kifu/useDrill.ts';
@@ -23,7 +23,7 @@ import './kifu.css';
 /**
  * 打谱学习：导入 .lib / SGF，点着看分支，看谱里的标记和注释，自己写备注；AI 随时分析当前局面。
  * 「跟谱练」从当前局面开始，玩家下一方、机器人应另一方（kifu/useDrill.ts）。
- * /kifu 是谱的列表，/kifu/:id 是看谱。
+ * /learn/kifu 是谱的列表，/learn/kifu/:id 是看谱。
  */
 export function KifuPage({ id }: { id?: string }) {
   return id ? <KifuViewer id={id} /> : <KifuList />;
@@ -55,7 +55,7 @@ function KifuList() {
       const now = Date.now();
       parsed.set(id, r.tree);
       await kifuStore.put({ id, title: r.title || file.name.replace(/\.[^.]+$/, ''), format: r.format, bytes, nodes: r.tree.size - 1, addedAt: now, openedAt: now });
-      go(`/kifu/${id}`);
+      go(`/learn/kifu/${id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -72,8 +72,8 @@ function KifuList() {
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <button type="button" class="gp-brand bold" onClick={() => goBack('/practice')}>‹ 返回</button>
-        <span class="grow bold gp-topbar-title">打谱学习</span>
+        <button type="button" class="gp-brand bold" onClick={() => up('/learn')}>‹ 返回</button>
+        <span class="grow bold gp-topbar-title">我的谱</span>
         <span class="gp-topbar-actions" />
       </div>
       <div class="gp-controls kifu-list">
@@ -95,7 +95,7 @@ function KifuList() {
         {error ? <div class="kifu-error">{error}</div> : null}
         {list?.map((k) => (
           <div key={k.id} class="card kifu-item">
-            <button type="button" class="kifu-item-main" onClick={() => go(`/kifu/${k.id}`)}>
+            <button type="button" class="kifu-item-main" onClick={() => go(`/learn/kifu/${k.id}`)}>
               <span class="bold kifu-item-title">{k.title}</span>
               <span class="tiny muted">{k.format.toUpperCase()} · {sizeText(k.nodes)}</span>
             </button>
@@ -203,8 +203,8 @@ function KifuViewer({ id }: { id: string }) {
     return (
       <div class="page gp-page">
         <div class="topbar gp-topbar">
-          <button type="button" class="gp-brand bold" onClick={() => goBack('/kifu')}>‹ 返回</button>
-          <span class="grow bold gp-topbar-title">打谱学习</span>
+          <button type="button" class="gp-brand bold" onClick={() => up('/learn/kifu')}>‹ 返回</button>
+          <span class="grow bold gp-topbar-title">我的谱</span>
           <span class="gp-topbar-actions" />
         </div>
         <div class="gp-controls kifu-error">{error}</div>
@@ -215,7 +215,7 @@ function KifuViewer({ id }: { id: string }) {
     return (
       <div class="page gp-page">
         <div class="topbar gp-topbar">
-          <button type="button" class="gp-brand bold" onClick={() => goBack('/kifu')}>‹ 返回</button>
+          <button type="button" class="gp-brand bold" onClick={() => up('/learn/kifu')}>‹ 返回</button>
           <span class="grow bold gp-topbar-title">正在读谱…</span>
           <span class="gp-topbar-actions" />
         </div>
@@ -305,7 +305,7 @@ function KifuViewer({ id }: { id: string }) {
   return (
     <div class="page gp-page">
       <div class="topbar gp-topbar">
-        <button type="button" class="gp-brand bold" onClick={() => goBack('/kifu')}>‹ 返回</button>
+        <button type="button" class="gp-brand bold" onClick={() => up('/learn/kifu')}>‹ 返回</button>
         <span class="grow bold gp-topbar-title kifu-title">{title}</span>
         <span class="gp-topbar-actions" />
       </div>

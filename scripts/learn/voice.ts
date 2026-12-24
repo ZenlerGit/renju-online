@@ -66,7 +66,7 @@ function synth(text: string, speed: number): Audio {
   const out: Float32Array[] = [];
   let rate = 24000;
   for (const part of text.match(/[^。！？；：]+[。！？；：]?/g) ?? [text]) {
-    const a = tts.generate({ text: part, sid: SPEAKER, speed, enableExternalBuffer: false }) as Audio;
+    const a = tts.generate({ text: part.replace('？', ''), sid: SPEAKER, speed, enableExternalBuffer: false }) as Audio;
     rate = a.sampleRate;
     out.push(trim(a.samples, rate), new Float32Array(Math.round(rate * (PAUSE[part.at(-1)!] ?? 0))));
   }
@@ -100,10 +100,19 @@ const HEAR: Record<string, string> = {
 };
 const HEAR_NUM = ['', '一意以', '二', '三散伞', '四死似', '五吾无武雾舞', '六溜留', '七气期棋起妻其', '八吧巴把', '九就久酒', '十时石'];
 
+/** 识别要 16000 采样率：按比例取平均 */
+function to16k({ samples, sampleRate }: Audio): Float32Array {
+  const step = sampleRate / 16000;
+  return Float32Array.from({ length: Math.floor(samples.length / step) }, (_, i) => {
+    const part = samples.subarray(Math.floor(i * step), Math.max(Math.floor(i * step) + 1, Math.floor((i + 1) * step)));
+    return part.reduce((x, y) => x + y, 0) / part.length;
+  });
+}
+
 /** 没听出来的坐标 */
 function missed(say: string, a: Audio): string[] {
   const s = asr.createStream();
-  s.acceptWaveform({ samples: a.samples, sampleRate: a.sampleRate });
+  s.acceptWaveform({ samples: to16k(a), sampleRate: 16000 });
   asr.decode(s);
   let heard = (asr.getResult(s).text as string).toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
   const out: string[] = [];

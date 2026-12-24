@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，有的页里再分几块（tabs）。当前在哪一页、哪一块记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一块不跟着走的标 own。
  */
-export type PageId = 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy';
+export type PageId = 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -38,6 +38,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
       { id: 'puzzles', name: '自己出题', desc: '玩家出题的上限，看和屏蔽玩家出的题', saves: true },
     ],
   },
+  { name: '学习', pages: [{ id: 'learn', name: '学习内容', desc: '传课程和开局谱，挑哪些分支给玩家看，发布' }] },
   {
     name: '内容',
     pages: [

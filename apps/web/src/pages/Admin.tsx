@@ -34,6 +34,7 @@ import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
 import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
+import { LearnManager } from './admin/LearnManager.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
@@ -323,6 +324,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
           {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
+          {page.id === 'learn' ? <LearnManager {...notices} /> : null}
           {page.id === 'puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
           {page.id === 'logs' && tab === 'users' ? <UserEventsList /> : null}
           {page.id === 'logs' && tab === 'debug' ? <DebugLog {...form} /> : null}

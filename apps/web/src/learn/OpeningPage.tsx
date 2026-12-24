@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'preact/hooks';
+import { KIFU_ROOT, labelTone, type LearnCard, type OpeningFile, type Point, type Stone } from '@renju/core';
+import { Board } from '../components/Board.tsx';
+import { IconAction } from '../components/Study.tsx';
+import { useDrill } from '../kifu/useDrill.ts';
+import { up } from '../nav.ts';
+import { useSite } from '../site.ts';
+import { learnProgress } from '../store/index.ts';
+import { getJson, loadIndex, OpeningBook } from './api.ts';
+import '../pages/kifu.css';
+
+/** 开局（/learn/o/<开局>）：点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应 */
+export function OpeningPage({ id }: { id: string }) {
+  const site = useSite();
+  const [card, setCard] = useState<LearnCard | null>(null);
+  const [side, setSide] = useState<Stone | null>(null);
+  const [book, setBook] = useState<OpeningBook | null>(null);
+  const [cur, setCur] = useState(KIFU_ROOT);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  /** 从哪些局面开始练赢过 */
+  const [won, setWon] = useState<string[]>([]);
+  const [from, setFrom] = useState('');
+  const tree = book?.tree ?? null;
+  const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
+  const { drill } = practice;
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const c = (await loadIndex()).openings.find((o) => o.id === id);
+      if (!c) throw new Error('没有这个开局');
+      const file = await getJson<OpeningFile>(`/learndata/${c.file}`);
+      const b = new OpeningBook(file);
+      await b.open();
+      // 前面只有一条路的不用点，直接到第一个岔口
+      let at = KIFU_ROOT;
+      for (let kids = b.tree.moveChildren(at); kids.length === 1 && !b.tree.isLocked(kids[0]!); kids = b.tree.moveChildren(at)) at = kids[0]!;
+      const saved = await learnProgress.get(id);
+      if (!alive) return;
+      setCard(c);
+      setSide(file.side);
+      setWon(saved?.won ?? []);
+      setCur(at);
+      setBook(b);
+    })().catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  // 走到还没下载的一段，先下载
+  useEffect(() => {
+    if (!book) return;
+    setNote('');
+    if (!book.pending(cur)) return setReady(true);
+    let alive = true;
+    setReady(false);
+    book.load(cur).then(() => alive && setReady(true), (e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [book, cur]);
+
+  useEffect(() => {
+    if (!drill?.over || drill.tone !== 'good' || won.includes(from)) return;
+    const next = [...won, from];
+    setWon(next);
+    void learnProgress.put({ id, updatedAt: Date.now(), at: 0, done: false, won: next }).catch(() => undefined);
+  }, [drill?.over]);
+
+  const top = (
+    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn')}>‹</button><b class="grow">{card?.title}</b></header>
+  );
+  if (!tree || error) return <div class="page ln">{top}<p class="ln-empty">{error}</p></div>;
+
+  const stones = tree.moves(cur).filter((m) => !m.virtual);
+  const labels = (!drill || (drill.hint && practice.yours) ? tree.children(cur) : []).flatMap((c) => {
+    const p = tree.point(c);
+    if (!p || tree.isVirtual(c) || tree.isUser(c)) return [];
+    if (tree.isLocked(c)) return [{ ...p, text: '🔒', tone: 'plain' as const }];
+    const text = tree.boardText(c);
+    if (tree.isLabel(c)) return text ? [{ ...p, text, tone: labelTone(text) }] : [];
+    if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
+    return [{ ...p, text: text || undefined, tone: text ? labelTone(text) : ('good' as const) }];
+  });
+  const walk = (p: Point) => {
+    const c = tree.moveAt(cur, p);
+    if (c < 0 || !ready) return;
+    if (tree.isLocked(c)) setNote('🔒 这个变化还没开放');
+    else setCur(c);
+  };
+  const start = (s: Stone) => {
+    setFrom(tree.moveKey(cur));
+    practice.start(s);
+  };
+  const sides: Stone[] = side ? [side] : ['black', 'white'];
+  return (
+    <div class="page ln">
+      {top}
+      <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} /></div>
+      <div class="ln-status" aria-live="polite">
+        {drill ? (
+          <>
+            <span class="muted">{drill.over ? '' : practice.failed ? '没算出来' : practice.yours ? '轮到你' : '对方在想…'}</span>
+            <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
+            <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
+          </>
+        ) : <span>{ready ? note : '…'}</span>}
+      </div>
+      {drill ? (
+        <div class="study-acts ln-acts">
+          <IconAction icon={<span class="kifu-num-icon">↶</span>} label="悔棋" disabled={!drill.back.length} onClick={practice.undo} />
+          <IconAction icon={<span class="kifu-num-icon">💡</span>} label="提示" on={drill.hint} disabled={!practice.yours || drill.over} onClick={practice.toggleHint} />
+          {practice.failed ? <IconAction icon={<span class="kifu-num-icon">⟳</span>} label="重试" onClick={practice.again} /> : null}
+          <IconAction icon={<span class="kifu-num-icon">⏮</span>} label="重来" onClick={practice.restart} />
+          <IconAction icon={<span class="kifu-num-icon">×</span>} label="结束" onClick={() => { practice.stop(); setCur(book!.find(from)); }} />
+        </div>
+      ) : (
+        <footer class="ln-foot">
+          <button type="button" class="btn ln-nav" aria-label="后退" disabled={cur === KIFU_ROOT} onClick={() => setCur(tree.parent(cur))}>‹</button>
+          {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
+        </footer>
+      )}
+    </div>
+  );
+}

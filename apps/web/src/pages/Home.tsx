@@ -23,6 +23,7 @@ import { RuleHelpButton } from '../components/RuleHelp.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { BattleTab } from './home/BattleTab.tsx';
 import { PracticeTab } from './home/PracticeTab.tsx';
+import { LearnTab } from './home/LearnTab.tsx';
 import { MeTab } from './home/MeTab.tsx';
 import { RecordsPage } from './home/RecordsPage.tsx';
 import { MyGamesPage } from './home/MyGamesPage.tsx';
@@ -200,6 +201,7 @@ export function Home() {
         />
       ) : null}
       {tab === 'practice' ? <PracticeTab site={site} /> : null}
+      {tab === 'learn' ? <LearnTab /> : null}
       {tab === 'me' ? (
         <MeTab
           site={site}
@@ -210,7 +212,7 @@ export function Home() {
         />
       ) : null}
 
-      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} dot={badges.toReview + badges.newResults > 0} />}
+      {mode === 'simple' ? null : <TabBar active={tab} onSelect={goTab} learn={site.web.features.learn} dot={badges.toReview + badges.newResults > 0} />}
 
       <Presence show={showCreate}>
         {() =>
