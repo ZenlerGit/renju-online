@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { SPLASH_BUILTIN, SPLASH_FITS, SPLASH_KINDS, SPLASH_LIMITS, builtinSplash, isBuiltinSplash, splashExt, splashFileUrl, splashNow, splashOnWeb, type SplashFit, type SplashItem } from '@renju/core';
+import { play } from '../../splash.ts';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { newId, Status, Times, when } from './HomeForms.tsx';
 import { Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices } from './kit.tsx';
@@ -64,7 +65,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
   const firstApp = splashNow(items.filter((x) => x.app), now);
   const firstWeb = splashNow(items.filter((x) => x.web), now);
   return (
-    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="各放开着的里面最上面那条。App 里只放 App 的，不会放两次；网页打开首页才放。换了以后，玩家先打开一次下好，再下次看到。">
+    <Card title={`开屏（${items.length} / ${SPLASH_LIMITS.items}）`} note="各放开着的里面最上面那条。App 里只放 App 的，不会放两次；网页打开首页才放。换了以后，玩家先打开一次下好，再下次看到；你自己存完去首页就能看到。">
       <div class="adm-home-list">
         {items.map((it, i) => {
           const st = when(it.startAt, it.endAt);
@@ -85,6 +86,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
                 </button>
               </div>
               <div class="adm-splash-where">
+                {splashOnWeb(it.file) ? <button class="adm-btn adm-btn-sm" onClick={() => play(it, true)}>▶ 看效果</button> : null}
                 <label>App <Toggle on={it.app} label="App 里放" onChange={(v) => up(i, (x) => (x.app = v))} /></label>
                 {splashOnWeb(it.file) ? <label>网页 <Toggle on={it.web} label="网页里放" onChange={(v) => up(i, (x) => (x.web = v))} /></label> : <span class="adm-hint">网页放不了 Lottie</span>}
               </div>

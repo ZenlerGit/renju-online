@@ -11,7 +11,7 @@ const SEEN = 'renju.splash.seen';
 const READY_MS = 1500;
 
 export function webSplash(): void {
-  if (inAndroidApp()) return;
+  if (inAndroidApp() || location.pathname === '/manage') return;
   try {
     if (sessionStorage.getItem(SEEN)) return;
     sessionStorage.setItem(SEEN, '1');
@@ -27,6 +27,12 @@ export function webSplash(): void {
   else addEventListener('load', later, { once: true });
 }
 
+/** 后台存了新的开屏：马上下好，这个标签页接着去首页就放新的 */
+export async function splashSaved(): Promise<void> {
+  await refresh();
+  sessionStorage.removeItem(SEEN);
+}
+
 /** 文件都下好了才记下来，所以记着的一定能马上放 */
 async function refresh(): Promise<void> {
   const r = await fetch(`${SPLASH_URL}?for=web`);
@@ -38,7 +44,8 @@ async function refresh(): Promise<void> {
 
 const load = (file: string): Promise<Blob | null> => fetch(splashFileUrl(file), { cache: 'force-cache' }).then((r) => (r.ok ? r.blob() : null));
 
-function play(item: SplashPlay): void {
+/** sound：后台「看效果」用，点了按钮浏览器才让出声；还是不让就静音放 */
+export function play(item: SplashPlay, sound = false): void {
   const root = document.createElement('div');
   root.className = 'web-splash';
   root.style.background = item.color;
@@ -74,13 +81,17 @@ function play(item: SplashPlay): void {
       el.style.objectFit = item.fit;
       el.onerror = close;
       if (el instanceof HTMLVideoElement) {
-        el.muted = true;
+        el.muted = !sound;
         el.playsInline = true;
         el.addEventListener('playing', started, { once: true });
         el.onended = close;
         el.src = src;
         root.append(el);
-        return el.play();
+        return el.play().catch((e) => {
+          if (!sound) throw e;
+          el.muted = true;
+          return el.play();
+        });
       }
       el.onload = started;
       el.src = src;
