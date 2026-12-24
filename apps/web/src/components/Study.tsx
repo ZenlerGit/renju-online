@@ -91,12 +91,8 @@ interface Props {
   lead?: ComponentChildren;
   /** 当前这条线（从第 1 手到这条线的最后一手）和停在第几手；同步网址、“去复盘”用 */
   onLine?: (line: Point[], at: number) => void;
-  /** false：点棋盘不能落子（后台关了“历史对局推演”） */
-  canPlay?: boolean;
   /** false：不显示 AI 分析（复盘推演页、历史对局不要） */
   analysis?: boolean;
-  /** false：不显示局面代码按钮 */
-  showCode?: boolean;
   /** 放在“播放”前面的自定义按钮（如历史对局里替换原 AI 分析位置的“分享这局”） */
   beforePlay?: ComponentChildren;
   /** 放在“播放”后面的自定义按钮 */
@@ -160,9 +156,7 @@ export function StudyBoard({
   openingLabel,
   lead,
   onLine,
-  canPlay = true,
   analysis = true,
-  showCode = true,
   beforePlay,
   afterPlay,
   review,
@@ -180,7 +174,6 @@ export function StudyBoard({
   analysisChanged,
 }: Props) {
   const site = useSite();
-  const features = site.web.features;
   const [tree, setTree] = useState(initial);
   const [codeOpen, setCodeOpen] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
@@ -477,7 +470,7 @@ export function StudyBoard({
       ) : null}
       <div class="study-board">
       <Board stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
-        if (!canPlay || showLine) return;
+        if (showLine) return;
         if (pvBranch) setPvBranch(null);
         const next = reviewPlay(tree, p);
         if (!next) return;
@@ -642,7 +635,7 @@ export function StudyBoard({
             icon={playing ? <PauseIcon /> : <PlayIcon />}
           />
         ) : null}
-        {showCode && (onCode || features.copyCode) ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
+        <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} />
         {afterPlay}
         {extra}
       </div>
@@ -753,7 +746,7 @@ export function StudyBoard({
         </div>
       ) : null}
 
-      {canPlay && !review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
+      {!review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
       <Presence show={aiMenuOpen}>
         {() => {
