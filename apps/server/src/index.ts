@@ -23,6 +23,14 @@ import {
   type ConfigPatch,
   type ErrorCode,
   type ServerMessage,
+  SHELF_KEY,
+  SPLASH_FILE,
+  SPLASH_KINDS,
+  SPLASH_URL,
+  splashExt,
+  splashFileUrl,
+  splashFor,
+  splashNow,
 } from '@renju/core';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
@@ -74,7 +82,11 @@ setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
 /** 后台上传的首页配图（轮播、快捷入口、资讯封面） */
 const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'home-images');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR);
+/** 后台上传的 App 开屏文件 */
+/** 自带的开屏动画，跟着仓库走 */
+const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
+const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -142,6 +154,15 @@ async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   }
 }
 
+/** 首页里写上网页现在该放的开屏，一打开就开始下文件，不等页面代码；App（UA 带 RenjuApp）自己放，不写 */
+function homeSplash(html: Buffer, ua: string): Buffer {
+  const now = Date.now();
+  const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
+  if (!item) return html;
+  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok?r.blob():null).catch(()=>null)}</script>`;
+  return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
@@ -154,6 +175,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
   try {
     const body = await readFile(file);
+    if (url.pathname === '/') return sendBody(res, 200, { 'content-type': MIME['.html']!, 'cache-control': 'no-cache' }, homeSplash(body, req.headers['user-agent'] ?? ''));
     // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
     const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
     const headers = {
@@ -254,11 +276,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
       if (req.headers['x-device-key'] && !account.authUserId(req)) return json(res, 401, { error: 'bad-key' });
       if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown; unlock?: unknown };
       const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
       if (!text || Array.from(text).length > FEEDBACK_MAX) return json(res, 400, { error: 'bad-request' });
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
-      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now() });
+      const unlock = typeof body.unlock === 'string' && SHELF_KEY.test(body.unlock) ? body.unlock : null;
+      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now(), unlock });
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
@@ -372,6 +395,18 @@ const server = createServer(async (req, res) => {
       try {
         const bytes = await readFile(join(HOME_IMAGE_DIR, homeImage[1]!));
         res.writeHead(200, { 'content-type': IMAGE_MIME[extname(homeImage[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        return void res.end(bytes);
+      } catch {
+        return json(res, 404, { error: 'not-found' });
+      }
+    }
+    // App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
+    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor('app', currentSite().splash, Date.now()));
+    const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
+    if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
+      try {
+        const bytes = await readFile(join(BUILTIN_SPLASH_DIR, splashFile)).catch(() => readFile(join(SPLASH_DIR, splashFile)));
+        res.writeHead(200, { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });

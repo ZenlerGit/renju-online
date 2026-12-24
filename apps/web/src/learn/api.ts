@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { KIFU_ROOT, KifuTree, movesFromString, unpackBook, type LearnCard, type LearnIndex, type OpeningFile } from '@renju/core';
+import { KIFU_ROOT, KifuTree, movesFromString, movesToString, unpackBook, type LearnCard, type LearnIndex, type OpeningFile } from '@renju/core';
 import { authHeaders, getDeviceKey } from '../identity.ts';
 
 /** 学习内容的读取。文件名跟着内容走，浏览器会一直留着；目录每次重新问 */
@@ -23,19 +23,33 @@ export function useLearnIndex(): { index: LearnIndex | null; error: string } {
   return { index: got, error };
 }
 
-/** 这个人解锁了没有：锁定的内容用同一个权限，能拿到任意一份带锁定内容的文件就是解锁了 */
-export async function unlocked(cards: readonly LearnCard[]): Promise<boolean> {
-  const card = cards.find((c) => c.lock);
-  if (!card || !getDeviceKey()) return false;
-  const r = await fetch(`/learndata/lock/${card.lock}`, { headers: authHeaders() }).catch(() => null);
-  return !!r?.ok;
+/** 这个人解开了哪些锁（目录的键） */
+export async function myUnlocks(): Promise<Set<string>> {
+  if (!getDeviceKey()) return new Set();
+  const r = await fetch('/learndata/mine.json', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+  const keys = r?.ok ? ((await r.json()) as { keys: string[] }).keys : [];
+  return new Set(keys);
 }
 
-/** 打开一个开局：锁定的分支解锁了就拿带锁定内容的那一份，没解锁拿公开的 */
-export async function openBook(card: LearnCard): Promise<{ file: OpeningFile; book: OpeningBook }> {
+/** 这个开局里解开了的锁 */
+export const opened = (card: LearnCard, keys: ReadonlySet<string>): string[] => Object.keys(card.locks ?? {}).filter((k) => keys.has(k)).sort();
+
+/** 谱里锁着的这一手是哪把锁：锁的着法串是它的前缀，最长的那个 */
+export function lockOf(card: LearnCard, moveKey: string): string | null {
+  const moves = movesFromString(moveKey);
+  let best: [string, number] | null = null;
+  for (const [k, m] of Object.entries(card.locks ?? {})) {
+    const n = movesFromString(m).length;
+    if (n <= moves.length && movesToString(moves.slice(0, n)) === m && (!best || n > best[1])) best = [k, n];
+  }
+  return best?.[0] ?? null;
+}
+
+/** 打开一个开局：解开了锁就拿自己那一份，没解锁拿公开的 */
+export async function openBook(card: LearnCard, keys: ReadonlySet<string>): Promise<{ file: OpeningFile; book: OpeningBook }> {
   const init = { headers: authHeaders() };
-  if (card.lock && getDeviceKey()) {
-    const file = await getJson<OpeningFile>(`/learndata/lock/${card.lock}`, init).catch(() => null);
+  if (opened(card, keys).length) {
+    const file = await getJson<OpeningFile>(`/learndata/lock/${card.id}.json`, { ...init, cache: 'no-store' }).catch(() => null);
     if (file) return { file, book: new OpeningBook(file, (f) => `/learndata/lock/${f}`, init) };
   }
   const file = await getJson<OpeningFile>(`/learndata/${card.file}`);

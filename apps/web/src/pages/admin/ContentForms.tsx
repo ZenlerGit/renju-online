@@ -1,4 +1,4 @@
-import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, WEB_FEATURES, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
+import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, PRACTICE_ENTRIES, WEB_FEATURES, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
 import { Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
 /** 一排能多选的按钮 */
@@ -19,9 +19,14 @@ export function FeaturesForm({ c, set }: FormProps) {
     <>
       <Card title="网页版" note="关掉的入口不显示，已打开的页面刷新后生效。">
         <div class="adm-form">
-          {(Object.keys(WEB_FEATURES) as WebFeature[]).map((k) => (
+          {(Object.keys(WEB_FEATURES) as WebFeature[]).filter((k) => !PRACTICE_ENTRIES.includes(k)).map((k) => (
             <Switch key={k} label={WEB_FEATURES[k]} on={c.web.features[k]} onChange={(v) => set((x) => (x.web.features[k] = v))} />
           ))}
+        </div>
+      </Card>
+      <Card title="安卓 App" note="旧版 App 打开时，版本号低于这里的就弹不能关的「请更新」。0 = 不强制。">
+        <div class="adm-form">
+          <Num label="最低版本号" value={c.app.minVersion} lo={0} hi={99999} onChange={(v) => set((x) => (x.app.minVersion = v))} />
         </div>
       </Card>
       <Card title="微信小游戏" note="只影响小游戏，网页版不受影响。">
@@ -62,7 +67,7 @@ const PUZZLE_LIMITS: [keyof SiteConfig['customPuzzle'], string, number, number, 
 ];
 export function PuzzleLimitsCard({ c, set }: FormProps) {
   return (
-    <Card title="上限和清理" note="清理只是下架，不删题，出题人能重新发布。">
+    <Card title="上限和清理" note="清理只是下架，不删题；下架的题出题人只能删。">
       <div class="adm-form">
         {PUZZLE_LIMITS.map(([k, label, lo, hi, unit, hint]) => (
           <Field key={k} label={label} hint={hint}>

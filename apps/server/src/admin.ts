@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { VOICE_MAX_BYTES, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
@@ -11,7 +11,7 @@ import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
-import { LEARN_PERM } from './perms.ts';
+import { ADOPTED_PERM, learnPerm } from './perms.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
 
 /**
@@ -110,14 +110,16 @@ export class Admin {
 
   private readonly voiceDir: string;
   private readonly homeImageDir: string;
+  private readonly splashDir: string;
   private readonly vcf: VcfPool;
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.homeImageDir = homeImageDir;
+    this.splashDir = splashDir;
     this.vcf = vcf;
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
@@ -366,6 +368,30 @@ export class Admin {
       json(res, 200, { file: name });
       return true;
     }
+    // 开屏文件：请求体就是文件本身，存好返回文件名；用到哪条上要在「开屏」里保存才生效
+    if (m === 'POST' && p === '/api/manage/splash-file') {
+      const parts: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size <= SPLASH_LIMITS.bytes) parts.push(c as Buffer);
+      }
+      if (size > SPLASH_LIMITS.bytes) {
+        json(res, 400, { error: '文件太大了，最多 2 MB' });
+        return true;
+      }
+      const bytes = Buffer.concat(parts);
+      const kind = splashKind(bytes);
+      if ('error' in kind) {
+        json(res, 400, kind);
+        return true;
+      }
+      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${kind.ext}`;
+      await mkdir(this.splashDir, { recursive: true });
+      await writeFile(join(this.splashDir, name), bytes);
+      json(res, 200, { file: name });
+      return true;
+    }
     // 首页资讯：每条单独存，不跟站点配置的「保存」走
     if (m === 'GET' && p === '/api/manage/news') {
       json(res, 200, { items: this.store.news.listAll() });
@@ -423,6 +449,22 @@ export class Admin {
       json(res, 200, this.customPuzzles.adminList(Math.max(0, Number(url.searchParams.get('offset')) || 0)));
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/puzzles/delete') {
+      const body = (await readBody(1024)) as { id?: unknown } | null;
+      const ok = this.customPuzzles.adminRemove(body?.id);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这道题' });
+      return true;
+    }
+    // 全部删除：页面上确认过，请求里还要带上确认的字，防止误发
+    if (m === 'POST' && p === '/api/manage/puzzles/delete-all') {
+      const body = (await readBody(1024)) as { confirm?: unknown } | null;
+      if (body?.confirm !== '全部删除') {
+        json(res, 400, { error: '没有确认' });
+        return true;
+      }
+      json(res, 200, { removed: this.customPuzzles.adminRemoveAll() });
+      return true;
+    }
     if (m === 'POST' && p === '/api/manage/puzzles/hide') {
       const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
       const ok = this.customPuzzles.adminHide(body?.id, !!body?.hidden);
@@ -467,15 +509,15 @@ export class Admin {
       json(res, 200, { feedback: this.store.listFeedback(url.searchParams.get('adopted') === '1') });
       return true;
     }
-    // 采纳一条意见：写它的人就能看学习里锁定的分支；取消采纳就收回
+    // 采纳一条意见：为了解锁提的，写它的人就能看那一把锁后面的内容；取消采纳就收回
     if (m === 'POST' && p === '/api/manage/feedback/adopt') {
       const body = (await readBody(1024)) as { id?: unknown; adopted?: unknown } | null;
-      const user = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
-      if (!user) {
+      const who = Number.isInteger(body?.id) ? this.store.feedbackUser(body!.id as number) : null;
+      if (!who) {
         json(res, 404, { error: '这条意见不知道是谁写的，不能采纳' });
         return true;
       }
-      if (body!.adopted) this.store.perms.give(user, LEARN_PERM, 'feedback', String(body!.id));
+      if (body!.adopted) this.store.perms.give(who.user, who.unlock ? learnPerm(who.unlock) : ADOPTED_PERM, 'feedback', String(body!.id));
       else this.store.perms.revoke('feedback', String(body!.id));
       json(res, 200, { ok: true });
       return true;

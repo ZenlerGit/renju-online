@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统分享发图片：只把缓存里的 share/ 目录交给 FileProvider -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

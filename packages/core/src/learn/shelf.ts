@@ -12,6 +12,8 @@ import { verdictOf, type BranchStates } from './book.ts';
  */
 
 export type ShelfState = 'open' | 'lock' | 'soon' | 'hide';
+/** 目录的键长什么样：d4、d4/花欲、d4/花欲/1,-1 */
+export const SHELF_KEY = /^[di]\d{1,2}(?:\/[^/]{1,12}(?:\/-?\d{1,2},-?\d{1,2})?)?$/;
 export type ShelfStates = Record<string, ShelfState>;
 export const SHELF_STATES: readonly ShelfState[] = ['open', 'lock', 'soon', 'hide'];
 
@@ -163,6 +165,50 @@ export function publicShelf(shelf: readonly ShelfOpening[]): ShelfOpening[] {
     });
     return o.state !== 'hide' || fours.length ? [{ ...o, fours }] : [];
   });
+}
+
+/**
+ * 锁在哪一级：从这一项往上，找到最上面连着锁定的那一级。申请解锁、发权限都用它的键，
+ * 锁的是四就解整个四，锁的是一个打点就只解这个打点。没锁是 null。
+ */
+export function lockKeyOf(o: ShelfOpening, f?: ShelfFour, p?: ShelfPoint): string | null {
+  if (o.state === 'lock') return o.key;
+  if (f?.state === 'lock') return f.key;
+  return p?.state === 'lock' ? p.key : null;
+}
+
+/** 目录的键给人看的名字：「花月 · 花欲 · J10」；目录里找不到的照原样 */
+export function shelfLabel(shelf: readonly ShelfOpening[], key: string): string {
+  const o = shelf.find((x) => key === x.key || key.startsWith(`${x.key}/`));
+  if (!o) return key;
+  const f = o.fours.find((x) => key === x.key || key.startsWith(`${x.key}/`));
+  const p = f?.points.find((x) => x.key === key);
+  return [o.title, f?.name, p ? toCoord(p.at) : ''].filter(Boolean).join(' · ');
+}
+
+/** 这个开局里每一把锁（键 → 谱里的着法串，开局整个锁是空串）；谱里没有的不算 */
+export function lockUnits(o: ShelfOpening): Record<string, string> {
+  if (o.state === 'lock') return o.id ? { [o.key]: '' } : {};
+  const out: Record<string, string> = {};
+  for (const f of o.fours) {
+    if (f.state === 'lock') {
+      if (f.move) out[f.key] = f.move;
+      continue;
+    }
+    for (const p of f.points) if (p.state === 'lock' && p.move) out[p.key] = p.move;
+  }
+  return out;
+}
+
+/** 解开 keys 里的锁：锁在这些键上的都当开放 */
+export function unlockShelf(shelf: readonly ShelfOpening[], keys: ReadonlySet<string>): ShelfOpening[] {
+  if (!keys.size) return [...shelf];
+  const st = (s: ShelfState, key: string | null): ShelfState => (s === 'lock' && key && keys.has(key) ? 'open' : s);
+  return shelf.map((o) => ({
+    ...o,
+    state: st(o.state, lockKeyOf(o)),
+    fours: o.fours.map((f) => ({ ...f, state: st(f.state, lockKeyOf(o, f)), points: f.points.map((p) => ({ ...p, state: st(p.state, lockKeyOf(o, f, p)) })) })),
+  }));
 }
 
 /** 按目录的状态裁开局谱用的分支状态 */

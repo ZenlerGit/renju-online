@@ -14,6 +14,7 @@ import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
+import { normalizeSplash, type SplashConfig } from './splash.ts';
 import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
@@ -171,6 +172,8 @@ export interface SiteConfig {
   minigame: MinigameConfig;
   /** 网页版功能开关 */
   web: { features: Record<WebFeature, boolean> };
+  /** 安卓 App 的最低版本号（build 的 versionCode）：低于它的旧 App 打开就弹不能关的「请更新」；0 = 不强制 */
+  app: { minVersion: number };
   /** 掉线与托管 */
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
@@ -192,6 +195,8 @@ export interface SiteConfig {
   simple: SimpleConfig;
   /** 完整模式首页：轮播大图、快捷入口、资讯的设置（见 docs/规划-首页推广位.md） */
   home: HomeConfig;
+  /** 安卓 App 的开屏 */
+  splash: SplashConfig;
 }
 
 export type BalancedCounts = Record<'freestyle' | 'renju', { 3: number; 5: number }>;
@@ -534,14 +539,13 @@ export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
   learnNotes: '学习：看谱时显示谱的批注',
-  study: '首页“复盘推演”入口',
-  studyCode: '复盘推演：粘贴局面代码导入',
-  studyImage: '复盘推演：图片识谱导入',
-  historyStudy: '房间历史对局：显示“局面代码”按钮',
-  sharedStudy: '历史对局：点棋盘推演（关掉就只能前进后退）',
-  copyCode: '复盘：复制局面代码',
+  study: '练习页“复盘推演”入口',
+  endgame: '练习页“残局挑战”入口',
+  plaza: '练习页“题目广场”',
 } as const;
 export type WebFeature = keyof typeof WEB_FEATURES;
+/** 练习页的入口开关，放在后台「首页」里配，其余在「功能开关」 */
+export const PRACTICE_ENTRIES: readonly WebFeature[] = ['study', 'endgame', 'plaza'];
 
 /** 小游戏首页的功能入口 */
 export const MINIGAME_ENTRIES = { vsBot: '人机对战', puzzles: '残局挑战', study: '棋谱学习', rank: '排行榜', rules: '规则说明' } as const;
@@ -628,7 +632,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, endgame: true, plaza: true } },
+  app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
@@ -636,6 +641,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   simple: DEFAULT_SIMPLE_CONFIG,
   edgePoints: DEFAULT_EDGE_POINTS,
   home: DEFAULT_HOME_CONFIG,
+  splash: normalizeSplash(undefined),
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
@@ -683,6 +689,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
+    app: { minVersion: typeof r.app?.minVersion === 'number' && r.app.minVersion >= 0 ? Math.floor(r.app.minVersion) : d.app.minVersion },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     duo: fixDuoConfig(r.duo),
@@ -693,6 +700,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     simple: fixSimpleConfig(r.simple),
     edgePoints: fixEdgePoints(r.edgePoints),
     home: normalizeHome(r.home),
+    splash: normalizeSplash(r.splash),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;

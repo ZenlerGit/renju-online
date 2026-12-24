@@ -28,6 +28,8 @@ export interface FeedbackRow {
   text: string;
   hidden: boolean;
   adopted: boolean;
+  /** 为了解锁学习里哪一把锁提的（目录的键） */
+  unlock?: string;
 }
 
 const ADOPTED = "EXISTS (SELECT 1 FROM grants g WHERE g.source = 'feedback' AND g.ref = CAST(f.id AS TEXT) AND g.revoked IS NULL)";
@@ -169,6 +171,7 @@ export class Store {
     if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');
     const fcols = this.db.prepare('PRAGMA table_info(feedback)').all() as { name: string }[];
     if (!fcols.some((c) => c.name === 'hidden')) this.db.exec('ALTER TABLE feedback ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+    if (!fcols.some((c) => c.name === 'unlock')) this.db.exec('ALTER TABLE feedback ADD COLUMN unlock TEXT');
     this.db.exec('CREATE INDEX IF NOT EXISTS feedback_user ON feedback (user_id)');
   }
 
@@ -540,20 +543,21 @@ export class Store {
     return { id: Number(r.id), at: Number(r.at), by: String(r.by), summary: String(r.summary), json: JSON.parse(String(r.json)) };
   }
 
-  /** 玩家意见反馈（只追加，后台只读） */
-  addFeedback(row: { userId: string | null; nickname: string; text: string; at: number }): void {
-    this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at) VALUES (?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at);
+  /** 玩家意见反馈（只追加，后台只读）；unlock 是为了解锁学习里哪一把锁提的（目录的键） */
+  addFeedback(row: { userId: string | null; nickname: string; text: string; at: number; unlock?: string | null }): void {
+    this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at, unlock) VALUES (?, ?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at, row.unlock ?? null);
   }
 
   /** 后台看全部反馈（含已隐藏的）；adoptedOnly 只看采纳了的。采纳就是凭这条反馈发过权限，没有收回 */
   listFeedback(adoptedOnly = false, limit = 200): FeedbackRow[] {
-    const rows = this.db.prepare(`SELECT * FROM (SELECT f.id, f.at, f.user_id, f.nickname, f.text, f.hidden, ${ADOPTED} AS adopted FROM feedback f) ${adoptedOnly ? 'WHERE adopted' : ''} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[];
-    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text), hidden: Number(r.hidden) === 1, adopted: Number(r.adopted) === 1 }));
+    const rows = this.db.prepare(`SELECT * FROM (SELECT f.id, f.at, f.user_id, f.nickname, f.text, f.hidden, f.unlock, ${ADOPTED} AS adopted FROM feedback f) ${adoptedOnly ? 'WHERE adopted' : ''} ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text), hidden: Number(r.hidden) === 1, adopted: Number(r.adopted) === 1, ...(r.unlock ? { unlock: String(r.unlock) } : {}) }));
   }
 
-  feedbackUser(id: number): string | null {
-    const r = this.db.prepare('SELECT user_id FROM feedback WHERE id = ?').get(id) as { user_id: string | null } | undefined;
-    return r?.user_id ?? null;
+  /** 这条意见是谁写的、为了解哪把锁 */
+  feedbackUser(id: number): { user: string; unlock: string | null } | null {
+    const r = this.db.prepare('SELECT user_id, unlock FROM feedback WHERE id = ?').get(id) as { user_id: string | null; unlock: string | null } | undefined;
+    return r?.user_id ? { user: r.user_id, unlock: r.unlock } : null;
   }
 
   /** 所有人看的反馈列表：没隐藏的，最新的在前；不带用户 ID。被采纳了只有本人看得到 */

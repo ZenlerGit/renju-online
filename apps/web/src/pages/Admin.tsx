@@ -34,11 +34,13 @@ import { go, up, useSearch } from '../nav.ts';
 import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
 import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
+import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
 import { DuoCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
+import { UnlockList } from './admin/UnlockList.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
@@ -243,6 +245,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
       case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
+      case 'splash': return <SplashForm {...form} notices={notices} />;
       default: return null;
     }
   };
@@ -351,6 +354,7 @@ function Console({ onOut }: { onOut: () => void }) {
             />
           ) : null}
           {page.id === 'feedback' ? <FeedbackList /> : null}
+          {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
         </div>
       </main>
@@ -366,6 +370,7 @@ interface FeedbackItem {
   text: string;
   hidden: boolean;
   adopted: boolean;
+  unlock?: string;
 }
 
 function FeedbackList() {
@@ -395,14 +400,14 @@ function FeedbackList() {
       <div class="adm-seg" role="tablist">
         {[false, true].map((v) => <button key={String(v)} type="button" role="tab" aria-selected={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{v ? '已采纳' : '全部'}</button>)}
       </div>
-      <p class="adm-hint">采纳后，这个人就能看学习里锁定的分支，再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
+      <p class="adm-hint">点锁提的意见带「申请解锁」，采纳就解开那一块（也可以在「解锁申请」里看）；别的意见采纳只是标一下。再点一次收回。隐藏后玩家看不到这条，后台始终能看到。</p>
       {!rows.length ? <p class="adm-hint">{only ? '还没有采纳的意见。' : '还没有意见。'}</p> : (
         <div class="adm-card" style={{ padding: '4px 16px' }}>
           {rows.map((r) => (
             <div key={r.id} class="adm-learn-row" style={r.hidden ? { opacity: 0.5 } : undefined}>
               <span class="adm-learn-name">
                 <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.text}</span>
-                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</span>
+                <span class="adm-hint" title={r.userId ?? ''}>{r.nickname}　{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}{r.unlock ? `　申请解锁 ${r.unlock}` : ''}</span>
               </span>
               {r.userId ? <button type="button" class={`adm-btn ${r.adopted ? 'adm-btn-primary' : ''}`} aria-pressed={r.adopted} onClick={() => void adopt(r.id, !r.adopted)}>{r.adopted ? '✓ 已采纳' : '采纳'}</button> : null}
               <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
@@ -2673,7 +2678,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   );
 }
 
-/** 玩家自己出的题：看全部，屏蔽不合适的 */
+/** 玩家自己出的题：看全部，屏蔽不合适的，删一道或全部删 */
 function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; onOut: () => void }) {
   const [list, setList] = useState<CustomPuzzle[] | null>(null);
   const [more, setMore] = useState(false);
@@ -2692,13 +2697,33 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
     const r = await call('POST', '/api/manage/puzzles/hide', { id: p.id, hidden });
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '操作失败');
-    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'off' } : x)));
+    setList((l) => l!.map((x) => (x.id === p.id ? { ...x, status: hidden ? 'hidden' : 'open' } : x)));
+  };
+  const remove = async (p: CustomPuzzle) => {
+    if (!confirm(`删掉「${p.title || p.id}」？收到的 ${p.answers} 份答案一起删，删了找不回来`)) return;
+    const r = await call('POST', '/api/manage/puzzles/delete', { id: p.id });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '删除失败');
+    setList((l) => l!.filter((x) => x.id !== p.id));
+  };
+  const removeAll = async () => {
+    if (!confirm('删掉所有玩家出的题和答案？删了找不回来')) return;
+    if (prompt('再确认一次：输入「全部删除」四个字') !== '全部删除') return;
+    const r = await call<{ removed: number }>('POST', '/api/manage/puzzles/delete-all', { confirm: '全部删除' });
+    if (r.status === 401) return onOut();
+    if (!r.ok) return onError(r.data.error ?? '删除失败');
+    setList([]);
+    setMore(false);
+    alert(`删了 ${r.data.removed} 道题`);
   };
   const STATUS = { open: '在广场', off: '已下架', hidden: '已屏蔽' };
   return (
     <section class="adm-card adm-pad">
-      <h2 class="adm-h2">玩家出的题</h2>
-      <p class="small muted">屏蔽后别人看不到，出题人也不能重新发布；取消屏蔽后是下架状态。</p>
+      <div class="row" style={{ justifyContent: 'space-between' }}>
+        <h2 class="adm-h2">玩家出的题</h2>
+        {list?.length ? <button type="button" class="adm-btn adm-btn-danger" onClick={() => void removeAll()}>全部删除</button> : null}
+      </div>
+      <p class="small muted">屏蔽后别人看不到；取消屏蔽回到广场上。删除是题和答案一起删，找不回来。</p>
       {list === null ? <p class="adm-muted">加载中…</p> : !list.length ? <p class="adm-muted">还没有人出题</p> : null}
       {list?.map((p) => (
         <div key={p.id} class="row" style={{ gap: '10px', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
@@ -2709,6 +2734,7 @@ function CustomPuzzleList({ onError, onOut }: { onError: (t: string) => void; on
             <span class="tiny muted">{p.author} · {p.id} · {fmtTime(p.publishedAt)} · {p.answers} 份答案 · {STATUS[p.status]}</span>
           </span>
           <button type="button" class="adm-btn" onClick={() => void hide(p)}>{p.status === 'hidden' ? '取消屏蔽' : '屏蔽'}</button>
+          <button type="button" class="adm-btn" onClick={() => void remove(p)}>删除</button>
         </div>
       ))}
       {more ? <button type="button" class="adm-btn" onClick={() => void load(list!)}>加载更多</button> : null}

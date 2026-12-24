@@ -4,9 +4,16 @@ import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
 import { trackedMode } from './track.ts';
+import { webSplash } from './splash.ts';
+import { installAppShare } from './appShare.ts';
+
+// 安卓 App 里分享走系统分享面板：先装好 navigator.share，各处分享按钮照常用
+installAppShare();
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
+
+webSplash();
 
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
 if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
@@ -17,7 +24,9 @@ if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { NicknameGate } from './components/NicknameGate.tsx';
+import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
+import { OpenBar } from './components/OpenBar.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
 import { debugLoadTiming, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
 import { syncEngineDebugPanel } from './components/EngineDebug.tsx';
@@ -42,6 +51,7 @@ const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPag
 function App() {
   usePrefSync(useSite());
   return (
+    <AppUpdateGate>
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
@@ -70,6 +80,7 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    </AppUpdateGate>
   );
 }
 
@@ -81,6 +92,10 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
+  // 微信里提示在浏览器打开、浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
+  const bar = document.createElement('div');
+  document.body.insertBefore(bar, root);
+  render(<OpenBar />, bar);
   // 后台开了「调试模式」、这台设备又在意见反馈里输过暗号：出调试面板、往服务器发日志
   void loadSite().then((s) => {
     if (!s.bots.debugMode || !deviceDebugOn()) return;
