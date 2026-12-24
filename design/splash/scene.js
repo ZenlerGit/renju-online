@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-const q = new URLSearchParams(location.search), W = +q.get('w') || 1080, H = +q.get('h') || 2400, SUB = +q.get('sub') || 6;
-export const FPS = 30, DUR = 7.8;
+const q = new URLSearchParams(location.search), W = +q.get('w') || 864, H = +q.get('h') || 1920, SUB = +q.get('sub') || 6;
+export const FPS = 30, DUR = 4.2;
 const INK = 0x1c1b19, CREAM = 0xfbf8f1, AMBER = 0xf0a23a;
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + (b - a) * rnd();
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), seg = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, k) => a + (b - a) * k;
 const smooth = (x) => x * x * (3 - 2 * x), out3 = (x) => 1 - (1 - x) ** 3, back = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
-/** 变成标志的时间 */
-const MORPH = 3.95, FLAT0 = 5.0, FLAT1 = 5.35, TEXT = 5.2;
+/** 最后一颗落下、换成平面标志、出文字的时间 */
+const LAST = 2.2, FLAT0 = 2.62, FLAT1 = 2.86, TEXT = 2.66;
 
 const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 r.setSize(W, H, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NoToneMapping;
@@ -15,7 +15,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x120f0c); s
 scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32;
 const cam = new THREE.PerspectiveCamera(50, W / H, 0.5, 4000);
 const sun = new THREE.SpotLight(0xffe0b0, 52000, 0, 0.62, 0.7, 2); sun.position.set(-62, 105, 48); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.camera.near = 40; sun.shadow.camera.far = 240; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = 5; scene.add(sun, sun.target);
-const rim = new THREE.DirectionalLight(0x9ab4ff, 0.45); rim.position.set(60, 40, -80); scene.add(rim);
+const rim = new THREE.DirectionalLight(0xffd9b0, 0.4); rim.position.set(60, 40, -80); scene.add(rim);
 scene.add(new THREE.HemisphereLight(0xffe9cc, 0x4a2c14, 0.75));
 
 // ---- 棋盘 ----
@@ -54,65 +54,47 @@ const P = (sx, sy) => new THREE.Vector3(sx - 50, 0, sy - 50);
 const H_ = [33, 41.5, 50, 58.5, 67].flatMap((y) => [[16, y], [41.5, y]]).concat([[24.5, 50], [33, 50]]);
 const Z_ = [[58.5, 41.5], [67, 41.5], [75.5, 41.5], [84, 41.5], [75.5, 50], [67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]];
 const acts = [];
-const puffAt = (mat = M.gold) => { const p = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, depthWrite: false })); p.rotation.x = -Math.PI / 2; p.position.y = 0.06; scene.add(p); return p; };
-/** 拼标志的人：举着棋子，拍到面前；最后自己缩成一颗棋子 */
-function logoMan([sx, sy], mat, cloth, i, last) {
-  const c = P(sx, sy), m = person(cloth), yaw = rr(-0.7, 0.7) + (c.x > -4 ? -0.5 : 0.5); m.g.position.copy(c); m.g.rotation.y = yaw;
-  const small = mesh(G.stone, mat, 0, 0, 0, [2.0, 1.0, 2.0]), big = mesh(G.stone, mat, c.x, 0, c.z, 0.001), puff = puffAt(); scene.add(small, big);
-  const land = c.clone().add(new THREE.Vector3(Math.sin(yaw) * 3.7, 0.95, Math.cos(yaw) * 3.7)); puff.position.set(land.x, 0.06, land.z);
-  const near = clamp((40 - c.z) / 62), at = 0.35 + near * 2.0 + rr(-0.12, 0.3), go = MORPH + (last ? 0.62 : rnd() * 0.5);
+const glowT = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const add = (color, o = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, ...o });
+const lay = (g, mat, p, y) => { const m = new THREE.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.set(p.x, y, p.z); scene.add(m); return m; };
+const plane = new THREE.PlaneGeometry(2, 2), spark = new THREE.BoxGeometry(0.34, 0.34, 1);
+/** 落子的特效：闪一下、两圈冲击波、火花四溅 */
+function burst(p, at, color, big) {
+  const c = new THREE.Color(color), k = big ? 2.3 : 1, flash = lay(plane, add(c.clone().multiplyScalar(2.2), { map: glowT }), p, 0.3), rings = [0, 1].map(() => lay(G.ring, add(c.clone().multiplyScalar(1.8)), p, 0.2)), n = big ? 34 : 13;
+  const sp = [...Array(n)].map((_, i) => { const m = new THREE.Mesh(spark, add(c.clone().multiplyScalar(3))); scene.add(m); return { m, a: (i / n) * 6.28 + rr(-0.2, 0.2), v: rr(26, 62) * (big ? 1.5 : 1), up: rr(14, 46) * (big ? 1.25 : 1), l: rr(0.28, 0.5) }; });
   acts.push((t) => {
-    const u = seg(t, at - 0.16, at), k = u * u, cheer = Math.max(0, Math.sin((t - at) * 9)) * seg(t, at + 0.12, at + 0.3) * 0.9, a = mix(2.95, 0.95, k), up = seg(t, at + 0.12, at + 0.4), aa = mix(a, 2.7, smooth(up));
-    m.arms.forEach((x, j) => x.rotation.set(-aa, 0, (j ? 1 : -1) * mix(mix(-0.2, -0.35, k), 0.35, up)));
-    m.b.rotation.x = mix(-0.06, 0.42, k) * (1 - smooth(up)); m.g.position.y = cheer; m.h.rotation.x = mix(-0.2, 0.25, k) * (1 - up); m.b.rotation.z = Math.sin(t * 5 + m.ph) * 0.03;
-    const f = new THREE.Vector3(0, 8.35, 0.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(c); small.position.lerpVectors(f, land, k); small.position.y += Math.sin(k * Math.PI) * 1.2; small.rotation.x = 0;
-    const pu = seg(t, at, at + 0.4); puff.scale.setScalar(2 + out3(pu) * 4.2); puff.material.opacity = (1 - pu) * 0.7 * (pu > 0);
-    const v = seg(t, go, go + 0.26), w = seg(t, go + 0.16, go + 0.5); m.g.scale.set(1 + v * 0.55, Math.max(0.001, 1 - v * v * 0.97), 1 + v * 0.55); m.g.visible = v < 1; m.g.rotation.y = yaw + v * 5;
-    small.scale.set(2, 1, 2).multiplyScalar(Math.max(0.001, 1 - v)); const s = w > 0 ? back(w) * 4.1 : 0.001; big.scale.set(s, s * 0.46, s); big.position.y = s * 0.44;
+    const u = seg(t, at, at + 0.26), on = t >= at; flash.visible = on && u < 1; flash.scale.setScalar(k * mix(7, 17, out3(u))); flash.material.opacity = (1 - u) ** 2;
+    rings.forEach((m, i) => { const v = seg(t, at + i * 0.05, at + 0.38 + i * 0.1); m.visible = v > 0 && v < 1; m.scale.setScalar(k * mix(4, 17 - i * 5, out3(v))); m.material.opacity = (1 - v) * 0.85; });
+    for (const x of sp) { const d = t - at, v = d / x.l; x.m.visible = d > 0 && v < 1; if (!x.m.visible) continue; const at_ = (q) => new THREE.Vector3(p.x + Math.cos(x.a) * (4 + x.v * q), 1.5 + x.up * q - 105 * q * q, p.z + Math.sin(x.a) * (4 + x.v * q)); const a = at_(d); x.m.position.copy(a); x.m.lookAt(at_(d + 0.02)); x.m.scale.set(1 - v, 1 - v, 3.4 * (1 - v * 0.6)); x.m.material.opacity = 1 - v * v; }
   });
 }
-H_.forEach((p, i) => logoMan(p, M.cream, M.creamCloth, i)); Z_.forEach((p, i) => logoMan(p, M.amber, M.amberCloth, i, i === 9));
-const leave = (objs, base, go, y0 = 0) => (t) => { const v = seg(t, go, go + 0.36), s = Math.max(0.001, 1 - v * v * v * 1.0 + Math.sin(v * Math.PI) * 0.12); for (const o of objs) { o.scale.setScalar(s * base); o.visible = v < 1; } return v; };
-/** 坐着对弈的一对 */
-function pair(x, z, yaw, s = 0.92) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; scene.add(g); const table = new THREE.Group(); g.add(table); table.add(mesh(G.box, M.wood, 0, 0.8, 0, [3.6, 1.6, 3.6]), mesh(G.box, M.top, 0, 1.75, 0, [4.3, 0.35, 4.3]));
-  for (let i = -2; i <= 2; i++) table.add(mesh(G.box, M.foot, i * 0.8, 1.94, 0, [0.06, 0.02, 3.6]), mesh(G.box, M.foot, 0, 1.94, i * 0.8, [3.6, 0.02, 0.06]));
-  const ms = [0, 1].map((j) => { const m = person(pick(M.cloth)); g.add(m.g); m.g.position.z = j ? -4.3 : 4.3; m.g.rotation.y = j ? 0 : Math.PI; m.b.position.y = -1.3; m.feet.forEach((f) => (f.visible = false)); return m; });
-  const stones = [...Array(9)].map((_, i) => { const o = mesh(G.stone, i % 2 ? M.cream : M.black, Math.round(rr(-2, 2)) * 0.8, 2.12, Math.round(rr(-2, 2)) * 0.8, 0.001); table.add(o); return o; });
-  const off = rnd() * 0.6, go = MORPH - 0.25 + rnd() * 0.45, bye = leave([g], s, go);
-  acts.push((t) => { bye(t); const n = (t + off) / 0.52, k = Math.floor(n), f = n - k; stones.forEach((o, i) => { const u = clamp((n - i + 3 - 0.55) * 5); o.scale.set(0.38, 0.19, 0.38).multiplyScalar(Math.max(0.001, u)); }); ms.forEach((m, j) => { const on = k % 2 === j, e = on ? Math.sin(clamp(f / 0.9) * Math.PI) : 0; m.arms[1].rotation.set(-mix(0.7, 1.45, e), 0, -0.25 * e); m.arms[0].rotation.set(-0.7, 0, 0.1); m.b.rotation.x = 0.1 + e * 0.22; m.h.rotation.set(0.24 - e * 0.05, Math.sin(t * 2 + m.ph) * 0.15, 0); }); });
-}
-/** 抱着棋子走来走去的 */
-function walker(x0, z0, x1, z1, t0 = 0) {
-  const m = person(pick(M.cloth)), s = mesh(G.stone, rnd() < 0.5 ? M.black : M.cream, 0, 3.7, 2.35, [1.55, 1.55, 0.8]); m.b.add(s); const yaw = Math.atan2(x1 - x0, z1 - z0), go = MORPH - 0.2 + rnd() * 0.5, bye = leave([m.g], 1, go);
-  acts.push((t) => { bye(t); const u = (t + t0) / 5; m.g.position.set(mix(x0, x1, u), 0, mix(z0, z1, u)); const w = t * 13 + m.ph; m.g.rotation.y = yaw; m.b.position.y = Math.abs(Math.sin(w)) * 0.45; m.b.rotation.z = Math.sin(w) * 0.07; m.arms.forEach((a, j) => a.rotation.set(-1.15, 0, (j ? -1 : 1) * 0.35)); m.feet.forEach((f, j) => { f.position.z = 0.4 + Math.sin(w + j * Math.PI) * 1.0; f.position.y = 0.25 + Math.max(0, Math.cos(w + j * Math.PI)) * 0.6; }); });
-}
-/** 边上看棋、挥手的 */
-function fan(x, z) {
-  const m = person(pick(M.cloth)), yaw = Math.atan2(-x, -z) + rr(-0.4, 0.4), sp = rr(6, 10), go = MORPH - 0.1 + rnd() * 0.5, bye = leave([m.g], rr(0.88, 1.05), go), mode = rnd();
-  acts.push((t) => { bye(t); const j = Math.max(0, Math.sin(t * sp + m.ph)); m.g.position.set(x, 0.0 + (mode < 0.55 ? j * 0.9 : 0), z); m.g.rotation.y = yaw; m.arms.forEach((a, i) => a.rotation.set(mode < 0.55 ? -2.7 : i ? -2.6 : -0.3, 0, (i ? 1 : -1) * (0.25 + Math.sin(t * sp + i) * 0.22))); m.h.rotation.y = Math.sin(t * 1.7 + m.ph) * 0.3; });
-}
-pair(-21.5, -26, 0.3); pair(-21.5, 27.5, -0.5); pair(12.5, 25.5, 1.2); pair(25, -25, -0.4); pair(4.8, -27, 1.5, 0.85); pair(-21, 7.6, 1.57, 0.8); pair(30, 4.4, 0.2, 0.8); pair(5.6, 4.6, 0, 0.8);
-walker(-30, -19, -12, -21); walker(12, -17, 30, -15); walker(27, 24, 9, 34); walker(-14, 33, -30, 22, 1); walker(15, -34, -6, -36); walker(-34, 34, -10, 36); walker(-4.7, 24, -4.4, 4); walker(5.2, 36, 5, 16); walker(-4.5, -10, -4.7, 8); walker(5, -20, 4.8, -4); walker(-14, -21, 12, -20); walker(-4.6, 40, -4.6, 30);
-for (let i = 0; i < 30; i++) { const s = Math.floor(i / 7.5), u = -33 + ((i % 7.5) / 7.5) * 66 + rr(-1, 1); const e = 45.6; const [x, z] = [[u, -e], [e, u], [-u, e], [-e, -u]][s]; if (z > 40 && Math.abs(x + 4) < 9) continue; fan(x, z); }
-// 棋盘上已经下好的黑白子
-for (const [a, b] of [[24.5, 24.5], [33, 33], [58.5, 24.5], [50, 33], [24.5, 75.5], [50, 75.5], [75.5, 75.5], [33, 67], [58.5, 50], [41.5, 24.5], [75.5, 33], [84, 24.5]]) { const p = P(a, b), o = mesh(G.stone, rnd() < 0.55 ? M.black : M.cream, p.x, 0, p.z), at = rr(-0.4, 2.6), go = MORPH + rnd() * 0.5, puff = puffAt(); puff.position.set(p.x, 0.06, p.z); scene.add(o); acts.push((t) => { const u = seg(t, at - 0.34, at), v = seg(t, go, go + 0.3), s = 3.2 * Math.max(0.001, 1 - v * v); o.visible = u > 0 && v < 1; o.scale.set(s, s * 0.46, s); o.position.y = s * 0.44 + (1 - u * u) * 34; const pu = seg(t, at, at + 0.45); puff.scale.setScalar(3 + out3(pu) * 4); puff.material.opacity = (pu > 0) * (1 - pu) * 0.6; }); }
-// 最后一颗的红圈
-const ring = new THREE.Mesh(new THREE.RingGeometry(5.45, 7.15, 72), new THREE.MeshBasicMaterial({ color: 0xff6b4f })); ring.rotation.x = -Math.PI / 2; ring.position.copy(P(84, 67)).setY(0.12); scene.add(ring); acts.push((t) => { const u = seg(t, MORPH + 0.95, MORPH + 1.25); ring.scale.setScalar(u ? mix(1.7, 1, out3(u)) : 0.001); });
+/** 四个人各站一边，按顺序轮流：[谁, 什么时候, 落哪几颗] */
+const BEATS = [[0, 0.3, [[41.5, 41.5]]], [1, 0.62, [[75.5, 50]]], [2, 0.9, [[24.5, 50], [41.5, 50]]], [3, 1.15, [[67, 58.5], [58.5, 67]]], [0, 1.37, [[41.5, 33], [33, 50], [41.5, 58.5], [41.5, 67]]], [1, 1.57, [[84, 41.5], [75.5, 41.5], [67, 41.5], [58.5, 41.5]]], [2, 1.75, [[16, 67], [16, 58.5], [16, 50], [16, 41.5], [16, 33]]], [3, 1.92, [[67, 67], [75.5, 67]]], [1, LAST, [[84, 67]]]];
+const SIZE = 2.9, men = [[0, -46.5], [46.5, 0], [0, 46.5], [-46.5, 0]].map(([x, z], i) => { const m = person(i % 2 ? M.amberCloth : M.creamCloth, [1, 2, 3, 0][i]); m.g.position.set(x, 0, z); m.yaw = Math.atan2(-x, -z); m.home = new THREE.Vector3(x, 0, z); m.beats = BEATS.filter((b) => b[0] === i).map((b) => b[1]); return m; });
+men.forEach((m, i) => { const held = mesh(G.stone, i % 2 ? M.amber : M.cream); scene.add(held); acts.push((t) => {
+  let arm = 0.55, lean = 0, hop = Math.abs(Math.sin(t * 9 + i)) * 0.35, h = 0;
+  for (const at of m.beats) { const up = smooth(seg(t, at - 0.36, at - 0.17)), k = seg(t, at - 0.15, at - 0.02), back_ = smooth(seg(t, at + 0.08, at + 0.3)); if (t < at - 0.36 || back_ >= 1) continue; arm = mix(mix(mix(0.55, 3.0, up), 0.75, k * k), 0.55, back_); lean = mix(mix(0, -0.16, up), 0.5, k * k) * (1 - back_); hop = Math.sin(seg(t, at - 0.3, at) * Math.PI) * 3.2; h = up * (k <= 0 ? 1 : 0); }
+  const go = seg(t, LAST + 0.06 + i * 0.03, LAST + 0.3 + i * 0.03), cheer = 0; m.arms.forEach((a, j) => a.rotation.set(-arm, 0, (j ? 1 : -1) * -0.12)); m.b.rotation.x = lean; m.h.rotation.x = lean * 0.3; m.g.position.y = hop + go * go * 26; m.g.rotation.y = m.yaw + go * 7; m.g.scale.setScalar(Math.max(0.001, SIZE * (1 - go ** 3))); m.g.visible = go < 1;
+  held.visible = h > 0.05; held.scale.set(4.1, 1.9, 4.1).multiplyScalar(h); held.position.set(0, 9.6 * SIZE + hop, 0).add(m.home);
+}); });
+for (const [who, at0, list] of BEATS) list.forEach(([sx, sy], n) => {
+  const at = at0 + n * 0.03, last = at0 === LAST, p = P(sx, sy), from = men[who].home.clone().setY(9.6 * SIZE + 3), o = mesh(G.stone, who % 2 ? M.amber : M.cream); scene.add(o); burst(p, at, who % 2 ? 0xffb03a : 0xffe6b8, last);
+  acts.push((t) => { const k = seg(t, at - 0.14, at), sq = seg(t, at, at + 0.2), s = 4.1 * mix(0.8, 1, k); o.visible = k > 0; o.position.lerpVectors(from, p, k); o.position.y = mix(from.y, 1.8, k * k) + Math.sin(k * Math.PI) * 5; const j = 1 + Math.sin(sq * Math.PI) * 0.22; o.scale.set(s * j, (s * 0.46) / j, s * j); o.rotation.x = (1 - k) * 3; });
+});
+const ring = new THREE.Mesh(new THREE.RingGeometry(5.45, 7.15, 72), new THREE.MeshBasicMaterial({ color: 0xff6b4f, fog: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(P(84, 67)).setY(0.4); scene.add(ring); acts.push((t) => { const u = seg(t, LAST + 0.1, LAST + 0.32); ring.scale.setScalar(u ? mix(2.2, 1, out3(u)) : 0.001); });
 // 光尘
-const dustG = new THREE.BufferGeometry(), dp = [...Array(260)].map(() => [rr(-55, 55), rr(1, 34), rr(-55, 60), rr(0, 6)]); dustG.setAttribute('position', new THREE.Float32BufferAttribute(dp.flatMap((p) => p.slice(0, 3)), 3)); { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,220,150,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const m = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }); const o = new THREE.Points(dustG, m); scene.add(o); acts.push((t) => { const a = dustG.attributes.position; dp.forEach((p, i) => a.setXYZ(i, p[0] + Math.sin(t * 0.6 + p[3]) * 1.5, p[1] + t * 0.8, p[2])); a.needsUpdate = true; m.opacity = 0.55 * (1 - seg(t, 4, 4.9)); }); }
+const dustG = new THREE.BufferGeometry(), dp = [...Array(260)].map(() => [rr(-55, 55), rr(1, 34), rr(-55, 60), rr(0, 6)]); dustG.setAttribute('position', new THREE.Float32BufferAttribute(dp.flatMap((p) => p.slice(0, 3)), 3)); { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,220,150,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const m = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }); const o = new THREE.Points(dustG, m); scene.add(o); acts.push((t) => { const a = dustG.attributes.position; dp.forEach((p, i) => a.setXYZ(i, p[0] + Math.sin(t * 0.6 + p[3]) * 1.5, p[1] + t * 0.8, p[2])); a.needsUpdate = true; m.opacity = 0.55 * (1 - seg(t, 2.1, 2.6)); }); }
 
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float k;varying vec3 p;void main(){float h=normalize(p).y;vec3 c=mix(vec3(.15,.058,.022),vec3(.022,.014,.02),smoothstep(0.,.7,h));gl_FragColor=vec4(mix(vec3(.007,.005,.004),c,k),1.);}' })); sky.renderOrder = -1; scene.add(sky); acts.push((t) => { const k = 1 - seg(t, 3.4, 4.6); sky.material.uniforms.k.value = k; scene.fog.color.setRGB(mix(0.007, 0.15, k), mix(0.005, 0.058, k), mix(0.004, 0.022, k)); });
-const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff9a3c).multiplyScalar(1.7) }), lampR = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff5a30).multiplyScalar(1.4) });
-for (let i = 0; i < 46; i++) { const g = new THREE.Group(), a = rnd() * 6.28, d = rr(12, 95), x = Math.cos(a) * d, z = Math.sin(a) * d - 8, y = rr(17, 26) + d * 0.32, sc = rr(1.1, 1.9), go = 2.35 + rnd() * 0.5, ph = rnd() * 6; const b = new THREE.Mesh(G.ball, i % 3 ? lampM : lampR); b.scale.set(1.25, 1.05, 1.25); g.add(b, new THREE.Mesh(G.box, M.gold), new THREE.Mesh(G.box, M.gold), new THREE.Mesh(G.box, lampR)); g.children[1].scale.set(1, 0.22, 1); g.children[1].position.y = 1.1; g.children[2].scale.set(1, 0.22, 1); g.children[2].position.y = -1.1; g.children[3].scale.set(0.16, 1.3, 0.16); g.children[3].position.y = -1.8; scene.add(g); acts.push((t) => { g.position.set(x, y + Math.sin(t * 1.3 + ph) * 0.6 + seg(t, go, go + 0.7) ** 2 * 30, z); g.rotation.z = Math.sin(t * 1.6 + ph) * 0.12; g.scale.setScalar(sc * Math.max(0.001, 1 - seg(t, go, go + 0.7))); }); }
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float k;varying vec3 p;void main(){float h=normalize(p).y;vec3 c=mix(vec3(.15,.058,.022),vec3(.022,.014,.02),smoothstep(0.,.7,h));gl_FragColor=vec4(mix(vec3(.007,.005,.004),c,k),1.);}' })); sky.renderOrder = -1; scene.add(sky); acts.push((t) => { const k = 1 - seg(t, 1.7, 2.5); sky.material.uniforms.k.value = k; scene.fog.color.setRGB(mix(0.007, 0.15, k), mix(0.005, 0.058, k), mix(0.004, 0.022, k)); });
 // ---- 镜头：绕着一个移动的目标，θ 是方位、φ 是和正上方的夹角、span 是目标处画面能看到的高度 ----
 const SPAN = 100 / 0.66 * (H / W), DROP = 13;
 const K = [ // t, 目标 x y z, span, θ, φ, fov
-  [0.0, 0.3, 6.6, 27, 27, 5, 78, 58], [0.7, 0.3, 5.2, 10, 20, 1, 83, 60], [1.4, 0.3, 4.6, -8, 20, -3, 82, 62], [2.0, 1.5, 4.2, -12, 25, -34, 68, 60], [2.7, 3, 4, -3, 38, -118, 64, 55], [3.4, 4, 3, 2, 64, -215, 56, 49], [4.1, 2, 1, 5, 125, -300, 36, 42], [4.8, 0, 0, DROP - 1, SPAN * 0.93, -354, 7, 26], [5.15, 0, 0, DROP, SPAN, -360, 0, 8], [9, 0, 0, DROP, SPAN, -360, 0, 8]];
+  [0.0, -2, 13, -30, 66, 14, 72, 50], [0.3, -3, 10, -20, 84, 2, 66, 50], [0.62, 12, 8, -2, 112, -62, 62, 50], [0.9, 2, 6, 10, 118, -118, 59, 48], [1.2, -4, 4, 4, 124, -172, 56, 46], [1.72, 0, 2, 2, 146, -252, 45, 41], [2.25, 0, 0, 7, 205, -328, 20, 30], [2.62, 0, 0, DROP, SPAN, -360, 0, 8], [9, 0, 0, DROP, SPAN, -360, 0, 8]];
 const curve = (n, t) => { let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++; const d = (a, b) => (K[b][n] - K[a][n]) / (K[b][0] - K[a][0]); const sl = (j) => { if (j === 0 || j >= K.length - 1) return 0; const a = d(j - 1, j), b = d(j, j + 1); return a * b <= 0 ? 0 : (2 * a * b) / (a + b); }; const h = K[i + 1][0] - K[i][0], u = clamp((t - K[i][0]) / h), m0 = (i === 0 ? d(0, 1) : sl(i)) * h, m1 = sl(i + 1) * h, u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * K[i][n] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * K[i + 1][n] + (u3 - u2) * m1; };
 function camera(t) {
   const [tx, ty, tz, span, th, ph, fov] = [1, 2, 3, 4, 5, 6, 7].map((n) => curve(n, t)), a = (th * Math.PI) / 180, b = (ph * Math.PI) / 180, R = span / 2 / Math.tan((fov * Math.PI) / 360);
-  cam.fov = fov; cam.position.set(tx + R * Math.sin(b) * Math.sin(a), ty + R * Math.cos(b), tz + R * Math.sin(b) * Math.cos(a)); cam.up.set(-Math.cos(b) * Math.sin(a), Math.sin(b), -Math.cos(b) * Math.cos(a)); cam.lookAt(tx, ty, tz); sky.position.copy(cam.position); sky.scale.setScalar(R + 600); cam.near = Math.max(0.3, R * 0.02); cam.far = R + 900; cam.updateProjectionMatrix(); scene.fog.near = R + 25; scene.fog.far = R + 125;
+  let q = 0; for (const [, at, l] of BEATS) if (t > at) q += (at === LAST ? 2.6 : 0.5 + l.length * 0.12) * Math.exp(-(t - at) * 13) * Math.sin((t - at) * 95); q *= 1 - seg(t, 2.5, 2.62);
+  cam.fov = fov; cam.position.set(tx + R * Math.sin(b) * Math.sin(a), ty + R * Math.cos(b), tz + R * Math.sin(b) * Math.cos(a)); cam.up.set(-Math.cos(b) * Math.sin(a), Math.sin(b), -Math.cos(b) * Math.cos(a)); cam.lookAt(tx, ty + q, tz + q * 0.6); sky.position.copy(cam.position); sky.scale.setScalar(R + 600); cam.near = Math.max(0.3, R * 0.02); cam.far = R + 900; cam.updateProjectionMatrix(); scene.fog.near = R + 25; scene.fog.far = R + 125;
 }
 
 // ---- 多次曝光叠成运动模糊，再调色 ----
@@ -130,14 +112,14 @@ const bg = document.createElement('canvas'); bg.width = W; bg.height = H; { cons
 function flat(t) {
   const k = smooth(seg(t, FLAT0, FLAT1)); if (k > 0) { cx.globalAlpha = k; cx.drawImage(bg, 0, 0); cx.save(); cx.shadowColor = 'rgba(0,0,0,.45)'; cx.shadowBlur = 60 * U; cx.shadowOffsetY = 24 * U; cx.drawImage(icon, ix, iy, px, px); cx.restore(); }
   cx.textAlign = 'center'; const y0 = iy + px;
-  const a = out3(seg(t, TEXT, TEXT + 0.6)); cx.globalAlpha = a; cx.fillStyle = '#FBF8F1'; cx.font = `900 ${92 * U}px NS`; cx.letterSpacing = `${10 * U}px`; cx.fillText('群弈五子棋', W / 2 + 5 * U, y0 + 190 * U + (1 - a) * 70 * U);
-  const b = out3(seg(t, TEXT + 0.35, TEXT + 1.0)), y = y0 + 282 * U + (1 - b) * 60 * U; cx.globalAlpha = b; cx.fillStyle = '#C9A46A'; cx.font = `500 ${37 * U}px NS`; cx.letterSpacing = `${7 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 3 * U, y); const w = 74 * U * b, gap = 232 * U; cx.fillRect(W / 2 - gap - w, y - 14 * U, w, 2 * U); cx.fillRect(W / 2 + gap, y - 14 * U, w, 2 * U); cx.globalAlpha = 1;
+  const a = out3(seg(t, TEXT, TEXT + 0.35)); cx.globalAlpha = a; cx.fillStyle = '#FBF8F1'; cx.font = `900 ${92 * U}px NS`; cx.letterSpacing = `${10 * U}px`; cx.fillText('群弈五子棋', W / 2 + 5 * U, y0 + 190 * U + (1 - a) * 70 * U);
+  const b = out3(seg(t, TEXT + 0.2, TEXT + 0.6)), y = y0 + 282 * U + (1 - b) * 60 * U; cx.globalAlpha = b; cx.fillStyle = '#C9A46A'; cx.font = `500 ${37 * U}px NS`; cx.letterSpacing = `${7 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 3 * U, y); const w = 74 * U * b, gap = 232 * U; cx.fillRect(W / 2 - gap - w, y - 14 * U, w, 2 * U); cx.fillRect(W / 2 + gap, y - 14 * U, w, 2 * U); cx.globalAlpha = 1;
 }
-window.near = () => { const o = []; for (let i = 0; i < 135; i++) { const t = i / 30; for (const f of acts) f(t); camera(t); scene.updateMatrixWorld(); let best = 99, w = ''; const v = new THREE.Vector3(), bs = new THREE.Vector3(); scene.traverse((m) => { if (!m.isMesh || !m.geometry.boundingSphere && !m.geometry.computeBoundingSphere() && 0) return; if (![G.body, G.ball, G.stone, G.arm, G.hat, G.bun].includes(m.geometry)) return; let p = m; while (p) { if (!p.visible) return; p = p.parent; } m.getWorldPosition(v); m.getWorldScale(bs); if (bs.x < 0.01) return; const r = m.geometry === G.hat ? 2.4 : m.geometry === G.body ? 2 : m.geometry === G.arm ? 1.6 : bs.x; const vy = m.geometry === G.body ? Math.min(5, Math.max(0, cam.position.y)) : v.y; const d = Math.hypot(v.x - cam.position.x, vy - cam.position.y, v.z - cam.position.z) - r; if (d < best) { best = d; w = [v.x, v.y, v.z].map((n) => n.toFixed(0)).join(); } }); if (best < 1.6) o.push(t.toFixed(2) + ':' + best.toFixed(1) + '@' + w + ' cam ' + cam.position.toArray().map((n) => n.toFixed(1)).join()); } return o; };
+window.near = () => { const o = []; for (let i = 0; i < 75; i++) { const t = i / 30; for (const f of acts) f(t); camera(t); scene.updateMatrixWorld(); let best = 99, w = ''; const v = new THREE.Vector3(), bs = new THREE.Vector3(); scene.traverse((m) => { if (!m.isMesh || !m.geometry.boundingSphere && !m.geometry.computeBoundingSphere() && 0) return; if (![G.body, G.ball, G.stone, G.arm, G.hat, G.bun].includes(m.geometry)) return; let p = m; while (p) { if (!p.visible) return; p = p.parent; } m.getWorldPosition(v); m.getWorldScale(bs); if (bs.x < 0.01) return; const r = m.geometry === G.hat ? 2.4 : m.geometry === G.body ? 2 : m.geometry === G.arm ? 1.6 : bs.x; const vy = m.geometry === G.body ? Math.min(5, Math.max(0, cam.position.y)) : v.y; const d = Math.hypot(v.x - cam.position.x, vy - cam.position.y, v.z - cam.position.z) - r; if (d < best) { best = d; w = [v.x, v.y, v.z].map((n) => n.toFixed(0)).join(); } }); if (best < 1.6) o.push(t.toFixed(2) + ':' + best.toFixed(1) + '@' + w + ' cam ' + cam.position.toArray().map((n) => n.toFixed(1)).join()); } return o; };
 window.TOTAL = Math.round(DUR * FPS);
 window.draw = (t, sub = SUB) => {
-  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / FPS)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 4, 5)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
-  outM.uniforms.vg.value = 1 - seg(t, 4.2, 5) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.22)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
+  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / FPS)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 2, 2.6)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
+  outM.uniforms.vg.value = 1 - seg(t, 2.1, 2.6) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.1)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
 };
 window.shot = (t, sub, type = 'image/jpeg') => { window.draw(t, sub); return cv.toDataURL(type, 0.95); };
 window.ready = true;
