@@ -7,14 +7,22 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   bookRoot,
   branchSplits,
+  buildShelf,
+  publicShelf,
+  SHELF_STATES,
+  shelfBranches,
   branchView,
   LEARN_PHRASES,
   lockAtFork,
+  movesFromString,
   packBook,
   saysOf,
   unpackBook,
   voiceKey,
   type BranchStates,
+  type KifuTree,
+  type ShelfOpening,
+  type ShelfStates,
   type LearnAdmin,
   type LearnCard,
   type LearnCheck,
@@ -31,6 +39,7 @@ import {
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
+import { openingBook } from '../openingBook.ts';
 import { LEARN_PERM } from '../perms.ts';
 import { selfCheck, type Analyze } from './selfCheck.ts';
 
@@ -71,7 +80,7 @@ export class LearnService {
     if (req.method !== 'GET' || !url.pathname.startsWith('/learndata/')) return false;
     const name = url.pathname.slice('/learndata/'.length);
     if (name === 'index.json') {
-      json(res, 200, this.db.release() ?? ({ sections: [], openings: [], theory: '' } satisfies LearnIndex));
+      json(res, 200, this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex));
       return true;
     }
     if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
@@ -141,16 +150,12 @@ export class LearnService {
         case 'POST /outline':
           this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
           break;
-        case 'POST /states': {
-          const b = await body<{ id: string; states: BranchStates }>();
-          if (typeof b.id !== 'string' || !this.db.get('opening', b.id)) throw new Refuse('没有这个开局');
-          this.db.put('branch', b.id, readStates(b.states));
+        case 'POST /shelf':
+          this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
           break;
-        }
         case 'POST /remove': {
           const b = await body<{ kind: string; id: string }>();
           this.db.remove(String(b.kind), String(b.id));
-          if (b.kind === 'opening') this.db.remove('branch', String(b.id));
           if (b.kind === 'lesson') this.db.remove('check', String(b.id));
           break;
         }
@@ -221,19 +226,17 @@ export class LearnService {
     return this.db.items().filter((r) => r.kind === kind).map((r) => JSON.parse(r.json) as T);
   }
 
-  /** 目录：去掉已经删掉的，新传的课接在最后一段、开局接在最后 */
+  /** 目录：去掉已经删掉的，新传的课接在最后一段 */
   private outline(rows = this.db.items()): LearnOutline {
     const saved = (this.db.get('outline', 'main') as LearnOutline | null) ?? { sections: [], openings: [], off: [] };
     const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id);
     const lessons = ids('lesson');
-    const openings = ids('opening');
     const sections = saved.sections.map((s) => ({ ...s, lessons: s.lessons.filter((id) => lessons.includes(id)) }));
     const fresh = lessons.filter((id) => !sections.some((s) => s.lessons.includes(id)));
     if (fresh.length && !sections.length) sections.push({ id: 's1', name: '课程', lessons: [] });
     sections.at(-1)?.lessons.push(...fresh);
     return {
       sections,
-      openings: [...saved.openings.filter((id) => openings.includes(id)), ...openings.filter((id) => !saved.openings.includes(id))],
       off: saved.off.filter((id) => rows.some((r) => r.id === id)),
     };
   }
@@ -276,12 +279,45 @@ export class LearnService {
     return {
       items,
       outline: this.outline(rows),
-      states: Object.fromEntries(rows.filter((r) => r.kind === 'branch').map((r) => [r.id, JSON.parse(r.json) as BranchStates])),
+      shelf: await this.shelf(),
+      shelfStates: this.shelfStates(),
       releases,
       checking,
       engine: !!this.engine(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  private shelfStates(): ShelfStates {
+    return (this.db.get('shelf', 'main') as ShelfStates | null) ?? {};
+  }
+
+  /** 传上来的开局谱到黑 5 为止（对目录用），按段的文件名留着 */
+  private trunks = new Map<string, KifuTree>();
+  private async books(): Promise<{ id: string; tree: KifuTree }[]> {
+    const out: { id: string; tree: KifuTree }[] = [];
+    for (const o of this.all<Opening>('opening')) {
+      const segs = o.segs.filter((s) => movesFromString(s.at).length <= 4).sort((x, y) => x.at.length - y.at.length);
+      if (!segs.length || segs[0]!.at) continue;
+      const id = segs.map((s) => s.file).join();
+      let tree = this.trunks.get(id);
+      if (!tree) {
+        tree = bookRoot('').tree;
+        for (const s of segs) {
+          const at = tree.find(movesFromString(s.at));
+          if (at >= 0) unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
+        }
+        this.trunks.set(id, tree);
+      }
+      out.push({ id: o.id, tree });
+    }
+    return out;
+  }
+
+  /** 棋谱学习的目录：开局知识库做骨架，对上传上来的谱 */
+  private async shelf(): Promise<ShelfOpening[]> {
+    const kb = openingBook();
+    return kb ? buildShelf(kb, this.shelfStates(), await this.books()) : [];
   }
 
   // ---------- 自检 ----------
@@ -335,7 +371,8 @@ export class LearnService {
     const segs: Record<string, string> = {};
     for (const s of o.segs) {
       const view = branchView(states, s.at);
-      if (s.at && view !== 'open' && view !== 'path') continue;
+      // 锁定、隐藏的段不发；敬请期待的只发到黑 5
+      if (s.at && view !== 'open' && view !== 'path' && !(view === 'soon' && movesFromString(s.at).length < 5)) continue;
       const { tree, at } = bookRoot(s.at);
       unpackBook(tree, at, gunzipSync(await readFile(join(this.dir, 'book', `${s.file}.bin`))));
       if (!s.at) states = lockAtFork(tree, states);
@@ -363,15 +400,16 @@ export class LearnService {
       }
       if (lessons.length) sections.push({ id: s.id, name: s.name, lessons });
     }
+    const shelf = await this.shelf();
+    const listed = publicShelf(shelf);
     const openings: LearnCard[] = [];
-    for (const id of outline.openings) {
-      const o = this.db.get('opening', id) as Opening | null;
-      if (!shown(o)) continue;
-      const states = (this.db.get('branch', id) as BranchStates | null) ?? {};
+    for (const so of shelf) {
+      const o = so.id && listed.some((x) => x.key === so.key) ? (this.db.get('opening', so.id) as Opening | null) : null;
+      if (!o || holdsOf(o).length) continue;
+      const states = shelfBranches(so);
       const file = await this.openingFile(o, states);
       if (!file.segs['']) continue;
       const c = await card(o, file);
-      if (o.soon) c.soon = true;
       if (Object.values(states).includes('lock')) {
         // 解锁的人看另外一整份：锁定的都当成开放
         const all = Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s === 'lock' ? 'open' : s])) as BranchStates;
@@ -379,7 +417,8 @@ export class LearnService {
       }
       openings.push(c);
     }
-    return { sections, openings, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
+    const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
   }
 }
 
@@ -401,12 +440,12 @@ async function rawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
 function readOutline(b: Partial<LearnOutline>): LearnOutline {
   const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length <= 60);
   const ok = Array.isArray(b.sections) && b.sections.every((s) => typeof s?.id === 'string' && typeof s.name === 'string' && s.name.trim() && s.name.length <= 20 && strs(s.lessons));
-  if (!ok || !strs(b.openings) || !strs(b.off)) throw new Refuse('目录格式不对');
-  return { sections: b.sections!.map((s) => ({ id: s.id, name: s.name.trim(), lessons: s.lessons })), openings: b.openings, off: b.off };
+  if (!ok || !strs(b.off)) throw new Refuse('目录格式不对');
+  return { sections: b.sections!.map((s) => ({ id: s.id, name: s.name.trim(), lessons: s.lessons })), off: b.off };
 }
 
-function readStates(v: unknown): BranchStates {
+function readShelf(v: unknown): ShelfStates {
   const all = Object.entries((v ?? {}) as Record<string, unknown>);
-  if (!all.every(([k, s]) => /^(?:[a-o](?:1[0-5]|[1-9]))*$/.test(k) && (s === 'open' || s === 'lock' || s === 'hide'))) throw new Refuse('分支状态不对');
-  return Object.fromEntries(all) as BranchStates;
+  if (all.length > 5000 || !all.every(([k, s]) => /^[di]\d{1,2}(?:\/[^/]{1,12}(?:\/-?\d{1,2},-?\d{1,2})?)?$/.test(k) && SHELF_STATES.includes(s as never))) throw new Refuse('目录状态不对');
+  return Object.fromEntries(all) as ShelfStates;
 }

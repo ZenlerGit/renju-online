@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { BranchState, BranchStates, LearnAdmin, LearnOutline, LearnRow } from '@renju/core';
+import type { LearnAdmin, LearnOutline, LearnRow, ShelfStates } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { BranchPicker, changeState, StateSeg } from './BranchPicker.tsx';
+import { ShelfPicker } from './ShelfPicker.tsx';
 import { call, Card, fmtTime, Toggle, type Notices } from './kit.tsx';
 import { uploadLearn, type UploadResult } from './learnUpload.ts';
 
-/** 学习内容：传上来、排目录、挑开局分支，都是草稿；点「发布」玩家才看到 */
+/** 学习内容：传上来、排目录、选棋谱学习的目录，都是草稿；点「发布」玩家才看到 */
 export function LearnManager({ onOk, onError, onOut }: Notices) {
   const [data, setData] = useState<LearnAdmin | null>(null);
   const [busy, setBusy] = useState('');
   const [result, setResult] = useState<UploadResult | null>(null);
-  const [opening, setOpening] = useState<LearnRow | null>(null);
   const file = useRef<HTMLInputElement>(null);
   /** 连着改的时候按顺序存 */
   const chain = useRef(Promise.resolve());
@@ -52,24 +51,10 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
     setData((d) => d && { ...d, outline: next, dirty: true });
     void send('POST', '/outline', next);
   };
-  const setStates = (id: string, states: BranchStates) => {
-    setData((d) => d && { ...d, states: { ...d.states, [id]: states }, dirty: true });
-    void send('POST', '/states', { id, states });
+  const setShelf = (states: ShelfStates) => {
+    setData((d) => d && { ...d, shelfStates: states, dirty: true });
+    void send('POST', '/shelf', { states });
   };
-  /** 整个开局现在怎么给玩家；只单独放了其中几支的，哪个都不算 */
-  const shown = (id: string): BranchState | null => {
-    const states = data.states[id] ?? {};
-    if (outline.off.includes(id) || Object.values(states).every((s) => s === 'hide')) return 'hide';
-    return states[''] ?? null;
-  };
-  /** 不显示时留着挑好的分支，再打开还是原来那样 */
-  const show = (id: string, s: BranchState) => {
-    if ((s === 'hide') !== outline.off.includes(id)) edit((o) => (o.off = s === 'hide' ? [...o.off, id] : o.off.filter((x) => x !== id)));
-    if (s !== 'hide') setStates(id, changeState(data.states[id] ?? {}, '', s));
-  };
-  if (opening) {
-    return <BranchPicker id={opening.id} title={opening.title} states={data.states[opening.id] ?? {}} onChange={(s) => setStates(opening.id, s)} onBack={() => setOpening(null)} />;
-  }
 
   const line = (r: LearnRow, i: number, move: ((from: number, to: number) => void) | null, extra?: preact.ComponentChildren) => {
     const off = outline.off.includes(r.id);
@@ -85,12 +70,18 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         {r.kind === 'lesson' && r.check ? <span class="adm-hint" title="引擎自检">{r.check.some((c) => c.level === 'bad') ? '✗' : '✓'} 自检</span> : null}
         {r.nodes ? <span class="adm-hint">{r.nodes >= 10000 ? `${(r.nodes / 10000).toFixed(0)} 万` : r.nodes} 个局面</span> : null}
         {extra}
-        {r.kind === 'opening' ? null : <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />}
+        {r.kind === 'opening' ? <span class="adm-hint">{bound(r.id)}</span> : <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />}
         <button type="button" class="adm-chip-x" aria-label={`删除 ${r.title}`} onClick={() => confirm(`删除「${r.title}」？`) && void send('POST', '/remove', { kind: r.kind, id: r.id })}>×</button>
       </div>
     );
   };
   const theory = data.items.filter((i) => i.kind === 'theory');
+  const openings = data.items.filter((i) => i.kind === 'opening');
+  /** 这份谱对上了哪个开局 */
+  const bound = (id: string) => {
+    const o = data.shelf.find((x) => x.id === id);
+    return o ? `对上「${o.title}」` : '没对上 26 个开局';
+  };
   return (
     <div class="adm-stack">
       <Card title="上传" right={
@@ -147,19 +138,9 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <Card title="开局" note="👁 开放，🔒 要解锁，✕ 不显示。新传的默认不显示；只想放其中几支，点「分支」。" right={
-        // 只动还没选过的
-        outline.openings.some((id) => !data.states[id]) ? <button type="button" class="adm-btn" onClick={() => outline.openings.filter((id) => !data.states[id]).forEach((id) => setStates(id, { '': 'open' }))}>没选过的全部开放</button> : undefined
-      }>
-        <div>
-          {outline.openings.map((id, i) => line(row(id), i, (a, b) => edit((o) => moveItem(o.openings, a, b)), (
-            <>
-              <StateSeg name={row(id).title} now={shown(id)} onChange={(s) => show(id, s)} />
-              <button type="button" class="adm-btn" onClick={() => setOpening(row(id))}>分支</button>
-            </>
-          )))}
-        </div>
-      </Card>
+      <ShelfPicker shelf={data.shelf} states={data.shelfStates} onChange={setShelf} />
+
+      {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
 
       {theory.length ? <Card title="名词">{theory.map((t, i) => line(t, i, null))}</Card> : null}
 

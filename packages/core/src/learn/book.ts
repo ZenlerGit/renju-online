@@ -17,9 +17,13 @@ const TEXT = 4;
 const LOCKED = 8;
 const NO_POINT = BOARD_SIZE * BOARD_SIZE;
 
-export type BranchState = 'open' | 'lock' | 'hide';
+/** soon：只给到黑 5 的结论，后面的变化不给 */
+export type BranchState = 'open' | 'lock' | 'soon' | 'hide';
 /** 改过状态的分支：着法串 → 状态。没写的跟上级，最上面没写就是隐藏 */
 export type BranchStates = Record<string, BranchState>;
+
+/** 着法串里有几手 */
+const depthOf = (key: string) => key.match(/[a-o]\d+/g)?.length ?? 0;
 
 /** key 是 top 自己或它下面的局面（h1 不算 h10 的上级） */
 const under = (key: string, top: string) => key.startsWith(top) && !/\d/.test(key[top.length] ?? '');
@@ -32,7 +36,7 @@ export function branchState(states: BranchStates, key: string): BranchState {
   }
 }
 
-/** 这个局面怎么给玩家：open 给、lock 只给个锁、hide 不给；path 是自己不开放，但下面有开放的，只当过路 */
+/** 这个局面怎么给玩家：open 给、lock 只给个锁、soon 给到黑 5、hide 不给；path 是自己不开放，但下面有开放的，只当过路 */
 export function branchView(states: BranchStates, key: string): BranchState | 'path' {
   const own = branchState(states, key);
   if (own === 'open') return own;
@@ -111,8 +115,8 @@ export function packBook(tree: KifuTree, at: number, opt: { cuts?: ReadonlySet<n
     const p = tree.point(i);
     const here = states && !label ? key + tree.moveKeyOf(i) : '';
     const view = states && !label ? branchView(states, here) : 'open';
-    const text = view === 'open' || view === 'path' ? tree.boardText(i) : '';
-    const kids = view === 'lock' || cuts?.has(i) ? [] : visible(i, here, view === 'open');
+    const text = view === 'lock' ? '' : tree.boardText(i);
+    const kids = view === 'lock' || cuts?.has(i) || (view === 'soon' && depthOf(here) >= 5) ? [] : visible(i, here, view === 'open');
     nodes++;
     body.byte(p ? p.y * BOARD_SIZE + p.x : NO_POINT);
     body.byte((label ? LABEL : 0) | (tree.isVirtual(i) ? VIRTUAL : 0) | (text ? TEXT : 0) | (view === 'lock' ? LOCKED : 0) | (Math.min(kids.length, 15) << 4));

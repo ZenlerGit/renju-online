@@ -66,7 +66,7 @@ export function LearnTab() {
   const kifu = useSite().web.features.learnKifu;
   const { saved, of } = useLearnSaved();
   const lessons = index?.sections.flatMap((s) => s.lessons) ?? [];
-  const books = index?.openings.length ?? 0;
+  const books = index?.shelf?.count ?? 0;
   const last = saved.find((p) => !p.done && p.at > 0 && lessons.some((l) => l.id === p.id));
   const current = lessons.find((l) => l.id === last?.id) ?? lessons.find((l) => !of(l.id)?.done);
   return (

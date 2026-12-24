@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
-import { isSoon, KIFU_ROOT, labelTone, verdictOf, type LearnCard, type Point, type Stone } from '@renju/core';
+import { isSoon, KIFU_ROOT, labelTone, rankText, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { IconAction } from '../components/Study.tsx';
 import { useDrill } from '../kifu/useDrill.ts';
-import { up } from '../nav.ts';
+import { up, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
 import { loadIndex, openBook, type OpeningBook } from './api.ts';
+import { useShelf, VERDICT_TONE } from './ShelfPages.tsx';
 import '../pages/kifu.css';
 
-/** 结论的颜色：绿 = 黑必胜，蓝 = 平衡，红 = 黑必败 */
-const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad' } as const;
-
-/** 开局（/learn/o/<开局>）：点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应 */
+/** 开局（/learn/o/<开局>?at=<着法串>）：从目录点进来停在那个四或打点；点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应。黑 5 的打点标第几打 */
 export function OpeningPage({ id }: { id: string }) {
   const site = useSite();
   const [card, setCard] = useState<LearnCard | null>(null);
@@ -28,6 +26,10 @@ export function OpeningPage({ id }: { id: string }) {
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
+  const start0 = new URLSearchParams(useSearch()).get('at') ?? '';
+  /** 目录里的打点：着法串 → 第几打 */
+  const { shelf } = useShelf();
+  const ranks = new Map<string, ShelfPoint>((shelf?.find((o) => o.id === id)?.fours ?? []).flatMap((f) => f.points.flatMap((p) => (p.move ? [[p.move, p] as const] : []))));
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
   const { drill } = practice;
@@ -39,9 +41,12 @@ export function OpeningPage({ id }: { id: string }) {
       if (!c) throw new Error('没有这个开局');
       const { file, book: b } = await openBook(c);
       await b.open();
-      // 前面只有一条路的不用点，直接到第一个岔口
-      let at = KIFU_ROOT;
-      for (let kids = b.tree.moveChildren(at); kids.length === 1 && !b.tree.isLocked(kids[0]!); kids = b.tree.moveChildren(at)) at = kids[0]!;
+      // 从目录点进来停在那里；直接打开的，前面只有一条路的不用点，直接到第一个岔口
+      let at = start0 ? b.find(start0) : -1;
+      if (at < 0 || b.tree.isLocked(at)) {
+        at = KIFU_ROOT;
+        for (let kids = b.tree.moveChildren(at); kids.length === 1 && !b.tree.isLocked(kids[0]!); kids = b.tree.moveChildren(at)) at = kids[0]!;
+      }
       const saved = await learnProgress.get(id);
       if (!alive) return;
       setCard(c);
@@ -83,13 +88,18 @@ export function OpeningPage({ id }: { id: string }) {
   const stones = tree.moves(cur).filter((m) => !m.virtual);
   /** 停在只有结论的一支上 */
   const soon = isSoon(tree, cur);
-  const labels = (!drill || (drill.hint && practice.yours) ? tree.children(cur) : []).flatMap((c) => {
+  // 黑 5 的打点练的时候也标第几打
+  const fifth = tree.moves(cur).filter((m) => !m.virtual).length === 4;
+  const labels = (!drill || (drill.hint && practice.yours) || fifth ? tree.children(cur) : []).flatMap((c) => {
     const p = tree.point(c);
     if (!p || tree.isVirtual(c) || tree.isUser(c)) return [];
     if (tree.isLocked(c)) return [{ ...p, text: '🔒', tone: 'plain' as const }];
     const text = tree.boardText(c);
     if (tree.isLabel(c)) return text ? [{ ...p, text, tone: labelTone(text) }] : [];
     const verdict = verdictOf(tree, c);
+    const rank = ranks.get(tree.moveKey(c));
+    if (drill && !rank && !(drill.hint && practice.yours)) return [];
+    if (rank) return [{ ...p, text: rankText(rank), tone: drill ? ('plain' as const) : VERDICT_TONE[rank.verdict] }];
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
     return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });

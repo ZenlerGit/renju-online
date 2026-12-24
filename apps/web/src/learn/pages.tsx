@@ -3,6 +3,7 @@ import { KifuPage } from '../pages/KifuPage.tsx';
 import { LessonPage } from './LessonPage.tsx';
 import { ModulePage } from './ModulePage.tsx';
 import { OpeningPage } from './OpeningPage.tsx';
+import { ShelfFourPage, ShelfOpeningPage, ShelfPage } from './ShelfPages.tsx';
 import { TheoryPage } from './TheoryPage.tsx';
 import './learn.css';
 
@@ -10,8 +11,10 @@ import './learn.css';
 export function LearnPages() {
   return (
     <Switch>
-      <Route path="/learn/basics"><ModulePage which="basics" /></Route>
-      <Route path="/learn/book"><ModulePage which="book" /></Route>
+      <Route path="/learn/basics" component={ModulePage} />
+      <Route path="/learn/book" component={ShelfPage} />
+      <Route path="/learn/book/:o">{(p: { o: string }) => <ShelfOpeningPage code={p.o} />}</Route>
+      <Route path="/learn/book/:o/:f">{(p: { o: string; f: string }) => <ShelfFourPage code={p.o} name={decodeURIComponent(p.f)} />}</Route>
       <Route path="/learn/c/:id">{(p: { id: string }) => <LessonPage id={p.id} />}</Route>
       <Route path="/learn/o/:id">{(p: { id: string }) => <OpeningPage id={p.id} />}</Route>
       <Route path="/learn/t" component={TheoryPage} />

@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cutBook, KIFU_ROOT, KifuTree, movesFromString, packBook, saysOf, unpackBook, voiceKey, type LearnAdmin, type LearnIndex, type LessonFile, type OpeningFile } from '@renju/core';
+import { cutBook, KIFU_ROOT, KifuTree, movesFromString, movesToString, packBook, saysOf, unpackBook, voiceKey, type LearnAdmin, type LearnIndex, type LessonFile, type OpeningFile, type ShelfOpening, type ShelfStates } from '@renju/core';
 import { Store } from '../src/db.ts';
 import { LEARN_PERM } from '../src/perms.ts';
 import type { Analyze } from '../src/learn/selfCheck.ts';
 import { LearnService } from '../src/learn/service.ts';
 
-/** 学习模块：传 → 挑分支 → 发布 → 玩家读到 → 退回 */
+/** 学习模块：传 → 选目录 → 发布 → 玩家读到 → 退回 */
 
 const pack = JSON.parse(readFileSync(new URL('../../../docs/学习包样例/花月第一课.json', import.meta.url), 'utf8')) as { items: { id: string; title?: string }[] };
 const WEBM = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(40)]);
@@ -57,21 +57,37 @@ const index = () => get<LearnIndex>('/learndata/index.json');
 
 const FILE = '00000000000000aa';
 const SEG = '00000000000000bb';
+/** 目录里的花月：没传谱时按开局名称的朝向（h8 h9 i9） */
+const huayue = async () => (await get<LearnAdmin>('/api/manage/learn')).shelf.find((o) => o.title === '花月')!;
+/** 花月前两个四；第一个四挑两个打点，第二个四挑一个，每个打点下面再走一手 */
+async function picks() {
+  const o = await huayue();
+  const [f1, f2] = o.fours as [ShelfOpening['fours'][number], ShelfOpening['fours'][number]];
+  const head = [...o.stones];
+  const line = (f: typeof f1, p: (typeof f1.points)[number], end: string) => movesToString([...head, f.at, p.at]) + end;
+  return { o, f1, f2, p1: f1.points[0]!, p2: f1.points[1]!, p3: f2.points[0]!, lines: [line(f1, f1.points[0]!, 'a1'), line(f1, f1.points[1]!, 'a2'), line(f2, f2.points[0]!, 'a3')], four: (f: typeof f1) => movesToString([...head, f.at]) };
+}
 async function upload() {
+  const { lines, f1, four } = await picks();
   const tree = new KifuTree();
-  for (const l of ['h8h9i9i8j7a1', 'h8h9i9i8j7a2', 'h8h9i9h10g9', 'h8h9i9g8f7']) {
+  for (const l of lines) {
     let c = KIFU_ROOT;
     for (const p of movesFromString(l)) c = tree.moveAt(c, p) >= 0 ? tree.moveAt(c, p) : tree.addMove(c, p);
   }
-  const cut = tree.find(movesFromString('h8h9i9i8'));
+  const cut = tree.find(movesFromString(four(f1)));
   expect(cutBook(tree).size).toBe(0);
   await post(`/file?name=book/${FILE}.bin`, gzipSync(packBook(tree, KIFU_ROOT, { cuts: new Set([cut]) }).bytes));
   await post(`/file?name=book/${SEG}.bin`, gzipSync(packBook(tree, cut).bytes));
   return post('/items', {
-    items: [{ kind: 'opening', id: 'o-huayue', title: '花月', cover: 'h8h9i9', side: 'black', segs: [{ at: '', file: FILE, nodes: 9 }, { at: 'h8h9i9i8', file: SEG, nodes: 3 }], source: [{ from: 'own', name: '测试', use: 'ok' }] }],
+    items: [{ kind: 'opening', id: 'o-huayue', title: '花月', cover: 'h8h9i9', side: 'black', segs: [{ at: '', file: FILE, nodes: 10 }, { at: four(f1), file: SEG, nodes: 4 }], source: [{ from: 'own', name: '测试', use: 'ok' }] }],
   });
 }
-/** 玩家能看到的每条线 */
+/** 选好目录状态，发布 */
+async function shelve(states: ShelfStates) {
+  expect((await post('/shelf', { states })).status).toBe(200);
+  await post('/publish');
+}
+/** 玩家能看到的每条线；打点上带的结论写在后面 */
 async function visible(): Promise<string[]> {
   const card = (await index()).openings[0];
   if (!card) return [];
@@ -90,7 +106,7 @@ async function visible(): Promise<string[]> {
 // 要读写很多小文件，全量并行跑时比单独跑慢很多
 describe('学习模块', { timeout: 20_000 }, () => {
   it('课和语音：传上去是草稿，发布后玩家才看到，能退回', async () => {
-    expect(await index()).toEqual({ sections: [], openings: [], theory: '' });
+    expect(await index()).toEqual({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' });
     const say = [...saysOf(pack)][0]!;
     expect((await post(`/file?name=voice/${voiceKey(say)}.webm`, WEBM)).status).toBe(200);
     expect((await post('/items', pack)).body).toMatchObject({ saved: 3, errors: [] });
@@ -128,26 +144,40 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect((await index()).sections).toEqual([]);
   });
 
-  it('开局谱：新传的默认不给看，挑哪支给哪支，隐藏和锁定的内容不会发出去', async () => {
+  it('棋谱学习目录：漱星阁的开局、四、打点都在，谱按前三手对上；默认不给看，选哪级给哪级，隐藏的不发', async () => {
+    const before = await get<LearnAdmin>('/api/manage/learn');
+    expect(before.shelf).toHaveLength(26);
+    expect(before.shelf.every((o) => !o.id && o.state === 'hide')).toBe(true);
     expect((await upload()).body.saved).toBe(1);
+    const { o, f1, f2, p1, p2, lines, four } = await picks();
+    expect(o.id).toBe('o-huayue');
+    expect(f1.move).toBe(four(f1));
+    expect(p1).toMatchObject({ move: lines[0]!.slice(0, -2), more: true });
+    expect(f1.points.filter((p) => p.move)).toHaveLength(2);
     await post('/publish');
     expect(await visible()).toEqual([]);
+    expect((await index()).shelf.count).toBe(0);
 
-    const set = async (states: Record<string, string>) => {
-      expect((await post('/states', { id: 'o-huayue', states })).status).toBe(200);
-      await post('/publish');
-      return visible();
-    };
-    expect(await set({ '': 'open' })).toEqual(['h8h9i9g8f7', 'h8h9i9h10g9', 'h8h9i9i8j7a1', 'h8h9i9i8j7a2']);
-    expect(await set({ '': 'open', h8h9i9i8: 'lock' })).toEqual(['h8h9i9g8f7', 'h8h9i9h10g9', 'h8h9i9i8锁']);
-    expect(await set({ h8h9i9i8: 'open', h8h9i9i8j7a1: 'hide' })).toEqual(['h8h9i9i8j7a2']);
-    expect(await set({ '': 'open', h8h9i9h10: 'hide' })).toEqual(['h8h9i9g8f7', 'h8h9i9i8j7a1', 'h8h9i9i8j7a2']);
+    await shelve({ [o.key]: 'open' });
+    expect(await visible()).toEqual([...lines].sort());
+    const shown = await get<ShelfOpening[]>(`/learndata/${(await index()).shelf.file}`);
+    expect(shown.map((x) => x.title)).toEqual(['花月']);
+    await shelve({ [o.key]: 'open', [f1.key]: 'lock' });
+    expect(await visible()).toEqual([`${four(f1)}锁`, lines[2]!].sort());
+    await shelve({ [o.key]: 'soon' });
+    expect(await visible()).toEqual(lines.map((l) => l.slice(0, -2)).sort());
+    await shelve({ [f1.key]: 'open', [p2.key]: 'hide' });
+    expect(await visible()).toEqual([lines[0]]);
+    const one = await get<ShelfOpening[]>(`/learndata/${(await index()).shelf.file}`);
+    expect(one[0]!.fours.map((f) => f.name)).toEqual([f1.name]);
+    expect(one[0]!.fours[0]!.points.some((p) => p.key === p2.key)).toBe(false);
+    expect(f2.points.length).toBeGreaterThan(0);
   });
 
-  it('锁定的分支：意见被采纳的人看得到，别人看不到，收回就看不到', async () => {
+  it('锁定的四：意见被采纳的人看得到，别人看不到，收回就看不到', async () => {
     await upload();
-    await post('/states', { id: 'o-huayue', states: { '': 'open', h8h9i9i8: 'lock' } });
-    await post('/publish');
+    const { o, f1, lines } = await picks();
+    await shelve({ [o.key]: 'open', [f1.key]: 'lock' });
     const { lock } = (await index()).openings[0]!;
     const ask = (user?: string, file = lock) => fetch(`${base}/learndata/lock/${file}`, { headers: user ? { 'x-user-id': user } : {} });
     const give = () => store.perms.give('user-aaa', LEARN_PERM, 'feedback', '1');
@@ -163,7 +193,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
       expect((await fetch(`${base}/learndata/${all.segs[at]}`)).status).toBe(404);
       unpackBook(tree, tree.find(movesFromString(at)), new Uint8Array(await (await ask('user-aaa', all.segs[at])).arrayBuffer()));
     }
-    const node = tree.find(movesFromString('h8h9i9i8j7a1'));
+    const node = tree.find(movesFromString(lines[0]!));
     expect(node).toBeGreaterThan(0);
     expect(tree.isLocked(node)).toBe(false);
     store.perms.revoke('feedback', '1');
@@ -172,13 +202,11 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect((await ask('user-aaa')).status).toBe(200);
   });
 
-  it('整个开局锁定：前三手照样看得到，锁在每个白 4 上；只有结论的点带着结论', async () => {
+  it('整个开局锁定：前三手照样看得到，锁在每个四上', async () => {
     await upload();
-    expect(await (async () => {
-      await post('/states', { id: 'o-huayue', states: { '': 'lock' } });
-      await post('/publish');
-      return visible();
-    })()).toEqual(['h8h9i9g8锁', 'h8h9i9h10锁', 'h8h9i9i8锁']);
+    const { o, f1, f2, four } = await picks();
+    await shelve({ [o.key]: 'lock' });
+    expect(await visible()).toEqual([`${four(f1)}锁`, `${four(f2)}锁`].sort());
     expect((await index()).openings[0]!.lock).toBeTruthy();
   });
 

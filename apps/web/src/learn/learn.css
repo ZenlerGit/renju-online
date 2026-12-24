@@ -107,3 +107,22 @@
 .ln-mod-art text.b { fill: #3a2412; }
 .ln-mod-art text.w { fill: #1c1b19; }
 .ln > .ln-home { padding: 0 14px 20px; }
+
+/* 棋谱学习三级目录 */
+.ln-rows { display: flex; flex-direction: column; gap: 8px; }
+.ln-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; font-size: 16px; }
+.ln-thumb-sm { width: 52px; flex: none; }
+.ln-thumb .ln-mark, .ln-row .ln-mark { font-style: normal; font-size: 14px; }
+.ln-thumb .ln-mark { position: absolute; right: -4px; top: -6px; background: none; width: auto; height: auto; }
+.ln-counts { display: flex; gap: 4px; }
+.ln-counts i, .ln-legend i { font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: #fff; }
+.ln-legend { display: flex; gap: 6px; }
+.ln-counts .good, .ln-legend .good, .ln-chip.good { background: #1f9d55; }
+.ln-counts .plain, .ln-legend .plain, .ln-chip.plain { background: #2563eb; }
+.ln-counts .bad, .ln-legend .bad, .ln-chip.bad { background: #d92d20; }
+.ln-stage-flat { margin: 0; }
+.ln-rank h2 { margin: 14px 0 8px; font-size: 15px; }
+.ln-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ln-chip { min-height: 40px; padding: 0 12px; border: 0; border-radius: 12px; color: #fff; font: 700 15px/1 inherit; cursor: pointer; }
+.ln-chip small { font-size: 11px; font-weight: 600; opacity: 0.85; }
+.ln-whole { margin-top: 18px; }

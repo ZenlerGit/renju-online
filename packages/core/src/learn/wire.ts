@@ -1,5 +1,5 @@
 import type { Stone } from '../board.ts';
-import type { BranchStates } from './book.ts';
+import type { ShelfOpening, ShelfStates } from './shelf.ts';
 import type { LearnKind, Lesson, Theory } from './schema.ts';
 
 /** 学习模块的接口数据。玩家读 /learndata/，后台走 /api/manage/learn */
@@ -19,7 +19,10 @@ export interface LearnCard {
 /** GET /learndata/index.json */
 export interface LearnIndex {
   sections: { id: string; name: string; lessons: LearnCard[] }[];
+  /** 对上了目录的开局谱 */
   openings: LearnCard[];
+  /** 棋谱学习的目录（ShelfOpening[]）的文件，几个开局 */
+  shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
   theory: string;
 }
@@ -55,8 +58,7 @@ export interface LearnProgress {
 
 export interface LearnOutline {
   sections: { id: string; name: string; lessons: string[] }[];
-  openings: string[];
-  /** 不给玩家看的内容 */
+  /** 不给玩家看的课和名词 */
   off: string[];
 }
 
@@ -89,7 +91,9 @@ export interface LearnRow {
 export interface LearnAdmin {
   items: LearnRow[];
   outline: LearnOutline;
-  states: Record<string, BranchStates>;
+  /** 棋谱学习的目录（隐藏的也在）和后台单独选过的状态 */
+  shelf: ShelfOpening[];
+  shelfStates: ShelfStates;
   releases: { id: number; at: number; note: string }[];
   /** 正在自检哪一课，第几题 */
   checking: { title: string; done: number; all: number } | null;

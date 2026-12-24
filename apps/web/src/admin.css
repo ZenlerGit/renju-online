@@ -350,3 +350,6 @@ button.adm-branch-name { cursor: pointer; }
 .adm-home-st.on { background: #dcf0e4; color: #1a6440; }
 .adm-home-st.wait { background: var(--adm-warn-bg); color: var(--adm-warn); }
 .adm-home-st.off { background: #f0ece3; color: var(--adm-muted); }
+.adm-verdict.good { color: #1a6440; font-weight: 700; }
+.adm-verdict.plain { color: #2563eb; font-weight: 700; }
+.adm-verdict.bad { color: #d92d20; font-weight: 700; }
