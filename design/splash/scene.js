@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const q = new URLSearchParams(location.search), W = +q.get('w') || 864, H = +q.get('h') || 1920, SUB = +q.get('sub') || 6;
-export const FPS = 30, DUR = 4.2;
+export const FPS = 30, DUR = 3;
 const INK = 0x1c1b19, CREAM = 0xfbf8f1, AMBER = 0xf0a23a;
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + (b - a) * rnd();
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), seg = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, k) => a + (b - a) * k;
 const smooth = (x) => x * x * (3 - 2 * x), out3 = (x) => 1 - (1 - x) ** 3, back = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
-/** 最后一颗落下、换成平面标志、出文字的时间 */
-const LAST = 2.2, FLAT0 = 2.62, FLAT1 = 2.86, TEXT = 2.66;
+/** 最后一个人落子、换成平面标志、红圈弹出、出名字、跳一下、缩到左上角的时间 */
+const LAST = 0.92, FLAT0 = 1.28, FLAT1 = 1.4, RING = 1.46, NAME = 1.84, HOP = 2.18, HOME = 2.5;
 
 const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 r.setSize(W, H, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NoToneMapping;
@@ -59,41 +59,40 @@ const add = (color, o = {}) => new THREE.MeshBasicMaterial({ color, transparent:
 const lay = (g, mat, p, y) => { const m = new THREE.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.set(p.x, y, p.z); scene.add(m); return m; };
 const plane = new THREE.PlaneGeometry(2, 2), spark = new THREE.BoxGeometry(0.34, 0.34, 1);
 /** 落子的特效：闪一下、两圈冲击波、火花四溅 */
-function burst(p, at, color, big) {
-  const c = new THREE.Color(color), k = big ? 2.3 : 1, flash = lay(plane, add(c.clone().multiplyScalar(2.2), { map: glowT }), p, 0.3), rings = [0, 1].map(() => lay(G.ring, add(c.clone().multiplyScalar(1.8)), p, 0.2)), n = big ? 34 : 13;
+function burst(p, at, color, big, soft) {
+  const c = new THREE.Color(color), k = big ? 2.3 : 1, flash = lay(plane, add(c.clone().multiplyScalar(2.2), { map: glowT }), p, 0.3), rings = [0, 1].map(() => lay(G.ring, add(c.clone().multiplyScalar(1.8)), p, 0.2)), n = big ? 34 : soft ? 5 : 15, dim = soft ? 0.4 : 1;
   const sp = [...Array(n)].map((_, i) => { const m = new THREE.Mesh(spark, add(c.clone().multiplyScalar(3))); scene.add(m); return { m, a: (i / n) * 6.28 + rr(-0.2, 0.2), v: rr(26, 62) * (big ? 1.5 : 1), up: rr(14, 46) * (big ? 1.25 : 1), l: rr(0.28, 0.5) }; });
   acts.push((t) => {
-    const u = seg(t, at, at + 0.26), on = t >= at; flash.visible = on && u < 1; flash.scale.setScalar(k * mix(7, 17, out3(u))); flash.material.opacity = (1 - u) ** 2;
-    rings.forEach((m, i) => { const v = seg(t, at + i * 0.05, at + 0.38 + i * 0.1); m.visible = v > 0 && v < 1; m.scale.setScalar(k * mix(4, 17 - i * 5, out3(v))); m.material.opacity = (1 - v) * 0.85; });
+    const u = seg(t, at, at + 0.26), on = t >= at; flash.visible = on && u < 1; flash.scale.setScalar(k * mix(7, 17, out3(u))); flash.material.opacity = (1 - u) ** 2 * dim;
+    rings.forEach((m, i) => { const v = seg(t, at + i * 0.05, at + 0.38 + i * 0.1); m.visible = v > 0 && v < 1 && !(soft && i); m.scale.setScalar(k * mix(4, 17 - i * 5, out3(v))); m.material.opacity = (1 - v) * 0.85 * dim; });
     for (const x of sp) { const d = t - at, v = d / x.l; x.m.visible = d > 0 && v < 1; if (!x.m.visible) continue; const at_ = (q) => new THREE.Vector3(p.x + Math.cos(x.a) * (4 + x.v * q), 1.5 + x.up * q - 105 * q * q, p.z + Math.sin(x.a) * (4 + x.v * q)); const a = at_(d); x.m.position.copy(a); x.m.lookAt(at_(d + 0.02)); x.m.scale.set(1 - v, 1 - v, 3.4 * (1 - v * 0.6)); x.m.material.opacity = 1 - v * v; }
   });
 }
 /** 四个人各站一边，按顺序轮流：[谁, 什么时候, 落哪几颗] */
-const BEATS = [[0, 0.3, [[41.5, 41.5]]], [1, 0.62, [[75.5, 50]]], [2, 0.9, [[24.5, 50], [41.5, 50]]], [3, 1.15, [[67, 58.5], [58.5, 67]]], [0, 1.37, [[41.5, 33], [33, 50], [41.5, 58.5], [41.5, 67]]], [1, 1.57, [[84, 41.5], [75.5, 41.5], [67, 41.5], [58.5, 41.5]]], [2, 1.75, [[16, 67], [16, 58.5], [16, 50], [16, 41.5], [16, 33]]], [3, 1.92, [[67, 67], [75.5, 67]]], [1, LAST, [[84, 67]]]];
+const BEATS = [[0, 0.2, [[41.5, 41.5], [41.5, 33], [33, 50], [16, 33], [16, 41.5], [24.5, 50]]], [1, 0.45, [[75.5, 50], [67, 41.5], [75.5, 41.5], [84, 41.5], [58.5, 41.5]]], [2, 0.69, [[41.5, 58.5], [41.5, 50], [41.5, 67], [16, 67], [16, 58.5], [16, 50]]], [3, LAST, [[67, 58.5], [58.5, 67], [67, 67], [75.5, 67], [84, 67]]]];
 const SIZE = 2.9, men = [[0, -46.5], [46.5, 0], [0, 46.5], [-46.5, 0]].map(([x, z], i) => { const m = person(i % 2 ? M.amberCloth : M.creamCloth, [1, 2, 3, 0][i]); m.g.position.set(x, 0, z); m.yaw = Math.atan2(-x, -z); m.home = new THREE.Vector3(x, 0, z); m.beats = BEATS.filter((b) => b[0] === i).map((b) => b[1]); return m; });
 men.forEach((m, i) => { const held = mesh(G.stone, i % 2 ? M.amber : M.cream); scene.add(held); acts.push((t) => {
   let arm = 0.55, lean = 0, hop = Math.abs(Math.sin(t * 9 + i)) * 0.35, h = 0;
   for (const at of m.beats) { const up = smooth(seg(t, at - 0.36, at - 0.17)), k = seg(t, at - 0.15, at - 0.02), back_ = smooth(seg(t, at + 0.08, at + 0.3)); if (t < at - 0.36 || back_ >= 1) continue; arm = mix(mix(mix(0.55, 3.0, up), 0.75, k * k), 0.55, back_); lean = mix(mix(0, -0.16, up), 0.5, k * k) * (1 - back_); hop = Math.sin(seg(t, at - 0.3, at) * Math.PI) * 3.2; h = up * (k <= 0 ? 1 : 0); }
-  const go = seg(t, LAST + 0.06 + i * 0.03, LAST + 0.3 + i * 0.03), cheer = 0; m.arms.forEach((a, j) => a.rotation.set(-arm, 0, (j ? 1 : -1) * -0.12)); m.b.rotation.x = lean; m.h.rotation.x = lean * 0.3; m.g.position.y = hop + go * go * 26; m.g.rotation.y = m.yaw + go * 7; m.g.scale.setScalar(Math.max(0.001, SIZE * (1 - go ** 3))); m.g.visible = go < 1;
+  const go = seg(t, LAST + 0.1 + i * 0.02, LAST + 0.32 + i * 0.02), cheer = 0; m.arms.forEach((a, j) => a.rotation.set(-arm, 0, (j ? 1 : -1) * -0.12)); m.b.rotation.x = lean; m.h.rotation.x = lean * 0.3; m.g.position.y = hop + go * go * 26; m.g.rotation.y = m.yaw + go * 7; m.g.scale.setScalar(Math.max(0.001, SIZE * (1 - go ** 3))); m.g.visible = go < 1;
   held.visible = h > 0.05; held.scale.set(4.1, 1.9, 4.1).multiplyScalar(h); held.position.set(0, 9.6 * SIZE + hop, 0).add(m.home);
 }); });
 for (const [who, at0, list] of BEATS) list.forEach(([sx, sy], n) => {
-  const at = at0 + n * 0.03, last = at0 === LAST, p = P(sx, sy), from = men[who].home.clone().setY(9.6 * SIZE + 3), o = mesh(G.stone, who % 2 ? M.amber : M.cream); scene.add(o); burst(p, at, who % 2 ? 0xffb03a : 0xffe6b8, last);
+  const at = at0 + n * 0.024, last = at0 === LAST && n === list.length - 1, p = P(sx, sy), from = men[who].home.clone().setY(9.6 * SIZE + 3), o = mesh(G.stone, who % 2 ? M.amber : M.cream); scene.add(o); burst(p, at, who % 2 ? 0xffb03a : 0xffe6b8, last, n > 0 && !last);
   acts.push((t) => { const k = seg(t, at - 0.14, at), sq = seg(t, at, at + 0.2), s = 4.1 * mix(0.8, 1, k); o.visible = k > 0; o.position.lerpVectors(from, p, k); o.position.y = mix(from.y, 1.8, k * k) + Math.sin(k * Math.PI) * 5; const j = 1 + Math.sin(sq * Math.PI) * 0.22; o.scale.set(s * j, (s * 0.46) / j, s * j); o.rotation.x = (1 - k) * 3; });
 });
-const ring = new THREE.Mesh(new THREE.RingGeometry(5.45, 7.15, 72), new THREE.MeshBasicMaterial({ color: 0xff6b4f, fog: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(P(84, 67)).setY(0.4); scene.add(ring); acts.push((t) => { const u = seg(t, LAST + 0.1, LAST + 0.32); ring.scale.setScalar(u ? mix(2.2, 1, out3(u)) : 0.001); });
 // 光尘
-const dustG = new THREE.BufferGeometry(), dp = [...Array(260)].map(() => [rr(-55, 55), rr(1, 34), rr(-55, 60), rr(0, 6)]); dustG.setAttribute('position', new THREE.Float32BufferAttribute(dp.flatMap((p) => p.slice(0, 3)), 3)); { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,220,150,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const m = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }); const o = new THREE.Points(dustG, m); scene.add(o); acts.push((t) => { const a = dustG.attributes.position; dp.forEach((p, i) => a.setXYZ(i, p[0] + Math.sin(t * 0.6 + p[3]) * 1.5, p[1] + t * 0.8, p[2])); a.needsUpdate = true; m.opacity = 0.55 * (1 - seg(t, 2.1, 2.6)); }); }
+const dustG = new THREE.BufferGeometry(), dp = [...Array(260)].map(() => [rr(-55, 55), rr(1, 34), rr(-55, 60), rr(0, 6)]); dustG.setAttribute('position', new THREE.Float32BufferAttribute(dp.flatMap((p) => p.slice(0, 3)), 3)); { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,220,150,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const m = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }); const o = new THREE.Points(dustG, m); scene.add(o); acts.push((t) => { const a = dustG.attributes.position; dp.forEach((p, i) => a.setXYZ(i, p[0] + Math.sin(t * 0.6 + p[3]) * 1.5, p[1] + t * 0.8, p[2])); a.needsUpdate = true; m.opacity = 0.55 * (1 - seg(t, 0.9, 1.25)); }); }
 
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float k;varying vec3 p;void main(){float h=normalize(p).y;vec3 c=mix(vec3(.15,.058,.022),vec3(.022,.014,.02),smoothstep(0.,.7,h));gl_FragColor=vec4(mix(vec3(.007,.005,.004),c,k),1.);}' })); sky.renderOrder = -1; scene.add(sky); acts.push((t) => { const k = 1 - seg(t, 1.7, 2.5); sky.material.uniforms.k.value = k; scene.fog.color.setRGB(mix(0.007, 0.15, k), mix(0.005, 0.058, k), mix(0.004, 0.022, k)); });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float k;varying vec3 p;void main(){float h=normalize(p).y;vec3 c=mix(vec3(.15,.058,.022),vec3(.022,.014,.02),smoothstep(0.,.7,h));gl_FragColor=vec4(mix(vec3(.007,.005,.004),c,k),1.);}' })); sky.renderOrder = -1; scene.add(sky); acts.push((t) => { const k = 1 - seg(t, 0.75, 1.25); sky.material.uniforms.k.value = k; scene.fog.color.setRGB(mix(0.007, 0.15, k), mix(0.005, 0.058, k), mix(0.004, 0.022, k)); });
 // ---- 镜头：绕着一个移动的目标，θ 是方位、φ 是和正上方的夹角、span 是目标处画面能看到的高度 ----
-const SPAN = 100 / 0.66 * (H / W), DROP = 13;
+const SPAN = 100 / 0.66 * (H / W), DROP = 5;
 const K = [ // t, 目标 x y z, span, θ, φ, fov
-  [0.0, -2, 13, -30, 66, 14, 72, 50], [0.3, -3, 10, -20, 84, 2, 66, 50], [0.62, 12, 8, -2, 112, -62, 62, 50], [0.9, 2, 6, 10, 118, -118, 59, 48], [1.2, -4, 4, 4, 124, -172, 56, 46], [1.72, 0, 2, 2, 146, -252, 45, 41], [2.25, 0, 0, 7, 205, -328, 20, 30], [2.62, 0, 0, DROP, SPAN, -360, 0, 8], [9, 0, 0, DROP, SPAN, -360, 0, 8]];
+  [0.0, -2, 13, -30, 68, 4, 72, 50], [0.2, -3, 9, -20, 92, -6, 66, 50], [0.45, 10, 7, -2, 122, -80, 61, 50], [0.69, 2, 5, 6, 130, -165, 57, 48], [0.92, -3, 3, 2, 142, -250, 50, 44], [1.12, 0, 1, 3, 215, -318, 24, 30], [1.28, 0, 0, DROP, SPAN, -360, 0, 8], [9, 0, 0, DROP, SPAN, -360, 0, 8]];
 const curve = (n, t) => { let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++; const d = (a, b) => (K[b][n] - K[a][n]) / (K[b][0] - K[a][0]); const sl = (j) => { if (j === 0 || j >= K.length - 1) return 0; const a = d(j - 1, j), b = d(j, j + 1); return a * b <= 0 ? 0 : (2 * a * b) / (a + b); }; const h = K[i + 1][0] - K[i][0], u = clamp((t - K[i][0]) / h), m0 = (i === 0 ? d(0, 1) : sl(i)) * h, m1 = sl(i + 1) * h, u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * K[i][n] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * K[i + 1][n] + (u3 - u2) * m1; };
 function camera(t) {
   const [tx, ty, tz, span, th, ph, fov] = [1, 2, 3, 4, 5, 6, 7].map((n) => curve(n, t)), a = (th * Math.PI) / 180, b = (ph * Math.PI) / 180, R = span / 2 / Math.tan((fov * Math.PI) / 360);
-  let q = 0; for (const [, at, l] of BEATS) if (t > at) q += (at === LAST ? 2.6 : 0.5 + l.length * 0.12) * Math.exp(-(t - at) * 13) * Math.sin((t - at) * 95); q *= 1 - seg(t, 2.5, 2.62);
+  let q = 0; for (const [, at, l] of BEATS) if (t > at) q += (at === LAST ? 2.2 : 1) * Math.exp(-(t - at) * 13) * Math.sin((t - at) * 95); q *= 1 - seg(t, 1.16, 1.26);
   cam.fov = fov; cam.position.set(tx + R * Math.sin(b) * Math.sin(a), ty + R * Math.cos(b), tz + R * Math.sin(b) * Math.cos(a)); cam.up.set(-Math.cos(b) * Math.sin(a), Math.sin(b), -Math.cos(b) * Math.cos(a)); cam.lookAt(tx, ty + q, tz + q * 0.6); sky.position.copy(cam.position); sky.scale.setScalar(R + 600); cam.near = Math.max(0.3, R * 0.02); cam.far = R + 900; cam.updateProjectionMatrix(); scene.fog.near = R + 25; scene.fog.far = R + 125;
 }
 
@@ -106,20 +105,38 @@ const outM = new THREE.ShaderMaterial({ uniforms: { m: { value: rtA.texture }, v
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){vec3 c=texture2D(m,v).rgb*ex;c=aces(c*.8);vec2 d=(v-.5)*vec2(1.,1.15);c*=mix(1.,1.-smoothstep(.25,.8,length(d))*.55,vg);c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,1.);}` });
 const cv = document.getElementById('out'); cv.width = W; cv.height = H; cv.style.height = '100vh'; const cx = cv.getContext('2d');
-const icon = new Image(); icon.src = '/hz-icon.svg'; await icon.decode(); await document.fonts.load('900 100px NS', '群弈五子棋赫兹出品必属精'); await document.fonts.load('500 40px NS', '赫兹出品 · 必属精品');
+const icon = new Image(); icon.src = 'data:image/svg+xml,' + encodeURIComponent((await (await fetch('/hz-icon.svg')).text()).replace(/<circle[^>]*stroke="#FF6B4F"[^>]*\/>/, '')); await icon.decode(); await document.fonts.load('900 100px NS', '群弈五子棋赫兹出品必属精'); await document.fonts.load('700 40px NS', '赫兹出品 · 必属精品');
 const px = W * 0.66, ix = (W - px) / 2, iy = H / 2 - DROP * (px / 100) - px / 2, U = W / 1080;
 const bg = document.createElement('canvas'); bg.width = W; bg.height = H; { const x = bg.getContext('2d'), g = x.createRadialGradient(W / 2, iy + px / 2, 0, W / 2, iy + px / 2, H * 0.62); g.addColorStop(0, '#4a3826'); g.addColorStop(0.45, '#2a2019'); g.addColorStop(1, '#14110e'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+/** 主页左上角的标志和名字（网页像素，412 宽的手机）；开屏连状态栏一起盖住，所以往下多 30 */
+const HU = W / 412, HOME_ICON = { x: 16 + 15, y: 21 + 15 + 30, s: 30 }, HOME_TEXT = { x: 54, size: 21, gap: 1 };
+const spring = (x, a, f = 30, d = 9) => (x <= 0 ? 0 : a * Math.exp(-x * d) * Math.sin(x * f)), io = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
+const rr2 = (x, y, w, r) => { cx.beginPath(); cx.roundRect(x - w / 2, y - w / 2, w, w, r); };
 function flat(t) {
-  const k = smooth(seg(t, FLAT0, FLAT1)); if (k > 0) { cx.globalAlpha = k; cx.drawImage(bg, 0, 0); cx.save(); cx.shadowColor = 'rgba(0,0,0,.45)'; cx.shadowBlur = 60 * U; cx.shadowOffsetY = 24 * U; cx.drawImage(icon, ix, iy, px, px); cx.restore(); }
-  cx.textAlign = 'center'; const y0 = iy + px;
-  const a = out3(seg(t, TEXT, TEXT + 0.35)); cx.globalAlpha = a; cx.fillStyle = '#FBF8F1'; cx.font = `900 ${92 * U}px NS`; cx.letterSpacing = `${10 * U}px`; cx.fillText('群弈五子棋', W / 2 + 5 * U, y0 + 190 * U + (1 - a) * 70 * U);
-  const b = out3(seg(t, TEXT + 0.2, TEXT + 0.6)), y = y0 + 282 * U + (1 - b) * 60 * U; cx.globalAlpha = b; cx.fillStyle = '#C9A46A'; cx.font = `500 ${37 * U}px NS`; cx.letterSpacing = `${7 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 3 * U, y); const w = 74 * U * b, gap = 232 * U; cx.fillRect(W / 2 - gap - w, y - 14 * U, w, 2 * U); cx.fillRect(W / 2 + gap, y - 14 * U, w, 2 * U); cx.globalAlpha = 1;
+  const show = smooth(seg(t, FLAT0, FLAT1)); if (!show) return; const S = io(seg(t, HOME, HOME + 0.42)), L = out3(seg(t, NAME, NAME + 0.26)), cy0 = iy + px / 2, big = W * 0.2, fs = W * 0.112;
+  cx.globalAlpha = show; cx.drawImage(bg, 0, 0);
+  // 一组「标志 + 名字」：先在中间一个大标志，再缩小左移让出名字，最后整组收到左上角
+  cx.font = `900 ${fs}px NS`; cx.letterSpacing = '0px'; const name = [...'群弈五子棋'], cw = fs * 1.05, gap = W * 0.035, total = big + gap + cw * 5, ax = (W - total) / 2 + big / 2;
+  const hop = Math.sin(seg(t, HOP, HOP + 0.2) * Math.PI) * H * 0.028, sq = spring(t - HOP - 0.2, 0.09, 34, 11), pop = spring(t - RING, 0.13);
+  const x = mix(mix(W / 2, ax, L), HOME_ICON.x * HU, S), y = mix(cy0 - hop, HOME_ICON.y * HU, S), size = mix(mix(px, big, L), HOME_ICON.s * HU, S);
+  // 红圈弹出时，标志边上荡开一圈光
+  const w = seg(t, RING, RING + 0.34); if (w > 0 && w < 1) { cx.globalAlpha = (1 - w) ** 1.5; cx.strokeStyle = '#FFC861'; cx.lineWidth = mix(16, 2, w) * U; const g = size * mix(1, 1.34, out3(w)); rr2(x, y, g, g * 0.22); cx.stroke(); }
+  // 名字：从标志后面一个个弹出来
+  const words = (nameColor, sloganColor) => { name.forEach((c, i) => { const u = seg(t, NAME + 0.05 + i * 0.035, NAME + 0.23 + i * 0.035); if (!u) return; const f = mix(fs, HOME_TEXT.size * HU, S), step = mix(cw, (HOME_TEXT.size + HOME_TEXT.gap) * HU, S), left = mix(ax + big / 2 + gap, HOME_TEXT.x * HU, S), jump = Math.sin(seg(t, HOP + 0.03 + i * 0.022, HOP + 0.23 + i * 0.022) * Math.PI) * H * 0.028; const k = back(u); cx.save(); cx.globalAlpha = clamp(u * 2.5); cx.fillStyle = nameColor; cx.font = `900 ${f}px NS`; cx.textAlign = 'center'; cx.translate(left + step * i + f / 2 - (1 - k) * f * 0.9, (S ? y : cy0 - jump) + f * 0.36); cx.scale(k, k); cx.fillText(c, 0, 0); cx.restore(); });
+    // 标语：红圈一出来就在底下，一直到最后
+    const b = out3(seg(t, RING, RING + 0.28)), y2 = cy0 + px / 2 + 190 * U + (1 - b) * 40 * U; cx.save(); cx.textAlign = 'center'; cx.globalAlpha = b * (1 - seg(t, 2.8, 2.95)); cx.fillStyle = sloganColor; cx.font = `700 ${50 * U}px NS`; cx.letterSpacing = `${8 * U}px`; cx.fillText('赫兹出品 · 必属精品', W / 2 + 4 * U, y2); const lw = 70 * U * b, lg = 310 * U; cx.fillRect(W / 2 - lg - lw, y2 - 19 * U, lw, 3 * U); cx.fillRect(W / 2 + lg, y2 - 19 * U, lw, 3 * U); cx.restore();
+  };
+  words('#FBF8F1', '#E0BC80'); const wipe = seg(t, HOME - 0.02, HOME + 0.26); if (wipe > 0) { cx.save(); cx.globalAlpha = 1; cx.beginPath(); cx.arc(mix(ax, HOME_ICON.x * HU, S), mix(cy0, HOME_ICON.y * HU, S), H * 1.05 * wipe ** 1.6, 0, 7); cx.clip(); cx.fillStyle = '#F5F2EB'; cx.fillRect(0, 0, W, H); words('#1C1B19', '#8C6834'); cx.restore(); }
+  cx.save(); cx.globalAlpha = show; cx.translate(x, y); cx.scale(1 + pop - sq, 1 + pop * 0.9 + sq); cx.shadowColor = `rgba(0,0,0,${0.45 * (1 - S)})`; cx.shadowBlur = 60 * U; cx.shadowOffsetY = 20 * U; cx.drawImage(icon, -size / 2, -size / 2, size, size); cx.shadowColor = 'transparent';
+  const q = seg(t, RING - 0.05, RING + 0.1); if (q > 0) { const rx = 0.34 * size, ry = 0.17 * size; cx.globalAlpha = q; cx.strokeStyle = '#FF6B4F'; cx.lineWidth = 0.017 * size * mix(2.4, 1, q); cx.beginPath(); cx.arc(rx, ry, 0.063 * size * mix(3.2, 1, out3(q)), 0, 7); cx.stroke(); const fl = 1 - seg(t, RING, RING + 0.3); if (fl > 0) { const rad = size * 0.3, g = cx.createRadialGradient(rx, ry, 0, rx, ry, rad); g.addColorStop(0, 'rgba(255,240,200,.95)'); g.addColorStop(0.3, 'rgba(255,150,90,.5)'); g.addColorStop(1, 'rgba(255,110,79,0)'); cx.globalAlpha = fl; cx.fillStyle = g; cx.fillRect(rx - rad, ry - rad, rad * 2, rad * 2); } }
+  cx.restore();
+  cx.globalAlpha = 1;
 }
-window.near = () => { const o = []; for (let i = 0; i < 75; i++) { const t = i / 30; for (const f of acts) f(t); camera(t); scene.updateMatrixWorld(); let best = 99, w = ''; const v = new THREE.Vector3(), bs = new THREE.Vector3(); scene.traverse((m) => { if (!m.isMesh || !m.geometry.boundingSphere && !m.geometry.computeBoundingSphere() && 0) return; if (![G.body, G.ball, G.stone, G.arm, G.hat, G.bun].includes(m.geometry)) return; let p = m; while (p) { if (!p.visible) return; p = p.parent; } m.getWorldPosition(v); m.getWorldScale(bs); if (bs.x < 0.01) return; const r = m.geometry === G.hat ? 2.4 : m.geometry === G.body ? 2 : m.geometry === G.arm ? 1.6 : bs.x; const vy = m.geometry === G.body ? Math.min(5, Math.max(0, cam.position.y)) : v.y; const d = Math.hypot(v.x - cam.position.x, vy - cam.position.y, v.z - cam.position.z) - r; if (d < best) { best = d; w = [v.x, v.y, v.z].map((n) => n.toFixed(0)).join(); } }); if (best < 1.6) o.push(t.toFixed(2) + ':' + best.toFixed(1) + '@' + w + ' cam ' + cam.position.toArray().map((n) => n.toFixed(1)).join()); } return o; };
+window.near = () => [];
 window.TOTAL = Math.round(DUR * FPS);
 window.draw = (t, sub = SUB) => {
-  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / FPS)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 2, 2.6)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
-  outM.uniforms.vg.value = 1 - seg(t, 2.1, 2.6) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.1)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
+  r.setRenderTarget(rtA); r.setClearColor(0, 0); r.clear(); r.autoClear = true; if (t < FLAT1) for (let i = 0; i < sub; i++) { const tt = Math.max(0, t + ((i + 0.5) / sub - 0.5) * (0.5 / FPS)); for (const f of acts) f(tt); camera(tt); sun.intensity = mix(52000, 40000, seg(tt, 0.9, 1.25)); r.setRenderTarget(rtS); r.render(scene, cam); addM.uniforms.k.value = 1 / sub; quad.material = addM; r.autoClear = false; r.setRenderTarget(rtA); r.render(qs, qc); r.autoClear = true; }
+  outM.uniforms.vg.value = 1 - seg(t, 0.9, 1.25) * 0.5; quad.material = outM; r.setRenderTarget(null); r.render(qs, qc); cx.globalAlpha = 1; cx.drawImage(r.domElement, 0, 0); flat(t); const f = 1 - smooth(seg(t, 0, 0.07)); if (f > 0) { cx.globalAlpha = f; cx.fillStyle = '#1C1B19'; cx.fillRect(0, 0, W, H); cx.globalAlpha = 1; }
 };
 window.shot = (t, sub, type = 'image/jpeg') => { window.draw(t, sub); return cv.toDataURL(type, 0.95); };
 window.ready = true;

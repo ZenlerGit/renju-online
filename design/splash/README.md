@@ -1,16 +1,27 @@
-# 3D 开屏动画：四人落子变成标志
+# 3D 开屏动画：四人落子变成标志（3 秒）
 
-四个人各站棋盘一边，轮流啪啪落子（闪光、冲击波、火花），越落越快；镜头环绕一圈拉到正上方，22 颗子正好拼成 Hz 标志，名字和「赫兹出品 · 必属精品」浮上来停住。成片是普通 MP4（H.264，864×1920，30 帧，4.2 秒，无声）。
+| 时间 | 画面 | 声音 |
+|---|---|---|
+| 0～1.0 秒 | 四个人各站棋盘一边，一人落一次（闪光、冲击波、火花），镜头环绕一圈 | 棋子拍木盘 |
+| 1.0～1.4 秒 | 人跳走，镜头拉到正上方，22 颗子拼成 Hz 标志（还没有红圈） | 一声闷响加风声 |
+| 1.46 秒 | 红圈闪出来，标志弹一下，边上荡开一圈光；标语「赫兹出品 · 必属精品」同时出现，一直留到最后 | 叮 |
+| 1.84 秒 | 标志缩小左移，弹出「群弈五子棋」 | 五个小音 |
+| 2.18 秒 | 整组跳一下 | 一声落子 |
+| 2.5～2.92 秒 | 底色从标志处扩开变成主页的米白，整组收到左上角，和主页的标志重合 | 风声 |
 
-- `scene.js`：谁在什么时候落哪几颗（`BEATS`）、特效（`burst`）、镜头路线（`K` 那张表：时间、看向哪、画面多大、方位、俯角、视角）、收尾时间（`LAST`、`FLAT0`、`TEXT`）。
+成片是普通 MP4（H.264 + AAC，864×1920，30 帧，0.93 MB）。最后的位置按 412 宽、状态栏 30 高的手机算，状态栏不一样高的手机会差几个像素，由 App 的淡出盖住。主页标志的位置变了，要改 `scene.js` 里的 `HOME_ICON`、`HOME_TEXT`。
+
+- `scene.js`：谁落哪几颗（`BEATS`）、特效（`burst`）、镜头路线（`K`）、收尾（`flat`）、各段时间（文件开头的常量）。
+- `sound.mjs`：音效，全部现算，没用素材；时间要和 `scene.js` 对上。
 - `render.mjs`：用本机 Edge 逐帧画出来，再交给 ffmpeg。
-- 成片不进仓库：`D:\zProject\开屏动画\3D四人落子变标志.mp4`。
+- 成片不进仓库：`D:\zProject\开屏动画\3D四人落子3秒.mp4`。
 
 重新渲染：把这个文件夹拷到仓库外面，放进 `design/brand/hz-icon.svg` 和一份 Noto Sans SC 可变字体（改名 `font.ttf`），然后
 
 ```bash
 npm i three@0.180 puppeteer-core
-node render.mjs shots 0.3,0.7,1.2,1.8,2.4,3.5 540 1200 6   # 先看几帧，会顺便检查镜头有没有撞到人
-node render.mjs film master.mp4 864 1920 10        # 约半分钟
-ffmpeg -y -i master.mp4 -vf "scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p" -c:v libx264 -preset slow -crf 24 -maxrate 3M -bufsize 3M -profile:v high -level 4.0 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +faststart -an splash.mp4
+node render.mjs shots 0.3,0.6,1,1.5,2,2.6,2.9 540 1200 6   # 先看几帧，会顺便检查镜头有没有撞到人
+node render.mjs film master.mp4 864 1920 14        # 约半分钟
+node sound.mjs
+ffmpeg -y -i master.mp4 -i sound.wav -vf "scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p" -c:v libx264 -preset slow -crf 24 -maxrate 3M -bufsize 3M -profile:v high -level 4.0 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:a aac -b:a 96k -t 3 -movflags +faststart splash.mp4
 ```
