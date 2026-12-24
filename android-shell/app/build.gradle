@@ -7,6 +7,9 @@ plugins {
 def testUrl = project.findProperty('homeUrl')
 def homeUrl = testUrl ?: 'https://herzking.qd.je/'
 
+// 固定签名：GitHub Actions 从 Secrets 里取（见 .github/workflows/build-apk.yml）；没配就用 Gradle 默认的调试签名，每台机器不一样
+def keystoreFile = System.getenv('RENJU_KEYSTORE_FILE')
+
 // 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
 // 权重从网站下载，这里只带校验表
 def engineAssets = layout.buildDirectory.dir('generated/engineAssets')
@@ -57,6 +60,18 @@ android {
     }
 
     // 正式发的也是 debug 包：删掉 Lottie 带进来但用不到的代码和资源
+    // 正式发的是 debug 包，配了固定签名就把 debug 签名换成它
+    signingConfigs {
+        debug {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('RENJU_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RENJU_KEY_ALIAS')
+                keyPassword System.getenv('RENJU_KEY_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled true
