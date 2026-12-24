@@ -147,7 +147,7 @@ interface PendingVote {
 }
 
 /** 非房主提议改规则时能改的项（人数、聊天、房间开关只有房主能改） */
-const VOTABLE_KEYS = ['rule', 'opening', 'clock', 'undoLimit', 'firstTeam'] as const;
+const VOTABLE_KEYS = ['rule', 'opening', 'picks', 'clock', 'undoLimit', 'firstTeam'] as const;
 
 export const MAX_MEMBERS = 200;
 /** 内存里保留的聊天条数（每人按可见性过滤后最多看到最近 CHAT_HISTORY 条） */

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { Fragment } from 'preact';
 import { lazy } from 'preact/compat';
 import {
-  groupedRules,
   MAX_TEAM_SIZE,
   ROOM_NAME_MAX,
   selectableRules,
@@ -19,7 +18,7 @@ import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/G
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
 import { Presence } from '../components/Presence.tsx';
-import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { RulePicker } from '../components/RulePicker.tsx';
 import { Pick } from '../components/Pick.tsx';
 import { BattleTab } from './home/BattleTab.tsx';
 import { PracticeTab } from './home/PracticeTab.tsx';
@@ -327,8 +326,8 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
   const d = site.defaults;
   const o = site.options;
   const rules = selectableRules(site);
-  const groups = groupedRules(site, rules);
   const [key, setKey] = useState(d.ruleKey);
+  const [picks, setPicks] = useState<string[] | undefined>(undefined);
   const [color, setColor] = useState<HostColor>(d.hostColor);
   const [minutes, setMinutes] = useState(d.minutes);
   const [step, setStep] = useState(d.moveSeconds);
@@ -349,7 +348,6 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
     setUndo(d.undoLimit);
   }, [d]);
   const choice = rules.find((c) => c.key === key) ?? rules[0] ?? site.rules[0]!;
-  const group = groups.find((g) => g.key === choice.group) ?? groups[0];
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const colorName = choice.opening === 'none' ? { random: '随机', black: '执黑', white: '执白' } : { random: '随机', black: '先手', white: '后手' };
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
@@ -361,6 +359,7 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
       teamSizes,
       rule: choice.rule,
       opening: choice.opening,
+      ...(picks ? { picks } : {}),
       firstTeam,
       clock: { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc },
       autoStart: d.autoStartInvite,
@@ -375,12 +374,16 @@ function CreateSheet({ creating, onClose, onCreate }: { creating: boolean; onClo
           <span class="bold" style={{ fontSize: '17px' }}>创建房间</span>
           <button class="btn btn-sm" style={{ background: 'var(--chip)', border: 'none' }} onClick={onClose}>取消</button>
         </div>
-        <div class="cs-row" data-guide="create-rules">
-          <span class="cs-label">规则</span>
-          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => setKey(groups.find((x) => x.key === g)?.rules[0]?.key ?? key)} wide />
-          <Pick label="规则" value={choice.key} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={setKey} wide />
-          <RuleHelpButton ruleKey={choice.key} />
-        </div>
+        <RulePicker
+          site={site}
+          rules={rules}
+          value={{ rule: choice.rule, opening: choice.opening, picks }}
+          onChange={(v) => {
+            setTouched(true);
+            setPicks(v.picks);
+            setKey(rules.find((r) => r.rule === v.rule && r.opening === v.opening)?.key ?? key);
+          }}
+        />
         <div class="cs-row" data-guide="create-size">
           <span class="cs-label">人数</span>
           {([0, 1] as const).map((t) => (

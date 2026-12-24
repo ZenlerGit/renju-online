@@ -943,6 +943,17 @@ html, body { overflow-x: clip; }
 .cs-vs { flex: none; font-size: 12px; }
 .cs-pick { min-width: 0; height: 38px; padding: 0 6px; font-size: 14px; }
 .cs-desc { line-height: 1.5; margin-top: -4px; }
+/* 选规则：指定开局的勾选按钮、边角小棋盘、勾选面板 */
+.rp-pick-btn { display: flex; justify-content: space-between; align-items: center; height: 38px; padding: 0 12px; font: inherit; font-size: 14px; text-align: left; }
+.rp-link, .rp-link-btn { color: var(--ok); font-weight: 700; }
+.rp-link-btn { border: none; background: none; font: inherit; font-size: 13px; font-weight: 700; min-height: 36px; padding: 0 4px; color: var(--ok); }
+.rp-edge { display: flex; align-items: center; gap: 12px; background: var(--chip); border-radius: 12px; padding: 8px 10px; }
+.rp-edge-board { flex: none; }
+.rp-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rp-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rp-item { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: none; border-radius: 8px; background: var(--chip); color: var(--muted); font: inherit; font-size: 14px; text-align: left; }
+.rp-item.on { background: color-mix(in srgb, var(--ok) 14%, var(--card)); color: inherit; }
+.rp-thumb { flex: none; width: 34px; height: 34px; }
 .cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
 .home-links { justify-content: center; gap: 8px; }
 .home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
@@ -1276,3 +1287,4 @@ html, body { overflow-x: clip; }
 .red-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5242b; }
 .home-tab-icon { position: relative; display: inline-flex; }
 .home-tab-icon .red-dot { position: absolute; top: -1px; right: -4px; }
+.rp-overlay { z-index: 30; }

@@ -9,8 +9,7 @@ import {
   toCoord,
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
-  groupedRules,
-  selectableRules,
+  ruleReady,
   shortDuration,
   stepLabel,
   teamLabel,
@@ -66,6 +65,7 @@ import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { RulePicker } from '../components/RulePicker.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import {
   ROOM_ACTIONS,
@@ -2185,19 +2185,11 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
   const set = (patch: Partial<GameConfig>) => setC({ ...c, ...patch });
   const setClock = (patch: Partial<GameConfig['clock']>) => setC({ ...c, clock: { ...c.clock, ...patch } });
   const [adv, setAdv] = useState(false);
-  const counts = site.balancedCounts;
   const cur = (r: { rule: string; opening: string }) => r.rule === c.rule && r.opening === c.opening;
-  // 平衡开局库还是空的：先不列这条规则（当前就是它时照常显示）
-  const usable = (x: { rule: string; opening: string }) => !counts || cur(x) || (x.opening === 'balancedFree' ? counts.freestyle > 0 : x.opening === 'balancedRenju' ? counts.renju > 0 : true);
-  const rules = selectableRules(site).filter(usable);
-  const groups = groupedRules(site, rules);
+  // 开不了局的（平衡开局库没有、没标边角点）先不列；当前就是它时照常显示
+  const rules = site.rules.filter((r) => r.enabled && (cur(r) || ruleReady(site, r)));
   const choice = rules.find(cur);
-  const group = groups.find((g) => g.key === choice?.group) ?? groups[0];
   const desc = choice?.desc ?? ruleChoiceOf(c).desc;
-  const pickRule = (key: string) => {
-    const r = rules.find((x) => x.key === key);
-    if (r) set({ rule: r.rule, opening: r.opening });
-  };
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const minutes = Math.round(c.clock.gameSeconds / 60);
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
@@ -2215,12 +2207,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
           </button>
         </div>
         <span class="tiny muted">{host ? '你是房主，保存后立即生效，所有人重新准备。' : '提交后座位上的人投票，有人反对就不改；通过后所有人重新准备。'}</span>
-        <div class="cs-row">
-          <span class="cs-label">规则</span>
-          <Pick label="规则分类" value={group?.key ?? ''} options={groups.map((g) => [g.key, g.name])} onChange={(g) => pickRule(groups.find((x) => x.key === g)?.rules[0]?.key ?? '')} wide />
-          <Pick label="规则" value={choice?.key ?? ''} options={(group?.rules ?? rules).map((r) => [r.key, r.name === r.group ? '普通' : r.name])} onChange={pickRule} wide />
-          <RuleHelpButton rule={c.rule} opening={c.opening} />
-        </div>
+        <RulePicker site={site} rules={rules} value={c} onChange={(v) => set({ rule: v.rule, opening: v.opening, ...(v.picks ? { picks: v.picks } : {}) })} />
         <div class="cs-row">
           <span class="cs-label">人数</span>
           {host ? (
@@ -2280,7 +2267,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
             // 棋手禁言单独发：不用大家重新准备，房间里会有一条系统提示
             if (host && !!c.silencePlayers !== !!config.silencePlayers) onSave({ silencePlayers: !!c.silencePlayers });
             track('rule_change');
-            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, clock: c.clock });
+            onSave(host ? { teamSizes: c.teamSizes, rule: c.rule, opening: c.opening, picks: c.picks, clock: c.clock, undoLimit: c.undoLimit } : { rule: c.rule, opening: c.opening, picks: c.picks, clock: c.clock });
             onClose();
           }}
         >
