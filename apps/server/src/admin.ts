@@ -381,6 +381,12 @@ export class Admin {
       json(res, 200, { feedback: this.store.listFeedback(200) });
       return true;
     }
+    if (m === 'POST' && p === '/api/manage/feedback/hide') {
+      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
+      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
+      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/events') {
       const limit = Math.min(1000, Math.max(10, Number(url.searchParams.get('limit') ?? 200) || 200));
       const event = (url.searchParams.get('event') ?? '').trim() || undefined;

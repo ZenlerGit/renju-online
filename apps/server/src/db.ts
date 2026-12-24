@@ -148,6 +148,9 @@ export class Store {
     this.backfillGamePlayers();
     const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');
+    const fcols = this.db.prepare('PRAGMA table_info(feedback)').all() as { name: string }[];
+    if (!fcols.some((c) => c.name === 'hidden')) this.db.exec('ALTER TABLE feedback ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+    this.db.exec('CREATE INDEX IF NOT EXISTS feedback_user ON feedback (user_id)');
   }
 
   /** 启动时把历史 games.roster 里非机器人玩家补进 game_players（只新增，不改 games） */
@@ -523,9 +526,26 @@ export class Store {
     this.db.prepare('INSERT INTO feedback (user_id, nickname, text, at) VALUES (?, ?, ?, ?)').run(row.userId, row.nickname, row.text, row.at);
   }
 
-  listFeedback(limit = 200): { id: number; at: number; userId: string | null; nickname: string; text: string }[] {
-    const rows = this.db.prepare('SELECT id, at, user_id, nickname, text FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
-    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text) }));
+  /** 后台看全部反馈（含已隐藏的） */
+  listFeedback(limit = 200): { id: number; at: number; userId: string | null; nickname: string; text: string; hidden: boolean }[] {
+    const rows = this.db.prepare('SELECT id, at, user_id, nickname, text, hidden FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), userId: r.user_id == null ? null : String(r.user_id), nickname: String(r.nickname), text: String(r.text), hidden: Number(r.hidden) === 1 }));
+  }
+
+  /** 所有人看的反馈列表：没隐藏的，最新的在前；不带用户 ID */
+  listPublicFeedback(limit = 100): { id: number; at: number; nickname: string; text: string }[] {
+    const rows = this.db.prepare('SELECT id, at, nickname, text FROM feedback WHERE hidden = 0 ORDER BY id DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), nickname: String(r.nickname), text: String(r.text) }));
+  }
+
+  /** 这个用户写过几条反馈（隐藏的也算）；以后做题解锁用 */
+  countFeedbackFrom(userId: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE user_id = ?').get(userId) as { n: number };
+    return Number(r.n);
+  }
+
+  setFeedbackHidden(id: number, hidden: boolean): boolean {
+    return this.db.prepare('UPDATE feedback SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, id).changes > 0;
   }
 
   /** 用户行为日志（进站、建房、进房、开局等），只追加，后台只读 */

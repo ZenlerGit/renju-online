@@ -352,19 +352,25 @@ function Console({ onOut }: { onOut: () => void }) {
 }
 
 function FeedbackList() {
-  const [rows, setRows] = useState<{ id: number; at: number; userId: string | null; nickname: string; text: string }[] | null>(null);
+  const [rows, setRows] = useState<{ id: number; at: number; userId: string | null; nickname: string; text: string; hidden: boolean }[] | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
-    void call<{ feedback: { id: number; at: number; userId: string | null; nickname: string; text: string }[] }>('GET', '/api/manage/feedback').then((r) => {
+    void call<{ feedback: { id: number; at: number; userId: string | null; nickname: string; text: string; hidden: boolean }[] }>('GET', '/api/manage/feedback').then((r) => {
       if (r.ok && r.data) setRows(r.data.feedback);
       else setErr(r.data?.error ?? '读取失败');
     });
   }, []);
+  const toggle = async (id: number, hidden: boolean) => {
+    const r = await call('POST', '/api/manage/feedback/hide', { id, hidden: !hidden });
+    if (!r.ok) return setErr(r.data?.error ?? '操作失败');
+    setRows((l) => l!.map((x) => (x.id === id ? { ...x, hidden: !hidden } : x)));
+  };
   if (err) return <p class="adm-hint">{err}</p>;
   if (!rows) return <p class="adm-hint">正在读取…</p>;
   if (!rows.length) return <p class="adm-hint">还没有意见。</p>;
   return (
     <div class="adm-table-wrap">
+      <p class="adm-hint">隐藏后玩家在意见反馈里看不到这条；后台始终能看到全部。</p>
       <table class="adm-table">
         <thead>
           <tr>
@@ -372,15 +378,19 @@ function FeedbackList() {
             <th>昵称</th>
             <th>用户 ID</th>
             <th>意见</th>
+            <th>公开</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} style={r.hidden ? { opacity: 0.5 } : undefined}>
               <td class="num">{new Date(r.at).toLocaleString('zh-CN', { hour12: false })}</td>
               <td>{r.nickname}</td>
               <td class="num">{r.userId ?? '—'}</td>
               <td style={{ whiteSpace: 'pre-wrap' }}>{r.text}</td>
+              <td>
+                <button type="button" class="adm-btn" onClick={() => void toggle(r.id, r.hidden)}>{r.hidden ? '显示' : '隐藏'}</button>
+              </td>
             </tr>
           ))}
         </tbody>
