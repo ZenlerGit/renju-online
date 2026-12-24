@@ -1,7 +1,7 @@
 import { Board, inBoard, type Point, type Stone } from './board.ts';
 import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
-import { normalizeConfig, otherTeam } from './config.ts';
+import { isSeededOpening, normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
@@ -130,7 +130,7 @@ export function createGame(config: GameConfig, roster: Roster, startedAt = 0): G
     clock: { remaining: [total, total], turnStart: startedAt },
     undoUsed: [0, 0],
     result: null,
-    opening: cfg.opening === 'none' || cfg.opening.startsWith('balanced') ? null : createOpening(cfg.opening, first),
+    opening: cfg.opening === 'none' || isSeededOpening(cfg.opening) ? null : createOpening(cfg.opening, first, cfg.edgePoints),
     openingMoves: 0,
   };
 }
@@ -247,7 +247,7 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
 }
 
 function applyBalancedSeed(state: GameState, action: Extract<GameAction, { type: 'balancedSeed' }>): GameState {
-  if (!state.config.opening.startsWith('balanced') || state.moves.length || action.stones.length < 3 || action.stones.length > 5) throw new GameError('opening');
+  if (!isSeededOpening(state.config.opening) || state.moves.length || action.stones.length < 3 || action.stones.length > 5) throw new GameError('opening');
   let seeded = state;
   for (const p of action.stones) {
     const turn = currentTurn(seeded);

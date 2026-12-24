@@ -11,6 +11,9 @@
  *   第 5 手由黑方二选一：在中心 9×9 内下一手（之后对方可交换），或在任意处提出 10 个互不对称的打点由白选一个。
  * - 索索夫 8：假先手摆 26 种开局之一；对方可交换；白下第 4 手并声明第 5 手打点数（1～8）；对方可交换；
  *   黑按声明数打点（互不对称）；白选一个后下第 6 手。
+ * - 坂田（Sakata，按瑞典连珠协会公布的说法）：假先手摆 26 种开局之一；对方下第 4 手（中心 7×7 内）和第 5 手（中心 9×9 内）；
+ *   假先手再选执黑还是执白，之后白下第 6 手。
+ * - 边角：黑第一手只能下在给定的点上（edgePoints），之后照常轮流。
  *
  * 规则只认黑白：所有棋子按“第 k 手（从 0 起）偶数为黑、奇数为白”的顺序记录，开局结束后照常轮流。
  * 哪支队伍执黑由 blackTeam 记录；本模块只说“轮到哪支队伍做什么”，由哪位队员来做（A2）由对局层决定。
@@ -39,8 +42,8 @@ export type OpeningAction =
   | { type: 'pick'; point: Point };
 
 export type OpeningStep =
-  /** 落 count 颗子；area[i] 为第 i 颗允许的中心正方形边长（undefined 为不限）；needCount 为需同时声明的打点数范围 */
-  | { kind: 'place'; team: TeamId; count: number; area: (number | undefined)[]; needCount?: [number, number] }
+  /** 落 count 颗子；area[i] 为第 i 颗允许的中心正方形边长（undefined 为不限）；needCount 为需同时声明的打点数范围；allowed 为只能下的点（边角开局） */
+  | { kind: 'place'; team: TeamId; count: number; area: (number | undefined)[]; needCount?: [number, number]; allowed?: Point[] }
   | { kind: 'color'; team: TeamId }
   | { kind: 'swap2'; team: TeamId }
   /** 提出打点：counts 为允许的个数；single 表示塔拉山口“只下 1 手”时要求在中心 9×9 内 */
@@ -55,6 +58,8 @@ type Stage =
   | 'offer'
   | 'pick'
   | 'tara'
+  | 'edge'
+  | 'place45'
   | 'done';
 
 export interface OpeningState {
@@ -72,6 +77,8 @@ export interface OpeningState {
   afterColor: Stage;
   /** 做“选颜色”决定的队伍 */
   decider: TeamId;
+  /** 边角开局：黑第一手能下的点 */
+  allowed?: Point[];
 }
 
 export type OpeningErrorCode = 'opening-wrong-step' | 'opening-bad-move' | 'opening-bad-area' | 'opening-bad-count' | 'opening-symmetric';
@@ -95,8 +102,12 @@ export function inCenterSquare(p: Point, side: number): boolean {
 /** 26 种开局的位置要求：第 1 手天元，第 2 手中心 3×3，第 3 手中心 5×5 */
 const CANONICAL_AREAS = [1, 3, 5];
 
-export function createOpening(id: OpeningId, firstTeam: TeamId): OpeningState {
-  return { id, blackTeam: firstTeam, moves: [], offers: [], count: null, stage: id === 'none' || id.startsWith('balanced') ? 'done' : 'place3', afterColor: 'done', decider: otherTeam(firstTeam) };
+/** 有开局流程的开局方式；其余（自由、AI 随机、指定）开局一开始就结束 */
+const FLOW_OPENINGS: OpeningId[] = ['edge', 'swap1', 'swap2', 'rif', 'sakata', 'yamaguchi', 'taraguchi10', 'soosorv8'];
+
+export function createOpening(id: OpeningId, firstTeam: TeamId, edgePoints: Point[] = []): OpeningState {
+  const stage: Stage = !FLOW_OPENINGS.includes(id) ? 'done' : id === 'edge' ? 'edge' : 'place3';
+  return { id, blackTeam: firstTeam, moves: [], offers: [], count: null, stage, afterColor: 'done', decider: otherTeam(firstTeam), ...(id === 'edge' ? { allowed: edgePoints.map((p) => ({ x: p.x, y: p.y })) } : {}) };
 }
 
 export function openingDone(s: OpeningState): boolean {
@@ -117,7 +128,7 @@ export function openingStep(s: OpeningState): OpeningStep | null {
         const k = s.moves.length;
         return { kind: 'place', team: colorTeam(s, nextStone(s)), count: 1, area: [2 * k + 1] };
       }
-      const canonical = s.id === 'rif' || s.id === 'yamaguchi' || s.id === 'soosorv8';
+      const canonical = s.id === 'rif' || s.id === 'yamaguchi' || s.id === 'soosorv8' || s.id === 'sakata';
       return {
         kind: 'place',
         team: s.blackTeam,
@@ -126,6 +137,10 @@ export function openingStep(s: OpeningState): OpeningStep | null {
         needCount: s.id === 'yamaguchi' ? [1, YAMAGUCHI_MAX_OFFERS] : undefined,
       };
     }
+    case 'edge':
+      return { kind: 'place', team: s.blackTeam, count: 1, area: [undefined], allowed: s.allowed ?? [] };
+    case 'place45':
+      return { kind: 'place', team: otherTeam(s.blackTeam), count: 2, area: [7, 9] };
     case 'color':
       return { kind: 'color', team: s.decider };
     case 'swap2':
@@ -172,6 +187,7 @@ export function applyOpening(s: OpeningState, team: TeamId, a: OpeningAction): O
       a.points.forEach((p, i) => {
         const side = step.area[i];
         if (side !== undefined && !inCenterSquare(p, side)) throw new OpeningError('opening-bad-area');
+        if (step.allowed && !step.allowed.some((q) => samePoint(p, q))) throw new OpeningError('opening-bad-area');
       });
       let count = s.count;
       if (step.needCount) {
@@ -236,6 +252,9 @@ function afterPlace(s: OpeningState, actor: TeamId): OpeningState {
       return n === 3 ? askColor(s, actor, 'place4') : { ...s, stage: 'offer' };
     case 'soosorv8':
       return n === 3 ? askColor(s, actor, 'place4') : askColor(s, actor, 'offer');
+    case 'sakata':
+      // 摆完前三手由对方下第 4、5 手，然后假先手选颜色
+      return n === 3 ? { ...s, stage: 'place45' } : askColor(s, actor, 'done');
     case 'taraguchi10':
       // 第 1～4 手每一手后对方都可交换，之后进入第 5 手的二选一
       return askColor(s, actor, n < 4 ? 'place3' : 'tara');
@@ -323,6 +342,10 @@ export function autoOpeningAction(s: OpeningState, rand: () => number = Math.ran
   };
   switch (step.kind) {
     case 'place': {
+      if (step.allowed) {
+        const free = step.allowed.filter((p) => !taken(p, []));
+        return { type: 'place', points: [free[Math.floor(rand() * free.length)] ?? candidates(undefined, [])[0]!] };
+      }
       const points = pickPoints(step.count, step.area);
       return step.needCount ? { type: 'place', points, count: step.needCount[0] } : { type: 'place', points };
     }
