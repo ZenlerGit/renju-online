@@ -320,7 +320,8 @@ describe('搅局 · 2 对 2', () => {
   });
 });
 
-describe('搅局 · 打机器人', () => {
+// 每条都要等机器人真下几手，全量并行跑时 5 秒不够
+describe('搅局 · 打机器人', { timeout: 15_000 }, () => {
   const start = () => open({ duo: 'pick3' }, four.slice(0, 2));
   /** 等机器人下完，轮到自己这队放真点 */
   const ours = async () => { while (duo(A)?.step !== 'pick') await tick(1_000); };
