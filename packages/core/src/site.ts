@@ -537,14 +537,13 @@ export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
   learnNotes: '学习：看谱时显示谱的批注',
-  study: '首页“复盘推演”入口',
-  studyCode: '复盘推演：粘贴局面代码导入',
-  studyImage: '复盘推演：图片识谱导入',
-  historyStudy: '房间历史对局：显示“局面代码”按钮',
-  sharedStudy: '历史对局：点棋盘推演（关掉就只能前进后退）',
-  copyCode: '复盘：复制局面代码',
+  study: '练习页“复盘推演”入口',
+  endgame: '练习页“残局挑战”入口',
+  plaza: '练习页“题目广场”',
 } as const;
 export type WebFeature = keyof typeof WEB_FEATURES;
+/** 练习页的入口开关，放在后台「首页」里配，其余在「功能开关」 */
+export const PRACTICE_ENTRIES: readonly WebFeature[] = ['study', 'endgame', 'plaza'];
 
 /** 小游戏首页的功能入口 */
 export const MINIGAME_ENTRIES = { vsBot: '人机对战', puzzles: '残局挑战', study: '棋谱学习', rank: '排行榜', rules: '规则说明' } as const;
@@ -631,7 +630,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, studyCode: true, studyImage: true, historyStudy: true, sharedStudy: true, copyCode: true } },
+  web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, endgame: true, plaza: true } },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
