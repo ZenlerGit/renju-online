@@ -51,7 +51,7 @@ class FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e: { code: number; reason: string }) => void) | null = null;
   readonly url: string;
   constructor(url: string) {
     this.url = url;
@@ -73,7 +73,7 @@ class FakeSocket {
   }
   drop(): void {
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.({ code: 1006, reason: '' });
   }
 }
 
