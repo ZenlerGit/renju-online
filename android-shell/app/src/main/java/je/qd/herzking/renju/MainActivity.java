@@ -26,6 +26,7 @@ import android.webkit.DownloadListener;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -45,6 +46,7 @@ public class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION_REQUEST_CODE = 1002;
 
     private WebView webView;
+    private AssetStore assets;
     private EngineBridge engine;
     private Splash splash;
     private ValueCallback<Uri[]> filePathCallback;
@@ -73,7 +75,15 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " RenjuApp/" + appVersionCode()); // 网页靠它认出在 App 里，不显示「下载到本地」；后面的数字是版本号，网页据此要求旧版更新
         s.setAllowFileAccess(true);
 
+        assets = new AssetStore(this);
         webView.setWebViewClient(new WebViewClient() {
+            /** 资源清单里的文件从手机上给，不走网络 */
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                return "GET".equals(request.getMethod()) && HOST.equals(uri.getHost()) ? assets.respond(uri.getPath()) : null;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -91,7 +101,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        engine = EngineBridge.create(this, webView);
+        engine = EngineBridge.create(this, webView, assets);
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
         share = new ShareBridge(this, webView);
         webView.addJavascriptInterface(share, "RenjuShare");
@@ -150,7 +160,7 @@ public class MainActivity extends Activity {
 
         // 系统回收后恢复的不算重新打开
         if (savedInstanceState == null) {
-            splash = new Splash(this);
+            splash = new Splash(this, assets);
             splash.show();
         }
     }

@@ -41,6 +41,7 @@ import com.airbnb.lottie.LottieCompositionFactory;
 import com.airbnb.lottie.LottieDrawable;
 import com.airbnb.lottie.LottieResult;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -51,7 +52,8 @@ import java.util.zip.ZipInputStream;
 
 /**
  * 开屏：盖在网页上面的一层全屏窗口，网页在下面照常加载。
- * 放 SplashStore 里下好的那一条（图片、动图、MP4、Lottie），没有就放自带的。
+ * 放资源清单里排最前、在上架时间内、手机上已经有文件的那一条（图片、动图、MP4、Lottie），没有就放自带的。
+ * 文件和清单都由 AssetStore 管：安装包里带了自带的 3D 落子，网站换了开屏，下次打开才放新的。
  * 放什么、多久、能不能跳过都由网站后台定，换开屏不用重新打包。
  */
 final class Splash {
@@ -65,7 +67,7 @@ final class Splash {
     private static final int MAX_FAILS = 2;
 
     private final Activity activity;
-    private final SplashStore store;
+    private final AssetStore assets;
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Dialog dialog;
@@ -75,16 +77,17 @@ final class Splash {
     /** 正在放后台传的那条（不是自带的） */
     private boolean custom;
 
-    Splash(Activity activity) {
+    Splash(Activity activity, AssetStore assets) {
         this.activity = activity;
-        store = new SplashStore(activity);
+        this.assets = assets;
         prefs = activity.getSharedPreferences("splash", Context.MODE_PRIVATE);
         root = new FrameLayout(activity);
         dialog = new Dialog(activity, R.style.SplashDialog);
     }
 
     void show() {
-        JSONObject item = store.current();
+        File[] found = {null};
+        JSONObject item = current(found);
         String file = item == null ? null : item.optString("file");
         if (file != null && file.equals(prefs.getString("file", "")) && prefs.getInt("fails", 0) >= MAX_FAILS) item = null;
 
@@ -112,9 +115,27 @@ final class Splash {
             boolean same = file.equals(prefs.getString("file", ""));
             prefs.edit().putString("file", file).putInt("fails", same ? prefs.getInt("fails", 0) + 1 : 1).commit();
             main.postDelayed(this::close, READY_MS);
-            play(item, store.file(file));
+            play(item, found[0]);
         }
-        store.refresh();
+        assets.sync();
+    }
+
+    /** 按后台的顺序，第一个在上架时间内、手机上已经有文件的；没有就是 null。文件放进 file[0] */
+    private JSONObject current(File[] file) {
+        JSONObject splash = assets.manifest().optJSONObject("splash");
+        JSONArray items = splash == null ? null : splash.optJSONArray("items");
+        if (items == null) return null;
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject x = items.optJSONObject(i);
+            if (x == null || x.optLong("startAt") > now || (!x.isNull("endAt") && x.optLong("endAt") <= now)) continue;
+            File f = assets.cached("/api/home/splash/" + x.optString("file"));
+            if (f != null) {
+                file[0] = f;
+                return x;
+            }
+        }
+        return null;
     }
 
     /** 结束开屏：淡出，露出下面的网页 */

@@ -7,6 +7,6 @@ Rapfi
   编译方式和对源码的改动：https://github.com/ZenlerGit/renju-online 的 scripts/rapfi-android/build.sh
     （安卓 NDK，多线程；只补了两处头文件引用，改了一处安卓上的链接参数）。
 
-权重（第一次用时从 https://herzking.qd.je/rapfi/250615/ 下载）
+权重（安装包里带了一份；网站上换了新版时 App 从 https://herzking.qd.je/rapfi/250615/ 下载）
   来源：https://github.com/dhbloo/rapfi-networks （提交 918b757，即 Rapfi 250615 引用的版本）
   许可：CC0 1.0
