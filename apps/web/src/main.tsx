@@ -4,7 +4,7 @@ import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount } from './identity.ts';
 import { trackedMode } from './track.ts';
-import { webSplash } from './splash.ts';
+import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
 
 // 安卓 App 里分享走系统分享面板：先装好 navigator.share，各处分享按钮照常用
@@ -28,7 +28,7 @@ import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
-import { debugLoadTiming, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
+import { debugLoadTiming, debugNote, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
 import { syncEngineDebugPanel } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { Route, Router, Switch } from 'wouter-preact';
@@ -100,6 +100,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   void loadSite().then((s) => {
     if (!s.bots.debugMode || !deviceDebugOn()) return;
     enableDebug(true);
+    readSplashTrace((t) => debugNote(`开屏：${t}`));
     // 先测这次打开的速度，测完再做会下载文件的引擎检查，免得互相干扰
     void debugLoadTiming(() => !!runningJob()).then(() => debugProbe());
     syncEngineDebugPanel();

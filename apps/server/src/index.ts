@@ -159,7 +159,7 @@ function homeSplash(html: Buffer, ua: string): Buffer {
   const now = Date.now();
   const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
   if (!item) return html;
-  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok?r.blob():null).catch(()=>null)}</script>`;
+  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok&&r.blob().then(()=>true)).catch(()=>false)}</script>`;
   return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
 }
 
