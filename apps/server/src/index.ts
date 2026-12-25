@@ -6,6 +6,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  ASSETS_URL,
   AVATAR_MAX_BYTES,
   isRoomId,
   isBotLevel,
@@ -48,6 +49,7 @@ import { AccountService } from './account/routes.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { LearnService } from './learn/service.ts';
+import { AssetManifest } from './assets.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -87,6 +89,7 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+const assets = new AssetManifest(WEB_DIST, [BUILTIN_SPLASH_DIR, SPLASH_DIR]);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
@@ -400,8 +403,8 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
-    // App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
-    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor('app', currentSite().splash, Date.now()));
+    // App 每次打开拉一次资源清单（开屏列表和要下的文件），见 docs/规划-资源管理.md。网页的开屏写在首页里（homeSplash）
+    if (req.method === 'GET' && url.pathname === ASSETS_URL) return json(res, 200, await assets.forApp(currentSite().splash, Date.now()));
     const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
     if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
       try {

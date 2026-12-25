@@ -1,10 +1,11 @@
+import { ENGINE_VERSION } from '@renju/core';
 import type { RapfiFactory } from './host.ts';
 import { pageEngine, type EngineChannel } from './mainThread.ts';
 
 /**
  * 安卓 App 里的原生 Rapfi（android-shell 的 EngineBridge.java）：引擎是手机上的一个进程，
  * 命令和输出跟网页版一样，这里只负责收发。App 里系统 WebView 开不了多线程网页版，所以用它。
- * 引擎在 App 里，权重由 App 从网站下载，存在手机上。
+ * 引擎在 App 里，权重由 App 的资源管理给（安装包里带的，或从网站下的新版，见 docs/规划-资源管理.md）。
  */
 
 interface NativeBridge {
@@ -16,8 +17,7 @@ interface NativeBridge {
   stop(id: number): void;
 }
 
-/** 引擎版本，也是 public/rapfi/ 下的目录名。App 里带的引擎不是这个版本就不用它，走网页版 */
-export const ENGINE_VERSION = '250615';
+export { ENGINE_VERSION };
 
 /** line 引擎输出一行；progress 下了多少字节；done 下完；exit 引擎退出或下载失败 */
 type Listener = (type: 'line' | 'progress' | 'done' | 'exit', text: string) => void;
@@ -51,7 +51,7 @@ export function nativeCores(): number {
 /** 权重没下下来 */
 export class NativeFileError extends Error {}
 
-/** 让 App 下载一个权重文件，下过的马上返回；App 自己会校验、重试几次 */
+/** 让 App 备好一个权重文件，手机上有的马上返回；要下载时 App 自己会校验、重试几次 */
 export function nativeFile(name: string, onBytes?: (loaded: number) => void): Promise<void> {
   return new Promise((ok, fail) => {
     const id = listen((type, text) => {

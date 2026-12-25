@@ -17,6 +17,7 @@ export * from './share.ts';
 export * from './site.ts';
 export * from './home.ts';
 export * from './splash.ts';
+export * from './assets.ts';
 export * from './ruleSteps.ts';
 export * from './vcfJudge.ts';
 export * from './opening-book.ts';
