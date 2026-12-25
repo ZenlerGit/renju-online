@@ -8,6 +8,7 @@ import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
+import { animError, videoToAnim } from './splashAnim.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
@@ -368,7 +369,7 @@ export class Admin {
       json(res, 200, { file: name });
       return true;
     }
-    // 开屏文件：请求体就是文件本身，存好返回文件名；用到哪条上要在「开屏」里保存才生效
+    // 开屏文件：请求体就是文件本身，存好返回文件名（视频再带上转好的动图）；用到哪条上要在「开屏」里保存才生效
     if (m === 'POST' && p === '/api/manage/splash-file') {
       const parts: Buffer[] = [];
       let size = 0;
@@ -389,7 +390,18 @@ export class Admin {
       const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${kind.ext}`;
       await mkdir(this.splashDir, { recursive: true });
       await writeFile(join(this.splashDir, name), bytes);
-      json(res, 200, { file: name });
+      if (kind.ext !== 'mp4') {
+        json(res, 200, { file: name });
+        return true;
+      }
+      // 网页只放动图：视频当场转一份
+      try {
+        const { bytes: webp, anim } = await videoToAnim(bytes);
+        await writeFile(join(this.splashDir, anim.file), webp);
+        json(res, 200, { file: name, anim });
+      } catch (e) {
+        json(res, 200, { file: name, anim: null, animError: animError(e) });
+      }
       return true;
     }
     // 首页资讯：每条单独存，不跟站点配置的「保存」走

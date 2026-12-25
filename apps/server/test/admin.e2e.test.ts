@@ -312,7 +312,7 @@ describe('开屏', () => {
   it('传文件 → 保存 → App 拉到列表和文件；没登录、太大、格式不对的不收', async () => {
     const cookie = await login();
     // 没存过：App 和网页都是自带的，文件内容和名字里的哈希对得上（App 按它核对）
-    for (const file of [(await api(BASE, 'GET', '/api/home/splash')).body.items[0].file, BUILTIN_WEB]) {
+    for (const file of [(await api(BASE, 'GET', '/api/home/splash')).body.items[0].file, BUILTIN_WEB.file]) {
       const b = Buffer.from(await (await fetch(`${BASE}/api/home/splash/${file}`)).arrayBuffer());
       expect(createHash('sha256').update(b).digest('hex').slice(0, 16)).toBe(file.slice(0, 16));
     }
@@ -321,6 +321,9 @@ describe('开屏', () => {
     expect((await send(gif, '')).status).toBe(401);
     expect((await send(Buffer.from('hello'))).status).toBe(400);
     expect((await send(Buffer.concat([gif, Buffer.alloc(2 * 1024 * 1024)]))).status).toBe(400);
+    // 视频顺便转动图；转不出来（这里传的不是真视频）照样收下，带上原因
+    const mp4 = (await (await send(Buffer.concat([Buffer.from('\0\0\0\x20ftypisom'), Buffer.alloc(50, 1)]))).json()) as { file: string; anim: unknown; animError?: string };
+    expect(mp4).toMatchObject({ file: expect.stringMatching(/\.mp4$/), anim: null, animError: expect.any(String) });
     const { file } = (await (await send(gif)).json()) as { file: string };
     const site = (await api(BASE, 'GET', '/api/manage/site', { cookie })).body.config as SiteConfig;
     const splash = { items: [{ id: 's-1', name: '元旦', app: true, web: false, file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }] };
