@@ -16,9 +16,11 @@ it('按内容认类型，App 放不了的说明原因', () => {
   expect(splashKind(new Uint8Array())).toHaveProperty('error');
 });
 
-it('没存过放自带的 3D 落子（软木琴），只开 App；后台删光了就是空的', () => {
+it('没存过放自带的 3D 落子（软木琴），只开 App；后台删光了就是空的；分享链接默认不放', () => {
   expect(normalizeSplash(undefined).items).toMatchObject([{ file: SPLASH_BUILTIN[0].file, app: true, web: false }]);
-  expect(normalizeSplash({ items: [] })).toEqual({ items: [] });
+  expect(normalizeSplash({ items: [] })).toEqual({ items: [], share: false });
+  expect(normalizeSplash({ items: [], share: true }).share).toBe(true);
+  expect(normalizeSplash(undefined).share).toBe(false);
 });
 
 it('补齐设置，认不出的和重复的丢掉', () => {

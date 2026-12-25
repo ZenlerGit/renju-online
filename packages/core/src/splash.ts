@@ -56,6 +56,8 @@ export interface SplashItem extends SplashPlay {
 
 export interface SplashConfig {
   items: SplashItem[];
+  /** 网页除了首页，房间、题目这些分享链接打开的页面也放；默认关，点链接进来的人多半想直接进去 */
+  share: boolean;
 }
 
 export const SPLASH_LIMITS = { items: 10, name: 20, minSeconds: 1, maxSeconds: 10, bytes: 2 * 1024 * 1024 } as const;
@@ -122,10 +124,11 @@ function fixItem(x: unknown): SplashItem | null {
 
 /** 补齐、截断、丢掉认不出的；没存过就放自带的 */
 export function normalizeSplash(raw: unknown): SplashConfig {
-  const items = (raw as { items?: unknown } | null | undefined)?.items;
-  if (!Array.isArray(items)) return { items: [builtinSplash('s-3d')] };
-  const good = items.map(fixItem).filter((x): x is SplashItem => !!x);
-  return { items: good.filter((x, i) => good.findIndex((y) => y.id === x.id) === i).slice(0, SPLASH_LIMITS.items) };
+  const r = raw as { items?: unknown; share?: unknown } | null | undefined;
+  const share = r?.share === true;
+  if (!Array.isArray(r?.items)) return { items: [builtinSplash('s-3d')], share };
+  const good = r.items.map(fixItem).filter((x): x is SplashItem => !!x);
+  return { items: good.filter((x, i) => good.findIndex((y) => y.id === x.id) === i).slice(0, SPLASH_LIMITS.items), share };
 }
 
 /** 给 App 或网页的：按顺序，去掉没上架和已经下架的；还没到上架时间的也给，提前下好、到点自己换 */
