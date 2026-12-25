@@ -1,6 +1,7 @@
 package je.qd.herzking.renju;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.os.Build;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -27,7 +28,9 @@ import java.util.regex.Pattern;
  * 系统 WebView 开不了跨源隔离，网页版引擎在里面只能单线程；子进程能用满手机的核。
  * 这里只是管道，协议都在网页的 apps/web/src/engine/host.ts。
  *
- * 引擎权重由 AssetStore 管（安装包里带一份，网站有新版就换），网页要用时叫这里备好，链进引擎的工作目录。
+ * 引擎权重由 AssetStore 管（安装包里带一份，网站有新版就换），网页要用时叫这里备好：
+ * 安装包里的直接读包里那一段（同名链接指向安装包，旁边 <文件>.range 写「起点 长度」，引擎打了补丁认它，见 scripts/rapfi-android/build.sh），
+ * 下载的就链到下好的文件。
  *
  * 网页上叫 window.RenjuEngine。结果通过 window.__renjuEngine(编号, 种类, 文字) 交回去，编号是网页 start 或 download 时给的：
  * 引擎输出一行是 line，引擎退出是 exit；下载了多少字节是 progress，备好是 done，备不好是 exit。
@@ -42,6 +45,8 @@ final class EngineBridge {
     private static final Pattern COMMAND = Pattern.compile("(START|RESTART|END|BEGIN|TURN|BOARD|YXBOARD|DONE|YXNBEST|YXSTOP|YXHASHCLEAR|YXSHOWFORBID|YXBLOCK|YXBLOCKRESET)?[-\\d., ]*|INFO \\w+[-\\d., ]+");
 
     private final AssetStore assets;
+    /** 安装包的路径，App 更新后会变 */
+    private final String apk;
     private final WebView webView;
     private final File binary;
     private final File dir;
@@ -63,6 +68,7 @@ final class EngineBridge {
 
     private EngineBridge(Context context, WebView webView, File binary, AssetStore assets) {
         this.assets = assets;
+        this.apk = context.getApplicationInfo().sourceDir;
         this.webView = webView;
         this.binary = binary;
         // 引擎的工作目录：config.toml 和指向 AssetStore 里权重的链接
@@ -84,7 +90,17 @@ final class EngineBridge {
         downloader.execute(() -> {
             try {
                 if (name.indexOf('/') >= 0) throw new IOException("文件名不合法");
-                link(name, assets.fetch(FILES_PATH + name, n -> emit(id, "progress", String.valueOf(n))));
+                String path = FILES_PATH + name;
+                AssetFileDescriptor packed = assets.inApk(path);
+                if (packed != null) {
+                    try {
+                        link(name, new File(apk), packed.getStartOffset() + " " + packed.getLength());
+                    } finally {
+                        packed.close();
+                    }
+                } else {
+                    link(name, assets.fetch(path, n -> emit(id, "progress", String.valueOf(n))), null);
+                }
                 emit(id, "done", "");
             } catch (Exception e) {
                 emit(id, "exit", String.valueOf(e.getMessage()));
@@ -171,11 +187,19 @@ final class EngineBridge {
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
-    /** 引擎按 config.toml 里的文件名在工作目录里找权重：放一个同名链接指向 AssetStore 里的文件 */
-    private void link(String name, File target) throws IOException {
+    /** 引擎按 config.toml 里的文件名在工作目录里找权重：放一个同名链接指向 target；range 不是 null 时只读 target 的这一段 */
+    private void link(String name, File target, String range) throws IOException {
         File l = new File(dir, name);
+        File r = new File(dir, name + ".range");
         synchronized (this) {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("不能建目录");
+            if (range == null) {
+                r.delete();
+            } else {
+                try (OutputStream out = new FileOutputStream(r)) {
+                    out.write(range.getBytes(StandardCharsets.UTF_8));
+                }
+            }
             try {
                 if (Os.readlink(l.getPath()).equals(target.getPath())) return;
             } catch (ErrnoException e) {

@@ -1,6 +1,8 @@
 package je.qd.herzking.renju;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.os.ParcelFileDescriptor;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebResourceResponse;
 
@@ -33,7 +35,8 @@ import java.util.regex.Pattern;
  * App 用到的文件（开屏、引擎权重，以后的皮肤、音效包）都放在这里，规格见 docs/规划-资源管理.md。
  * <p>
  * 清单：网站 /api/assets 给的，拉到就存在手机上（manifest.json）；一次都没拉到过就用安装包里的 bundle/manifest.json。
- * 每个文件按地址找：手机上有校验值对得上的 → 用；安装包里带了同一份 → 拷出来用；都没有 → 下载、对校验值。
+ * 每个文件按地址找：安装包里带了同一份（SHA-256 一样）→ 直接读包里的，不拷出来；手机上下过 → 用；都没有 → 下载、对校验值。
+ * 包里的文件不压缩（build.gradle 的 noCompress），所以能拿到它在安装包里的位置直接读。
  * 手机上的文件名是 SHA-256 加原来的扩展名，所以换了内容就是另一个文件，下不全的不会被当成好的。
  * 每次打开 App 在后台拉一次清单、按顺序把文件备好、删掉清单里没有的，不提醒用户。
  */
@@ -51,8 +54,8 @@ final class AssetStore {
 
     private final Context context;
     private final File dir;
-    /** 安装包里带的文件的校验值 */
-    private final Set<String> bundled = new HashSet<>();
+    /** 安装包里带的文件：校验值 → 包里的文件名 */
+    private final Map<String, String> bundled = new HashMap<>();
     private final ExecutorService syncer = Executors.newSingleThreadExecutor();
     /** 地址 → 那一项 */
     private volatile Map<String, JSONObject> files = new HashMap<>();
@@ -65,7 +68,10 @@ final class AssetStore {
         try {
             JSONObject b = parse(read(context.getAssets().open(BUNDLE + "manifest.json"), MAX_MANIFEST));
             JSONArray list = b.getJSONArray("files");
-            for (int i = 0; i < list.length(); i++) bundled.add(list.getJSONObject(i).getString("sha256"));
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject e = list.getJSONObject(i);
+                bundled.put(e.getString("sha256"), BUNDLE + e.getString("sha256") + ext(e.getString("path")));
+            }
             use(b);
         } catch (IOException | JSONException e) {
             // 打包时没带资源：全靠下载
@@ -82,28 +88,42 @@ final class AssetStore {
         return manifest;
     }
 
-    /** 手机上已经能用的文件；安装包里带了就先拷出来。要下载的返回 null */
-    File cached(String path) {
+    /** 安装包里带的、和清单里同一份的文件：在安装包里的位置；没带返回 null。用完要关 */
+    AssetFileDescriptor inApk(String path) {
         JSONObject e = files.get(path);
-        if (e == null) return null;
-        String sha = e.optString("sha256");
-        File f = local(path, sha);
-        if (f.isFile()) return f;
-        if (!bundled.contains(sha)) return null;
-        synchronized (sha.intern()) {
-            if (f.isFile()) return f;
-            try (InputStream in = context.getAssets().open(BUNDLE + sha)) {
-                save(in, f, sha, Long.MAX_VALUE, null);
-                return f;
-            } catch (IOException ex) {
-                return null;
-            }
+        String name = e == null ? null : bundled.get(e.optString("sha256"));
+        if (name == null) return null;
+        try {
+            return context.getAssets().openFd(name);
+        } catch (IOException ex) {
+            return null;
         }
     }
 
-    /** 备好一个文件，要下载就在这个线程里下；清单里没有的、下不下来的抛错 */
+    /** 能马上读的文件：安装包里的，或手机上下好的；要下载的返回 null。用完要关 */
+    AssetFileDescriptor open(String path) {
+        AssetFileDescriptor a = inApk(path);
+        if (a != null) return a;
+        File f = downloaded(path);
+        if (f == null) return null;
+        try {
+            return new AssetFileDescriptor(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY), 0, f.length());
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    /** 手机上下好的文件；没下过返回 null */
+    File downloaded(String path) {
+        JSONObject e = files.get(path);
+        if (e == null) return null;
+        File f = local(path, e.optString("sha256"));
+        return f.isFile() ? f : null;
+    }
+
+    /** 下载一个文件（在这个线程里），下过的马上返回；清单里没有的、下不下来的抛错 */
     File fetch(String path, Progress progress) throws IOException {
-        File f = cached(path);
+        File f = downloaded(path);
         if (f != null) return f;
         JSONObject e = files.get(path);
         if (e == null) throw new FileNotFoundException("清单里没有 " + path);
@@ -127,25 +147,21 @@ final class AssetStore {
         }
     }
 
-    /** 网页要清单里的文件时直接从手机上给，不走网络；手机上没有的返回 null，照常走网络 */
+    /** 网页要清单里的文件时直接从安装包或手机上给，不走网络；都没有的返回 null，照常走网络 */
     WebResourceResponse respond(String path) {
-        JSONObject e = path == null ? null : files.get(path);
-        if (e == null) return null;
-        String sha = e.optString("sha256");
+        AssetFileDescriptor a = path == null ? null : open(path);
+        if (a == null) return null;
         try {
-            File f = local(path, sha);
-            InputStream in = f.isFile() ? new FileInputStream(f) : bundled.contains(sha) ? context.getAssets().open(BUNDLE + sha) : null;
-            if (in == null) return null;
             String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(path));
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
-            return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, in);
+            return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, a.createInputStream());
         } catch (IOException ex) {
             return null;
         }
     }
 
-    /** 后台拉清单、按顺序把文件备好，再删掉清单里没有的；没网就接着用手机上的 */
+    /** 后台拉清单、按顺序把安装包里没有的文件下好，再删掉手机上用不着的；没网就接着用手机上的 */
     void sync() {
         syncer.execute(() -> {
             byte[] raw;
@@ -169,11 +185,12 @@ final class AssetStore {
             keep.add("manifest.json");
             for (Map.Entry<String, JSONObject> e : files.entrySet()) {
                 String sha = e.getValue().optString("sha256");
+                if (bundled.containsKey(sha)) continue;
                 keep.add(local(e.getKey(), sha).getName());
                 try {
                     fetch(e.getKey(), null);
                 } catch (IOException ex) {
-                    // 这个没备好，用到时再下，或者下次打开再下
+                    // 这个没下下来，用到时再下，或者下次打开再下
                 }
             }
             File[] all = dir.listFiles();
@@ -199,9 +216,14 @@ final class AssetStore {
     }
 
     private File local(String path, String sha) {
+        return new File(dir, sha + ext(path));
+    }
+
+    /** 地址最后一段从第一个点开始的部分，比如 .bin.lz4；手机上和安装包里的文件名都带上它 */
+    private static String ext(String path) {
         String name = path.substring(path.lastIndexOf('/') + 1);
         int dot = name.indexOf('.');
-        return new File(dir, sha + (dot >= 0 ? name.substring(dot) : ""));
+        return dot >= 0 ? name.substring(dot) : "";
     }
 
     private void download(String path, long size, String sha, File target, Progress progress) throws IOException {

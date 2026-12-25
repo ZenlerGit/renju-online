@@ -24,7 +24,7 @@ def copyEngineFiles = tasks.register('copyEngineFiles', Copy) {
     into engineAssets
 }
 
-// 打进安装包的资源（docs/规划-资源管理.md）：网站上的地址 → 仓库里的文件。
+// 打进安装包的资源（docs/规划-资源管理.md）：网站上的地址 → 仓库里的文件。只放能直接从安装包里读、不用拷出来的文件。
 // App 先用这些，网站的资源清单（/api/assets）里换了新的再静默下；地址要和网站上的一样才对得上
 def bundledAssets = [
         '/api/home/splash/4fa89f8db596063f.mp4'           : '../../data/splash/4fa89f8db596063f.mp4',
@@ -49,7 +49,8 @@ def bundleAssets = tasks.register('bundleAssets') {
         out.mkdirs()
         def files = sources.collect { path, f ->
             def sha = java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString()
-            java.nio.file.Files.copy(f.toPath(), new File(out, sha).toPath())
+            def name = path.substring(path.lastIndexOf('/') + 1)
+            java.nio.file.Files.copy(f.toPath(), new File(out, sha + name.substring(name.indexOf('.'))).toPath())
             [path: path, sha256: sha, size: f.length()]
         }
         new File(out, 'manifest.json').text = groovy.json.JsonOutput.toJson([files: files, splash: bundledSplash])
@@ -88,6 +89,10 @@ android {
 
     sourceSets.main.assets.srcDir engineAssets
     sourceSets.main.assets.srcDir bundleAssetsDir
+    // 打进包的资源不压缩，App 才能拿到它们在安装包里的位置直接读（视频直接放，引擎直接读权重那一段）
+    androidResources {
+        noCompress 'mp4', 'lz4', 'bin'
+    }
 
     // 引擎是可执行文件，要解压到磁盘上才能运行
     packagingOptions {

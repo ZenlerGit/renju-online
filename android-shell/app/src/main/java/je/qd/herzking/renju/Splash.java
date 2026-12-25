@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -44,16 +45,16 @@ import com.airbnb.lottie.LottieResult;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.zip.ZipInputStream;
 
 /**
  * 开屏：盖在网页上面的一层全屏窗口，网页在下面照常加载。
  * 放资源清单里排最前、在上架时间内、手机上已经有文件的那一条（图片、动图、MP4、Lottie），没有就放自带的。
- * 文件和清单都由 AssetStore 管：安装包里带了自带的 3D 落子，网站换了开屏，下次打开才放新的。
+ * 文件和清单都由 AssetStore 管：自带的 3D 落子直接从安装包里放，网站换了开屏，下次打开才放新的。
  * 放什么、多久、能不能跳过都由网站后台定，换开屏不用重新打包。
  */
 final class Splash {
@@ -86,10 +87,16 @@ final class Splash {
     }
 
     void show() {
-        File[] found = {null};
+        AssetFileDescriptor[] found = {null};
         JSONObject item = current(found);
         String file = item == null ? null : item.optString("file");
-        if (file != null && file.equals(prefs.getString("file", "")) && prefs.getInt("fails", 0) >= MAX_FAILS) item = null;
+        if (file != null && file.equals(prefs.getString("file", "")) && prefs.getInt("fails", 0) >= MAX_FAILS) {
+            item = null;
+            try {
+                found[0].close();
+            } catch (IOException ignored) {
+            }
+        }
 
         root.setBackgroundColor(item == null ? INK : color(item));
         dialog.setContentView(root);
@@ -120,8 +127,8 @@ final class Splash {
         assets.sync();
     }
 
-    /** 按后台的顺序，第一个在上架时间内、手机上已经有文件的；没有就是 null。文件放进 file[0] */
-    private JSONObject current(File[] file) {
+    /** 按后台的顺序，第一个在上架时间内、文件已经能读（安装包里的或下好的）；没有就是 null。文件放进 file[0] */
+    private JSONObject current(AssetFileDescriptor[] file) {
         JSONObject splash = assets.manifest().optJSONObject("splash");
         JSONArray items = splash == null ? null : splash.optJSONArray("items");
         if (items == null) return null;
@@ -129,7 +136,7 @@ final class Splash {
         for (int i = 0; i < items.length(); i++) {
             JSONObject x = items.optJSONObject(i);
             if (x == null || x.optLong("startAt") > now || (!x.isNull("endAt") && x.optLong("endAt") <= now)) continue;
-            File f = assets.cached("/api/home/splash/" + x.optString("file"));
+            AssetFileDescriptor f = assets.open("/api/home/splash/" + x.optString("file"));
             if (f != null) {
                 file[0] = f;
                 return x;
@@ -178,15 +185,17 @@ final class Splash {
         root.addView(skip, lp);
     }
 
-    private void play(JSONObject item, File file) {
-        if (file.getName().endsWith(".mp4")) {
+    /** 放 file，放出来或放不了之前 file 都会关掉 */
+    private void play(JSONObject item, AssetFileDescriptor file) {
+        String name = item.optString("file");
+        if (name.endsWith(".mp4")) {
             video(item, file);
             return;
         }
         // 解码放后台，放好了再交给界面
         new Thread(() -> {
-            try {
-                Drawable d = file.getName().endsWith(".json") || file.getName().endsWith(".lottie") ? lottie(file) : picture(file);
+            try (AssetFileDescriptor f = file) {
+                Drawable d = name.endsWith(".json") || name.endsWith(".lottie") ? lottie(f, name.endsWith(".lottie")) : picture(f);
                 main.post(() -> {
                     if (!closed) picture(item, d);
                 });
@@ -225,17 +234,18 @@ final class Splash {
     }
 
     /** 图片和动图，太大的缩小了读。安卓 9 以下放不了动图，只显示第一帧 */
-    private Drawable picture(File file) throws IOException {
+    private Drawable picture(AssetFileDescriptor file) throws IOException {
         int max = 2 * Math.max(activity.getResources().getDisplayMetrics().heightPixels, 1);
+        byte[] bytes = bytes(file);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file), (decoder, info, source) -> decoder.setTargetSampleSize(sample(info.getSize().getWidth(), info.getSize().getHeight(), max)));
+            return ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), (decoder, info, source) -> decoder.setTargetSampleSize(sample(info.getSize().getWidth(), info.getSize().getHeight(), max)));
         }
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(file.getPath(), o);
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
         o.inSampleSize = sample(o.outWidth, o.outHeight, max);
         o.inJustDecodeBounds = false;
-        Bitmap b = BitmapFactory.decodeFile(file.getPath(), o);
+        Bitmap b = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
         if (b == null) throw new IOException("图片打不开");
         return new BitmapDrawable(activity.getResources(), b);
     }
@@ -246,10 +256,20 @@ final class Splash {
         return s;
     }
 
-    private Drawable lottie(File file) throws IOException {
+    private static byte[] bytes(AssetFileDescriptor file) throws IOException {
+        try (InputStream in = file.createInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    private Drawable lottie(AssetFileDescriptor file, boolean zip) throws IOException {
         LottieResult<LottieComposition> r;
-        try (InputStream in = new FileInputStream(file)) {
-            r = file.getName().endsWith(".lottie") ? LottieCompositionFactory.fromZipStreamSync(new ZipInputStream(in), null) : LottieCompositionFactory.fromJsonInputStreamSync(in, null);
+        try (InputStream in = file.createInputStream()) {
+            r = zip ? LottieCompositionFactory.fromZipStreamSync(new ZipInputStream(in), null) : LottieCompositionFactory.fromJsonInputStreamSync(in, null);
         }
         if (r.getValue() == null) throw new IOException("Lottie 打不开", r.getException());
         LottieDrawable d = new LottieDrawable();
@@ -266,7 +286,7 @@ final class Splash {
     }
 
     /** 放一遍；视频带声音就出声，手机调了静音或振动时不出声 */
-    private void video(JSONObject item, File file) {
+    private void video(JSONObject item, AssetFileDescriptor file) {
         TextureView v = new TextureView(activity);
         boolean[] shown = {false};
         v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
@@ -274,8 +294,8 @@ final class Splash {
             public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
                 if (closed || player != null) return;
                 player = new MediaPlayer();
-                try {
-                    player.setDataSource(file.getPath());
+                try (AssetFileDescriptor f = file) {
+                    player.setDataSource(f.getFileDescriptor(), f.getStartOffset(), f.getLength());
                     player.setSurface(new Surface(st));
                     player.setVolume(0, 0);
                     player.setOnPreparedListener(p -> {
