@@ -28,7 +28,7 @@ import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
 import { resumeGameAnalysis, runningJob } from './engine/gameAnalysis.ts';
-import { debugLoadTiming, debugNote, debugProbe, deviceDebugOn, enableDebug } from './engine/debug.ts';
+import { debugLoadTiming, debugNote, debugProbe, debugStart, deviceDebugOn, enableDebug } from './engine/debug.ts';
 import { syncEngineDebugPanel } from './components/EngineDebug.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { Route, Router, Switch } from 'wouter-preact';
@@ -96,11 +96,12 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const bar = document.createElement('div');
   document.body.insertBefore(bar, root);
   render(<OpenBar />, bar);
-  // 后台开了「调试模式」、这台设备又在意见反馈里输过暗号：出调试面板、往服务器发日志
+  // 后台开了「调试模式」、这台设备又在意见反馈里输过暗号：出调试条；调试条里开了的项才记、才发到服务器
   void loadSite().then((s) => {
     if (!s.bots.debugMode || !deviceDebugOn()) return;
     enableDebug(true);
-    readSplashTrace((t) => debugNote(`开屏：${t}`));
+    debugStart();
+    readSplashTrace((t) => debugNote('splash', t));
     // 先测这次打开的速度，测完再做会下载文件的引擎检查，免得互相干扰
     void debugLoadTiming(() => !!runningJob()).then(() => debugProbe());
     syncEngineDebugPanel();

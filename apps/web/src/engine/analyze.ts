@@ -215,14 +215,14 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
         // 权重没下下来多半是网不好，网页版要下的更多：先报错让人再点一次，第二次还不行才换网页版
         if (err instanceof NativeFileError && ++nativeFails < 2) throw err;
         console.warn('原生引擎启动失败，改用网页版：', err);
-        debugNote(`原生引擎启动失败，改用网页版：${err instanceof Error ? err.message : String(err)}`);
+        debugNote('engine', `原生引擎启动失败，改用网页版：${err instanceof Error ? err.message : String(err)}`);
         nativeFails = 2;
         l.worker.terminate();
       }
     }
     const useMulti = !multiBroken() && (await hasMultiEngine());
     if (!useMulti) {
-      debugNote(`用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
+      debugNote('engine', `用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
       return start('single');
     }
     try {
@@ -231,7 +231,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
       if (dropped || live !== l) throw err;
       // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
       console.warn('多线程引擎启动失败，改用单线程：', err);
-      debugNote(`多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);
+      debugNote('engine', `多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);
       markMultiBroken();
       l.worker.terminate();
       await start('single');
@@ -240,7 +240,7 @@ function engineFor(rule: RuleId, onProgress: (p: AnalyzeProgress) => void): Live
   l.ready = ready;
   live = l;
   ready.catch((err: unknown) => {
-    debugSend('engine-error', { mode: l.mode, message: err instanceof Error ? err.message : String(err) });
+    debugSend('engine', 'engine-error', { mode: l.mode, message: err instanceof Error ? err.message : String(err) });
     if (live === l) live = null;
     l.worker.terminate();
   });
@@ -349,7 +349,7 @@ export function engineCandidates(
     // 多线程补偿：这台设备只能单线程，且后台开了对应的开关，就让服务器代算；服务器算不了再回本机
     if (!given && (await wantServerAssist(opts.source ?? 'review'))) {
       const cs = await serverCandidates(rule, moves as readonly Point[], opts).catch((e: unknown) => {
-        debugNote(`服务器代算失败，改在本机算：${e instanceof Error ? e.message : String(e)}`);
+        debugNote('engine', `服务器代算失败，改在本机算：${e instanceof Error ? e.message : String(e)}`);
         return null;
       });
       if (cs) {
