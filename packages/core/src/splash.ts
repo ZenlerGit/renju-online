@@ -58,6 +58,8 @@ export interface SplashConfig {
   items: SplashItem[];
   /** 网页除了首页，房间、题目这些分享链接打开的页面也放；默认关，点链接进来的人多半想直接进去 */
   share: boolean;
+  /** App 里在退不回去的页面连按两次返回退出后，下次打开放开屏；关了按返回只切到后台、不放。按 Home、切走不放，划掉后台本来就放 */
+  backExit: boolean;
 }
 
 export const SPLASH_LIMITS = { items: 10, name: 20, minSeconds: 1, maxSeconds: 10, bytes: 2 * 1024 * 1024 } as const;
@@ -124,18 +126,21 @@ function fixItem(x: unknown): SplashItem | null {
 
 /** 补齐、截断、丢掉认不出的；没存过就放自带的 */
 export function normalizeSplash(raw: unknown): SplashConfig {
-  const r = raw as { items?: unknown; share?: unknown } | null | undefined;
+  const r = raw as { items?: unknown; share?: unknown; backExit?: unknown } | null | undefined;
   const share = r?.share === true;
-  if (!Array.isArray(r?.items)) return { items: [builtinSplash('s-3d')], share };
+  const backExit = r?.backExit !== false;
+  if (!Array.isArray(r?.items)) return { items: [builtinSplash('s-3d')], share, backExit };
   const good = r.items.map(fixItem).filter((x): x is SplashItem => !!x);
-  return { items: good.filter((x, i) => good.findIndex((y) => y.id === x.id) === i).slice(0, SPLASH_LIMITS.items), share };
+  return { items: good.filter((x, i) => good.findIndex((y) => y.id === x.id) === i).slice(0, SPLASH_LIMITS.items), share, backExit };
 }
 
-/** 给 App 或网页的：按顺序，去掉没上架和已经下架的；还没到上架时间的也给，提前下好、到点自己换 */
-export function splashFor(where: 'app' | 'web', c: SplashConfig, now: number): { items: SplashPlay[] } {
+/** 给 App 或网页的：按顺序，去掉没上架和已经下架的；还没到上架时间的也给，提前下好、到点自己换。App 还要知道按返回退出后放不放 */
+export function splashFor(where: 'web', c: SplashConfig, now: number): { items: SplashPlay[] };
+export function splashFor(where: 'app', c: SplashConfig, now: number): { items: SplashPlay[]; backExit: boolean };
+export function splashFor(where: 'app' | 'web', c: SplashConfig, now: number): { items: SplashPlay[]; backExit?: boolean } {
   const live = c.items.filter((x) => x[where] && !(x.endAt && x.endAt <= now));
   if (where === 'web') return { items: live.map(splashWebPlay).filter((x): x is SplashPlay => !!x) };
-  return { items: live.map(({ file, seconds, skippable, fit, color, startAt, endAt }) => ({ file, seconds, skippable, fit, color, startAt, endAt })) };
+  return { items: live.map(({ file, seconds, skippable, fit, color, startAt, endAt }) => ({ file, seconds, skippable, fit, color, startAt, endAt })), backExit: c.backExit };
 }
 
 /** 现在该放哪条：第一个到了时间、还没下架的 */

@@ -130,6 +130,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
           );
         })}
       </div>
+      <Switch label="App 按两次返回退出后再放" hint="App 里退到头连按两次返回退出，下次打开放开屏；关了按返回只切到后台、下次接着看。按 Home、切走不放，划掉后台本来就放" on={c.splash.backExit} onChange={(v) => set((x) => (x.splash.backExit = v))} />
       <Switch label="分享链接也放开屏" hint="网页里除了首页，打开房间、题目这些分享链接也放；点链接进来的人多半想直接进去，默认关" on={c.splash.share} onChange={(v) => set((x) => (x.splash.share = v))} />
       <div class="adm-card-foot flat">
         {items.length < SPLASH_LIMITS.items ? (

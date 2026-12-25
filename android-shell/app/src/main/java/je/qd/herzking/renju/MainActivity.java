@@ -285,13 +285,32 @@ public class MainActivity extends Activity {
         if (share != null) share.onResume();
     }
 
+    /** 退不回去时第一下返回的时间：两秒内再按一下才退出 */
+    private long backAt;
+
+    /**
+     * 网页能后退就后退。退到头了：后台开着「按两次返回退出后放开屏」时，提示再按一次，两秒内再按就关掉页面，
+     * 下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
+     */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
+        if (keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event);
+        if (webView.canGoBack()) {
             webView.goBack();
             return true;
         }
-        return super.onKeyDown(keyCode, event);
+        if (!new SplashStore(this).backExit()) {
+            moveTaskToBack(true);
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        if (now - backAt > 2000) {
+            backAt = now;
+            Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        finish();
+        return true;
     }
 
     private static final String UPDATE_APK = "renju-update.apk";

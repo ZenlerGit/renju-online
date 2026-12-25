@@ -58,6 +58,15 @@ final class SplashStore {
         return null;
     }
 
+    /** 后台「App 里按两次返回退出后，下次打开放开屏」开着没；还没拉过列表时按开着算 */
+    boolean backExit() {
+        try (InputStream in = new FileInputStream(file("config.json"))) {
+            return new JSONObject(new String(read(in, MAX_CONFIG), StandardCharsets.UTF_8)).optBoolean("backExit", true);
+        } catch (IOException | JSONException e) {
+            return true;
+        }
+    }
+
     /** 在后台拉新的列表和文件，下次打开用 */
     void refresh() {
         new Thread(() -> {

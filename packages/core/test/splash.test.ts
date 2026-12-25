@@ -16,9 +16,10 @@ it('按内容认类型，App 放不了的说明原因', () => {
   expect(splashKind(new Uint8Array())).toHaveProperty('error');
 });
 
-it('没存过放自带的 3D 落子（软木琴），只开 App；后台删光了就是空的；分享链接默认不放', () => {
+it('没存过放自带的 3D 落子（软木琴），只开 App；后台删光了就是空的；分享链接默认不放，App 按返回退出后默认放', () => {
   expect(normalizeSplash(undefined).items).toMatchObject([{ file: SPLASH_BUILTIN[0].file, app: true, web: false }]);
-  expect(normalizeSplash({ items: [] })).toEqual({ items: [], share: false });
+  expect(normalizeSplash({ items: [] })).toEqual({ items: [], share: false, backExit: true });
+  expect(normalizeSplash({ items: [], backExit: false }).backExit).toBe(false);
   expect(normalizeSplash({ items: [], share: true }).share).toBe(true);
   expect(normalizeSplash(undefined).share).toBe(false);
 });
@@ -33,6 +34,8 @@ it('App 和网页各拿自己开着的：没上架和已下架的不给，还没
   const c = normalizeSplash({ items: [it_('soon', { startAt: 200, seconds: 1 }), it_('off', { app: false, web: true, seconds: 3 }), it_('gone', { endAt: 100 }), it_('on', { seconds: 2 })] });
   expect(splashFor('app', c, 100).items.map((x) => x.seconds)).toEqual([1, 2]);
   expect(splashFor('app', c, 100).items[0]).not.toHaveProperty('name');
+  expect(splashFor('app', c, 100).backExit).toBe(true);
+  expect(splashFor('web', c, 100)).not.toHaveProperty('backExit');
   expect(splashFor('web', c, 100).items.map((x) => x.seconds)).toEqual([3]);
   expect(splashNow(splashFor('app', c, 100).items, 100)?.seconds).toBe(2);
   expect(splashNow(splashFor('app', c, 100).items, 200)?.seconds).toBe(1);
