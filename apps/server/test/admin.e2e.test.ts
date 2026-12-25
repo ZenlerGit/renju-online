@@ -330,6 +330,14 @@ describe('开屏', () => {
     const got = await fetch(`${BASE}/api/home/splash/${file}`);
     expect(got.headers.get('content-type')).toBe('image/gif');
     expect(Buffer.from(await got.arrayBuffer()).equals(gif)).toBe(true);
+    // 按段取（iPhone 放视频要这样）
+    const part = await fetch(`${BASE}/api/home/splash/${file}`, { headers: { range: 'bytes=2-5' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe(`bytes 2-5/${gif.length}`);
+    expect(Buffer.from(await part.arrayBuffer()).equals(gif.subarray(2, 6))).toBe(true);
+    const tail = await fetch(`${BASE}/api/home/splash/${file}`, { headers: { range: 'bytes=-4' } });
+    expect(Buffer.from(await tail.arrayBuffer()).equals(gif.subarray(-4))).toBe(true);
+    expect((await fetch(`${BASE}/api/home/splash/${file}`, { headers: { range: `bytes=${gif.length}-` } })).status).toBe(416);
     expect((await fetch(`${BASE}/api/home/splash/0000000000000000.gif`)).status).toBe(404);
   });
 });

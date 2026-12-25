@@ -163,6 +163,14 @@ function homeSplash(html: Buffer, ua: string): Buffer {
   return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
 }
 
+/** 请求头 Range 里的一段（只认一段），返回首尾字节位置；没给返回 null，超出文件返回 'bad' */
+function byteRange(header: string | undefined, size: number): [number, number] | null | 'bad' {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!m || (!m[1] && !m[2])) return null;
+  const [start, end] = m[1] ? [Number(m[1]), m[2] ? Math.min(Number(m[2]), size - 1) : size - 1] : [Math.max(0, size - Number(m[2])), size - 1];
+  return start > end || start >= size ? 'bad' : [start, end];
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
@@ -406,7 +414,18 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
       try {
         const bytes = await readFile(join(BUILTIN_SPLASH_DIR, splashFile)).catch(() => readFile(join(SPLASH_DIR, splashFile)));
-        res.writeHead(200, { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        const head = { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' };
+        // 视频要能按段取：iPhone（含微信）不给段就不放
+        const part = byteRange(req.headers.range, bytes.length);
+        if (part === 'bad') {
+          res.writeHead(416, { ...head, 'content-range': `bytes */${bytes.length}` });
+          return void res.end();
+        }
+        if (part) {
+          res.writeHead(206, { ...head, 'content-range': `bytes ${part[0]}-${part[1]}/${bytes.length}`, 'content-length': part[1] - part[0] + 1 });
+          return void res.end(bytes.subarray(part[0], part[1] + 1));
+        }
+        res.writeHead(200, { ...head, 'content-length': bytes.length });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });
