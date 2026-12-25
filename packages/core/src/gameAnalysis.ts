@@ -1,7 +1,7 @@
 import { BOARD_SIZE, inBoard, type Point } from './board.ts';
 import { movesFromString, movesToString } from './record.ts';
 import { getRule, type RuleId } from './rules/index.ts';
-import { positionFromMoves, positionToBoard } from './position.ts';
+import { moveStones, positionBefore, positionToBoard, stoneToMove, type MovePoint } from './position.ts';
 
 /**
  * 整盘分析：一盘 N 手的棋，把每一手下之前的局面（共 N+1 个）各问一次引擎，
@@ -75,15 +75,16 @@ const losing = (e: ScanPoint) => (e.mate !== undefined ? e.mate < 0 : e.w < 1 - 
  * 打分、挑关键手。scan 可以没算完（后面的项是 undefined），算到哪画到哪。
  * skip：前几手不评（开局库里的手、平衡开局）。
  */
-export function gradeGame(moves: readonly Point[], scan: readonly (ScanPoint | null | undefined)[], skip: number, cfg: GradeConfig): GameReport {
+export function gradeGame(moves: readonly MovePoint[], scan: readonly (ScanPoint | null | undefined)[], skip: number, cfg: GradeConfig): GameReport {
   const n = moves.length;
+  const stones = moveStones(moves);
   const curve: number[] = [];
   for (let k = 0; k <= n; k++) {
     const e = scan[k];
     // 连五结束：最后一手的一方赢了
-    if (e === null) curve.push((n - 1) % 2 === 0 ? 1 : 0);
+    if (e === null) curve.push(stones[n - 1] === 'black' ? 1 : 0);
     else if (e === undefined) curve.push(NaN);
-    else curve.push(k % 2 === 0 ? value(e) : 1 - value(e));
+    else curve.push(stoneToMove(moves, k) === 'black' ? value(e) : 1 - value(e));
   }
 
   const found: (KeyMove & { score: number })[] = [];
@@ -91,9 +92,11 @@ export function gradeGame(moves: readonly Point[], scan: readonly (ScanPoint | n
     const e = scan[i];
     const next = scan[i + 1];
     if (!e || next === undefined) continue;
-    const side = (i % 2) as 0 | 1;
+    const side = stones[i] === 'black' ? 0 : 1;
+    /** 下一手还是自己（对方那一手点错了） */
+    const again = i + 1 < n && stones[i + 1] === stones[i];
     const before = value(e);
-    const after = next === null ? 1 : 1 - value(next);
+    const after = next === null ? 1 : again ? value(next) : 1 - value(next);
     const played = moves[i]!;
     const isBest = played.x === e.x && played.y === e.y;
     const loss = isBest ? 0 : Math.max(0, before - after);
@@ -101,11 +104,11 @@ export function gradeGame(moves: readonly Point[], scan: readonly (ScanPoint | n
     if (losing(e)) continue;
     if (winning(e)) {
       // 本来已经赢定：还赢定就不评，没了就是错过必胜
-      const stillWins = next === null || losing(next);
+      const stillWins = next === null || (again ? winning(next) : losing(next));
       if (!stillWins && loss >= cfg.dubious) key('blunder', 1 + loss);
       continue;
     }
-    if (next && winning(next) && loss >= cfg.dubious) key('blunder', 1 + loss);
+    if (next && (again ? losing(next) : winning(next)) && loss >= cfg.dubious) key('blunder', 1 + loss);
     else if (loss > cfg.mistake) key('mistake', loss);
     else if (loss >= cfg.dubious) key('dubious', loss);
     else if (isBest && e.w2 !== undefined && e.mate === undefined && before - e.w2 >= cfg.goodGap) key('good', before - e.w2);
@@ -151,7 +154,7 @@ const isInt = (v: unknown, lo: number, hi: number): v is number => Number.isInte
  * 读存储格式，并对着这盘棋检查：局面数对得上、每个最佳点在那个局面能下（空位、不是禁手）、变化的第一手能下。
  * 不检查结果算得对不对（不对可以重新分析覆盖）。格式不对返回 null。
  */
-export function unpackAnalysis(rule: RuleId, moves: readonly Point[], raw: unknown): GameAnalysis | null {
+export function unpackAnalysis(rule: RuleId, moves: readonly MovePoint[], raw: unknown): GameAnalysis | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Partial<PackedAnalysis>;
   if (p.v !== 1 || !isInt(p.n, 1, 1_000_000_000) || !Array.isArray(p.s) || !Array.isArray(p.l)) return null;
@@ -168,7 +171,7 @@ export function unpackAnalysis(rule: RuleId, moves: readonly Point[], raw: unkno
     if (!Array.isArray(e) || e.length !== 5) return null;
     const [x, y, w, mate, w2] = e;
     if (!isInt(x, 0, BOARD_SIZE - 1) || !isInt(y, 0, BOARD_SIZE - 1) || !isInt(w, 0, 1000) || !isInt(mate, -BOARD_SIZE * BOARD_SIZE, BOARD_SIZE * BOARD_SIZE) || !isInt(w2, -1, 1000)) return null;
-    const pos = positionFromMoves(rule, moves.slice(0, k));
+    const pos = positionBefore(rule, moves, k);
     const board = positionToBoard(pos);
     if (!board.isEmpty(x, y) || r.forbidden(board, x, y, pos.toMove)) return null;
     scan.push({ x, y, w: w / 1000, ...(mate ? { mate } : {}), ...(w2 >= 0 ? { w2: w2 / 1000 } : {}) });
@@ -185,7 +188,7 @@ export function unpackAnalysis(rule: RuleId, moves: readonly Point[], raw: unkno
       return null;
     }
     if (line.length === 0 || !line.every((q) => inBoard(q.x, q.y))) return null;
-    const board = positionToBoard(positionFromMoves(rule, moves.slice(0, i)));
+    const board = positionToBoard(positionBefore(rule, moves, i));
     if (!board.isEmpty(line[0]!.x, line[0]!.y)) return null;
     lines[i] = line;
   }

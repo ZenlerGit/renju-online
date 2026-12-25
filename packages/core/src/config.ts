@@ -1,7 +1,7 @@
 import type { Point } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 import { getRule, RULE_IDS } from './rules/index.ts';
-import { DEFAULT_DUO_CONFIG, DUO_NAMES, isDuoMode, type DuoMode } from './duo/index.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, isDuoMode, type DuoBanRule, type DuoMode } from './duo/index.ts';
 
 /** 两支队伍：0 = 甲队，1 = 乙队。颜色由开局决定，不和队伍绑定。 */
 export type TeamId = 0 | 1;
@@ -112,6 +112,8 @@ export interface GameConfig {
   simple?: boolean;
   /** 搅局的模式；没有就是普通对局 */
   duo?: DuoMode;
+  /** 搅局这一局的禁点规则（开局时从后台现在用的方案抄进来，仅本局设置）；scheme 是方案的名字 */
+  duoBan?: DuoBanRule & { scheme: string };
 }
 
 /** 房主随时能改、不用重新准备的开关 */
@@ -154,7 +156,7 @@ export function normalizeConfig(raw: Partial<GameConfig>): GameConfig {
   const opening: OpeningId = raw.opening === undefined ? d.opening : OPENING_IDS.includes(raw.opening) ? raw.opening : 'random5';
   const duo = isDuoMode(raw.duo) ? raw.duo : undefined;
   const clock = { ...d.clock, ...raw.clock };
-  return { ...d, ...raw, opening, clock: duo ? duoClock(clock) : clock, duo };
+  return { ...d, ...raw, opening: duo ? 'random5' : opening, clock: duo ? duoClock(clock) : clock, duo };
 }
 
 /** duo 传 null 是换回普通对局 */
@@ -207,19 +209,18 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
   return next.duo ? duoConfig(next, next.duo) : next;
 }
 
-/** 搅局的步时是每一步（放真假点、猜）各自的时间，不能不限；不加时 */
+/** 搅局的步时是每一步（选点、猜）各自的时间，不能不限；不加时 */
 const duoClock = (c: ClockConfig): ClockConfig => ({ gameSeconds: c.gameSeconds, moveSeconds: c.moveSeconds || DEFAULT_DUO_CONFIG.moveSeconds, incrementSeconds: 0 });
 
 /**
- * 搅局固定的设置：无禁手、不能请求悔棋、棋手对局中不能说话。
- * 2 对 2 从空棋盘开始；打机器人从随机平衡开局开始。
+ * 搅局固定的设置：无禁手、从随机 5 手平衡开局开始、不能请求悔棋、棋手对局中不能说话。
  */
 function duoConfig(c: GameConfig, mode: DuoMode): GameConfig {
   return {
     ...c,
     teamSizes: [2, mode === 'stir' ? 2 : 1],
     rule: 'freestyle',
-    opening: mode === 'stir' ? 'none' : 'random5',
+    opening: 'random5',
     clock: duoClock(c.clock),
     undoLimit: 0,
     silencePlayers: true,

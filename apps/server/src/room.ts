@@ -38,7 +38,6 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
-  type DuoMove,
   type BotJob,
   botLevelOf,
   botNickname,
@@ -75,6 +74,9 @@ import {
   encodeBoard,
   randomMoves,
   ruleReady,
+  activeDuoScheme,
+  bannedFor,
+  duoBans,
   duoStats,
 } from '@renju/core';
 
@@ -283,7 +285,9 @@ export class Room {
       gameId: () => this.meta?.id ?? '',
       isOnline: (id) => this.isOnline(id),
       active: () => this.onlineCount > 0,
-      land: (p, duo) => this.landDuo(p, duo),
+      land: (p, duo) => this.actDuo((by, at) => ({ type: 'move', by, x: p.x, y: p.y, at, duo })),
+      miss: (duo) => this.actDuo((by, at) => ({ type: 'duoMiss', by, duo, at })),
+      unban: (by, team, p) => void this.act({ type: 'duoUnban', by, team, x: p.x, y: p.y, at: Date.now() }),
       timeout: (team) => void this.act({ type: 'duoTimeout', team, at: Date.now() }),
       changed: () => this.broadcast(),
     });
@@ -900,7 +904,7 @@ export class Room {
     for (const id of [...roster[0], ...roster[1]]) nicknames[id] = this.nick(id);
     const now = Date.now();
     const firstTeam = picked ? (Math.random() < 0.5 ? 0 : 1) : this.config.firstTeam;
-    const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}), ...(edgePoints.length ? { edgePoints: edgePoints.map((p) => ({ x: p.x, y: p.y })) } : {}) };
+    const config = { ...structuredClone(this.config), firstTeam, ...(picked ? { balancedOpening: { id: picked.id, name: picked.name, blackWinrate: picked.blackWinrate } } : {}), ...(edgePoints.length ? { edgePoints: edgePoints.map((p) => ({ x: p.x, y: p.y })) } : {}), ...(this.config.duo ? { duoBan: this.duoBan() } : {}) };
     this.auto.clear();
     this.aiPaused = false;
     this.aiRedo = [];
@@ -927,7 +931,13 @@ export class Room {
     return undefined;
   }
 
-  /** 后台生成的平衡开局库里 moves 手的开局；搅局打机器人时，库是空的就用内置的一批 */
+  /** 后台现在用的禁点方案，抄进这一局 */
+  private duoBan(): GameConfig['duoBan'] {
+    const { name, who, rounds } = activeDuoScheme(currentSite().duo);
+    return { scheme: name, who, rounds };
+  }
+
+  /** 后台生成的平衡开局库里 moves 手的开局；搅局在库是空的时候用内置的一批 */
   private balancedPool(moves: number): BalancedOpening[] {
     const pool = this.readBalancedPool(moves);
     return pool.length || !this.config.duo ? pool : DUO_OPENINGS.filter((x) => x.stones.length === moves);
@@ -1050,19 +1060,19 @@ export class Room {
     return this.game ? this.duo.aim(userId, key, x, y) : 'game-over';
   }
 
-  duoPower(userId: string, key: string): Result {
+  duoPower(userId: string, key: string, x: number, y: number): Result {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
-    return this.game ? this.duo.power(userId, key) : 'game-over';
+    return this.game ? this.duo.power(userId, key, x, y) : 'game-over';
   }
 
-  /** 搅局的一手揭晓了：写成一条落子记录 */
-  private landDuo(p: Point, duo: DuoMove | undefined): void {
+  /** 搅局的一手揭晓了：记成落子，或者点错没落子 */
+  private actDuo(make: (by: string, at: number) => GameAction): void {
     this.tick(Date.now());
     const turn = this.game && currentTurn(this.game);
     if (!turn) return;
-    const err = this.act({ type: 'move', by: turn.userId, x: p.x, y: p.y, at: Date.now(), ...(duo ? { duo } : {}) });
-    if (err) console.warn(`房间 ${this.id} 搅局落子失败：${err}`);
+    const err = this.act(make(turn.userId, Date.now()));
+    if (err) console.warn(`房间 ${this.id} 搅局走子失败：${err}`);
   }
 
   /** 托管中的人自己下了一手：算他回来了，取消托管 */
@@ -1377,7 +1387,7 @@ export class Room {
         ? { move: openingBookMove }
         : g.opening && turn.opening
           ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
-          : this.askEngine(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...this.botBudget(level, maxTimeMs, turn.userId) }),
+          : this.askEngine(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...(g.config.duo ? { pos: { rule: g.config.rule, stones: g.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })), toMove: turn.stone }, banned: bannedFor(g, turn.team).map((b) => ({ x: b.x, y: b.y })) } : {}), ...this.botBudget(level, maxTimeMs, turn.userId) }),
     );
     think
       .then(async (res) => {
@@ -1432,18 +1442,18 @@ export class Room {
   }
 
   /**
-   * 后台开了「房间机器人服务器代算」、房间里没有任何多线程设备、且这一步在前 N 手内（N 为 0 不限）时，用服务器的引擎算；
+   * 后台开了「房间机器人服务器代算」、不是搅局（服务器的引擎不认禁点）、房间里没有任何多线程设备、且这一步在前 N 手内（N 为 0 不限）时，用服务器的引擎算；
    * 否则派给房间里玩家的设备。服务器算不出来就改派给设备。
    */
   private async askServerOrHelpers(key: string, bot: string, job: BotJob): Promise<BotMove> {
     const sa = currentSite().bots.serverAssist;
     const online = [...this.members.values()].filter((m) => m.conn && !isBotId(m.userId));
-    const useServer = sa.room && job.level >= 4 && getRule(job.rule).strongEngine && !online.some((m) => m.multi) && (sa.roomMoves === 0 || job.moves.length < sa.roomMoves);
+    const useServer = sa.room && !job.pos && job.level >= 4 && getRule(job.rule).strongEngine && !online.some((m) => m.multi) && (sa.roomMoves === 0 || job.moves.length < sa.roomMoves);
     if (useServer) {
       try {
         if (job.human) {
           const d = await decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, async (rule, moves, o) => {
-            const a = await sharedEngine().analyze(positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes });
+            const a = await sharedEngine().analyze('stones' in moves ? moves : positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes });
             if (a.engine === 'simple') throw new Error('服务器上的 Rapfi 用不了');
             return a.candidates;
           });
@@ -1530,7 +1540,7 @@ export class Room {
     const board = new Board();
     for (const m of g.moves) board.place(m.x, m.y, m.stone);
     const stone = currentTurn(g)?.stone;
-    const ok = Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < board.size && y < board.size && !!stone && board.isEmpty(x, y) && !getRule(g.config.rule).forbidden(board, x, y, stone);
+    const ok = Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < board.size && y < board.size && !!stone && board.isEmpty(x, y) && !getRule(g.config.rule).forbidden(board, x, y, stone) && !bannedFor(g, currentTurn(g)!.team).some((b) => b.x === x && b.y === y);
     if (!ok) {
       // 交了不合法的点：当没交，他那份不等了
       this.helperGone(userId);
@@ -2024,7 +2034,7 @@ export class Room {
       clock: { remaining: [g.clock.remaining[0], g.clock.remaining[1]], turnStart: g.clock.turnStart },
       undoUsed: g.undoUsed,
       openingMoves: g.openingMoves,
-      ...(g.config.duo ? { duo: duoStats(g.actions, currentSite().duo.hearts) } : {}),
+      ...(g.config.duo ? { duo: duoStats(g.actions, currentSite().duo.hearts), bans: duoBans(g) } : {}),
     };
   }
 

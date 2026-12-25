@@ -503,6 +503,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'out-of-board': '超出棋盘',
   forbidden: '禁手',
   forced: '反向五子棋有强制着法，这里现在不能下',
+  'duo-ban': '这里是禁点，现在不能下',
   'game-over': '对局已经结束',
   'not-in-game': '你不在这局对局中',
   'rate-limit': '操作太频繁，请稍后',
@@ -669,7 +670,7 @@ wss.on('connection', (ws: WebSocket) => {
         err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;
       case 'duoPower':
-        err = room.duoPower(userId, String(msg.key));
+        err = room.duoPower(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;
       case 'resign':
         err = room.resign(userId);

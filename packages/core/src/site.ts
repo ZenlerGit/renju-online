@@ -178,7 +178,7 @@ export interface SiteConfig {
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
-  /** 搅局：开放哪些模式、默认的局时步时、假点和 ♥ 的个数 */
+  /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
@@ -788,7 +788,7 @@ export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId
 
 /** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
 export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
-  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是选点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
 }
 
 export function ruleMethods(rules: SiteRule[]): RuleMethod[] {

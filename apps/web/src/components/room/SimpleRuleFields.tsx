@@ -74,7 +74,7 @@ export function SimpleRuleFields({ value, onChange, hostColor, duo }: { value: S
   return (
     <div class="s-rows">
       <Row label="局时" sub="棋局可用总时间" value={value.minutes} options={withCur(s.minutes, value.minutes).map((m) => [m, `${m}分钟`])} onPick={(minutes) => onChange({ ...value, minutes })} />
-      <Row label="步时" sub={duo ? '放点、猜点每一步' : '局时内每步时间'} value={value.moveSeconds} options={withCur(duo ? s.moveSeconds.filter(Boolean) : s.moveSeconds, value.moveSeconds).map((m) => [m, stepLabel(m)])} onPick={(moveSeconds) => onChange({ ...value, moveSeconds })} />
+      <Row label="步时" sub={duo ? '选点、猜点每一步' : '局时内每步时间'} value={value.moveSeconds} options={withCur(duo ? s.moveSeconds.filter(Boolean) : s.moveSeconds, value.moveSeconds).map((m) => [m, stepLabel(m)])} onPick={(moveSeconds) => onChange({ ...value, moveSeconds })} />
       {hostColor ? (
         <Row label="我方" sub="设置棋局先后手" value={value.hostColor} options={[['black', '执黑'], ['white', '执白']]} onPick={(c) => onChange({ ...value, hostColor: c })} />
       ) : null}

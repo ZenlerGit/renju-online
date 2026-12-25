@@ -3,7 +3,7 @@
 /** 出厂：连续几颗 ♥ 换一个 🛡️ */
 export const DUO_HEARTS = 3;
 
-/** 一手的结果：hit 猜中；miss 没猜中；none 不算（★ 没点） */
+/** 一手的结果：hit 猜中；miss 没猜中；none 不算（队友没选点） */
 export type DuoOutcome = 'hit' | 'miss' | 'none';
 
 /** 一队的成绩 */
