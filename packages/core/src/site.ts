@@ -55,6 +55,10 @@ export interface SiteRule {
   enabled: boolean;
   /** 图解步骤 */
   steps: RuleStep[];
+  /** 开局方式的 key（见 SiteConfig.openingMethods）：建房第二层 */
+  method: string;
+  /** 2：第二个框直接显示本规则的名称，没有第三个框；3：第二个框显示开局方式的名字，第三个框显示本规则的名称 */
+  level: 2 | 3;
   /** 说明页底部显示“黑棋禁手”三张图 */
   showForbidden: boolean;
   /** 图解的出厂版本（见 RULE_STEPS_VERSION）；比出厂低就换成出厂图解 */
@@ -92,6 +96,8 @@ export interface SiteConfig {
   rules: SiteRule[];
   /** 规则分类（按显示顺序）：key 不变、name 是显示的名字；建房和改规则先选分类再选规则 */
   ruleGroups: RuleGroupItem[];
+  /** 开局方式（按显示顺序）：三层规则的第二个框显示它的名字，sub 是第三个框的标签 */
+  openingMethods: OpeningMethodItem[];
   defaults: {
     teamSizes: [number, number];
     /** 默认规则的 key */
@@ -492,6 +498,26 @@ export interface RuleGroupItem {
   name: string;
 }
 
+/** 开局方式：建房规则的第二层 */
+export interface OpeningMethodItem {
+  /** 规则里引用的 key（不改） */
+  key: string;
+  /** 三层规则里第二个框显示的名字（1–10 字） */
+  name: string;
+  /** 第三个框的标签（最多 6 字，可空） */
+  sub: string;
+}
+
+export const DEFAULT_OPENING_METHODS: OpeningMethodItem[] = [
+  { key: 'free', name: '自由', sub: '' },
+  { key: 'random', name: 'AI 随机', sub: '手数' },
+  { key: 'edge', name: '边角', sub: '' },
+  { key: 'pick', name: '指定', sub: '' },
+  { key: 'match', name: '比赛规则', sub: '比赛' },
+  { key: 'reverse', name: '反向五子棋', sub: '' },
+  { key: 'six', name: '连六', sub: '' },
+];
+
 /** 出厂的规则分类 */
 export const DEFAULT_RULE_GROUPS: RuleGroupItem[] = [
   { key: '无禁手', name: '无禁手' },
@@ -563,24 +589,44 @@ export interface MinigameConfig {
 /** 规则列表的数据版本（见 SiteConfig.rulesVersion） */
 export const RULES_VERSION = 2;
 
+const BASE_RULES: Omit<SiteRule, 'method' | 'level'>[] = RULE_CHOICES.map((c) => ({
+  key: c.key,
+  group: c.group,
+  name: c.name,
+  rule: c.rule,
+  opening: c.opening,
+  desc: c.desc,
+  // 趣味规则网页版默认不开，后台可以打开
+  enabled: c.group !== '趣味',
+  steps: RULE_STEPS[c.key] ?? [],
+  stepsVersion: RULE_STEPS_VERSION[c.key] ?? 1,
+  showForbidden: c.rule === 'renju',
+}));
+
+/** 规则没填开局方式就按开局流程归类（趣味规则各自一类），没填层级就按同一分类同一方式下的条数定；规则用到的开局方式表里没有就补上 */
+export function fillMethods(rules: SiteRule[], methods: OpeningMethodItem[]): { rules: SiteRule[]; methods: OpeningMethodItem[] } {
+  const filled = rules.map((r) => (typeof r.method === 'string' && r.method ? r : { ...r, method: r.duo ? 'duo' : getRule(r.rule).strongEngine ? openingMethod(r.opening) : r.key }));
+  const outMethods = methods.map((m) => ({ ...m }));
+  for (const r of filled) if (!r.duo && !outMethods.some((m) => m.key === r.method)) outMethods.push({ key: r.method, name: r.name, sub: '' });
+  const out = filled.map((r) => (r.level === 2 || r.level === 3 ? r : { ...r, level: (filled.filter((x) => x.group === r.group && x.method === r.method).length === 1 ? 2 : 3) as 2 | 3 }));
+  return { rules: out, methods: outMethods };
+}
+
+/** 读入后台存的开局方式表：没有或格式不对就用出厂的 */
+export function fixOpeningMethods(raw: unknown): OpeningMethodItem[] {
+  const list = Array.isArray(raw) ? (raw as OpeningMethodItem[]).filter((m) => m && typeof m.key === 'string' && typeof m.name === 'string') : [];
+  return list.length ? list.map((m) => ({ key: m.key, name: m.name, sub: typeof m.sub === 'string' ? m.sub : '' })) : structuredClone(DEFAULT_OPENING_METHODS);
+}
+
+const DEFAULT_FILLED = fillMethods(BASE_RULES as SiteRule[], DEFAULT_OPENING_METHODS);
+
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
   openingLabelsVersion: 4,
   rulesVersion: RULES_VERSION,
   balancedWinrate: { min: 0.46, max: 0.54 },
-  rules: RULE_CHOICES.map((c) => ({
-    key: c.key,
-    group: c.group,
-    name: c.name,
-    rule: c.rule,
-    opening: c.opening,
-    desc: c.desc,
-    // 趣味规则网页版默认不开，后台可以打开
-    enabled: c.group !== '趣味',
-    steps: RULE_STEPS[c.key] ?? [],
-    stepsVersion: RULE_STEPS_VERSION[c.key] ?? 1,
-    showForbidden: c.rule === 'renju',
-  })),
+  rules: DEFAULT_FILLED.rules,
+  openingMethods: DEFAULT_FILLED.methods,
   ruleGroups: DEFAULT_RULE_GROUPS,
   defaults: {
     teamSizes: [1, 1],
@@ -679,6 +725,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     rulesVersion: RULES_VERSION,
     rules: fixRules(r.rules, r.rulesVersion),
     ruleGroups: [],
+    openingMethods: [],
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
@@ -703,6 +750,9 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     splash: normalizeSplash(r.splash),
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
+  const filled = fillMethods(out.rules, fixOpeningMethods(r.openingMethods));
+  out.rules = filled.rules;
+  out.openingMethods = filled.methods;
   return out;
 }
 
@@ -772,43 +822,42 @@ function fixRules(raw: unknown, version: number | undefined): SiteRule[] {
 }
 const OPENINGS_KNOWN = new Set<string>(RULE_CHOICES.map((c) => c.opening));
 
-/** 规则选择的第二层：一个分组里的开局方式（按后台规则顺序），每种带上它的规则；趣味规则每条自己是一种 */
+/** 规则选择的第二层：一个分组里的开局方式（按开局方式表的顺序），每种带上它的规则 */
 export interface RuleMethod {
   key: string;
+  /** 第二个框显示的名字：只有一条两层规则时是它的名称，否则是开局方式的名字 */
   name: string;
-  /** 第三层的标签（手数、比赛）；只有一条规则时不显示第三层 */
+  /** 第三个框的标签；开局方式没填时写「玩法」 */
   sub: string;
   rules: SiteRule[];
+  /** 要不要显示第三个框 */
+  third: boolean;
 }
 
-export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId; duo?: DuoMode }): string {
-  if (r.duo) return 'duo';
-  return getRule(r.rule).strongEngine ? openingMethod(r.opening) : `rule:${r.key}`;
+export function ruleMethodKey(r: { method: string; duo?: DuoMode }): string {
+  return r.duo ? 'duo' : r.method;
 }
 
 /** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
 export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
-  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, method: 'duo', level: 3, duo: m }));
 }
 
-export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
-  const out: RuleMethod[] = [];
-  for (const r of rules) {
-    const key = ruleMethodKey(r);
-    const m = out.find((x) => x.key === key);
-    if (m) { m.rules.push(r); continue; }
-    const def = key === 'duo' ? { name: '双人成棋', sub: '模式' } : OPENING_METHODS.find((x) => x.key === key);
-    out.push({ key, name: def?.name ?? r.name, sub: def?.sub ?? '玩法', rules: [r] });
-  }
-  for (const m of out) if (m.rules.length === 1 && m.key !== 'duo') m.name = m.rules[0]!.name;
-  return out;
+export function ruleMethods(rules: SiteRule[], methods: OpeningMethodItem[]): RuleMethod[] {
+  const index = (k: string) => { const i = methods.findIndex((m) => m.key === k); return i < 0 ? 1e9 : i; };
+  const keys = [...new Set(rules.map(ruleMethodKey))].sort((x, y) => index(x) - index(y));
+  return keys.map((key) => {
+    const rs = rules.filter((r) => ruleMethodKey(r) === key);
+    const item = methods.find((m) => m.key === key);
+    if (key === 'duo') return { key, name: '双人成棋', sub: '模式', rules: rs, third: rs.length > 1 };
+    const single = rs.length === 1 && rs[0]!.level === 2;
+    return { key, name: single ? rs[0]!.name : (item?.name ?? rs[0]!.name), sub: item?.sub || '玩法', rules: rs, third: !single };
+  });
 }
 
-/** 第三层选项的名字：AI 随机写「先下 5 手」，双人成棋写模式，其余用规则名 */
-export function ruleOptionName(r: { name: string; opening: OpeningId; duo?: DuoMode }): string {
-  if (r.duo) return DUO_OPTION_NAMES[r.duo];
-  const n = randomMoves(r.opening);
-  return n ? `先下 ${n} 手` : r.name;
+/** 第三个框选项的名字：双人成棋写模式，其余用规则的名称 */
+export function ruleOptionName(r: { name: string; duo?: DuoMode }): string {
+  return r.duo ? DUO_OPTION_NAMES[r.duo] : r.name;
 }
 
 /** 房间设置（规则 + 开局）对应的站点规则；找不到时退回同组合的第一条 */
