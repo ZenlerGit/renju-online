@@ -1,10 +1,11 @@
-import { DUO_BAN_WHO, DUO_MODES, DUO_NAMES, DUO_POWERS, DUO_TEXT_GROUPS, DUO_TEXTS, MAX_BAN_ROUNDS, MAX_DUO_TEXT, type DuoBanWho, type DuoConfig, type DuoMode, type DuoPower, type SiteConfig } from '@renju/core';
+import { DUO_BAN_WHO, DUO_MODES, DUO_NAMES, DUO_NO_HEARTS, DUO_NO_STARS, DUO_POWERS, DUO_TEXT_GROUPS, DUO_TEXTS, MAX_BAN_ROUNDS, MAX_DUO_TEXT, type DuoBanWho, type DuoConfig, type DuoMode, type DuoNoHeart, type DuoNoStar, type DuoPower, type SiteConfig } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { Card, Field, Toggle } from './kit.tsx';
 
-const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes' | 'power' | 'schemes' | 'scheme' | 'texts'>, string, number, number][] = [
+const DUO_FIELDS: ['minutes' | 'moveSeconds' | 'readySeconds' | 'fakes' | 'hearts', string, number, number][] = [
   ['minutes', '默认局时（分）', 1, 999],
   ['moveSeconds', '默认步时（秒），选点、猜点每一步', 5, 999],
+  ['readySeconds', '棋盘遮罩倒计时（秒），到时间没点就当放弃；0 = 不遮', 0, 120],
   ['fakes', '机器人放几个干扰点', 1, 4],
   ['hearts', '连对几次得一个 🛡️', 2, 5],
 ];
@@ -16,7 +17,7 @@ export function DuoCard({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) =>
   return (
     <section class="adm-card adm-pad">
       <h2 class="adm-h2">趣味玩法 · 双人成棋</h2>
-      <p class="adm-hint">两人合下一方，一个选好点、一个猜，猜中才落子。开着的出现在建房「趣味玩法 → 双人成棋」里；都关掉就没有双人成棋。</p>
+      <p class="adm-hint">两人合下一方，一个选好点、一个猜，猜中才落子。开着的出现在建房「趣味玩法 → 双人成棋」里；都关掉，首页和建房里就都没有双人成棋。</p>
       <div class="adm-stack">
         {c.duo.modes.map((m, i) => (
           <div class="row" key={m} data-sort-row>
@@ -51,6 +52,21 @@ export function DuoCard({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) =>
             {Object.entries(DUO_POWERS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
           </select>
         </Field>
+        <Field label="到时间没选好点" hint="两种都换对方走">
+          <select class="adm-input" value={c.duo.noStar} onChange={(e) => set((x) => (x.duo.noStar = e.currentTarget.value as DuoNoStar))}>
+            {Object.entries(DUO_NO_STARS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <h3 class="adm-h2">猜中也不加 ♥</h3>
+      <p class="adm-hint">打开的情况算太明显：照样落子，♥ 不加也不清零。</p>
+      <div class="adm-stack">
+        {(Object.entries(DUO_NO_HEARTS) as [DuoNoHeart, string][]).map(([k, name]) => (
+          <div class="row" key={k}>
+            <span class="grow">{name}</span>
+            <Toggle on={c.duo.noHeart.includes(k)} label={`${name}，不加 ♥`} onChange={(v) => set((x) => (x.duo.noHeart = v ? [...x.duo.noHeart, k] : x.duo.noHeart.filter((o) => o !== k)))} />
+          </div>
+        ))}
       </div>
       <h3 class="adm-h2">禁点方案</h3>
       <p class="adm-hint">点错的位置变成禁点。选中的一套对之后新开的对局生效，正在下的不变。</p>

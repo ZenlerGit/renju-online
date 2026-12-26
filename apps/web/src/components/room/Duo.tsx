@@ -24,13 +24,13 @@ export function duoTask(texts: DuoTexts, v: DuoView, mode: DuoMode, rule: DuoBan
   const say = (key: DuoTextKey) => duoText(texts, key, stone);
   const mate = v.star === me || v.guesser === me;
   if (v.step === 'reveal') {
-    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: say('hit') };
-    return { tone: 'show', icon: '✕', title: say(v.marks.some((m) => m.kind === 'star') ? 'miss' : 'none'), sub: banText(texts, rule, stone) };
+    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: say('hit'), ...(v.plain ? { sub: say('plain') } : {}) };
+    return { tone: 'show', icon: '✕', title: say(v.marks.some((m) => m.kind === 'star') ? 'miss' : 'none'), ...(v.marks.length ? { sub: banText(texts, rule, stone) } : {}) };
   }
+  if (v.passed) return { tone: 'wait', icon: '—', title: say('pass'), sub: say('doneSub') };
   if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: say('done'), sub: say('doneSub') };
   if (v.ask === 'star') return { tone: 'star', icon: '选', title: say('star'), sub: say('starSub') };
   if (v.ask === 'fake') return { tone: 'fake', icon: '扰', title: say('fake'), sub: say('fakeSub') };
-  if (v.ask === 'free') return { tone: 'guess', icon: '?', title: say('free'), sub: say('freeSub') };
   if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: say('guess'), sub: say('guessSub') };
   if (v.step === 'guess') return { tone: 'wait', icon: '…', title: say(mate ? 'mateGuess' : 'watchGuess') };
   if (mate) return { tone: 'wait', icon: '…', title: say('mateStar'), sub: say('mateStarSub') };
@@ -47,6 +47,24 @@ export function DuoTaskBar({ task, left }: { task: DuoTask; left: number | null 
         {task.sub ? <small>{task.sub}</small> : null}
       </span>
       {left === null ? null : <em class={left <= 10 ? 'low' : ''}>{left}</em>}
+    </div>
+  );
+}
+
+/** 轮到选点、放干扰点时盖在棋盘上：说清这回合干什么，点了「放置」才看得到棋盘；到时间没点就当放弃 */
+export function DuoCover({ texts, task, fake, stone, left, onReady }: { texts: DuoTexts; task: DuoTask; fake: boolean; stone: Stone; left: number; onReady: (place: boolean) => void }) {
+  const say = (key: DuoTextKey) => duoText(texts, key, stone, { 秒: left });
+  const no = say(fake ? 'coverFakeNo' : 'coverStarNo');
+  return (
+    <div class={`duo-cover ${task.tone}`} role="dialog" aria-label={task.title}>
+      <i aria-hidden="true">{task.icon}</i>
+      <b>{task.title}</b>
+      {task.sub ? <p>{task.sub}</p> : null}
+      <div>
+        <button class="main" onClick={() => onReady(true)}>{say(fake ? 'coverFakeYes' : 'coverStarYes')}</button>
+        {no ? <button onClick={() => onReady(false)}>{no}</button> : null}
+      </div>
+      <small>{say(fake ? 'coverFakeLeft' : 'coverStarLeft')}</small>
     </div>
   );
 }
@@ -79,7 +97,7 @@ export function DuoBar({ game, view, need, texts, power, myTeam, picking, onPowe
     <div class="duo-bar">
       {hearts(left)}
       {myTeam !== null && stats.teams[myTeam].power ? (
-        <button class="duo-power" disabled={!view?.power} aria-pressed={picking} onClick={onPower}>
+        <button class="duo-power" disabled={!view?.power || !!view.cover} aria-pressed={picking} onClick={onPower}>
           {picking ? '取消' : `🛡️ ${duoText(texts, power === 'fake' || (power === 'both' && view?.step === 'guess') ? 'powerFake' : 'powerBan')}`}
         </button>
       ) : null}

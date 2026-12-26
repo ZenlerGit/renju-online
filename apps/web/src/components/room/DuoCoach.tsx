@@ -157,7 +157,7 @@ export function DuoCoach({ mode, rule, power, need, onClose }: { mode: DuoMode; 
 const TIP = { star: 'tipStar', fake: 'tipFake', guess: 'tipGuess' } as const;
 
 /** 对局里第一次轮到某个任务：遮住别的，只亮横幅和棋盘，下面说一句怎么做。遮罩不挡点击 */
-export function DuoSpot({ ask }: { ask: Exclude<DuoAsk, 'free'> }) {
+export function DuoSpot({ ask }: { ask: DuoAsk }) {
   const { texts } = useSite().duo;
   return (
     <>

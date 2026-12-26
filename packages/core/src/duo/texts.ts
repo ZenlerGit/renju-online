@@ -3,7 +3,7 @@ import type { DuoMode } from './index.ts';
 
 /**
  * 双人成棋的提示文案。这里是出厂文字；后台改过的只存改了的那几条（DuoConfig.texts）。
- * 文字里的占位：{棋} 这一手下的是哪种棋（黑棋 / 白棋），{对手棋} 另一种，{回合} 禁几个回合，{次数} 连对几次得 🛡️，
+ * 文字里的占位：{棋} 这一手下的是哪种棋（黑棋 / 白棋），{对手棋} 另一种，{回合} 禁几个回合，{次数} 连对几次得 🛡️，{秒} 还剩几秒，
  * {对面} 教程里的对手（对面两人 / 机器人）。**两边加星号** 是加粗，只在大段说明里有效。
  */
 export const DUO_CHESS: Record<Stone, string> = { black: '黑棋', white: '白棋' };
@@ -28,10 +28,9 @@ const TEXTS = {
   fakeSub: opt('我放干扰点 · 小字', '放一个干扰点，引{棋}点错'),
   guess: def('我来猜', '队友给{棋}选了哪个？'),
   guessSub: opt('我来猜 · 小字', '点错不落子，超时判负'),
-  free: def('没有点可选，我自己下', '轮到你下{棋}'),
-  freeSub: opt('没有点可选 · 小字', '没有点可选，随便下'),
   done: def('我选完了', '选好了'),
   doneSub: opt('我选完了 · 小字', '等其他人'),
+  pass: def('我放弃了，或到时间没点', '这回合没放'),
   mateStar: def('等队友选好点', '队友在给{棋}选好点'),
   mateStarSub: opt('等队友选好点 · 小字', '马上轮到你来猜'),
   mateGuess: def('等队友猜', '队友在猜你选的点'),
@@ -39,6 +38,7 @@ const TEXTS = {
   watchPickBot: def('别人在选点（闯关）', '{棋}在选好点'),
   watchGuess: def('别人在猜', '{棋}在猜队友选的点'),
   hit: def('猜中了', '想到一块了！'),
+  plain: opt('猜中了，但太明显不加 ♥ · 小字', '太明显了，不加 ♥'),
   miss: def('点错了', '点错了，{棋}这手没下成'),
   none: def('没人选好点', '没选好点，{棋}这手没下成'),
   unban: def('正在用 🛡️ 消除禁点', '点一个禁点，把它消除'),
@@ -47,6 +47,13 @@ const TEXTS = {
   hint: def('有人用 🛡️ 去掉了一个错的 ?，弹一下', '{棋}用 🛡️ 去掉了一个错的 ?'),
   powerBan: def('🛡️ 按钮 · 选点时', '消除禁点'),
   powerFake: def('🛡️ 按钮 · 猜的时候', '去掉一个错的'),
+
+  coverStarYes: def('选好点 · 开始的按钮', '开始选点'),
+  coverStarNo: opt('选好点 · 放弃的按钮', ''),
+  coverStarLeft: opt('选好点 · 倒计时', '{秒} 秒不点，就当没选'),
+  coverFakeYes: def('放干扰点 · 开始的按钮', '放置障碍'),
+  coverFakeNo: opt('放干扰点 · 放弃的按钮', '不放置'),
+  coverFakeLeft: opt('放干扰点 · 倒计时', '{秒} 秒不点，就当不放置'),
 
   banBoth: def('双方禁整局', '这里谁都不能下'),
   banBothN: def('双方禁几回合', '这里 {回合} 回合谁都不能下'),
@@ -86,7 +93,8 @@ export const MAX_DUO_TEXT = 200;
 
 /** 后台分几组显示；教程里横幅的标题用「横幅」那一组的字 */
 export const DUO_TEXT_GROUPS: { name: string; hint: string; keys: DuoTextKey[] }[] = [
-  { name: '行棋提示', hint: '下棋时棋盘上方的横幅', keys: KEYS.slice(KEYS.indexOf('star'), KEYS.indexOf('banBoth')) },
+  { name: '行棋提示', hint: '下棋时棋盘上方的横幅', keys: KEYS.slice(KEYS.indexOf('star'), KEYS.indexOf('coverStarYes')) },
+  { name: '棋盘上的遮罩', hint: '轮到选点、放干扰点时先盖住棋盘；标题和小字用「行棋提示」里的。放弃的按钮清空就不显示', keys: KEYS.slice(KEYS.indexOf('coverStarYes'), KEYS.indexOf('banBoth')) },
   { name: '禁点说明', hint: '点错后横幅里的小字，跟着禁点方案换', keys: KEYS.slice(KEYS.indexOf('banBoth'), KEYS.indexOf('tipStar')) },
   { name: '第一次轮到时的提示', hint: '每人每种只出现一次，在棋盘下面', keys: KEYS.slice(KEYS.indexOf('tipStar'), KEYS.indexOf('whoStar')) },
   { name: '新手教程', hint: '「怎么玩」每一步棋盘下面的说明；上面的横幅用「行棋提示」里的字', keys: KEYS.slice(KEYS.indexOf('whoStar')) },

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { botLevelOf, DEFAULT_DUO_CONFIG, DEFAULT_SITE_CONFIG, type DuoBanRule, isBotId, type BotJob, type ConfigPatch, type DuoView, type GameAction, type RoomView, type ServerMessage } from '@renju/core';
+import { botLevelOf, DEFAULT_DUO_CONFIG, DEFAULT_SITE_CONFIG, type DuoBanRule, type DuoConfig, isBotId, type BotJob, type ConfigPatch, type DuoView, type GameAction, type RoomView, type ServerMessage } from '@renju/core';
 import { Store } from '../src/db.ts';
 import { RoomManager } from '../src/rooms.ts';
 import type { Room } from '../src/room.ts';
 import { setCurrentSite } from '../src/site.ts';
 
+/** 棋盘遮罩的时间到了 */
+const COVER = DEFAULT_DUO_CONFIG.readySeconds * 1000 + 100;
 /** 每一步的时间到了 */
 const STEP = DEFAULT_DUO_CONFIG.moveSeconds * 1000 + 100;
 const A = 'star-aaaa';
@@ -49,8 +51,11 @@ const point = (id: string, x: number, y: number) => { const e = room.duoPoint(id
 const aim = (id: string, x: number, y: number) => { const e = room.duoAim(id, duo(id).key, x, y); room.broadcast(); return e; };
 const power = (id: string, x: number, y: number) => { const e = room.duoPower(id, duo(id).key, { x, y }); room.broadcast(); return e; };
 const hint = (id: string) => { const e = room.duoPower(id, duo(id).key, null); room.broadcast(); return e; };
+const ready = (id: string, place = true) => { const e = room.duoReady(id, duo(id).key, place); room.broadcast(); return e; };
+/** 后台改搅局的设置 */
+const setDuo = (patch: Partial<DuoConfig>) => setCurrentSite({ ...DEFAULT_SITE_CONFIG, duo: { ...DEFAULT_DUO_CONFIG, ...patch } }, 1);
 /** 后台换一套禁点方案 */
-const scheme = (rule: DuoBanRule) => setCurrentSite({ ...DEFAULT_SITE_CONFIG, duo: { ...DEFAULT_DUO_CONFIG, schemes: [{ id: 't', name: '测试', ...rule }], scheme: 't' } }, 1);
+const scheme = (rule: DuoBanRule) => setDuo({ schemes: [{ id: 't', name: '测试', ...rule }], scheme: 't' });
 /** 固定的平衡开局：最上面一行隔一格放 5 颗 */
 const SEED = [0, 2, 4, 6, 8].map((x, i) => ({ x, y: 0, stone: i % 2 ? 'white' : 'black' }));
 const lastMove = () => { const m = game().moves.at(-1)!; return [m.x, m.y]; };
@@ -142,6 +147,9 @@ describe('搅局 · 局时步时', () => {
     await open({ duo: 'stir', clock: clock }, four);
     // 倒计时 3 秒开局，到这里已经过了 1 秒
     expect(duo(A).until - Date.now()).toBe(29_000);
+    await tick(9_000);
+    ready(A); ready(C); ready(D);
+    expect(duo(A).until - Date.now()).toBe(30_000);
     await tick(28_000);
     point(A, 7, 7); point(C, 8, 8); point(D, 9, 9);
     expect(duo(B).until - Date.now()).toBe(30_000);
@@ -154,6 +162,7 @@ describe('搅局 · 局时步时', () => {
 
   it('局时用完判负，不等步时', async () => {
     await open({ duo: 'stir', clock: { ...clock, gameSeconds: 60, moveSeconds: 45 } }, four);
+    ready(A); ready(C); ready(D);
     await tick(40_000);
     point(A, 7, 7); point(C, 8, 8); point(D, 9, 9);
     expect(duo(B).step).toBe('guess');
@@ -256,10 +265,10 @@ describe('搅局 · 2 对 2', () => {
     same();
   });
 
-  it('重合算一个点，全重合选中也加 ♥；一起骗到的都记', async () => {
+  it('重合算一个点，全重合选中不加 ♥；一起骗到的都记', async () => {
     await start();
     await round([7, 7], [[7, 7], [7, 7]], [7, 7]);
-    expect(game().duo!.teams[0]).toMatchObject({ hearts: 1, hits: 1 });
+    expect(game().duo!.teams[0]).toMatchObject({ hearts: 0, hits: 1, total: 1 });
     expect(game().duo!.fooled).toEqual({});
     await round([10, 10], [[9, 9], [9, 9]], [9, 9]);
     expect(game().duo!.fooled).toEqual({ [A]: 1, [B]: 1 });
@@ -285,22 +294,101 @@ describe('搅局 · 2 对 2', () => {
     expect(game().moves.slice(4).map((m) => m.stone)).toEqual(['black', 'white', 'white']);
   });
 
-  it('没选好点超时只能从干扰点里选，点了就是点错，不影响 ♥；都超时就随便下', async () => {
+  it('棋盘遮着时：点了放置才开始算步时，不放置就是放弃，到时间没点也算放弃', async () => {
     await start();
+    expect([A, B, C, D].map((id) => !!duo(id).cover)).toEqual([true, false, true, true]);
+    expect(duo(A).until - Date.now()).toBe(29_000);
+    expect(ready(B)).toBe('not-your-turn');
+    await tick(20_000);
+    expect(ready(A)).toBeUndefined();
+    expect(duo(A)).toMatchObject({ until: Date.now() + 60_000 });
+    expect(duo(A).cover).toBeUndefined();
+    expect(ready(A)).toBe('not-your-turn');
+    expect(ready(C, false)).toBeUndefined();
+    expect(duo(C).passed).toBe(true);
+    expect(duo(D).waiting).not.toContain(C);
+    expect(duo(B).waiting).toContain(C);
+    expect(point(C, 1, 1)).toBe('not-your-turn');
+    // 丁一直没点：30 秒到了自动放弃，甲接着想
+    await tick(10_000);
+    expect(duo(D).passed).toBe(true);
+    expect(duo(A)).toMatchObject({ step: 'pick', ask: 'star' });
+    await tick(45_000);
+    point(A, 7, 7);
+    expect(duo(B)).toMatchObject({ step: 'guess', marks: [{ x: 7, y: 7, kind: 'q' }] });
+  });
+
+  it('遮罩设成 0：不遮，直接按步时算', async () => {
+    setDuo({ readySeconds: 0 });
+    await start();
+    expect(duo(A).cover).toBeUndefined();
+    expect(duo(A).until - Date.now()).toBe(59_000);
+  });
+
+  it('没选好点：默认这回合不下棋，不用等别人，直接换对方走', async () => {
+    await start();
+    ready(C); ready(D);
+    await tick(COVER);
+    expect(duo(B)).toMatchObject({ step: 'reveal', marks: [] });
+    await tick(1_300);
+    expect(game().moves).toHaveLength(5);
+    expect(game().bans).toEqual([]);
+    expect(game().result).toBeNull();
+    expect(duo(A)).toMatchObject({ team: 1, step: 'pick' });
+    expect(game().duo!.teams[0]).toMatchObject({ hearts: 0, total: 0 });
+    expect(new RoomManager(store).get(room.id)!.view().game).toMatchObject({ moves: game().moves, turn: game().turn });
+  });
+
+  it('没选好点：后台选随机变禁点时，等对面放完，从里面挑一个；都没放就只是不下', async () => {
+    setDuo({ noStar: 'ban' });
+    await start();
+    ready(C); ready(D);
+    await tick(COVER);
+    expect(duo(A).step).toBe('pick');
     point(C, 8, 8); point(D, 8, 8);
-    await tick(STEP);
-    expect(duo(B)).toMatchObject({ step: 'guess', ask: 'guess', marks: [{ x: 8, y: 8, kind: 'q' }] });
-    expect(point(B, 7, 7)).toBe('bad-request');
-    point(B, 8, 8);
     expect(duo(B)).toMatchObject({ step: 'reveal', marks: [{ x: 8, y: 8, kind: 'fake' }] });
     await tick(1_300);
+    expect(game().bans).toEqual([{ x: 8, y: 8, stone: 'both' }]);
+    expect(game().duo!.fooled).toEqual({});
+    await tick(COVER);
+    await tick(1_300);
     expect(game().bans).toHaveLength(1);
-    await tick(STEP);
-    expect(duo(C)).toMatchObject({ step: 'guess', ask: 'free', marks: [] });
-    expect(point(C, 8, 8)).toBe('duo-ban');
-    point(C, 7, 7);
-    expect(lastMove()).toEqual([7, 7]);
-    expect(game().duo!.teams.map((t) => [t.hearts, t.total])).toEqual([[0, 0], [0, 0]]);
+    expect(duo(A).team).toBe(0);
+  });
+
+  it('猜中也不加 ♥：对面点了同一个点、只有一个 ?、挡冲四、挡活三；后台关掉就照加', async () => {
+    /** 甲队每次下 star，乙队每次下 foe；返回甲队最后一手揭晓时的样子 */
+    const play = async (mine: [number, number][], foes: [number, number][], last: [number, number], fakes: [number, number][] | null) => {
+      await start();
+      for (const [i, p] of mine.entries()) {
+        await round(p, [[14, 13], [14, 14]], p);
+        await round(foes[i]!, [[14, 13], [14, 14]], foes[i]!);
+      }
+      const before = game().duo!.teams[0].hearts;
+      point(duo(A).star, ...last);
+      if (fakes) { point(C, ...fakes[0]!); point(D, ...fakes[1]!); } else { ready(C, false); ready(D, false); }
+      expect(duo(duo(A).guesser).plain).toBeUndefined();
+      point(duo(A).guesser, ...last);
+      const plain = !!duo(A).plain;
+      await tick(1_300);
+      return [plain, game().duo!.teams[0].hearts - before];
+    };
+    const far: [number, number][] = [[1, 13], [2, 11]];
+    const mine: [number, number][] = [[14, 2], [12, 4], [10, 6]];
+    const foe: [number, number][] = [[5, 8], [6, 8], [7, 8]];
+    expect(await play([], [], [7, 7], [[7, 7], [9, 9]])).toEqual([true, 0]);
+    expect(await play([], [], [7, 7], null)).toEqual([true, 0]);
+    expect(await play([], [], [7, 7], far)).toEqual([false, 1]);
+    setDuo({ hearts: 5 });
+    expect(await play(mine, foe, [8, 8], far)).toEqual([true, 0]);
+    expect(await play(mine, foe, [12, 12], far)).toEqual([false, 1]);
+    setDuo({ hearts: 5, noHeart: ['same', 'alone', 'four'] });
+    expect(await play(mine, foe, [8, 8], far)).toEqual([false, 1]);
+    const four: [[number, number][], [number, number][]] = [[...mine, [4, 8]], [...foe, [8, 8]]];
+    expect(await play(...four, [9, 8], far)).toEqual([true, 0]);
+    setDuo({ hearts: 5, noHeart: [] });
+    // 第 5 颗，换成了 🛡️
+    expect(await play(...four, [9, 8], far)).toEqual([false, -4]);
   });
 
   it('后台换方案：只影响新开的对局；只禁自己、禁 1 回合', async () => {
@@ -359,7 +447,7 @@ describe('搅局 · 2 对 2', () => {
 });
 
 describe('搅局 · 🛡️ 去掉一个错的 ?', () => {
-  const site = (power: 'ban' | 'fake' | 'both') => setCurrentSite({ ...DEFAULT_SITE_CONFIG, duo: { ...DEFAULT_DUO_CONFIG, hearts: 2, power } }, 1);
+  const site = (power: 'ban' | 'fake' | 'both') => setDuo({ hearts: 2, power });
   const team = (t: 0 | 1) => (t ? [C, D] : [A, B]);
   /** 甲队连中两次，对面每次都点错；停在甲队 b 猜之前，亮着三个 ? */
   async function ready() {
@@ -454,15 +542,17 @@ describe('搅局 · 打机器人', () => {
     expect(duo(star).marks.filter((m) => m.kind === 'star')).toEqual([{ x, y, kind: 'star', own: true }]);
   });
 
-  it('选好点超时只能从机器人的干扰点里选，点了就是点错；机器人知道禁点；猜超时判负', async () => {
+  it('没选好点就换机器人下；机器人知道禁点；猜超时判负', async () => {
     await start();
     await ours();
-    const { guesser } = duo(A);
-    await tick(STEP);
-    expect(duo(guesser)).toMatchObject({ step: 'guess', ask: 'guess' });
-    expect(duo(guesser).marks).toHaveLength(2);
-    const p = duo(guesser).marks[0]!;
-    point(guesser, p.x, p.y);
+    await tick(COVER);
+    expect(duo(A)).toMatchObject({ step: 'reveal', marks: [] });
+    await tick(1_300);
+    expect(game().bans).toEqual([]);
+    setDuo({ noStar: 'ban' });
+    await ours();
+    await tick(COVER);
+    const p = duo(A).marks[0]!;
     await tick(1_300);
     expect(game().duo!.teams[0]).toMatchObject({ hearts: 0, total: 0 });
     expect(game().bans).toEqual([{ x: p.x, y: p.y, stone: 'both' }]);
@@ -475,6 +565,5 @@ describe('搅局 · 打机器人', () => {
     await tick(STEP);
     expect(game().result).toMatchObject({ kind: 'win', winner: 1, reason: 'timeout' });
   });
-
 
 });

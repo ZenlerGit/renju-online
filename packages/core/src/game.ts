@@ -22,7 +22,7 @@ export type GameAction =
   /** auto：机器人托管时替这个人下的 */
   | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true; duo?: DuoMove }
   /** 搅局：点错了，这一手不落子，点错的位置变禁点 */
-  | { type: 'duoMiss'; by: string; duo: DuoMove & { guess: Point }; at: number }
+  | { type: 'duoMiss'; by: string; duo: DuoMove; at: number }
   /** 搅局：用 🛡️ 消除一个禁点，不占一手 */
   | { type: 'duoUnban'; by: string; team: TeamId; x: number; y: number; at: number; /** 隔一手才生效；早先的棋谱里没有，是马上生效 */ next?: true }
   /** 搅局：用 🛡️ 去掉一个错的 ? */
@@ -373,13 +373,13 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   return drawIfStuck({ ...state, board, moves, pointers, actions, bans: state.bans.filter((b) => !samePoint(b, action)), clock: { remaining, turnStart: action.at }, result });
 }
 
-/** 搅局点错了：不落子，点错的位置变禁点，轮到对方 */
+/** 搅局点错了或没选点：不落子，轮到对方；有点错的位置就变禁点 */
 function applyDuoMiss(state: GameState, action: Extract<GameAction, { type: 'duoMiss' }>, strict: boolean): GameState {
   const turn = currentTurn(state)!;
   if (strict && turn.userId !== action.by) throw new GameError('not-your-turn');
-  const { x, y } = action.duo.guess;
-  if (!inBoard(x, y, state.board.size)) throw new GameError('out-of-board');
-  if (!state.board.isEmpty(x, y)) throw new GameError('occupied');
+  const p = action.duo.guess;
+  if (p && !inBoard(p.x, p.y, state.board.size)) throw new GameError('out-of-board');
+  if (p && !state.board.isEmpty(p.x, p.y)) throw new GameError('occupied');
   if (strict) checkTime(state, action.at);
   const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
   pointers[turn.team] += 1;
@@ -388,7 +388,7 @@ function applyDuoMiss(state: GameState, action: Extract<GameAction, { type: 'duo
     actions: [...state.actions, action],
     pointers,
     skipped: state.skipped + 1,
-    bans: [...state.bans, newBan(state, turn.team, { x, y })],
+    bans: p ? [...state.bans, newBan(state, turn.team, p)] : state.bans,
     clock: { remaining: spend(state, turn.team, action.at), turnStart: action.at },
   });
 }

@@ -87,7 +87,7 @@ import {
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
-import { DuoBar, DuoResult, duoRole, duoTask, DuoTaskBar, type DuoTask } from '../components/room/Duo.tsx';
+import { DuoBar, DuoCover, DuoResult, duoRole, duoTask, DuoTaskBar, type DuoTask } from '../components/room/Duo.tsx';
 import { DuoCoach, DuoSpot } from '../components/room/DuoCoach.tsx';
 import { RoomActionButton, RoomBottomBar, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
 import { preloadWalls, preloadWhenIdle } from '../engine/files.ts';
@@ -410,7 +410,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const duoAsk = duo?.ask ?? null;
   const myTurn = !!turn && (game?.config.duo ? !!duoAsk && duo!.waiting.includes(me) : turn.userId === me);
   /** 第一次轮到选好点、放干扰点、猜：遮住别的，教一次；做完了记下来 */
-  const spotAsk = myTurn && duoAsk && duoAsk !== 'free' ? duoAsk : null;
+  const spotAsk = myTurn && !duo?.cover ? duoAsk : null;
   const spot = spotAsk && !guideSeen(`ban-${spotAsk}`) ? spotAsk : null;
   useEffect(() => (spotAsk ? () => markGuideSeen(`ban-${spotAsk}`) : undefined), [spotAsk]);
   const isHost = room?.hostId === me;
@@ -792,6 +792,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 禁点规则：对局里用这一局的，开局前用后台现在的方案 */
   const duoBan = (playing && game?.config.duoBan) || activeDuoScheme(site.duo);
   const task: DuoTask | null = !duo || !game?.config.duo ? null : unban ? { tone: 'star', icon: '🛡️', title: duoText(site.duo.texts, 'unban'), sub: duoText(site.duo.texts, 'unbanSub') } : duoTask(site.duo.texts, duo, game.config.duo, duoBan, me, game.colors);
+  const duoLeft = duo ? Math.max(0, Math.round((duo.until - serverNow) / 1000)) : 0;
+  /** 选点、放干扰点的小字遮罩上说过了，横幅不再重复 */
+  const saidOnCover = site.duo.readySeconds > 0 && myTurn && duoAsk !== 'guess' && !unban;
   const duoHow = (c: GameConfig) => {
     const level = c.duo === 'pick3' && !playing && isHost ? botLevelOf(room.seats[1][0]?.userId) : null;
     return c.duo ? (
@@ -1417,7 +1420,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {playing ? (
           <>
           {spot ? <DuoSpot ask={spot} /> : null}
-          {task ? <DuoTaskBar task={task} left={duo!.step === 'reveal' ? null : Math.max(0, Math.round((duo!.until - serverNow) / 1000))} /> : null}
+          {task ? <DuoTaskBar task={saidOnCover ? { ...task, sub: undefined } : task} left={duo!.step === 'reveal' || duo!.cover ? null : duoLeft} /> : null}
           <div class={`board-wrap${task ? ` duo-frame ${task.tone}` : ''}`} onPointerDown={() => setTurnAck(true)}>
             {game && !task ? (
               <span class="board-state live">
@@ -1430,6 +1433,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </span>
             ) : null}
             {playing && opening ? opening.panel : null}
+            {task && duo?.cover ? <DuoCover texts={site.duo.texts} task={task} fake={duoAsk === 'fake'} stone={game!.colors[duo.team]} left={duoLeft} onReady={(place) => send({ t: 'duoReady', key: duo.key, place })} /> : null}
             <OpeningBadge
               label={openingLabel}
               moves={stones}
@@ -1544,7 +1548,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {/* 落子提示：叠在棋盘最下面一行坐标上，不挡棋子，也不让棋盘挪动 */}
         {playing && myTurn && preview && !opening ? (
           <span class={`b-hint${previewForbidden ? ' bad' : ''}`} role="status">
-            {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} ${duo && duoAsk !== 'free' ? '确定' : '落子'}`}
+            {previewForbidden ? `${toCoord(preview)} 是禁手（${FORBIDDEN_NAMES[previewForbidden.kind]}），再点一次落下即判负` : request && request.kind !== 'resign' ? '等对方回应请求后才能落子' : `再点一次 ${toCoord(preview)} ${duo ? '确定' : '落子'}`}
           </span>
         ) : null}
 

@@ -7,6 +7,7 @@ import {
   duoStats,
   duoWalls,
   inBoard,
+  mustBlock,
   samePoint,
   teamOfUser,
   turnsDone,
@@ -15,6 +16,7 @@ import {
   type DuoMark,
   type DuoMode,
   type DuoMove,
+  type DuoNoHeart,
   type DuoStep,
   type DuoView,
   type ErrorCode,
@@ -27,8 +29,6 @@ import { currentSite } from './site.ts';
 
 /** 揭晓停多久再落子 */
 const REVEAL_MS = 1_200;
-/** 该点的人掉线了，只等这么久 */
-const OFFLINE_MS = 5_000;
 /** 机器人的干扰点从分数最高的几个点里挑 */
 const FAKE_POOL = 6;
 
@@ -36,13 +36,12 @@ const FAKE_POOL = 6;
 export interface DuoHost {
   game(): GameState | null;
   gameId(): string;
-  isOnline(userId: string): boolean;
   /** 还有没有人在线；没人时停下，等有人回来 */
   active(): boolean;
   /** 落子。成功后房间会再叫 next() */
   land(p: Point, duo: DuoMove): void;
-  /** 点错了：不落子，点的位置变禁点。成功后房间会再叫 next() */
-  miss(duo: DuoMove & { guess: Point }): void;
+  /** 点错了或没选点：不落子，有点错的位置就变禁点。成功后房间会再叫 next() */
+  miss(duo: DuoMove): void;
   /** 用 🛡️ 消除一个禁点 */
   unban(userId: string, team: TeamId, p: Point): void;
   /** 用 🛡️ 去掉一个错的 ? */
@@ -61,14 +60,23 @@ interface Round {
   seats: readonly [star: number, guess: number];
   step: DuoStep;
   startedAt: number;
+  /** 这一步最晚到什么时候 */
   until: number;
+  /** 棋盘先遮多久，0 = 不遮 */
+  coverMs: number;
+  /** 点了「放置」的人，各自想到什么时候 */
+  ready: Map<string, number>;
+  /** 放弃了，或者到时间没点的人 */
+  passed: Set<string>;
   star: Point | null;
   guess: Point | null;
   fakes: DuoFake[];
   /** 放干扰点的人先点了、还没确定的位置，只给队友看 */
   aims: Map<string, Point>;
-  /** 亮出来让 ? 猜的点（已打乱）；空的表示没有点可猜，由 ? 自己下 */
+  /** 亮出来让 ? 猜的点（已打乱） */
   options: Point[];
+  /** 太明显，猜中也不加 ♥ */
+  plain?: DuoNoHeart;
 }
 
 const shuffle = <T>(list: T[]): T[] => {
@@ -82,6 +90,7 @@ const xy = (p: Point): Point => ({ x: p.x, y: p.y });
 
 /**
  * 搅局的一手：选好点（对面真人同时放干扰点，对面是机器人时在亮出来那一刻放）→ 猜 → 揭晓 → 猜中落子，点错变禁点。
+ * 选点、放干扰点前先遮住棋盘，几秒内没点「放置」就当放弃；没人选好点就跳过猜，直接换对方走。
  * 没揭晓的点只在这里的内存里；服务器重启后从选点重新开始。
  */
 export class DuoFlow {
@@ -107,8 +116,20 @@ export class DuoFlow {
     const id = `${this.host.gameId()}#${turnsDone(g)}`;
     if (this.round?.id === id) return;
     const moves = g.pointers[turn.team];
-    this.round = { id, mode: g.config.duo, team: turn.team, seats: duoSeats(moves), step: 'pick', startedAt: 0, until: 0, star: null, guess: null, fakes: [], aims: new Map(), options: [] };
-    this.enter('pick', this.stepMs(g));
+    this.round = { id, mode: g.config.duo, team: turn.team, seats: duoSeats(moves), step: 'pick', startedAt: 0, until: 0, coverMs: currentSite().duo.readySeconds * 1000, ready: new Map(), passed: new Set(), star: null, guess: null, fakes: [], aims: new Map(), options: [] };
+    this.enter('pick', this.round.coverMs + this.stepMs(g));
+  }
+
+  /** 棋盘遮着时点了「放置」，从现在起给一个步时；点了「不放置」就是放弃这一步 */
+  ready(userId: string, key: string, place: boolean): ErrorCode | undefined {
+    const r = this.round;
+    const g = this.host.game();
+    if (!r || !g || key !== this.key(r)) return 'stale';
+    if (!this.covered(r, g, userId)) return 'not-your-turn';
+    if (place) r.ready.set(userId, Date.now() + this.stepMs(g));
+    else r.passed.add(userId);
+    this.check();
+    return undefined;
   }
 
   /** 点了一个位置：选好点、放干扰点还是猜点，由现在的步骤和这个人的角色决定 */
@@ -128,7 +149,7 @@ export class DuoFlow {
       r.fakes = [...r.fakes, { ...p, by: userId }];
       r.aims.delete(userId);
     } else {
-      if (ask === 'guess' && !r.options.some((o) => samePoint(o, p))) return 'bad-request';
+      if (!r.options.some((o) => samePoint(o, p))) return 'bad-request';
       r.guess = p;
     }
     this.check();
@@ -189,11 +210,14 @@ export class DuoFlow {
       team: r.team,
       star: starId,
       guesser: guessId,
-      until: r.until,
+      until: this.askOf(r, g, userId) && !this.pointed(r, g, userId) ? this.deadline(r, g, userId) : r.until,
       marks,
       ask: this.askOf(r, g, userId),
       waiting: this.asked(r, g).filter((id) => !this.pointed(r, g, id) || !this.knows(r, g, userId, id)),
       power: this.powerOf(r, g, userId),
+      ...(this.covered(r, g, userId) ? { cover: true } : {}),
+      ...(r.step === 'pick' && r.passed.has(userId) ? { passed: true } : {}),
+      ...(r.step === 'reveal' && r.plain && samePoint(r.star, r.guess) ? { plain: true } : {}),
     };
   }
 
@@ -202,6 +226,16 @@ export class DuoFlow {
   /** 每一步的时间：房间设的步时 */
   private stepMs(g: GameState): number {
     return g.config.clock.moveSeconds * 1000;
+  }
+
+  /** 该这个人选点、放干扰点，还没点「放置」 */
+  private covered(r: Round, g: GameState, userId: string): boolean {
+    return r.step === 'pick' && r.coverMs > 0 && !!this.askOf(r, g, userId) && !this.pointed(r, g, userId) && !r.ready.has(userId);
+  }
+
+  /** 这个人这一步的截止时间 */
+  private deadline(r: Round, g: GameState, userId: string): number {
+    return r.step !== 'pick' ? r.until : r.ready.get(userId) ?? r.startedAt + (r.coverMs || this.stepMs(g));
   }
 
   /** 这个点现在不让这一手的一方下 */
@@ -238,7 +272,7 @@ export class DuoFlow {
   private askOf(r: Round, g: GameState, userId: string): DuoAsk | null {
     const [star, guess] = this.players(r, g);
     if (r.step === 'reveal') return null;
-    if (r.step === 'guess') return userId !== guess ? null : r.options.length ? 'guess' : 'free';
+    if (r.step === 'guess') return userId === guess ? 'guess' : null;
     if (userId === star) return 'star';
     return r.mode === 'stir' && g.roster[1 - r.team]!.includes(userId) ? 'fake' : null;
   }
@@ -247,8 +281,10 @@ export class DuoFlow {
     return [...g.roster[0], ...g.roster[1]].filter((id) => this.askOf(r, g, id));
   }
 
+  /** 这一步点过了，或者放弃了 */
   private pointed(r: Round, g: GameState, userId: string): boolean {
     const ask = this.askOf(r, g, userId);
+    if (r.step === 'pick' && r.passed.has(userId)) return true;
     return ask === 'star' ? !!r.star : ask === 'fake' ? r.fakes.some((f) => f.by === userId) : !!r.guess;
   }
 
@@ -271,57 +307,68 @@ export class DuoFlow {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer);
     const r = this.round!;
-    const now = Date.now();
-    const offline = r.startedAt + OFFLINE_MS;
-    const at = r.step !== 'reveal' && now < offline ? Math.min(offline, r.until) : r.until;
+    const g = this.host.game()!;
+    const at = Math.min(r.until, ...this.pending(r, g).map((id) => this.deadline(r, g, id)));
     this.timer = setTimeout(() => {
       this.timer = null;
       if (this.round !== r) return;
       if (!this.host.active()) return this.stop();
       this.check();
       this.host.changed();
-    }, Math.max(0, at - now) + 5);
+    }, Math.max(0, at - Date.now()) + 5);
   }
 
-  /** 该点的人都点了（掉线的只等 5 秒），或者到时间了，就往下走 */
+  /** 还没点的人 */
+  private pending(r: Round, g: GameState): string[] {
+    return this.asked(r, g).filter((id) => !this.pointed(r, g, id));
+  }
+
+  /** 该点的人都点了，或者各自到时间了，就往下走；没人选好点时不用再等别人，除非要从干扰点里挑一个变禁点 */
   private check(): void {
     const r = this.round;
     const g = this.host.game();
     if (!r || !g) return;
     const now = Date.now();
     if (r.step === 'reveal') return now >= r.until ? this.finish() : this.arm();
-    // 猜点超时判负，掉线的也给足时间
-    const lose = r.step === 'guess';
-    const waiting = this.asked(r, g).some((id) => !this.pointed(r, g, id) && (lose || this.host.isOnline(id) || now < r.startedAt + OFFLINE_MS));
-    if (waiting && now < r.until) return this.arm();
     if (r.step === 'guess') {
-      if (r.guess) return this.reveal();
+      if (r.guess) return this.enter('reveal', REVEAL_MS);
+      if (now < r.until) return this.arm();
+      // 猜点超时判负
       this.stop();
       return this.host.timeout(r.team);
     }
+    for (const id of this.pending(r, g)) if (now >= this.deadline(r, g, id)) r.passed.add(id);
+    const skip = r.passed.has(this.players(r, g)[0]) && currentSite().duo.noStar === 'skip';
+    if (!skip && this.pending(r, g).length) return this.arm();
     if (r.mode === 'pick3') r.fakes = this.botFakes(g, r.star);
-    if (!r.star && !r.fakes.length) {
-      // 没有点可猜：这一手由 ? 自己下
-      return this.enter('guess', this.stepMs(g));
+    if (!r.star) {
+      r.guess = skip || !r.fakes.length ? null : xy(shuffle([...r.fakes])[0]!);
+      return this.enter('reveal', REVEAL_MS);
     }
-    r.options = [...(r.star ? [r.star] : []), ...r.fakes].map(xy).filter((p, i, all) => all.findIndex((o) => samePoint(o, p)) === i);
+    r.plain = this.plainOf(r, g, r.star);
+    r.options = [r.star, ...r.fakes].map(xy).filter((p, i, all) => all.findIndex((o) => samePoint(o, p)) === i);
     shuffle(r.options);
     this.enter('guess', this.stepMs(g));
   }
 
-  /** 没有亮出过的点，就没有可揭晓的，直接落子 */
-  private reveal(): void {
-    if (this.round!.options.length) this.enter('reveal', REVEAL_MS);
-    else this.finish();
+  /** 好点是不是明摆着的；看哪几种由后台定 */
+  private plainOf(r: Round, g: GameState, star: Point): DuoNoHeart | undefined {
+    const block = mustBlock(g.board, currentTurn(g)!.stone, bannedFor(g, r.team ? 0 : 1));
+    const hit: Record<DuoNoHeart, boolean> = {
+      same: r.fakes.some((f) => samePoint(f, star)),
+      alone: !r.fakes.length,
+      four: block.four.some((p) => samePoint(p, star)),
+      three: block.three.some((p) => samePoint(p, star)),
+    };
+    return currentSite().duo.noHeart.find((k) => hit[k]);
   }
 
   private finish(): void {
     const r = this.round!;
     this.stop();
-    const { team, star, fakes, options } = r;
-    const guess = r.guess!;
-    const duo = { team, star, guess, fakes };
-    if (samePoint(star, guess) || !options.length) this.host.land(guess, duo);
+    const { team, star, guess, fakes, plain } = r;
+    const duo: DuoMove = { team, star, guess, fakes, ...(plain ? { plain } : {}) };
+    if (guess && samePoint(star, guess)) this.host.land(guess, duo);
     else this.host.miss(duo);
   }
 

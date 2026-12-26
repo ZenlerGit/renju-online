@@ -670,6 +670,9 @@ wss.on('connection', (ws: WebSocket) => {
       case 'duoPoint':
         err = room.duoPoint(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;
+      case 'duoReady':
+        err = room.duoReady(userId, String(msg.key), !!msg.place);
+        break;
       case 'duoAim':
         err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;

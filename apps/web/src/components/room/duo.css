@@ -23,6 +23,22 @@
 .duo-task small { display: block; font-size: 13px; line-height: 1.3; }
 .duo-task em { flex: none; min-width: 40px; font-style: normal; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
 .duo-task em.low { animation: live-dot 1s ease-in-out infinite; }
+/* 对局里棋盘已经用遮罩说清楚了，横幅收成一条 */
+.board-stage .duo-task { gap: 8px; min-height: 42px; padding: 3px 12px 3px 6px; border-radius: 12px; }
+.board-stage .duo-task i { width: 28px; height: 28px; font-size: 15px; line-height: 28px; }
+.board-stage .duo-task b { font-size: 15px; line-height: 1.2; }
+.board-stage .duo-task small { font-size: 12px; line-height: 1.2; }
+.board-stage .duo-task em { font-size: 20px; }
+/* 轮到选点、放干扰点：盖住棋盘 */
+.duo-cover { --duo: #f2b84b; --duo-ink: #3a2a06; position: absolute; inset: 6px 10px 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; box-sizing: border-box; border-radius: 12px; background: rgba(28, 24, 18, .96); color: #fff; text-align: center; animation: duo-task .25s ease-out; }
+.duo-cover.fake { --duo: #c8343c; --duo-ink: #fff; }
+.duo-cover i { width: 52px; height: 52px; border-radius: 50%; background: var(--duo); color: var(--duo-ink); font-style: normal; font-size: 26px; font-weight: 800; line-height: 52px; }
+.duo-cover b { font-size: 22px; line-height: 1.35; text-wrap: balance; }
+.duo-cover p { margin: 0; font-size: 16px; line-height: 1.4; }
+.duo-cover div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 6px; }
+.duo-cover button { min-width: 120px; min-height: 50px; padding: 0 20px; border: 1.5px solid #fff; border-radius: 25px; background: transparent; color: #fff; font: inherit; font-size: 17px; font-weight: 700; }
+.duo-cover .main { border-color: var(--duo); background: var(--duo); color: var(--duo-ink); }
+.duo-cover small { font-size: 14px; font-variant-numeric: tabular-nums; }
 .duo-frame.star .board, .duo-frame.fake .board, .duo-frame.guess .board { box-shadow: 0 0 0 4px var(--duo), 0 0 16px var(--duo); }
 .duo-soft { opacity: .5; }
 .duo-ban-open { opacity: .55; }
@@ -62,5 +78,5 @@
 .duo-result.big b { font-size: 26px; }
 .duo-pop { animation: duo-pop .3s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes duo-pop { from { transform: scale(.3); } }
-@media (prefers-reduced-motion: reduce) { .duo-pop, .duo-task, .duo-task em.low, .duo-tap, .duo-pulse, .duo-ban-pick { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .duo-pop, .duo-task, .duo-cover, .duo-task em.low, .duo-tap, .duo-pulse, .duo-ban-pick { animation: none; } }
 .duo-hows { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

@@ -285,7 +285,6 @@ export class Room {
     this.duo = new DuoFlow({
       game: () => this.game,
       gameId: () => this.meta?.id ?? '',
-      isOnline: (id) => this.isOnline(id),
       active: () => this.onlineCount > 0,
       land: (p, duo) => this.actDuo((by, at) => ({ type: 'move', by, x: p.x, y: p.y, at, duo })),
       miss: (duo) => this.actDuo((by, at) => ({ type: 'duoMiss', by, duo, at })),
@@ -1055,6 +1054,12 @@ export class Room {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
     return this.game ? this.duo.point(userId, key, x, y) : 'game-over';
+  }
+
+  duoReady(userId: string, key: string, place: boolean): Result {
+    if (!this.game) return 'not-in-game';
+    this.tick(Date.now());
+    return this.game ? this.duo.ready(userId, key, place) : 'game-over';
   }
 
   duoAim(userId: string, key: string, x: number, y: number): Result {
