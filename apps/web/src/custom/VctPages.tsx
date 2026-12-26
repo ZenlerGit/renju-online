@@ -1,8 +1,6 @@
 import { useState } from 'preact/hooks';
 import { stripMarks, treeVerdict, type CustomPuzzle, type PuzzleAnswer, type TreeNode } from '@renju/core';
 import { Link } from 'wouter-preact';
-import { NickDialog } from '../components/NicknameGate.tsx';
-import { hasChosenNickname } from '../identity.ts';
 import { editAnswer, PuzzleError, rememberDone, reviewTree, sendAnswer } from './api.ts';
 import { AiScan, type AiResult } from './AiScan.tsx';
 import { TreeBoard } from './TreeBoard.tsx';
@@ -32,7 +30,6 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [naming, setNaming] = useState(false);
   const me = stoneName(puzzle.side);
 
   const closed = puzzle.mine
@@ -54,7 +51,6 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
   const shown = working ? (tree ?? start()) : last ? readTree(last.verdict ? last.line || last.moves : last.moves) : [];
 
   const submit = async () => {
-    if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
     setErr('');
     try {
@@ -93,14 +89,6 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
           </button>
         ) : null}
       </div>
-      {naming ? (
-        <NickDialog
-          onDone={() => {
-            setNaming(false);
-            void submit();
-          }}
-        />
-      ) : null}
     </>
   );
 }

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
 import type { SiteConfig } from '@renju/core';
-import { authHeaders, ensureAccount, getAvatar, getNickname } from '../../identity.ts';
+import { authHeaders, ensureAccount } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
 import { useBadges } from '../../custom/api.ts';
-import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
+import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { inAndroidApp } from '../../components/Invite.tsx';
@@ -32,8 +32,7 @@ export function MeTab({
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [modeAsk, setModeAsk] = useState(false);
-  const [name, setName] = useState(getNickname());
-  const [avatar, setAvatarState] = useState(getAvatar());
+  const { name, avatar } = useProfile();
   const [stats, setStats] = useState<{ total: number; wins: number; losses: number; draws: number } | null>(null);
   const [puzzleLevel, setPuzzleLevel] = useState<number | null>(null);
   const [myGamesCount, setMyGamesCount] = useState<number | null>(null);
@@ -201,17 +200,7 @@ export function MeTab({
 
       <Presence show={profileOpen}>
         {() => (
-          <ProfileDialog
-            name={name}
-            avatar={avatar}
-            onClose={() => setProfileOpen(false)}
-            onSave={(n, a) => {
-              const saved = saveProfile(n, a);
-              if (saved.name) setName(saved.name);
-              setAvatarState(saved.avatar);
-              setProfileOpen(false);
-            }}
-          />
+          <ProfileDialog onClose={() => setProfileOpen(false)} />
         )}
       </Presence>
     </div>

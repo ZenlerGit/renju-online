@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
-import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
-import { getNickname, hasChosenNickname } from '../identity.ts';
+import { getNickname } from '../identity.ts';
 import { go, up, setSearch, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
@@ -64,7 +63,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [image, setImage] = useState<File | null>(null);
-  const [naming, setNaming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ text: string; sameId?: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -114,7 +112,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const publish = async () => {
     const bad = checkPuzzlePosition(posOf(stones));
     if (bad) return setErr({ text: bad });
-    if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
     setErr(null);
     try {
@@ -180,7 +177,7 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
         ))}
         <span class="tiny muted">{kind === 'vcf' ? '只能冲四，做题人只摆自己一方，系统判对错' : '做题人连对方的防法一起摆，你来批改'}</span>
       </div>
-      <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={hasChosenNickname() ? `${getNickname()}出的题` : '标题（选填）'} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
+      <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={`${getNickname()}出的题`} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
       <textarea class="input pz-note-input" aria-label="描述（选填）" rows={2} maxLength={limits.noteMax} placeholder="可以写本局考点或提示，玩家能看到" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {err ? (
         <div class="pz-err" role="alert">
@@ -206,14 +203,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
           )
         }
       </Presence>
-      {naming ? (
-        <NickDialog
-          onDone={() => {
-            setNaming(false);
-            void publish();
-          }}
-        />
-      ) : null}
     </>
   );
 }

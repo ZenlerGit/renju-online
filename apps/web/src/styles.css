@@ -988,7 +988,6 @@ html, body { overflow-x: clip; }
 .cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
 .home-links { justify-content: center; gap: 8px; }
 .home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
-.nick-overlay { z-index: 40; align-items: center; justify-content: center; padding: 24px; }
 
 /* ---------- 12-18：复盘推演 ---------- */
 .study-top { display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; }
@@ -1333,5 +1332,8 @@ html, body { overflow-x: clip; }
 .sec-more { font-size: 13px; color: var(--muted); text-decoration: none; }
 /* 首页、练习顶栏：标志 + 名字 + 模式木牌 + 设置 */
 .home-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+/* 我的名字，点了改 */
+.home-me { display: flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; margin: -6px 0; padding: 0 8px 0 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.home-me svg { color: var(--faint); }
 .home-brand { display: flex; align-items: center; gap: 8px; }
 .home-name { font-family: 'Noto Sans SC', 'PingFang SC', sans-serif; font-weight: 900; font-size: 21px; letter-spacing: 1px; line-height: 1; white-space: nowrap; }

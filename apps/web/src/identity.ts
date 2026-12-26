@@ -36,20 +36,26 @@ export function getUserId(): string {
   return id;
 }
 
+const NAME_HEAD = ['淡定', '沉稳', '机灵', '爱笑', '认真', '悠闲', '勇敢', '温和', '好奇', '神秘', '快乐', '低调', '专注', '灵巧', '豪爽', '清醒', '从容', '稳重', '活泼', '安静'];
+const NAME_TAIL = ['熊猫', '山雀', '白鹤', '松鼠', '海豚', '狐狸', '老虎', '企鹅', '棕熊', '刺猬', '猫头鹰', '小鹿', '水獭', '鲸鱼', '骆驼', '考拉', '雪豹', '乌龟', '大雁', '麻雀'];
+
+/** 默认名字，比如「淡定熊猫27」；开头的字不一样，没选头像时也分得清 */
+function defaultNickname(): string {
+  const pick = (n: number) => Math.floor(Math.random() * n);
+  return `${NAME_HEAD[pick(NAME_HEAD.length)]}${NAME_TAIL[pick(NAME_TAIL.length)]}${10 + pick(90)}`;
+}
+
 export function getNickname(): string {
   const saved = sanitizeNickname(safeGet(KEY_NAME));
   if (saved) return saved;
-  const name = `棋手 ${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`;
+  const name = defaultNickname();
   safeSet(KEY_NAME, name);
   return name;
 }
 
 export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
-  if (clean) {
-    safeSet(KEY_NAME, clean);
-    safeSet(KEY_NAMED, '1');
-  }
+  if (clean) safeSet(KEY_NAME, clean);
   return clean;
 }
 
@@ -91,14 +97,6 @@ export function hasForbiddenHintsPref(): boolean {
 export function setForbiddenHints(on: boolean): void {
   safeSet(KEY_HINTS, on ? 'on' : 'off');
 }
-
-const KEY_NAMED = 'renju.named';
-
-/** 玩家是否自己设置过昵称。没设置过的，第一次进入网页时必须先起名（不用自动分配的“棋手 xxxx”）。 */
-export function hasChosenNickname(): boolean {
-  return safeGet(KEY_NAMED) === '1';
-}
-
 
 const KEY_AVATAR = 'renju.avatar';
 
@@ -191,10 +189,7 @@ export async function ensureAccount(force = false): Promise<string | null> {
       if (!data.userId || !data.key) return null;
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
-      // 顺手同步一次已选昵称和头像
-      if (hasChosenNickname() || getAvatar()) {
-        void syncProfile(hasChosenNickname() ? getNickname() : undefined, getAvatar() || undefined);
-      }
+      void syncProfile(getNickname(), getAvatar() || undefined);
       return data.key;
     } catch {
       return null;

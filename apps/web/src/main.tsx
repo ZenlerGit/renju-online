@@ -23,7 +23,6 @@ const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
-import { NicknameGate } from './components/NicknameGate.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -55,27 +54,25 @@ function App() {
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
-          {/* 管理后台：不经过昵称门 */}
+          {/* 管理后台 */}
           <Route path="/manage" component={AdminPage} />
-          {/* 复盘推演：自己导入、摆变化、AI 分析；不用起昵称 */}
+          {/* 复盘推演：自己导入、摆变化、AI 分析 */}
           <Route path="/study" component={StudyPage} />
           {/* 学习：上课、练开局、名词、自己的谱 */}
           <Route path={/^\/learn\/.+$/} component={LearnPages} />
           {/* 残局：VCF、三手胜、PK */}
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
-          {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
+          {/* 自己出题：广场、出题、做题、批改 */}
           <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
-          {/* 首页资讯：全部、一条的正文；不用起昵称 */}
+          {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
-          {/* 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx） */}
+          {/* 房间 */}
           <Route path={/^\/r\/(?<id>\d{6})\/?$/}>{(p: { id: string }) => <RoomPage roomId={p.id} />}</Route>
           <Route>
-            <NicknameGate>
-              <Home />
-            </NicknameGate>
+            <Home />
           </Route>
         </Switch>
       </Suspense>

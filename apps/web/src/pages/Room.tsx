@@ -44,7 +44,7 @@ import {
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getNickname, getUserId, hasChosenNickname, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
+import { getAvatar, getBlocked, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
 import { track } from '../track.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
@@ -54,9 +54,8 @@ import { useOpeningInput } from '../components/Opening.tsx';
 import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
-import { NickDialog } from '../components/NicknameGate.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
-import { AvatarCircle } from '../components/Profile.tsx';
+import { AvatarCircle, PROFILE_EVENT } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
@@ -222,8 +221,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
-  // 没起过名字：先进房间看到页面，再在上面弹起名框；起好名字才自动入座
-  const [named, setNamed] = useState(hasChosenNickname());
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
@@ -371,6 +368,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
+  // 在房间里改了名字、头像，马上告诉大家
+  useEffect(() => {
+    const on = () => send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
+    addEventListener(PROFILE_EVENT, on);
+    return () => removeEventListener(PROFILE_EVENT, on);
+  }, []);
   // 最近进过的房间记下房间名（首页「最近进过」里显示）；没起名字的记「某某的房间」
   const hostNick = room ? [...room.seats.flat(), ...room.spectators].find((p) => p?.userId === room.hostId)?.nickname : undefined;
   const roomName = room?.config.name || (hostNick ? `${hostNick}的房间` : '');
@@ -428,11 +431,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => unlockAudio(), []);
 
-  // 进房先坐空位，坐满了才留在观战席；起好名字才坐。点分享的某一局进来、从复盘推演返回的不自动坐
+  // 进房先坐空位，坐满了才留在观战席。点分享的某一局进来、从复盘推演返回的不自动坐
   const autoSat = useRef(false);
   const seatFly = useRef(false);
   useEffect(() => {
-    if (!room || !named || autoSat.current) return;
+    if (!room || autoSat.current) return;
     autoSat.current = true;
     if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
@@ -445,7 +448,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       send({ t: 'sit', team: t, seat: i });
       return;
     }
-  }, [!!room, named]);
+  }, [!!room]);
   // 入座动效：头像从棋盘中间飞到座位上
   useLayoutEffect(() => {
     if (!seatFly.current || !mySeat) return;
@@ -1877,15 +1880,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
 
       <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
-      {!named && !historyOpen ? (
-        <NickDialog
-          inRoom={roomId}
-          onDone={() => {
-            send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
-            setNamed(true);
-          }}
-        />
-      ) : null}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>

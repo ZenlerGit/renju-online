@@ -2,6 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { homeVisible, type NewsSummary, type SiteConfig } from '@renju/core';
 import { Logo } from '../../components/Logo.tsx';
 import { ModePlate } from '../../components/ModePlate.tsx';
+import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
+import { Presence } from '../../components/Presence.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Link } from 'wouter-preact';
 import { HomeCarousel } from './HomeCarousel.tsx';
@@ -33,6 +35,8 @@ export function HomeFront({ site }: { site: SiteConfig }) {
   const slides = h.carousel.items.filter((x) => homeVisible(x, 'full', now));
   const quick = h.quick.filter((x) => homeVisible(x, 'full', now));
   const news = useHomeNews(h.news.homeCount);
+  const me = useProfile();
+  const [profile, setProfile] = useState(false);
   return (
     <div class="tab-pane home-tab">
       <header class="home-head">
@@ -44,6 +48,13 @@ export function HomeFront({ site }: { site: SiteConfig }) {
         <ModePlate mode="full" />
         <HomeSettings />
       </header>
+      <button type="button" class="home-me" aria-label={`我的名字：${me.name}，点击修改`} onClick={() => setProfile(true)}>
+        <AvatarCircle avatar={me.avatar} name={me.name} size={28} />
+        <span>{me.name}</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        </svg>
+      </button>
       <HomeCarousel items={slides} intervalSeconds={h.carousel.intervalSeconds} />
       <QuickEntries items={quick} />
       {news && news.length ? (
@@ -60,6 +71,7 @@ export function HomeFront({ site }: { site: SiteConfig }) {
         </section>
       ) : null}
       <div class="watermark home-mark">{site.texts.watermark}</div>
+      <Presence show={profile}>{() => <ProfileDialog onClose={() => setProfile(false)} />}</Presence>
     </div>
   );
 }

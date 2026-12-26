@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import { decodeBoard, DUO_NAMES, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
-import { getAvatar, getNickname, getRecentRooms } from '../../identity.ts';
+import { getRecentRooms } from '../../identity.ts';
 import { APP_VERSION } from '../../version.ts';
 import { HomeSettings } from '../../components/Settings.tsx';
-import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
+import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { MiniBoard } from '../../components/MiniBoard.tsx';
 import { ModePlate } from '../../components/ModePlate.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { useMode } from '../../mode.ts';
-import { NAMED_EVENT } from '../../components/NicknameGate.tsx';
 import './battle.css';
 
 function greeting(h = new Date().getHours()): string {
@@ -99,15 +98,9 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
   const simple = mode === 'simple';
   const rooms = useOpenRooms();
   const recent = getRecentRooms();
-  const [name, setName] = useState(getNickname);
-  const [avatar, setAvatarS] = useState(getAvatar);
+  const { name, avatar } = useProfile();
   const [profile, setProfile] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
-  useEffect(() => {
-    const on = () => setName(getNickname());
-    addEventListener(NAMED_EVENT, on);
-    return () => removeEventListener(NAMED_EVENT, on);
-  }, []);
   useEffect(() => {
     if (joinAsk) setJoinOpen(true);
   }, [joinAsk]);
@@ -194,17 +187,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
 
       <Presence show={profile}>
         {() => (
-          <ProfileDialog
-            name={name}
-            avatar={avatar}
-            onClose={() => setProfile(false)}
-            onSave={(n, a) => {
-              const saved = saveProfile(n, a);
-              if (saved.name) setName(saved.name);
-              setAvatarS(saved.avatar);
-              setProfile(false);
-            }}
-          />
+          <ProfileDialog onClose={() => setProfile(false)} />
         )}
       </Presence>
       {joinOpen ? <JoinDialog onClose={() => setJoinOpen(false)} onJoin={(id) => onJoinRoom(id, true)} /> : null}

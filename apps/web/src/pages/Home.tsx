@@ -13,9 +13,8 @@ import {
   isDuoMode,
   duoRules,
 } from '@renju/core';
-import { getUserId, hasChosenNickname } from '../identity.ts';
+import { getUserId } from '../identity.ts';
 import { trackedMode } from '../track.ts';
-import { NAMED_EVENT } from '../components/NicknameGate.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
@@ -126,12 +125,6 @@ export function Home() {
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [welcome, setWelcome] = useState(() => !guideSeen('home'));
-  const [named, setNamed] = useState(hasChosenNickname);
-  useEffect(() => {
-    const on = () => setNamed(true);
-    addEventListener(NAMED_EVENT, on);
-    return () => removeEventListener(NAMED_EVENT, on);
-  }, []);
   const ann = site.texts.announcement;
   useEffect(() => {
     if (ann.title && announceSeen() < ann.version) setWelcome(true);
@@ -259,7 +252,7 @@ export function Home() {
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
-      <Presence show={!!welcome && named}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
+      <Presence show={welcome}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? (
         <Guide
           name="home"
