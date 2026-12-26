@@ -800,6 +800,7 @@ export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
     const def = key === 'duo' ? { name: '双人成棋', sub: '模式' } : OPENING_METHODS.find((x) => x.key === key);
     out.push({ key, name: def?.name ?? r.name, sub: def?.sub ?? '玩法', rules: [r] });
   }
+  for (const m of out) if (m.rules.length === 1 && m.key !== 'duo') m.name = m.rules[0]!.name;
   return out;
 }
 
