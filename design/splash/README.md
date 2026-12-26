@@ -15,7 +15,7 @@
 - `sound.js`：声音，全部用代码合成；`TIMBRES` 是落子音色。
 - `render.mjs`：导出成片，用本机 Edge 逐帧画（带运动模糊），再交给 ffmpeg。出四条：App 用的软木琴、木鱼、轻落子，和网页用的一条（没声音，落点不留状态栏）。
 
-成片在 `data/splash/`，文件名是内容 SHA-256 的前 16 位，对应关系在 `packages/core/src/splash.ts` 的 `SPLASH_BUILTIN`、`BUILTIN_WEB`。
+成片在 `data/splash/`，文件名是内容 SHA-256 的前 16 位，对应关系在 `packages/core/src/splash.ts` 的 `SPLASH_BUILTIN`、`BUILTIN_WEB`。网页放的是动图：没声音那条导出后跑 `npm run splash:anim -- 那条.mp4 data/splash`（要装 ffmpeg 和 img2webp），把打印的文件名和毫秒数填进 `BUILTIN_WEB`，视频本身不进仓库。
 
 预览或重新导出：把这个文件夹拷到仓库外面，放进 `three` 0.180 包 `build/` 里的 `three.module.min.js`、`three.core.min.js` 和 `examples/jsm/environments/RoomEnvironment.js`（里面的 `from 'three'` 改成 `from './three.module.min.js'`），然后
 

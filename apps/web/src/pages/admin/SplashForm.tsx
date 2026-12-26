@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { SPLASH_BUILTIN, SPLASH_FITS, SPLASH_KINDS, SPLASH_LIMITS, builtinSplash, isBuiltinSplash, splashExt, splashFileUrl, splashNow, splashOnWeb, type SplashFit, type SplashItem } from '@renju/core';
+import { SPLASH_BUILTIN, SPLASH_FITS, SPLASH_KINDS, SPLASH_LIMITS, builtinSplash, isBuiltinSplash, splashExt, splashFileUrl, splashNow, splashOnWeb, splashWebPlay, type SplashAnim, type SplashFit, type SplashItem } from '@renju/core';
 import { preview } from '../../splash.ts';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { newId, Status, Times, when } from './HomeForms.tsx';
@@ -7,23 +7,27 @@ import { Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices 
 
 /** 后台「内容 → 开屏」：App 和网页打开时放什么（docs/规划-安卓开屏.md） */
 
-async function upload(f: File, n: Notices): Promise<string | null> {
+type Uploaded = { file: string; anim: SplashAnim | null };
+
+/** 视频服务器会顺便转好动图给网页放；转不出来照样能在 App 里放，只提示一下 */
+async function upload(f: File, n: Notices): Promise<Uploaded | null> {
   if (f.size > SPLASH_LIMITS.bytes) {
     n.onError(`“${f.name}”太大了，最多 2 MB`);
     return null;
   }
   const r = await fetch('/api/manage/splash-file', { method: 'POST', credentials: 'same-origin', body: f }).catch(() => null);
   if (r?.status === 401) return n.onOut(), null;
-  const d = (await r?.json().catch(() => null)) as { file?: string; error?: string } | null;
+  const d = (await r?.json().catch(() => null)) as { file?: string; anim?: SplashAnim | null; animError?: string; error?: string } | null;
   if (!r?.ok || !d?.file) return n.onError(d?.error ?? '没传上去，再试一次'), null;
-  return d.file;
+  if (d.animError) n.onError(d.animError);
+  return { file: d.file, anim: d.anim ?? null };
 }
 
-function PickFile({ text, notices, onFile }: { text: string; notices: Notices; onFile: (file: string, name: string) => void }) {
+function PickFile({ text, notices, onFile }: { text: string; notices: Notices; onFile: (up: Uploaded, name: string) => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <label class={`adm-btn adm-btn-sm${busy ? ' disabled' : ''}`}>
-      {busy ? '上传中…' : text}
+      {busy ? '上传中…（视频要转动图，十几秒）' : text}
       <input
         type="file"
         accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.json,.lottie"
@@ -34,10 +38,10 @@ function PickFile({ text, notices, onFile }: { text: string; notices: Notices; o
           const f = el.files?.[0];
           if (!f) return;
           setBusy(true);
-          void upload(f, notices).then((file) => {
+          void upload(f, notices).then((up) => {
             setBusy(false);
             el.value = '';
-            if (file) onFile(file, f.name.replace(/\.[^.]+$/, '').slice(0, SPLASH_LIMITS.name));
+            if (up) onFile(up, f.name.replace(/\.[^.]+$/, '').slice(0, SPLASH_LIMITS.name));
           });
         }}
       />
@@ -71,6 +75,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
           const st = when(it.startAt, it.endAt);
           const on = [it === firstApp && 'App', it === firstWeb && '网页'].filter(Boolean).join('、');
           const builtin = isBuiltinSplash(it.file);
+          const web = splashWebPlay(it);
           return (
             <div key={it.id} class="adm-home-item" data-sort-row>
               <div class="adm-home-row">
@@ -86,9 +91,10 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
                 </button>
               </div>
               <div class="adm-splash-where">
-                {splashOnWeb(it.file) ? <button class="adm-btn adm-btn-sm" onClick={() => preview(it)}>▶ 看效果</button> : null}
+                {web ? <button class="adm-btn adm-btn-sm" onClick={() => preview(web)}>▶ 看网页效果</button> : null}
                 <label>App <Toggle on={it.app} label="App 里放" onChange={(v) => up(i, (x) => (x.app = v))} /></label>
-                {splashOnWeb(it.file) ? <label>网页 <Toggle on={it.web} label="网页里放" onChange={(v) => up(i, (x) => (x.web = v))} /></label> : <span class="adm-hint">网页放不了 Lottie</span>}
+                {web ? <label>网页 <Toggle on={it.web} label="网页里放" onChange={(v) => up(i, (x) => (x.web = v))} /></label> : <span class="adm-hint">{splashExt(it.file) === 'mp4' ? '这条视频没转出动图，网页放不了' : '网页放不了 Lottie'}</span>}
+                {web && splashExt(it.file) === 'mp4' ? <span class="adm-hint">网页放同一段画面的动图，没声音</span> : null}
               </div>
               {open === it.id ? (
                 <div class="adm-form adm-home-edit">
@@ -101,7 +107,7 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
                     </Field>
                   ) : (
                     <Field label="文件" group>
-                      <PickFile text="换文件" notices={notices} onFile={(file) => up(i, (x) => ((x.file = file), (x.web &&= splashOnWeb(file))))} />
+                      <PickFile text="换文件" notices={notices} onFile={({ file, anim }) => up(i, (x) => ((x.file = file), (x.anim = anim), (x.web &&= splashOnWeb(x))))} />
                     </Field>
                   )}
                   <Field label="放多久" hint="动画和视频放完就结束，最多放这么久">
@@ -124,6 +130,8 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
           );
         })}
       </div>
+      <Switch label="App 按两次返回退出后再放" hint="App 里退到头连按两次返回退出，下次打开放开屏；关了按返回只切到后台、下次接着看。按 Home、切走不放，划掉后台本来就放" on={c.splash.backExit} onChange={(v) => set((x) => (x.splash.backExit = v))} />
+      <Switch label="分享链接也放开屏" hint="网页里除了首页，打开房间、题目这些分享链接也放；点链接进来的人多半想直接进去，默认关" on={c.splash.share} onChange={(v) => set((x) => (x.splash.share = v))} />
       <div class="adm-card-foot flat">
         {items.length < SPLASH_LIMITS.items ? (
           <>
@@ -140,15 +148,15 @@ export function SplashForm({ c, set, notices }: FormProps & { notices: Notices }
           <PickFile
             text="＋ 传一个"
             notices={notices}
-            onFile={(file, name) => {
+            onFile={({ file, anim }, name) => {
               const id = newId('s');
-              set((x) => x.splash.items.unshift({ id, name, app: false, web: false, file, seconds: ['png', 'jpg', 'webp'].includes(splashExt(file)) ? 3 : SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
+              set((x) => x.splash.items.unshift({ id, name, app: false, web: false, anim, file, seconds: ['png', 'jpg', 'webp'].includes(splashExt(file)) ? 3 : SPLASH_LIMITS.maxSeconds, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null }));
               setOpen(id);
             }}
           />
           </>
         ) : null}
-        <span class="adm-hint">图片、动图、MP4、Lottie，最大 2 MB。视频的声音只有 App 放得出。竖屏 1080×2400 左右，重要的内容放中间。</span>
+        <span class="adm-hint">图片、动图、MP4、Lottie，最大 2 MB。网页只放图片和动图：传视频时服务器自动转一份动图给网页放，视频和声音只在 App 里放。竖屏 1080×2400 左右，重要的内容放中间。</span>
       </div>
     </Card>
   );
