@@ -11,7 +11,7 @@ import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
-import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
 import { normalizeSplash, type SplashConfig } from './splash.ts';
@@ -787,8 +787,8 @@ export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId
 }
 
 /** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
-export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
-  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是选点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
+export function duoRules({ modes, texts }: Pick<DuoConfig, 'modes' | 'texts'>): SiteRule[] {
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${duoDesc(texts, m)}。步时是选点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
 }
 
 export function ruleMethods(rules: SiteRule[]): RuleMethod[] {

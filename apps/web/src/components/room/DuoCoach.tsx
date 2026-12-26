@@ -1,7 +1,8 @@
-import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import type { DuoAsk, DuoBanRule, DuoBanView, DuoMark, DuoMode, Stone } from '@renju/core';
+import { duoText, type DuoAsk, type DuoBanRule, type DuoBanView, type DuoMark, type DuoMode, type DuoTextKey, type DuoTexts, type Stone } from '@renju/core';
+import { useSite } from '../../site.ts';
 import { Board } from '../Board.tsx';
+import { RichText } from '../RuleHelp.tsx';
 import { banText, DuoTaskBar, type DuoTask } from './Duo.tsx';
 
 type Tone = DuoTask['tone'];
@@ -33,72 +34,74 @@ const STONES: { x: number; y: number; stone: Stone }[] = [
 ];
 const q = (x: number, y: number): DuoMark => ({ x, y, kind: 'q' });
 const star = (x: number, y: number): DuoMark => ({ x, y, kind: 'star' });
-const WAIT = '等';
 
-function steps(mode: DuoMode, rule: DuoBanRule, need: number): Step[] {
+/** 横幅的标题和对局里用同一条文案 */
+function steps(texts: DuoTexts, mode: DuoMode, rule: DuoBanRule, need: number): Step[] {
   const bot = mode === 'pick3';
   const foe = bot ? '机器人' : '对面两人';
   /** 演示里点错的一方：对战是对面的黑棋，打机器人是自己的白棋 */
   const missed: Stone = bot ? 'white' : 'black';
   const other: Stone = bot ? 'black' : 'white';
   const bans: DuoBanView[] = [{ x: 4, y: 4, stone: rule.who === 'both' ? 'both' : rule.who === 'own' ? missed : other, ...(rule.rounds ? { left: rule.rounds } : {}) }];
+  const say = (key: DuoTextKey, stone: Stone = 'white') => duoText(texts, key, stone, { 对面: foe, 次数: need });
+  const wait = say('whoWait');
   const list: (Step | null)[] = [
     {
-      task: { tone: 'star', icon: '选', title: '给白棋选一个好点' },
-      who: [['你', '选好点', 'star'], ['队友', WAIT, 'wait'], [foe, '捣乱', 'fake']],
-      text: '开局已经摆好 5 手，你和队友执白。选一个白棋该下的地方，想想队友会不会也这么想。',
+      task: { tone: 'star', icon: '选', title: say('star') },
+      who: [['你', say('whoStar'), 'star'], ['队友', wait, 'wait'], [foe, say('whoFake'), 'fake']],
+      text: say('coachStar'),
       stones: 5,
       tap: { x: 8, y: 8 },
     },
     {
-      task: { tone: 'wait', icon: '…', title: '队友在猜你选的点' },
-      who: [['你', WAIT, 'wait'], ['队友', '猜', 'guess'], [foe, WAIT, 'wait']],
-      text: `「✓」是你选的，两个「?」是${foe}放的干扰点。队友看到的三个都是「?」。`,
+      task: { tone: 'wait', icon: '…', title: say('mateGuess') },
+      who: [['你', wait, 'wait'], ['队友', say('whoGuess'), 'guess'], [foe, wait, 'wait']],
+      text: say('coachWait'),
       stones: 5,
       marks: [star(8, 8), q(4, 4), q(9, 9)],
     },
     {
-      task: { tone: 'show', icon: '♥', title: '想到一块了！' },
+      task: { tone: 'show', icon: '♥', title: say('hit') },
       who: [],
-      text: '队友选中了你的点，白棋才落得下去，再加一颗 ♥。',
+      text: say('coachHit'),
       stones: 5,
       marks: [{ x: 8, y: 8, kind: 'heart' }],
     },
     bot ? null : {
-      task: { tone: 'fake', icon: '扰', title: '给黑棋制造障碍' },
-      who: [['你和队友', '各放一个干扰点', 'fake'], ['对面', '选好点', 'star']],
-      text: '轮到黑棋了。把干扰点放在黑棋也想下的地方，引他们点错。',
+      task: { tone: 'fake', icon: '扰', title: say('fake', 'black') },
+      who: [['你和队友', say('whoFake'), 'fake'], [foe, say('whoStar'), 'star']],
+      text: say('coachFake', 'black'),
       stones: 6,
       tap: { x: 4, y: 4 },
     },
     {
-      task: { tone: 'show', icon: '✕', title: bot ? '点错了，白棋这手没下成' : '黑棋点错了，这手没下成', sub: banText(rule, missed) },
+      task: { tone: 'show', icon: '✕', title: say('miss', missed), sub: banText(texts, rule, missed) },
       who: [],
-      text: `${bot ? '点中机器人的干扰点' : '他们点中了你的干扰点'}：不落子，直接轮到对方，那里变成禁点。`,
+      text: say(bot ? 'coachMissBot' : 'coachMiss', missed),
       stones: bot ? 7 : 6,
       bans,
     },
     {
-      task: { tone: 'guess', icon: '?', title: '队友给白棋选了哪个？' },
-      who: [['队友', '选好了', 'wait'], ['你', '猜', 'guess'], [foe, WAIT, 'wait']],
-      text: '每手轮换，这次你来猜。点错不落子，到时间没点直接判负。',
+      task: { tone: 'guess', icon: '?', title: say('guess') },
+      who: [['队友', wait, 'wait'], ['你', say('whoGuess'), 'guess'], [foe, wait, 'wait']],
+      text: say('coachGuess'),
       stones: bot ? 8 : 6,
       bans,
       marks: [q(9, 7), q(3, 7), q(9, 9)],
       tap: { x: 9, y: 7 },
     },
     {
-      task: { tone: 'star', icon: '选', title: '选点前，可以用 🛡️' },
-      who: [['你或队友', '用 🛡️', 'star'], [foe, WAIT, 'wait']],
-      text: `连着 ${need} 次想到一块，得一个 🛡️。轮到你们选点时，能消除棋盘上一个禁点。`,
+      task: { tone: 'star', icon: '选', title: say('coachShieldTitle') },
+      who: [['你或队友', say('whoPower'), 'star'], [foe, wait, 'wait']],
+      text: say('coachShield'),
       stones: bot ? 8 : 6,
       bans,
       shield: true,
     },
     {
-      task: { tone: 'show', icon: '🛡️', title: '禁点消除了' },
+      task: { tone: 'show', icon: '🛡️', title: say('coachEndTitle') },
       who: [],
-      text: '横幅会写明现在在帮哪种棋：金色是选好点，红色是制造障碍，蓝色是猜。先连成五颗的赢，下棋时不能聊天。',
+      text: say('coachEnd'),
       stones: bot ? 8 : 6,
     },
   ];
@@ -108,7 +111,7 @@ function steps(mode: DuoMode, rule: DuoBanRule, need: number): Step[] {
 /** 搅局教程：遮住整页，只亮一块演示棋盘，照着圈出来的地方点，一步步走完 */
 export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: DuoBanRule; need: number; onClose: () => void }) {
   const [i, setI] = useState(0);
-  const all = steps(mode, rule, need);
+  const all = steps(useSite().duo.texts, mode, rule, need);
   const s = all[i]!;
   const last = i === all.length - 1;
   const next = () => (last ? onClose() : setI(i + 1));
@@ -132,7 +135,7 @@ export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: D
             <button key={i} class="duo-tap" style={{ left: pct(s.tap.x), top: pct(s.tap.y) }} onClick={next}><span>点这里</span></button>
           ) : null}
         </div>
-        <p>{s.text}</p>
+        <p><RichText text={s.text} /></p>
         <div class="duo-guide-btns">
           {i ? <button onClick={() => setI(i - 1)}>上一步</button> : null}
           {s.tap ? null : s.shield ? <button class="main duo-pulse" onClick={next}>🛡️ 消除禁点</button> : <button class="main" onClick={next}>{last ? '知道了' : '下一步'}</button>}
@@ -142,18 +145,15 @@ export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: D
   );
 }
 
-const HOW: Record<Exclude<DuoAsk, 'free'>, ComponentChildren> = {
-  star: <>选一个你们该下的地方，点一下棋盘，<b>再点一次</b>确定。队友要猜中它才能落子。</>,
-  fake: <>在对面想下的地方放一个干扰点，<b>再点一次</b>确定。他们点中了，这手就下不成。</>,
-  guess: <>几个 <b>?</b> 里只有一个是队友选的。点对了落子，点错了不落子，那里变成禁点。</>,
-};
+const TIP = { star: 'tipStar', fake: 'tipFake', guess: 'tipGuess' } as const;
 
 /** 对局里第一次轮到某个任务：遮住别的，只亮横幅和棋盘，下面说一句怎么做。遮罩不挡点击 */
 export function DuoSpot({ ask }: { ask: Exclude<DuoAsk, 'free'> }) {
+  const { texts } = useSite().duo;
   return (
     <>
       <div class="duo-dim" />
-      <p class="duo-spot-tip" role="note">{HOW[ask]}</p>
+      <p class="duo-spot-tip" role="note"><RichText text={duoText(texts, TIP[ask])} /></p>
     </>
   );
 }
