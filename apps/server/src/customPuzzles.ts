@@ -7,6 +7,8 @@ import {
   beijingDay,
   checkAnswerTree,
   judgeVcf,
+  replayVcf,
+  vcfJudgeOf,
   keepsAnswer,
   treeVerdict,
   type TreeNode,
@@ -63,6 +65,14 @@ function movesOf(raw: unknown): Point[] {
   const pos = typeof raw === 'string' && raw.length <= 400 ? parsePositionCode(`b:${raw};w:`) : null;
   if (!pos) throw new Refuse(400, '落子坐标不对');
   return pos.black;
+}
+
+const NO_VCF = '这个局面没有 VCF，不能当 VCF 题发布';
+
+/** 出题人网页找到的一条杀法：先手方依次下的点。只看格式，走不走得通由回放定 */
+function proofOf(raw: unknown): Point[] {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 200) throw new Refuse(400, NO_VCF);
+  return raw.map((p) => ({ x: Number(p?.x), y: Number(p?.y) }));
 }
 
 export class CustomPuzzleService {
@@ -251,6 +261,7 @@ export class CustomPuzzleService {
     if (!pos) throw new Refuse(400, '局面不对');
     const bad = fun ? checkFunPosition(fun, rule, side) : checkPuzzlePosition(pos);
     if (bad) throw new Refuse(400, bad);
+    if ((fun || kind === 'vcf') && !replayVcf(vcfJudgeOf(pos, rule), side, proofOf(body.proof)).won) throw new Refuse(400, NO_VCF);
     const title = text(body.title, site.titleMax, '标题');
     const note = text(body.note, site.noteMax, '描述');
     const now = Date.now();

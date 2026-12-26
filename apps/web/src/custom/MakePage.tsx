@@ -186,7 +186,7 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
         </div>
       ) : null}
       <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
-        {busy ? '正在发布…' : '发布到广场'}
+        {busy ? (kind === 'vcf' ? '正在校验…' : '正在发布…') : '发布到广场'}
       </button>
       <Presence show={!!image}>
         {() =>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkAnswerTree, cutLine, endsInFive, judgeVcf, leafPaths, nodesOnPath, ownFrom, playNode, stripMarks, treeVerdict, type TreeNode } from '../src/answerTree.ts';
 import { parsePositionCode } from '../src/customPuzzle.ts';
+import { vcfJudgeOf } from '../src/funPuzzle.ts';
 import { movesFromString } from '../src/record.ts';
 
 const pos = parsePositionCode('b:h8i8j8;w:a1')!;
@@ -17,6 +18,25 @@ describe('VCF 自动判', () => {
     const p = parsePositionCode('b:h8i8j8h9h10;w:g8a1')!;
     expect(judgeVcf(p, 'freestyle', 'black', movesFromString('k8l8')).reason).toContain('已经有子');
     expect(judgeVcf(p, 'freestyle', 'black', movesFromString('k8')).reason).toBe('冲完还没赢');
+  });
+  it('赢了以后只能补成五的那一手，再下别的算错', () => {
+    expect(judgeVcf(pos, 'renju', 'black', movesFromString('k8l8')).ok).toBe(true);
+    expect(judgeVcf(pos, 'renju', 'black', movesFromString('k8a15')).reason).toContain('多余');
+    expect(judgeVcf(pos, 'renju', 'black', movesFromString('k8l8a15')).ok).toBe(false);
+  });
+  it('找杀法：四三、抓禁能找到，走一遍能赢；没有就是 null', () => {
+    const find = (code: string, side: 'black' | 'white') => {
+      const p = parsePositionCode(code)!;
+      const line = vcfJudgeOf(p, 'renju').prove(side);
+      if (line) expect(judgeVcf(p, 'renju', side, line).ok).toBe(true);
+      return line;
+    };
+    expect(find('b:h8i8j8h9h10;w:g8a1', 'black')).toBeTruthy();
+    expect(find('b:h8i8;w:a1', 'black')).toBeNull();
+    expect(find('b:h8i8j8;w:a1', 'white')).toBeNull();
+    // 白 E8 冲四，黑只能挡 F8，正好是长连禁手
+    expect(judgeVcf(parsePositionCode('b:a8f9f10f11f7f6;w:b8c8d8')!, 'renju', 'white', movesFromString('e8')).reason).toBe('抓禁胜');
+    expect(find('b:a8f9f10f11f7f6;w:b8c8d8', 'white')).toHaveLength(1);
   });
 });
 

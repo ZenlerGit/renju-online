@@ -29,16 +29,28 @@ export class VcfJudge {
     const b = this.board;
     for (let y = 0; y < b.size; y++) {
       for (let x = 0; x < b.size; x++) {
-        if (b.isEmpty(x, y) && this.near(x, y, s) && this.winsAt(x, y, s)) out.push({ x, y });
+        if (b.isEmpty(x, y) && this.reaches(x, y, s, 4) && this.winsAt(x, y, s)) out.push({ x, y });
       }
     }
     return out;
   }
 
-  private near(x: number, y: number, s: Stone): boolean {
+  /** 经过空点 (x,y) 的某个连续五格里，已经有 n 颗 s 的子、没有对方的子：再下几颗才可能成五 */
+  private reaches(x: number, y: number, s: Stone, n: number): boolean {
+    const b = this.board;
     for (const [dx, dy] of DIRECTIONS) {
-      for (let k = -4; k <= 4; k++) {
-        if (k && this.board.at(x + dx * k, y + dy * k) === s) return true;
+      for (let from = -4; from <= 0; from++) {
+        let mine = 0;
+        for (let k = from; k < from + 5; k++) {
+          if (!k) continue;
+          const v = b.at(x + dx * k, y + dy * k);
+          if (v === s) mine++;
+          else if (!b.isEmpty(x + dx * k, y + dy * k)) {
+            mine = -1;
+            break;
+          }
+        }
+        if (mine >= n) return true;
       }
     }
     return false;
@@ -64,12 +76,11 @@ export class VcfJudge {
     const out: { move: Point; fives: Point[] }[] = [];
     for (let y = 0; y < b.size; y++) {
       for (let x = 0; x < b.size; x++) {
-        if (!b.isEmpty(x, y) || !this.near(x, y, s)) continue;
-        if (s === 'black' && this.rule.forbidden(b, x, y, s)) continue;
+        if (!b.isEmpty(x, y) || !this.reaches(x, y, s, 3)) continue;
         b.place(x, y, s);
         const fives = this.fivesThrough({ x, y }, s);
         b.remove(x, y);
-        if (fives.length) out.push({ move: { x, y }, fives });
+        if (fives.length && !(s === 'black' && this.rule.forbidden(b, x, y, s))) out.push({ move: { x, y }, fives });
       }
     }
     return out;
@@ -109,6 +120,49 @@ export class VcfJudge {
       if (this.budget < 0) return null;
     }
     return null;
+  }
+
+  /**
+   * 找一条连续冲四的杀法（不求最短），返回进攻方依次下的点；全部走完都赢不了返回 null。
+   * 走过的死路按局面记住，不重复算。
+   */
+  prove(attacker: Stone): Point[] | null {
+    const b = this.board;
+    const d = otherStone(attacker);
+    const dead = new Set<string>();
+    /** 题目之后下的子：进攻方和挡的点各自排好序，次序不同、局面相同的只算一次 */
+    const mine: number[] = [];
+    const theirs: number[] = [];
+    const line: Point[] = [];
+    const go = (): boolean => {
+      const key = `${[...mine].sort((x, y) => x - y)}/${[...theirs].sort((x, y) => x - y)}`;
+      if (dead.has(key)) return false;
+      const five = this.fivePoints(attacker)[0];
+      if (five) return !!line.push(five);
+      const must = this.fivePoints(d);
+      if (must.length < 2) {
+        for (const { move } of this.fourMoves(attacker)) {
+          if (must[0] && (move.x !== must[0].x || move.y !== must[0].y)) continue;
+          const { block, attackerWon } = this.reply(move, attacker);
+          line.push(move);
+          if (attackerWon) return true;
+          b.place(move.x, move.y, attacker);
+          b.place(block!.x, block!.y, d);
+          mine.push(move.y * b.size + move.x);
+          theirs.push(block!.y * b.size + block!.x);
+          const won = go();
+          mine.pop();
+          theirs.pop();
+          b.remove(block!.x, block!.y);
+          b.remove(move.x, move.y);
+          if (won) return true;
+          line.pop();
+        }
+      }
+      dead.add(key);
+      return false;
+    };
+    return go() ? line : null;
   }
 
   /** 判断进攻方在 move 落子后是否构成冲四（含直接成五） */

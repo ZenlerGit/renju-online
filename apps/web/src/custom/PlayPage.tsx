@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { movesFromString, movesToString, type CustomPuzzle, type Point, type PuzzleAnswer } from '@renju/core';
+import { movesFromString, movesToString, parsePositionCode, replayVcf, toCoord, vcfJudgeOf, type CustomPuzzle, type Point, type PuzzleAnswer } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { Board } from '../components/Board.tsx';
 import { dropFromWrongBook, loadPuzzleProgress, markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
@@ -91,6 +91,9 @@ export function PlayPage({ id }: { id: string }) {
 
   const pick = (p: Point) => {
     if (moves.length >= limits.maxMoves || [...base, ...moves].some((s) => s.x === p.x && s.y === p.y)) return;
+    // 不能走的手不落子
+    const { bad } = replayVcf(vcfJudgeOf(parsePositionCode(puzzleCode(puzzle))!, puzzle.rule), puzzle.side, [...moves, p]);
+    if (bad) return setErr(`${toCoord(p)}：${bad.why}`);
     setErr('');
     setMoves([...moves, p]);
   };

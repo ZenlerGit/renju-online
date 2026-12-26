@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { CustomPuzzle, PuzzleAnswer, PuzzleBadges, PuzzleVerdict, TreeNode } from '@renju/core';
+import type { CustomPuzzle, Point, PuzzleAnswer, PuzzleBadges, PuzzleVerdict, TreeNode } from '@renju/core';
 import { authHeaders, ensureAccount, getAvatar, getNickname, syncProfile } from '../identity.ts';
+import type { VcfQuery } from './findVcf.worker.ts';
 
 /** 自己出题的接口，和记在本机的「点过赞」「做过」 */
 
@@ -48,10 +49,32 @@ export const reviewTree = (id: number, tree: TreeNode[]) => call(`/api/puzzles/a
 export const editAnswer = (id: number, tree: TreeNode[]) => call(`/api/puzzles/answers/${id}/edit`, { tree });
 
 /** 出题和作答前先把名字、头像同步到账号，别人看到的是现在的名字 */
-export async function publishPuzzle(p: { rule: string; side: string; kind: string; code: string; title: string; note: string }): Promise<{ id: string }> {
+/** 最多找多久 */
+const VCF_MS = 20_000;
+
+/** 发布 VCF 题前在后台线程找一条杀法，服务端照着回放确认；找不到就不能发 */
+function findVcf(p: VcfQuery): Promise<Point[]> {
+  const worker = new Worker(new URL('./findVcf.worker.ts', import.meta.url), { type: 'module' });
+  return new Promise<Point[]>((ok, fail) => {
+    const timer = setTimeout(() => fail(new PuzzleError(`算了 ${VCF_MS / 1000} 秒没找到 VCF，发不了`)), VCF_MS);
+    worker.onmessage = (e: MessageEvent<Point[] | null>) => {
+      clearTimeout(timer);
+      if (e.data) ok(e.data);
+      else fail(new PuzzleError(`${p.side === 'black' ? '黑' : '白'}先没找到 VCF，检查一下局面和先手`));
+    };
+    worker.onerror = () => {
+      clearTimeout(timer);
+      fail(new PuzzleError('校验没跑起来，刷新再试'));
+    };
+    worker.postMessage(p);
+  }).finally(() => worker.terminate());
+}
+
+export async function publishPuzzle(p: VcfQuery & { kind: string; title: string; note: string }): Promise<{ id: string }> {
+  const proof = p.kind === 'vcf' ? await findVcf(p) : undefined;
   await ensureAccount();
   await syncProfile(getNickname(), getAvatar());
-  return call('/api/puzzles', p);
+  return call('/api/puzzles', { ...p, proof });
 }
 /** VCF 交一串坐标，VCT 交答案树 */
 export async function sendAnswer(id: string, answer: { moves: string } | { tree: TreeNode[] }): Promise<{ id: number }> {
