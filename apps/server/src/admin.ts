@@ -6,6 +6,7 @@ import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normali
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
+import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import { animError, videoToAnim } from './splashAnim.ts';
@@ -254,6 +255,48 @@ export class Admin {
     if (await this.learn.manage(req, res, url, json, readBody)) return true;
     if (m === 'GET' && p === '/api/manage/site') {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/site/modules') {
+      json(res, 200, { modules: SITE_MODULES.map((mod) => ({ id: mod.id, name: mod.name, desc: mod.desc })) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/site/export') {
+      const ids = (url.searchParams.get('modules') ?? '').split(',').filter(Boolean);
+      if (ids.length === 0 || ids.some((id) => !SITE_MODULES.some((mod) => mod.id === id))) {
+        json(res, 400, { error: '要选哪些模块' });
+        return true;
+      }
+      json(res, 200, exportSiteModules(currentSite(), ids));
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/site/import/diff') {
+      const parsed = parseSiteModules(await readBody(2 * 1024 * 1024));
+      if (!parsed.ok) {
+        json(res, 400, { error: parsed.error });
+        return true;
+      }
+      json(res, 200, { modules: diffSiteModules(currentSite(), parsed.modules) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/site/import/apply') {
+      const body = (await readBody(2 * 1024 * 1024)) as { file?: unknown; picks?: unknown } | null;
+      const parsed = parseSiteModules(body?.file);
+      if (!parsed.ok) {
+        json(res, 400, { error: parsed.error });
+        return true;
+      }
+      const picks: Record<string, string[]> = {};
+      if (body?.picks && typeof body.picks === 'object' && !Array.isArray(body.picks)) {
+        for (const [id, keys] of Object.entries(body.picks)) {
+          if (Array.isArray(keys) && keys.every((k) => typeof k === 'string')) picks[id] = keys;
+        }
+      }
+      if (Object.values(picks).every((keys) => keys.length === 0)) {
+        json(res, 400, { error: '还没选要导入的内容' });
+        return true;
+      }
+      this.save(res, json, applySiteModules(currentSite(), parsed.modules, picks), ip, '导入');
       return true;
     }
     if (m === 'GET' && p === '/api/manage/balanced') {

@@ -39,6 +39,7 @@ import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
 import { DuoCard, DuoTextCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
+import { SiteTransfer } from './admin/SiteTransfer.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
@@ -356,6 +357,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.id === 'feedback' ? <FeedbackList /> : null}
           {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
+          {page.id === 'transfer' ? <SiteTransfer /> : null}
         </div>
       </main>
     </div>
