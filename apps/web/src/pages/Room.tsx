@@ -8,7 +8,8 @@ import {
   versusLabel,
   DUO_NAMES,
   isDuoMode,
-  DUO_TEXT,
+  duoDesc,
+  duoText,
   activeDuoScheme,
   duoRules,
   type DuoMode,
@@ -72,6 +73,7 @@ import { InviteDialog, inWeChat, inviteTitle } from '../components/Invite.tsx';
 import { Guide, guideSeen, HostNote, markGuideSeen, WeChatMenuArt, type GuideStep } from '../components/Guide.tsx';
 import { CHAT_HISTORY, voiceUrl, type ChatMessage } from '@renju/core';
 import { RuleHelpButton } from '../components/RuleHelp.tsx';
+import { PickListButton } from '../components/RulePicker.tsx';
 import { RulePicker } from '../components/RulePicker.tsx';
 import { RoomHistory } from '../components/RoomHistory.tsx';
 import {
@@ -784,7 +786,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roleOf = (t: TeamId, i: number) => (room.config.duo && room.seats[t].length > 1 ? duoRole(duo, room.seats[t][i]?.userId, t) : undefined);
   /** 禁点规则：对局里用这一局的，开局前用后台现在的方案 */
   const duoBan = (playing && game?.config.duoBan) || activeDuoScheme(site.duo);
-  const task: DuoTask | null = !duo || !game?.config.duo ? null : unban ? { tone: 'star', icon: '🛡️', title: '点一个禁点，把它消除' } : duoTask(duo, game.config.duo, duoBan, me, game.colors);
+  const task: DuoTask | null = !duo || !game?.config.duo ? null : unban ? { tone: 'star', icon: '🛡️', title: duoText(site.duo.texts, 'unban') } : duoTask(site.duo.texts, duo, game.config.duo, duoBan, me, game.colors);
   const duoHow = (c: GameConfig) => {
     const level = c.duo === 'pick3' && !playing && isHost ? botLevelOf(room.seats[1][0]?.userId) : null;
     return c.duo ? (
@@ -875,6 +877,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const where: 'card' | 'flash' | 'top' | 'under' = ruleFlash && !playing ? 'flash' : playing || resultShowing ? 'top' : review ? 'under' : 'card';
   ruleWhereNow.current = where;
   const ruleName = (c: GameConfig) => (c.duo ? DUO_NAMES[c.duo] : `${versusLabel(c)} · ${ruleChoiceOf(c).name}`);
+  /** 规则名；指定开局旁边有「开局列表」，进房的人都能看房主选了哪些 */
+  const ruleTitle = (c: GameConfig) => (
+    <div class="rc-title">
+      <p class="rc-nm">{ruleName(c)}</p>
+      {c.opening === 'pick' ? <PickListButton picks={c.picks} /> : null}
+    </div>
+  );
   const gameMin = (c: GameConfig) => Math.round((c.clock.gameSeconds / 60) * 100) / 100;
   /** 规则几格：局时、步时、加时（搅局不加时）；和 from 不一样的标黄 */
   const ruleKv = (c: GameConfig, from?: GameConfig | null) => {
@@ -1001,8 +1010,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {where === 'flash' ? <span class="ok">规则已更改 · 准备已清零</span> : vote ? <span>{vote.by === me ? '你' : nameOf(vote.by)} 提议改规则 · {Math.ceil(voteLeft / 1000)} 秒</span> : '本局规则'}
         {startLeft === null && !vote && !room.config.duo ? <RuleHelpButton rule={room.config.rule} opening={room.config.opening} /> : null}
       </p>
-      <p class="rc-nm">{ruleName(vote && where !== 'flash' ? vote.config : room.config)}</p>
-      {room.config.duo ? <p class="rc-hint">{DUO_TEXT[room.config.duo]}</p> : null}
+      {ruleTitle(vote && where !== 'flash' ? vote.config : room.config)}
+      {room.config.duo ? <p class="rc-hint">{duoDesc(site.duo.texts, room.config.duo)}</p> : null}
       {vote && where !== 'flash' ? ruleKv(vote.config, room.config) : ruleKv(room.config, where === 'flash' ? ruleFlash!.from : null)}
       {duoHow(room.config)}
       {vote && where !== 'flash' ? voterChips(vote) : where === 'flash' && ruleFlash?.vote ? voterChips({ ...ruleFlash.vote, approved: [...ruleFlash.vote.approved, room.hostId] }) : null}
@@ -1021,8 +1030,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {where === 'flash' || vote ? (
           <p class="rc-lb">{where === 'flash' ? <span class="ok">规则已更改 · 准备已清零</span> : <span>{vote!.by === me ? '你' : nameOf(vote!.by)} 提议改规则 · {Math.ceil(voteLeft / 1000)} 秒</span>}</p>
         ) : null}
-        <p class="rc-nm">{ruleName(c)}</p>
-        {c.duo ? <p class="rc-hint">{DUO_TEXT[c.duo]}</p> : null}
+        {ruleTitle(c)}
+        {c.duo ? <p class="rc-hint">{duoDesc(site.duo.texts, c.duo)}</p> : null}
         <p class="s-time">{timeLine(c)}</p>
         {duoHow(c)}
         {vote && where !== 'flash' ? voterChips(vote) : null}
@@ -1241,9 +1250,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <div class="drawer-catch clear" onClick={() => setRuleTip(false)} />
           <div class="rule-tip" role="dialog" aria-label="本局规则">
             <span class="rc-lb">本局规则</span>
-            <b class="rc-nm">{ruleName(shownConfig)}</b>
+            {ruleTitle(shownConfig)}
             {ruleKv(shownConfig)}
-            {shownConfig.duo ? <><span>{DUO_TEXT[shownConfig.duo]}</span>{duoHow(shownConfig)}</> : <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>}
+            {shownConfig.duo ? <><span>{duoDesc(site.duo.texts, shownConfig.duo)}</span>{duoHow(shownConfig)}</> : <RuleHelpButton rule={shownConfig.rule} opening={shownConfig.opening} class="rule-tip-help">看规则图解</RuleHelpButton>}
           </div>
         </>
       ) : null}
@@ -1628,7 +1637,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <p class="rc-lb">
                 <b>{nameOf(vote.by)}</b> 发起，想改为
               </p>
-              <p class="rc-nm">{ruleName(vote.config)}</p>
+              {ruleTitle(vote.config)}
               <p class="rc-hint">{voteSummary(vote.config)}</p>
               {ruleKv(vote.config, room.config)}
               <p class="rc-hint">{isHost ? '你是房主：同意直接生效，拒绝直接否决' : `${Math.ceil(voteLeft / 1000)} 秒内不表态算拒绝`}</p>
@@ -2282,7 +2291,7 @@ function SettingsSheet({ config, host, onClose, onSave }: { config: GameConfig; 
   /** 双人成棋：房主能换进换出；别人只能改时间 */
   const duoModes = host ? [...new Set([...(config.duo ? [config.duo] : []), ...site.duo.modes])] : config.duo ? [config.duo] : [];
   // 开不了局的（平衡开局库没有、没标边角点）先不列；当前就是它时照常显示
-  const rules = [...duoRules(duoModes), ...(host || !config.duo ? site.rules.filter((r) => r.enabled && (cur(r) || ruleReady(site, r))) : [])];
+  const rules = [...duoRules({ modes: duoModes, texts: site.duo.texts }), ...(host || !config.duo ? site.rules.filter((r) => r.enabled && (cur(r) || ruleReady(site, r))) : [])];
   const choice = rules.find(cur);
   const desc = choice?.desc ?? ruleChoiceOf(c).desc;
   const pickRule = (r: SiteRule) => {

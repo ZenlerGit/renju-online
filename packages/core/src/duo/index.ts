@@ -2,9 +2,11 @@ import type { Point } from '../board.ts';
 import type { GameAction } from '../game.ts';
 import { DEFAULT_DUO_SCHEMES, DUO_BAN_WHO, MAX_BAN_ROUNDS, type DuoBanWho, type DuoScheme } from './ban.ts';
 import { addDuoRound, DUO_HEARTS, NEW_DUO_SCORE, type DuoScore } from './score.ts';
+import { fixDuoTexts, type DuoTexts } from './texts.ts';
 
 export * from './ban.ts';
 export * from './score.ts';
+export * from './texts.ts';
 
 /**
  * 搅局：两人合下一方，一个人选好点，另一个人在几个 ? 里找出它；对面放干扰点。找对了落子，点错了不落子、那个位置变禁点（ban.ts）。
@@ -16,11 +18,6 @@ export const DUO_MODES: readonly DuoMode[] = ['stir', 'pick3'];
 export const DUO_NAMES: Record<DuoMode, string> = { stir: '搅局对战', pick3: '搅局闯关' };
 /** 建房「趣味 → 双人成棋」第三层的名字 */
 export const DUO_OPTION_NAMES: Record<DuoMode, string> = { stir: '对战（2 对 2）', pick3: '闯关（两人打机器人）' };
-/** 一句话说明，建房和规则卡上显示 */
-export const DUO_TEXT: Record<DuoMode, string> = {
-  stir: '和队友想到一块才能落子，对面来制造障碍',
-  pick3: '两人打机器人，和队友想到一块才能落子',
-};
 
 export function isDuoMode(v: unknown): v is DuoMode {
   return typeof v === 'string' && (DUO_MODES as readonly string[]).includes(v);
@@ -45,9 +42,11 @@ export interface DuoConfig {
   schemes: DuoScheme[];
   /** 现在用哪一套（id），新开的对局生效 */
   scheme: string;
+  /** 后台改过的提示文案 */
+  texts: DuoTexts;
 }
 
-export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], minutes: 30, moveSeconds: 60, fakes: 2, hearts: DUO_HEARTS, schemes: DEFAULT_DUO_SCHEMES, scheme: DEFAULT_DUO_SCHEMES[0]!.id };
+export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], minutes: 30, moveSeconds: 60, fakes: 2, hearts: DUO_HEARTS, schemes: DEFAULT_DUO_SCHEMES, scheme: DEFAULT_DUO_SCHEMES[0]!.id, texts: {} };
 
 const MAX_SCHEMES = 20;
 
@@ -80,6 +79,7 @@ export function fixDuoConfig(raw: unknown): DuoConfig {
     hearts: int(r.hearts, 2, 5, d.hearts),
     schemes,
     scheme: schemes.some((s) => s.id === r.scheme) ? (r.scheme as string) : schemes[0]!.id,
+    texts: fixDuoTexts(r.texts),
   };
 }
 

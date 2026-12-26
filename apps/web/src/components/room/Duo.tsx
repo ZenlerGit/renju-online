@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { duoPercent, type DuoBanRule, type DuoMode, type DuoStats, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
+import { duoPercent, duoText, type DuoBanRule, type DuoMode, type DuoStats, type DuoTextKey, type DuoTexts, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
 import './simple.css';
 import './duo.css';
 
@@ -11,34 +11,30 @@ export interface DuoTask {
   sub?: string;
 }
 
-const CHESS: Record<Stone, string> = { black: '黑棋', white: '白棋' };
-
-/** 禁点对谁有效、多久：「黑棋不能再下这里」「这里 3 回合谁都不能下」。missed：点错的一方执什么 */
-export function banText(rule: DuoBanRule, missed: Stone): string {
-  const time = rule.rounds ? ` ${rule.rounds} 回合` : '';
-  if (rule.who === 'both') return `这里${time}谁都不能下`;
+/** 禁点对谁有效、多久。missed：点错的一方执什么 */
+export function banText(texts: DuoTexts, rule: DuoBanRule, missed: Stone): string {
+  if (rule.who === 'both') return duoText(texts, rule.rounds ? 'banBothN' : 'banBoth', undefined, { 回合: rule.rounds });
   const stone: Stone = (rule.who === 'own') === (missed === 'black') ? 'black' : 'white';
-  return `${CHESS[stone]}${time || '再也'}不能下这里`;
+  return duoText(texts, rule.rounds ? 'banOneN' : 'banOne', stone, { 回合: rule.rounds });
 }
 
 /** colors：两队执什么；每句话都说清是帮哪种颜色的棋、还是给它捣乱 */
-export function duoTask(v: DuoView, mode: DuoMode, rule: DuoBanRule, me: string, colors: readonly [Stone, Stone]): DuoTask {
+export function duoTask(texts: DuoTexts, v: DuoView, mode: DuoMode, rule: DuoBanRule, me: string, colors: readonly [Stone, Stone]): DuoTask {
   const stone = colors[v.team];
-  const us = CHESS[stone];
-  const foes = CHESS[stone === 'black' ? 'white' : 'black'];
+  const say = (key: DuoTextKey) => duoText(texts, key, stone);
   const mate = v.star === me || v.guesser === me;
   if (v.step === 'reveal') {
-    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: '想到一块了！' };
-    return { tone: 'show', icon: '✕', title: v.marks.some((m) => m.kind === 'star') ? `点错了，${us}这手没下成` : `没选好点，${us}这手没下成`, sub: banText(rule, stone) };
+    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: say('hit') };
+    return { tone: 'show', icon: '✕', title: say(v.marks.some((m) => m.kind === 'star') ? 'miss' : 'none'), sub: banText(texts, rule, stone) };
   }
-  if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: '选好了', sub: '等其他人' };
-  if (v.ask === 'star') return { tone: 'star', icon: '选', title: `给${us}选一个好点`, sub: '考验队友能不能默契选中' };
-  if (v.ask === 'fake') return { tone: 'fake', icon: '扰', title: `给${us}制造障碍`, sub: `放一个干扰点，引${us}点错` };
-  if (v.ask === 'free') return { tone: 'guess', icon: '?', title: `轮到你下${us}`, sub: '没有点可选，随便下' };
-  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: `队友给${us}选了哪个？`, sub: '点错不落子，超时判负' };
-  if (v.step === 'guess') return { tone: 'wait', icon: '…', title: mate ? '队友在猜你选的点' : `${us}在猜队友选的点` };
-  if (mate) return { tone: 'wait', icon: '…', title: `队友在给${us}选好点`, sub: '马上轮到你来猜' };
-  return { tone: 'wait', icon: '…', title: mode === 'stir' ? `${us}在选好点，${foes}在制造障碍` : `${us}在选好点` };
+  if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: say('done'), sub: say('doneSub') };
+  if (v.ask === 'star') return { tone: 'star', icon: '选', title: say('star'), sub: say('starSub') };
+  if (v.ask === 'fake') return { tone: 'fake', icon: '扰', title: say('fake'), sub: say('fakeSub') };
+  if (v.ask === 'free') return { tone: 'guess', icon: '?', title: say('free'), sub: say('freeSub') };
+  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: say('guess'), sub: say('guessSub') };
+  if (v.step === 'guess') return { tone: 'wait', icon: '…', title: say(mate ? 'mateGuess' : 'watchGuess') };
+  if (mate) return { tone: 'wait', icon: '…', title: say('mateStar'), sub: say('mateStarSub') };
+  return { tone: 'wait', icon: '…', title: say(mode === 'stir' ? 'watchPick' : 'watchPickBot') };
 }
 
 /** 棋盘上方的横幅：我现在要做什么、还剩几秒。换任务时弹一下 */

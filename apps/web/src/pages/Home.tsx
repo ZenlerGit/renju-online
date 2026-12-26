@@ -363,7 +363,7 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
   const d = site.defaults;
   const o = site.options;
   const normal = selectableRules(site);
-  const rules = [...duoRules(site.duo.modes), ...normal];
+  const rules = [...duoRules(site.duo), ...normal];
   const [key, setKey] = useState<string>(fun ? (site.duo.modes[0] ?? d.ruleKey) : (preset ?? d.ruleKey));
   const [picks, setPicks] = useState<string[] | undefined>(undefined);
   const duo = isDuoMode(key) ? key : null;

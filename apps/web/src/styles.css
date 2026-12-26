@@ -975,6 +975,16 @@ html, body { overflow-x: clip; }
 .rp-item { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: none; border-radius: 8px; background: var(--chip); color: var(--muted); font: inherit; font-size: 14px; text-align: left; }
 .rp-item.on { background: color-mix(in srgb, var(--ok) 14%, var(--card)); color: inherit; }
 .rp-thumb { flex: none; width: 34px; height: 34px; }
+.rp-item:disabled { opacity: 1; }
+.rp-item:disabled:not(.on) .rp-thumb { opacity: 0.45; }
+.rp-overlay .sheet { padding-top: 0; }
+.rp-head { position: sticky; top: 0; z-index: 1; justify-content: space-between; min-height: 56px; flex: none; background: var(--card); }
+.rp-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; padding: 0; border: none; background: none; color: inherit; }
+/* 规则名和旁边的「开局列表」，一行放不下就换行 */
+.rc-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; min-width: 0; }
+.rc-title .rc-nm { min-width: 0; max-width: 100%; }
+.rule-tip .rc-title { justify-content: flex-start; }
+.rp-list-btn { flex: none; min-height: 32px; padding: 0 12px; border: 1.5px solid #2f5d4a; border-radius: 16px; background: #fff; color: #2f5d4a; font: inherit; font-size: 13px; font-weight: 700; }
 .cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
 .home-links { justify-content: center; gap: 8px; }
 .home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
