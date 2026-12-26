@@ -27,6 +27,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
@@ -97,6 +98,7 @@ public class MainActivity extends Activity {
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
         share = new ShareBridge(this, webView);
         webView.addJavascriptInterface(share, "RenjuShare");
+        webView.addJavascriptInterface(new BackBridge(), "renjuBack");
         speech = SpeechBridge.create(this, webView);
         if (speech != null) webView.addJavascriptInterface(speech, "RenjuSpeech");
 
@@ -292,15 +294,26 @@ public class MainActivity extends Activity {
     /** 退不回去时第一下返回的时间：两秒内再按一下才退出 */
     private long backAt;
 
+    /** 网页当前页有上一层（网页每次换页时告诉这里） */
+    private volatile boolean canUp;
+
+    /** 网页的层级返回：有上一层就让网页往上跳，不看浏览历史 */
+    private final class BackBridge {
+        @JavascriptInterface
+        public void setCanUp(boolean v) {
+            canUp = v;
+        }
+    }
+
     /**
-     * 网页能后退就后退。退到头了：后台开着「按两次返回退出后放开屏」时，提示再按一次，两秒内再按就关掉页面，
-     * 下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
+     * 有上一层就让网页往上跳（页面层级见 apps/web/src/backTree.ts）。已经到最外层：后台开着「按两次返回退出后放开屏」时，
+     * 提示再按一次，两秒内再按就关掉页面，下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
      */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event);
-        if (webView.canGoBack()) {
-            webView.goBack();
+        if (canUp) {
+            webView.evaluateJavascript("window.__renjuUp && window.__renjuUp()", null);
             return true;
         }
         if (!new SplashStore(this).backExit()) {
