@@ -130,7 +130,7 @@ describe('三层规则', () => {
   it('分组里按开局方式分第二层，AI 随机和比赛规则有第三层', () => {
     const renju = DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '有禁手');
     const methods = ruleMethods(renju);
-    expect(methods.map((m) => m.name)).toEqual(['自由', 'AI 随机', '边角', '指定', '比赛规则']);
+    expect(methods.map((m) => m.name)).toEqual(['有禁手', 'AI 随机', '有禁边角', '有禁指定', '比赛规则']);
     expect(methods[1]!.rules.map(ruleOptionName)).toEqual(['先下 5 手', '先下 3 手']);
     expect(methods[4]!.rules.map((r) => r.key)).toEqual(['rif', 'sakata', 'taraguchi10', 'yamaguchi', 'soosorv8']);
     const fun = ruleMethods(DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '趣味'));
