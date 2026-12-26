@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { SINGLE_TIP } from './SingleTip.tsx';
 import type { ComponentChildren } from 'preact';
 import {
   Board as BoardModel,
@@ -20,8 +21,12 @@ import {
   reviewPlay,
   reviewStart,
   toCoord,
+  isAlternating,
+  positionFromMoves,
+  stoneToMove,
   type AnalysisPoint,
   type GameReport,
+  type MovePoint,
   type OpeningLabel,
   type Point,
   type ReviewState,
@@ -66,7 +71,9 @@ export function forbiddenOf(moves: Point[]): Point[] {
   return out;
 }
 
-const stonesOf = (moves: Point[]) => moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
+const stonesOf = (moves: MovePoint[]) => positionFromMoves('freestyle', moves).stones;
+/** 从 first 开始黑白交替的第 j 手 */
+const alternate = (first: Stone, j: number): Stone => ((first === 'black') === (j % 2 === 0) ? 'black' : 'white');
 
 interface Props {
   /** 初始的着法树（载入对局时原局就是实战） */
@@ -90,12 +97,8 @@ interface Props {
   lead?: ComponentChildren;
   /** 当前这条线（从第 1 手到这条线的最后一手）和停在第几手；同步网址、“去复盘”用 */
   onLine?: (line: Point[], at: number) => void;
-  /** false：点棋盘不能落子（后台关了“历史对局推演”） */
-  canPlay?: boolean;
   /** false：不显示 AI 分析（复盘推演页、历史对局不要） */
   analysis?: boolean;
-  /** false：不显示局面代码按钮 */
-  showCode?: boolean;
   /** 放在“播放”前面的自定义按钮（如历史对局里替换原 AI 分析位置的“分享这局”） */
   beforePlay?: ComponentChildren;
   /** 放在“播放”后面的自定义按钮 */
@@ -159,9 +162,7 @@ export function StudyBoard({
   openingLabel,
   lead,
   onLine,
-  canPlay = true,
   analysis = true,
-  showCode = true,
   beforePlay,
   afterPlay,
   review,
@@ -179,7 +180,6 @@ export function StudyBoard({
   analysisChanged,
 }: Props) {
   const site = useSite();
-  const features = site.web.features;
   const [tree, setTree] = useState(initial);
   const [codeOpen, setCodeOpen] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
@@ -312,7 +312,8 @@ export function StudyBoard({
       if (abortRef.current === ctrl) abortRef.current = null;
     }
   };
-  const side = depth % 2 === 0 ? '黑' : '白';
+  const toMove = stoneToMove(line, depth);
+  const side = toMove === 'black' ? '黑' : '白';
   const pct = (w: number) => `${Math.round(w * 100)}%`;
   const verdict = (p: AnalysisPoint) => (p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`);
   const done = res?.status === 'done' ? res : undefined;
@@ -341,7 +342,7 @@ export function StudyBoard({
       ? hintPoints.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
       : undefined;
   const pvAiLine = pvBranch
-    ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: ((depth + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: alternate(toMove, j), label: String(j + 1) }))
     : undefined;
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -389,7 +390,7 @@ export function StudyBoard({
   const showLine = curKey && curLine && lineStep !== null;
   const boardStones = showLine ? placed.slice(0, curKey.i) : placed;
   const aiLine = showLine
-    ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: ((curKey.i + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: alternate(placed[curKey.i]!.stone, j), label: String(j + 1) }))
     : undefined;
   const ring = curKey ? moves[curKey.i] : null;
   const canAnalyzeHere = site.bots.analysis && moves.length > 0;
@@ -476,7 +477,7 @@ export function StudyBoard({
       ) : null}
       <div class="study-board">
       <Board stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
-        if (!canPlay || showLine) return;
+        if (showLine) return;
         if (pvBranch) setPvBranch(null);
         const next = reviewPlay(tree, p);
         if (!next) return;
@@ -641,7 +642,7 @@ export function StudyBoard({
             icon={playing ? <PauseIcon /> : <PlayIcon />}
           />
         ) : null}
-        {showCode && (onCode || features.copyCode) ? <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} /> : null}
+        <IconAction label="局面代码" title="查看、修改局面代码" disabled={!isAlternating(line)} onClick={() => setCodeOpen(true)} icon={<CodeIcon />} />
         {afterPlay}
         {extra}
       </div>
@@ -740,6 +741,7 @@ export function StudyBoard({
                   {done.strong
                     ? `轮到${side}走 · 胜率是${side}方的${done.engineMode ? ` · ${done.engineMode}` : ''}${done.saved ? ' · 别人分析过的结果' : done.stopped ? ' · 可重新分析' : ''}`
                     : '这个规则或这台手机用不了 AI 引擎，这是简易估算，仅供参考'}
+                  {done.engineMode === '单线程' ? <><br />{SINGLE_TIP}</> : null}
                 </span>
                 <button class="chip btn-sm" style={{ minHeight: '30px' }} onClick={() => analyze(true)}>
                   {/* 多线程版和原生引擎、记忆表一直留着，再算一轮会接着往深里算；单线程版停过就是从头算 */}
@@ -751,7 +753,7 @@ export function StudyBoard({
         </div>
       ) : null}
 
-      {canPlay && !review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
+      {!review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
       <Presence show={codeOpen}>{() => <CodeDialog code={movesToString(moves)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
       <Presence show={aiMenuOpen}>
         {() => {

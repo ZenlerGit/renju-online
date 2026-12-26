@@ -1,4 +1,5 @@
 import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
+import { checkLogin } from './account.ts';
 
 /** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
 
@@ -36,20 +37,26 @@ export function getUserId(): string {
   return id;
 }
 
+const NAME_HEAD = ['淡定', '沉稳', '机灵', '爱笑', '认真', '悠闲', '勇敢', '温和', '好奇', '神秘', '快乐', '低调', '专注', '灵巧', '豪爽', '清醒', '从容', '稳重', '活泼', '安静'];
+const NAME_TAIL = ['熊猫', '山雀', '白鹤', '松鼠', '海豚', '狐狸', '老虎', '企鹅', '棕熊', '刺猬', '猫头鹰', '小鹿', '水獭', '鲸鱼', '骆驼', '考拉', '雪豹', '乌龟', '大雁', '麻雀'];
+
+/** 默认名字，比如「淡定熊猫27」；开头的字不一样，没选头像时也分得清 */
+function defaultNickname(): string {
+  const pick = (n: number) => Math.floor(Math.random() * n);
+  return `${NAME_HEAD[pick(NAME_HEAD.length)]}${NAME_TAIL[pick(NAME_TAIL.length)]}${10 + pick(90)}`;
+}
+
 export function getNickname(): string {
   const saved = sanitizeNickname(safeGet(KEY_NAME));
   if (saved) return saved;
-  const name = `棋手 ${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`;
+  const name = defaultNickname();
   safeSet(KEY_NAME, name);
   return name;
 }
 
 export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
-  if (clean) {
-    safeSet(KEY_NAME, clean);
-    safeSet(KEY_NAMED, '1');
-  }
+  if (clean) safeSet(KEY_NAME, clean);
   return clean;
 }
 
@@ -91,14 +98,6 @@ export function hasForbiddenHintsPref(): boolean {
 export function setForbiddenHints(on: boolean): void {
   safeSet(KEY_HINTS, on ? 'on' : 'off');
 }
-
-const KEY_NAMED = 'renju.named';
-
-/** 玩家是否自己设置过昵称。没设置过的，第一次进入网页时必须先起名（不用自动分配的“棋手 xxxx”）。 */
-export function hasChosenNickname(): boolean {
-  return safeGet(KEY_NAMED) === '1';
-}
-
 
 const KEY_AVATAR = 'renju.avatar';
 
@@ -164,6 +163,18 @@ export function authHeaders(): Record<string, string> {
   return { 'x-user-id': getUserId(), 'x-device-key': key };
 }
 
+/** 登录着的邮箱；没登录是 null */
+export const LOGIN_KEY = 'renju.login';
+export const getLogin = (): string | null => safeGet(LOGIN_KEY);
+
+/** 换成这个人；空的清掉，之后重新分配 */
+export function setIdentity(userId: string, key: string, nickname: string, avatar: string): void {
+  for (const [k, v] of [[KEY_ID, userId], [KEY_DEVICE_KEY, key], [KEY_NAME, nickname], [KEY_AVATAR, avatar]] as const) {
+    if (v) safeSet(k, v);
+    else localStorage.removeItem(k);
+  }
+}
+
 let inflightRegister: Promise<string | null> | null = null;
 
 /**
@@ -179,6 +190,11 @@ export async function ensureAccount(force = false): Promise<string | null> {
   if (inflightRegister) return inflightRegister;
   inflightRegister = (async () => {
     try {
+      if (force && getLogin()) {
+        await checkLogin();
+        const key = getDeviceKey();
+        if (key) return key;
+      }
       const currentId = safeGet(KEY_ID);
       const validId = currentId && /^[\w-]{8,64}$/.test(currentId) ? currentId : undefined;
       const r = await fetch('/api/account/register', {
@@ -187,14 +203,16 @@ export async function ensureAccount(force = false): Promise<string | null> {
         body: JSON.stringify(validId ? { userId: validId } : {}),
       });
       if (!r.ok) return null;
-      const data = (await r.json()) as { userId?: string; key?: string };
+      const data = (await r.json()) as { userId?: string; key?: string; nickname?: string; avatar?: string; email?: string | null };
       if (!data.userId || !data.key) return null;
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
-      // 顺手同步一次已选昵称和头像
-      if (hasChosenNickname() || getAvatar()) {
-        void syncProfile(hasChosenNickname() ? getNickname() : undefined, getAvatar() || undefined);
-      }
+      if (data.nickname && data.nickname !== '棋手') {
+        // 浏览器清掉过本机存的，服务器凭 Cookie 认出了原来的账号：名字、头像、登录状态拿回来，整页重进
+        setIdentity(data.userId, data.key, data.nickname, data.avatar ?? '');
+        if (data.email) safeSet(LOGIN_KEY, data.email);
+        if (getDeviceKey() === data.key) location.reload();
+      } else void syncProfile(getNickname(), getAvatar() || undefined);
       return data.key;
     } catch {
       return null;

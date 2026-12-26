@@ -5,13 +5,13 @@ import { BoardThumb } from '../components/BoardThumb.tsx';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { go, up, useSearch } from '../nav.ts';
 import { readTree } from './VctPages.tsx';
-import { getPuzzle, listAnswers, PuzzleError, setPuzzleOpen } from './api.ts';
+import { deletePuzzle, getPuzzle, listAnswers, PuzzleError } from './api.ts';
 import { Empty, moveCount, PageHead, puzzleSize, puzzleStones, ruleName, sideName, stoneName, TagView, timeText, VERDICT_TAG } from './parts.tsx';
 
 type Counts = Record<'pending' | 'ok' | 'partial' | 'mixed' | 'wrong', number>;
 const TABS: [PuzzleVerdict, keyof Counts, string][] = [['', 'pending', '待批改'], ['ok', 'ok', '全对'], ['partial', 'partial', '缺分支'], ['mixed', 'mixed', '有分支错'], ['wrong', 'wrong', '错']];
 
-/** 我出的一道题：题目、赞和答的数字、收到的答案；右上角下架、重新发布、复制链接 */
+/** 我出的一道题：题目、赞和答的数字、收到的答案；右上角复制链接、删除 */
 export function AnswersPage({ id }: { id: string }) {
   const v = new URLSearchParams(useSearch()).get('v');
   const verdict: PuzzleVerdict = PUZZLE_VERDICTS.find((x) => x === v) ?? '';
@@ -64,17 +64,16 @@ export function AnswersPage({ id }: { id: string }) {
       setMsg(url);
     }
   };
-  const toggle = async () => {
-    const open = puzzle!.status !== 'open';
+  const back = () => up('/me/puzzles?tab=mine');
+  const remove = async () => {
+    if (!confirm('删掉这道题？收到的答案也一起删，删了找不回来')) return;
     try {
-      await setPuzzleOpen(id, open);
-      setPuzzle({ ...puzzle!, status: open ? 'open' : 'off' });
-      setMsg(open ? '已重新发布' : '已下架');
+      await deletePuzzle(id);
+      back();
     } catch (e) {
       fail(e);
     }
   };
-  const back = () => up('/me/puzzles?tab=mine');
   if (!puzzle) {
     return (
       <div class="page">
@@ -90,17 +89,15 @@ export function AnswersPage({ id }: { id: string }) {
     <div class="page">
       <PageHead title={puzzle.title} onBack={back}>
         {puzzle.status === 'open' ? null : <TagView tag={{ text: puzzle.status === 'off' ? '已下架' : '已屏蔽', kind: 'bad' }} />}
-        {puzzle.status === 'hidden' ? null : (
-          <div class="pz-more">
-            <button type="button" class="chip" aria-label="更多" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button>
-            {menu ? (
-              <div class="card pz-menu">
-                {puzzle.status === 'open' ? <button type="button" onClick={() => void copy()}>复制分享链接</button> : null}
-                <button type="button" onClick={() => void toggle()}>{puzzle.status === 'open' ? '下架' : '重新发布'}</button>
-              </div>
-            ) : null}
-          </div>
-        )}
+        <div class="pz-more">
+          <button type="button" class="chip" aria-label="更多" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button>
+          {menu ? (
+            <div class="card pz-menu">
+              {puzzle.status === 'open' ? <button type="button" onClick={() => void copy()}>复制分享链接</button> : null}
+              <button type="button" onClick={() => void remove()}>删除</button>
+            </div>
+          ) : null}
+        </div>
       </PageHead>
       <div class="pz-body">
         <div class="pz-head-info">
@@ -136,7 +133,7 @@ export function AnswersPage({ id }: { id: string }) {
               <AvatarCircle avatar={a.avatar} name={a.nickname} />
               <span class="pz-card-text">
                 <span class="bold pz-one-line">{a.nickname}</span>
-                <span class="tiny muted">{puzzle.kind === 'vct' ? `${leafPaths(readTree(a.moves)).length} 支${a.opened ? '' : ' · 新'}` : `${stoneName(puzzle.side)} ${moveCount(a.moves)} 手`} · {timeText(a.createdAt)}</span>
+                <span class="tiny muted">{puzzle.kind === 'vct' ? `${leafPaths(readTree(a.moves)).length} 个分支${a.opened ? '' : ' · 新'}` : `${stoneName(puzzle.side)} ${moveCount(a.moves)} 手`} · {timeText(a.createdAt)}</span>
               </span>
               <TagView tag={a.verdict ? VERDICT_TAG[a.verdict] : { text: '去批改', kind: 'wait' }} />
             </Link>

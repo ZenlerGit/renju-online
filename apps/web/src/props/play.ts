@@ -14,6 +14,7 @@ export const PROP_KINDS = [
   { k: 'tomato', name: '扔番茄', icon: '🍅' },
   { k: 'dog', name: '扔小汪', icon: '🐶' },
   { k: 'peng', name: '扔企鹅', icon: '🐧' },
+  { k: 'bird', name: '小鸟', icon: '🐦' },
 ] as const;
 
 /** 每种道具：落点中心（格子坐标）、被扔的人的反应动画、整段时长（秒） */
@@ -23,6 +24,7 @@ const SPEC: Record<string, { c: [number, number]; hit: string; end: number }> = 
   egg: { c: [95, 125], hit: 'pf-flinch .55s .6s ease-out', end: 3.4 },
   tomato: { c: [95, 124], hit: 'pf-flinch .55s .6s ease-out', end: 3.4 },
   dog: { c: [97, 75], hit: 'pf-flinch .45s 1.15s ease-out', end: 3.4 },
+  bird: { c: [145, 84], hit: '', end: 3.6 },
   peng: { c: [134, 119], hit: 'pf-knock .3s 1.05s ease-in-out, pf-knock .3s 1.45s ease-in-out, pf-knock .3s 1.85s ease-in-out', end: 3.2 },
 };
 

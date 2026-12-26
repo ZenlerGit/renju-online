@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
 import type { SiteConfig } from '@renju/core';
-import { authHeaders, ensureAccount, getAvatar, getNickname } from '../../identity.ts';
+import { loginOpen } from '../../account.ts';
+import { authHeaders, ensureAccount, getLogin } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
 import { useBadges } from '../../custom/api.ts';
-import { AvatarCircle, ProfileDialog, saveProfile } from '../../components/Profile.tsx';
+import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { inAndroidApp } from '../../components/Invite.tsx';
@@ -32,12 +33,16 @@ export function MeTab({
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [modeAsk, setModeAsk] = useState(false);
-  const [name, setName] = useState(getNickname());
-  const [avatar, setAvatarState] = useState(getAvatar());
+  const { name, avatar } = useProfile();
   const [stats, setStats] = useState<{ total: number; wins: number; losses: number; draws: number } | null>(null);
   const [puzzleLevel, setPuzzleLevel] = useState<number | null>(null);
   const [myGamesCount, setMyGamesCount] = useState<number | null>(null);
   const [favCount, setFavCount] = useState<number | null>(null);
+
+  const login = getLogin();
+  const [mailOk, setMailOk] = useState(false);
+  const canLogin = !!login || (site.web.features.login && mailOk);
+  useEffect(() => void loginOpen().then(setMailOk), []);
 
   useEffect(() => {
     void loadPuzzleProgress().then((p) => setPuzzleLevel(p.bestLevel));
@@ -98,6 +103,19 @@ export function MeTab({
           <RankBadge />
         </div>
       </div>
+
+      {canLogin ? (
+        <div class="card me-list">
+          <a href={subPath('account')} class="me-list-row" onClick={(e) => navSub(e, 'account')}>
+            <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            <span class="grow">{login ? '账号' : '登录'}</span>
+            <span class="tiny muted acct-email">{login ?? '换设备也不丢'}</span>
+            <span class="me-list-arrow" aria-hidden="true">›</span>
+          </a>
+        </div>
+      ) : null}
 
       <div class="card me-stats-row">
         <a href={subPath('records')} class="me-stat-cell" onClick={(e) => navSub(e, 'records')}>
@@ -201,17 +219,7 @@ export function MeTab({
 
       <Presence show={profileOpen}>
         {() => (
-          <ProfileDialog
-            name={name}
-            avatar={avatar}
-            onClose={() => setProfileOpen(false)}
-            onSave={(n, a) => {
-              const saved = saveProfile(n, a);
-              if (saved.name) setName(saved.name);
-              setAvatarState(saved.avatar);
-              setProfileOpen(false);
-            }}
-          />
+          <ProfileDialog onClose={() => setProfileOpen(false)} />
         )}
       </Presence>
     </div>

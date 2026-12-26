@@ -34,11 +34,12 @@ describe('identity account helpers', () => {
     expect(key2).toBe('k-secret-12345678');
     expect(getDeviceKey()).toBe('k-secret-12345678');
     expect(getUserId()).toBe('u-server-12345');
-    expect(authHeaders()).toEqual({
+     expect(authHeaders()).toEqual({
       'x-user-id': 'u-server-12345',
       'x-device-key': 'k-secret-12345678',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 只注册一次，注册完把默认名字也存到账号
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/account/register', '/api/account/profile']);
   });
 
   it('ensureAccount(true) 带着本机编号重新注册，以服务端给的编号为准', async () => {
@@ -75,5 +76,12 @@ describe('identity account helpers', () => {
     expect(init.headers['x-user-id']).toBe('user-12345678');
     expect(init.headers['x-device-key']).toBe('key-1234567890');
     expect(JSON.parse(String(init.body))).toEqual({ nickname: '测试棋手', avatar: 'fox' });
+  });
+
+  it('没起过名字就给一个默认名字，以后不变', async () => {
+    const { getNickname } = await import('../src/identity.ts');
+    const name = getNickname();
+    expect(name).toMatch(/^[\u4e00-\u9fa5]{4,5}\d{2}$/);
+    expect(getNickname()).toBe(name);
   });
 });

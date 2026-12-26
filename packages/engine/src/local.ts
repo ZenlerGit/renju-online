@@ -33,7 +33,7 @@ function flip(pos: Position): Position {
 }
 
 function place(pos: Position, p: Point): Position {
-  return { rule: pos.rule, stones: [...pos.stones, { x: p.x, y: p.y, stone: pos.toMove }], toMove: otherStone(pos.toMove) };
+  return { ...pos, stones: [...pos.stones, { x: p.x, y: p.y, stone: pos.toMove }], toMove: otherStone(pos.toMove) };
 }
 
 function emptyPoints(b: Board): Point[] {
@@ -178,23 +178,25 @@ const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
 /**
  * 简易算法下一步。level 1–3；大于 3 的按 3 算（强引擎不可用时的兜底）。
- * 空棋盘下天元。没有空点时返回 null。
+ * 空棋盘下天元。没有空点时返回 null。banned 是另外不能下的点（搅局的禁点）。
  */
-export function localMove(pos: Position, level: number, random: () => number = Math.random): Point | null {
-  const p = choose(pos, level, random);
+export function localMove(pos: Position, level: number, random: () => number = Math.random, banned: readonly Point[] = []): Point | null {
+  const p = choose(pos, level, random, banned);
   return p ? { x: p.x, y: p.y } : null;
 }
 
-function choose(pos: Position, level: number, random: () => number): Point | null {
+function choose(pos: Position, level: number, random: () => number, banned: readonly Point[]): Point | null {
   if (pos.stones.length === 0) return { x: 7, y: 7 };
   const lv = Math.min(3, level);
   const brain = brainOf(pos.rule);
-  const ranked = brain.rank(pos);
+  const open = <T extends Point>(list: T[]) => (banned.length ? list.filter((p) => !banned.some((b) => same(b, p))) : list);
+  let ranked = open(brain.rank(pos));
+  if (!ranked.length && banned.length) ranked = open(emptyPoints(positionToBoard(pos))).map((p) => ({ ...p, score: 0 }));
   if (!ranked.length) return null;
   const pickFrom = (list: ScoredPoint[], n: number) => list[Math.floor(random() * Math.min(n, list.length))]!;
 
   // 1. 能赢就赢（入门偶尔也会看漏）
-  const wins = brain.wins(pos);
+  const wins = open(brain.wins(pos));
   if (wins.length && (lv > 1 || random() < 0.9)) return wins[0]!;
 
   // 2. 对方下一手要赢：挡（入门有四成概率看漏）
@@ -215,7 +217,7 @@ function choose(pos: Position, level: number, random: () => number): Point | nul
 
   // 3. 中等：自己有连续冲四就走；对方有就提前挡
   if (lv === 3 && brain.vcf) {
-    const me = new Vcf(pos.rule, pos.stones).solve(pos.toMove, 9, 40_000);
+    const me = new Vcf(pos.rule, pos.stones, pos.walls).solve(pos.toMove, 9, 40_000);
     if (me && ranked.some((p) => same(p, me))) return me;
   }
 
@@ -248,7 +250,7 @@ function choose(pos: Position, level: number, random: () => number): Point | nul
     const reply = brain.rank(next)[0];
     let val = p.score - 0.6 * (reply?.score ?? 0);
     // 标准五子棋：走完以后对方有连续冲四，这步不好
-    if (brain.vcf && new Vcf(pos.rule, next.stones).solve(next.toMove, 7, 15_000)) val -= 1e8;
+    if (brain.vcf && new Vcf(pos.rule, next.stones, next.walls).solve(next.toMove, 7, 15_000)) val -= 1e8;
     if (val > bestVal) {
       bestVal = val;
       best = p;

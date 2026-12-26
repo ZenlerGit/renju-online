@@ -10,7 +10,7 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm?: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number }
+  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; banned?: string[] }
   | { type: 'stop' };
 
 export type FromWorker =
@@ -52,6 +52,8 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   /** 最近一层是必胜 1、必败 -1 还是没分出来 0，以及从第几层开始的 */
   let mateSign: 1 | -1 | 0 = 0;
   let mateSince = 0;
+  /** 上一次给过不能下的点，下次要先清掉 */
+  let blocked = false;
 
   function finishAnalyze() {
     if (current < 0) return;
@@ -178,6 +180,10 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       engine.sendCommand(`INFO strength ${Math.min(100, Math.max(1, Math.round(msg.skill ?? 100)))}`);
       // 整块局面要一次送进去：引擎读到一半发现没输入会当成结束
       engine.sendCommand(['YXBOARD', ...msg.board, 'DONE'].join('\n'));
+      // 不能下的点：只管这一次，搜索的第一手不走这些
+      if (blocked) engine.sendCommand('YXBLOCKRESET');
+      blocked = !!msg.banned?.length;
+      if (msg.banned?.length) engine.sendCommand(['YXBLOCK', ...msg.banned, 'DONE'].join('\n'));
       engine.sendCommand(`YXNBEST ${Math.max(1, Math.round(msg.nbest))}`);
     },
     terminate() {

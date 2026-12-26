@@ -7,6 +7,8 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   applySkeleton,
   bookRoot,
+  lockUnits,
+  SHELF_KEY,
   mergeSkeleton,
   readSkeleton,
   type Skeletons,
@@ -45,7 +47,7 @@ import {
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
 import { openingBook } from '../openingBook.ts';
-import { LEARN_PERM } from '../perms.ts';
+import { learnPerm } from '../perms.ts';
 import { selfCheck, type Analyze } from './selfCheck.ts';
 
 type Json = (res: ServerResponse, status: number, body: unknown) => void;
@@ -85,16 +87,57 @@ export class LearnService {
     if (req.method !== 'GET' || !url.pathname.startsWith('/learndata/')) return false;
     const name = url.pathname.slice('/learndata/'.length);
     if (name === 'index.json') {
-      json(res, 200, this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex));
+      const { plan: _, ...index } = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
+      json(res, 200, index);
+      return true;
+    }
+    if (name === 'mine.json') {
+      // 这个人解开了哪些锁（目录的键）
+      res.setHeader('cache-control', 'no-store');
+      json(res, 200, { keys: this.unlocked(this.authUserId(req)) });
+      return true;
+    }
+    const mine = /^lock\/([\w-]{1,40})\.json$/.exec(name);
+    if (mine) {
+      const file = await this.lockFile(mine[1]!, this.authUserId(req));
+      if (file) await this.send(res, join(this.dir, 'lock', file), 'application/json; charset=utf-8', true, 'private', json);
+      else json(res, 403, { error: '还没解锁' });
       return true;
     }
     if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
     else if (/^v\/[0-9a-f]{16}\.webm$/.test(name)) await this.send(res, join(this.dir, 'voice', name.slice(2)), 'audio/webm', false, 'public', json);
-    else if (/^lock\/[0-9a-f]{16}\.(json|bin)$/.test(name)) {
-      if (this.store.perms.canRead(this.authUserId(req), { state: 'lock', need: LEARN_PERM })) await this.send(res, join(this.dir, name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'private', json);
+    else if (/^lock\/[0-9a-f]{16}\.bin$/.test(name)) {
+      // 段的文件名是内容的哈希，只写在解锁了的人拿到的那一份里
+      if (this.unlocked(this.authUserId(req)).length) await this.send(res, join(this.dir, name), 'application/octet-stream', true, 'private', json);
       else json(res, 403, { error: '还没解锁' });
     } else json(res, 404, { error: 'not-found' });
     return true;
+  }
+
+  private unlocked(userId: string | null): string[] {
+    return this.store.perms.held(userId).flatMap((p) => (p.startsWith(learnPerm('')) ? [p.slice(learnPerm('').length)] : []));
+  }
+
+  /** 解锁了的人看的那一份开局谱：按他解开的锁现做，同样的几把锁做一次就存着 */
+  private locked = new Map<string, Promise<string | null>>();
+  private async lockFile(id: string, userId: string | null): Promise<string | null> {
+    const index = this.db.release();
+    const card = index?.openings.find((c) => c.id === id);
+    const plan = index?.plan?.[id];
+    const o = card && plan ? (this.db.get('opening', id) as Opening | null) : null;
+    if (!o || !card?.locks || !plan) return null;
+    const mine = new Set(this.unlocked(userId));
+    const keys = Object.keys(card.locks).filter((k) => mine.has(k)).sort();
+    if (!keys.length) return null;
+    const tag = `${card.file}|${keys.join('|')}`;
+    let file = this.locked.get(tag);
+    if (!file) {
+      const states: BranchStates = { ...plan };
+      for (const k of keys) states[card.locks[k]!] = 'open';
+      file = this.openingFile(o, states, 'lock').then((f) => this.emit(JSON.stringify(f), 'json', 'lock'), () => null);
+      this.locked.set(tag, file);
+    }
+    return file;
   }
 
   /** gz：文件存的就是压好的，原样发给浏览器解 */
@@ -438,6 +481,7 @@ export class LearnService {
     const shelf = await this.shelf();
     const listed = publicShelf(shelf);
     const openings: LearnCard[] = [];
+    const plan: Record<string, BranchStates> = {};
     for (const so of shelf) {
       const o = so.id && listed.some((x) => x.key === so.key) ? (this.db.get('opening', so.id) as Opening | null) : null;
       if (!o || holdsOf(o).length) continue;
@@ -445,15 +489,15 @@ export class LearnService {
       const file = await this.openingFile(o, states);
       if (!file.segs['']) continue;
       const c = await card(o, file);
-      if (Object.values(states).includes('lock')) {
-        // 解锁的人看另外一整份：锁定的都当成开放
-        const all = Object.fromEntries(Object.entries(states).map(([k, s]) => [k, s === 'lock' ? 'open' : s])) as BranchStates;
-        c.lock = await this.emit(JSON.stringify(await this.openingFile(o, all, 'lock')), 'json', 'lock');
+      const locks = lockUnits(listed.find((x) => x.key === so.key)!);
+      if (Object.keys(locks).length) {
+        c.locks = locks;
+        plan[o.id] = states;
       }
       openings.push(c);
     }
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '' };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan };
   }
 }
 
@@ -486,6 +530,6 @@ function readOrder(v: unknown): string[] {
 
 function readShelf(v: unknown): ShelfStates {
   const all = Object.entries((v ?? {}) as Record<string, unknown>);
-  if (all.length > 5000 || !all.every(([k, s]) => /^[di]\d{1,2}(?:\/[^/]{1,12}(?:\/-?\d{1,2},-?\d{1,2})?)?$/.test(k) && SHELF_STATES.includes(s as never))) throw new Refuse('目录状态不对');
+  if (all.length > 5000 || !all.every(([k, s]) => SHELF_KEY.test(k) && SHELF_STATES.includes(s as never))) throw new Refuse('目录状态不对');
   return Object.fromEntries(all) as ShelfStates;
 }

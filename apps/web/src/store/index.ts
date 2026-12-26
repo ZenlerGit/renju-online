@@ -6,27 +6,26 @@ import {
   type MyGame,
   type PuzzleProgress,
 } from '@renju/core';
-import { STORAGE_MODE } from './config.ts';
 import { createLocalStore } from './local.ts';
 import type { Store } from './store.ts';
+import { SYNC_KEYS, syncSoon } from './sync.ts';
 
-export { STORAGE_MODE } from './config.ts';
 export { StoreFullError, type Store } from './store.ts';
 
-export const MY_GAMES_KEY = 'renju.myGames';
-export const FAVORITES_KEY = 'renju.favorites';
-export const PUZZLE_PROGRESS_KEY = 'renju.puzzleProgress';
-export const LEARN_PROGRESS_KEY = 'renju.learnProgress';
+/** 存在本机；登录了的改动后同步到账号（sync.ts） */
+function synced<T extends { id: string; updatedAt: number }>(key: string, limit: number): Store<T> {
+  const s = createLocalStore<T>(key, limit);
+  return {
+    ...s,
+    put: (item) => s.put(item).then(syncSoon),
+    remove: (id) => s.remove(id).then(syncSoon),
+  };
+}
 
-const mode: 'local' | 'server' = STORAGE_MODE;
-
-// 目前只实现了 local 存储；切到 server 时在这里替换实现
-void mode;
-
-export const myGames: Store<MyGame> = createLocalStore<MyGame>(MY_GAMES_KEY, MY_GAMES_LIMIT);
-export const favorites: Store<Favorite> = createLocalStore<Favorite>(FAVORITES_KEY, FAVORITES_LIMIT);
-export const puzzleProgress: Store<PuzzleProgress> = createLocalStore<PuzzleProgress>(PUZZLE_PROGRESS_KEY, 1);
-export const learnProgress: Store<LearnProgress> = createLocalStore<LearnProgress>(LEARN_PROGRESS_KEY, 1000);
+export const myGames: Store<MyGame> = synced<MyGame>(SYNC_KEYS.myGames, MY_GAMES_LIMIT);
+export const favorites: Store<Favorite> = synced<Favorite>(SYNC_KEYS.favorites, FAVORITES_LIMIT);
+export const puzzleProgress: Store<PuzzleProgress> = synced<PuzzleProgress>(SYNC_KEYS.puzzleProgress, 1);
+export const learnProgress: Store<LearnProgress> = synced<LearnProgress>(SYNC_KEYS.learnProgress, 1000);
 
 export function getStore() {
   return { myGames, favorites, puzzleProgress, learnProgress };

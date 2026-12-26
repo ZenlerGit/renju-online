@@ -2,10 +2,11 @@
  * 复盘棋盘（纯逻辑）：一棵着法树。
  * 根节点是空棋盘；原对局的着法是第一条主线；在任意一步之后自己摆棋会长出新的分支。
  * 复盘位上的人改动后整棵树随房间快照广播；观众“自己看”时在本地拷贝一份，用同样的函数操作。
- * 摆棋自动黑白交替（第 k 手偶数为黑），禁手不强制。分支不保存。
+ * 摆棋和上一手黑白交替；载入的对局每手带颜色时照原样（搅局会同色连下），禁手不强制。分支不保存。
  */
 
 import { BOARD_SIZE, inBoard, type Point } from './board.ts';
+import type { MovePoint } from './position.ts';
 
 /** 一棵复盘树最多的节点数（防止有人无限摆子占内存） */
 export const REVIEW_MAX_NODES = 2000;
@@ -14,7 +15,7 @@ export interface ReviewNode {
   id: number;
   parent: number | null;
   /** 根节点为 null */
-  move: Point | null;
+  move: MovePoint | null;
   children: number[];
   /** 前进时走哪个孩子（最近一次走过的） */
   next: number | null;
@@ -27,12 +28,12 @@ export interface ReviewState {
   cursor: number;
 }
 
-export function createReview(gameId: string | null, moves: readonly Point[]): ReviewState {
+export function createReview(gameId: string | null, moves: readonly MovePoint[]): ReviewState {
   const nodes: ReviewNode[] = [{ id: 0, parent: null, move: null, children: [], next: null }];
   let prev = 0;
   for (const m of moves.slice(0, REVIEW_MAX_NODES - 1)) {
     const id = nodes.length;
-    nodes.push({ id, parent: prev, move: { x: m.x, y: m.y }, children: [], next: null });
+    nodes.push({ id, parent: prev, move: { x: m.x, y: m.y, ...(m.stone ? { stone: m.stone } : {}) }, children: [], next: null });
     nodes[prev]!.children.push(id);
     nodes[prev]!.next = id;
     prev = id;
@@ -42,8 +43,8 @@ export function createReview(gameId: string | null, moves: readonly Point[]): Re
 }
 
 /** 从根到某节点的着法 */
-export function reviewMoves(s: ReviewState, id = s.cursor): Point[] {
-  const out: Point[] = [];
+export function reviewMoves(s: ReviewState, id = s.cursor): MovePoint[] {
+  const out: MovePoint[] = [];
   for (let n: ReviewNode | undefined = s.nodes[id]; n && n.move; n = n.parent === null ? undefined : s.nodes[n.parent]) out.push(n.move);
   return out.reverse();
 }

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "je.qd.herzking.renju",
+      "sha256_cert_fingerprints": [
+        "2E:02:72:76:F9:47:5F:6D:77:4C:5A:DC:A6:C2:D4:5C:9A:FD:90:BD:AC:76:8A:4B:44:3B:26:04:AC:11:C1:A8"
+      ]
+    }
+  }
+]

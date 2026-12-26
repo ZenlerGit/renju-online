@@ -6,6 +6,13 @@ plugins {
 // 换了网址的是测试包，包名和名字不一样，能和正式 App 同时装
 def testUrl = project.findProperty('homeUrl')
 def homeUrl = testUrl ?: 'https://herzking.qd.je/'
+// 浏览器里「在 App 中打开」用的协议，测试包单独一个，免得两个 App 抢
+def appScheme = testUrl ? 'qunyitest' : 'qunyi'
+
+// 固定签名：GitHub Actions 从 Secrets 里取（见 .github/workflows/build-apk.yml）；没配就用 Gradle 默认的调试签名，每台机器不一样
+def keystoreFile = System.getenv('RENJU_KEYSTORE_FILE')
+// 打包时由 GitHub Actions 传 -PversionCodeOverride（每次 +1，覆盖安装要求只增不减）；本地不传就是 6
+def versionCodeOverride = project.hasProperty('versionCodeOverride') ? Integer.parseInt(project.property('versionCodeOverride').toString()) : 6
 
 // 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
 // 权重从网站下载，这里只带校验表
@@ -18,7 +25,29 @@ def copyEngineFiles = tasks.register('copyEngineFiles', Copy) {
     from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
         into 'engine-license'
     }
+    from('../../scripts/tts-model/NOTICE.txt') {
+        into 'speech-license'
+    }
     into engineAssets
+}
+
+// 离线朗读用 sherpa-onnx 官方的安卓包（Apache-2.0），打包时从 GitHub 下一次、对过校验值存在 libs/ 里，不进仓库。
+// 模型不在 APK 里，见 SpeechBridge.java
+def sherpaVersion = '1.13.6'
+def sherpaSha256 = '0012d9a28f15bd6fb966b62b70a75da3990512fdccce28b83098248ce4be1698'
+def sherpaAar = file("libs/sherpa-onnx-${sherpaVersion}.aar")
+if (!sherpaAar.isFile()) {
+    sherpaAar.parentFile.mkdirs()
+    def part = file("${sherpaAar.path}.part")
+    new URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-${sherpaVersion}.aar").withInputStream { input ->
+        part.withOutputStream { it << input }
+    }
+    def got = java.security.MessageDigest.getInstance('SHA-256').digest(part.bytes).encodeHex().toString()
+    if (got != sherpaSha256) {
+        part.delete()
+        throw new GradleException("sherpa-onnx 安卓包校验值不对：${got}")
+    }
+    part.renameTo(sherpaAar)
 }
 
 android {
@@ -29,13 +58,18 @@ android {
         applicationId 'je.qd.herzking.renju'
         minSdk 21
         targetSdk 34
-        versionCode 5
-        versionName '1.4'
+        versionCode versionCodeOverride
+        versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
+        buildConfigField 'String', 'APP_SCHEME', "\"${appScheme}\""
+        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）
+        resValue 'string', 'asset_statements', "[{\\\"include\\\": \\\"${homeUrl}.well-known/assetlinks.json\\\"}]"
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
                 cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
-                label    : testUrl ? '五子棋测试' : '群弈五子棋'
+                label    : testUrl ? '五子棋测试' : '群弈五子棋',
+                appHost  : new URI(homeUrl).host,
+                appScheme: appScheme
         ]
         ndk {
             abiFilters 'arm64-v8a'
@@ -53,12 +87,28 @@ android {
         jniLibs {
             useLegacyPackaging true
             keepDebugSymbols += '**/librapfi-engine*.so'
+            // sherpa-onnx 的 Java 接口只用 libsherpa-onnx-jni.so 和 libonnxruntime.so
+            excludes += ['**/libsherpa-onnx-c-api.so', '**/libsherpa-onnx-cxx-api.so']
+        }
+    }
+
+    // 正式发的是 debug 包，配了固定签名就把 debug 签名换成它
+    signingConfigs {
+        debug {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('RENJU_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RENJU_KEY_ALIAS')
+                keyPassword System.getenv('RENJU_KEY_PASSWORD')
+            }
         }
     }
 
     buildTypes {
-        release {
-            minifyEnabled false
+        debug {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
@@ -72,6 +122,16 @@ tasks.named('preBuild') {
     dependsOn copyEngineFiles
 }
 
-// 纯原生 Java WebView 壳，无需任何 AndroidX 或第三方依赖
+// 纯原生 Java WebView 壳：开屏的 Lottie 动画，和分享用的 AndroidX FileProvider
+// Lottie 带的 kotlin-stdlib-jdk8 和 kotlin-stdlib 1.8 重复，去掉它，否则 checkDebugDuplicateClasses 失败
+configurations.all {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
 dependencies {
+    implementation 'com.airbnb.android:lottie:6.7.1'
+    implementation 'androidx.core:core:1.13.1'
+    // 离线朗读：sherpa-onnx 的接口是 Kotlin 写的，要带 Kotlin 标准库
+    implementation files(sherpaAar)
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.1.0'
 }

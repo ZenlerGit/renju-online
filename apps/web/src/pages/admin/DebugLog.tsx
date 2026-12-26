@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { call, Card, Field, Toggle, type FormProps } from './kit.tsx';
+import { DEBUG_ITEMS } from '../../engine/debug.ts';
 
 interface Row {
   at: string;
@@ -8,7 +9,7 @@ interface Row {
   text: string;
 }
 
-const KINDS: Record<string, string> = { run: '计算', note: '提示', env: '环境', error: '报错', rejection: '报错', 'engine-error': '引擎出错', load: '打开速度', probe: '引擎文件' };
+const KINDS: Record<string, string> = { ...Object.fromEntries(Object.entries(DEBUG_ITEMS).map(([k, v]) => [k, v.name])), run: '计算', note: '提示', rejection: '报错', 'engine-error': '引擎出错' };
 
 function deviceOf(ua: string): string {
   const os = /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? '安卓' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : '其他';
@@ -51,7 +52,7 @@ export function DebugLog({ c, set }: FormProps) {
     <>
       <Card title="调试模式">
         <div class="adm-form">
-          <Field label="允许设备打开调试" hint="打开并保存后，在哪台设备的「意见反馈」里输入「调试模式」提交，那台设备就出现调试条，记录也会发到下面；再输一次关掉。别的玩家看不到。" wide>
+          <Field label="允许设备打开调试" hint="打开并保存后，在哪台设备的「意见反馈」里输入「调试模式」提交，那台设备就出现调试条；再输一次关掉。调试条里点「开关」，勾哪项才显示哪项、才把哪项发到下面（每台设备自己记），标了「刷新后记」的勾上后刷新一次页面。别的玩家看不到。" wide>
             <Toggle on={c.bots.debugMode} label="允许设备打开调试" onChange={(v) => set((x) => (x.bots.debugMode = v))} />
           </Field>
         </div>

@@ -1,6 +1,6 @@
 import type { BalancedOpening } from '@renju/core';
 
-/** 无禁手平衡开局：前 5 手（黑先，x,y）和黑方胜率。Rapfi 每个算 4 秒挑出来的 */
+/** 搅局用的无禁手平衡开局：前 5 手（黑先，x,y）和黑方胜率。Rapfi 每个算 4 秒挑出来的 */
 const SEEDS: [string, number][] = [
   ['9,6 9,8 11,10 11,8 10,9', 0.483],
   ['8,5 7,4 6,2 9,5 9,3', 0.510],

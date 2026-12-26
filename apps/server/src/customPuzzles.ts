@@ -184,14 +184,12 @@ export class CustomPuzzleService {
     if (answerPath?.[2] === 'review') return this.review(Number(answerPath[1]), body, uid);
     if (answerPath?.[2] === 'edit') return this.edit(Number(answerPath[1]), body, uid);
 
-    const one = /^\/api\/puzzles\/(\d{8})\/(answers|like|status)$/.exec(p);
+    const one = /^\/api\/puzzles\/(\d{8})\/(answers|like|delete)$/.exec(p);
     const row = one ? this.puzzles.get(one[1]!) : null;
     if (!one || !row) return null;
-    if (one[2] === 'status') {
-      if (row.author_id !== uid) throw new Refuse(403, '只有出题人能操作');
-      if (row.status === 'hidden') throw new Refuse(403, '这道题被管理员屏蔽了');
-      if (body.open && row.status !== 'open') this.refuseRepeat(row.pos_key, row.rule);
-      this.puzzles.setStatus(row.id, body.open ? 'open' : 'off', Date.now());
+    if (one[2] === 'delete') {
+      if (row.author_id !== uid) throw new Refuse(403, '只有出题人能删');
+      this.puzzles.remove(row.id);
       return { ok: true };
     }
     if (row.author_id === uid) throw new Refuse(400, '这是你自己出的题');
@@ -298,12 +296,25 @@ export class CustomPuzzleService {
     return { puzzles: rows.slice(0, PAGE).map((r) => toPuzzle(r, null)), more: rows.length > PAGE };
   }
 
-  /** 后台：屏蔽一道题；取消屏蔽后回到下架，由出题人重新发布 */
+  /** 后台：删一道题，答案一起删 */
+  adminRemove(id: unknown): boolean {
+    const row = typeof id === 'string' && CUSTOM_PUZZLE_ID.test(id) ? this.puzzles.get(id) : null;
+    if (!row) return false;
+    this.puzzles.remove(row.id);
+    return true;
+  }
+
+  /** 后台：删掉所有玩家出的题和答案 */
+  adminRemoveAll(): number {
+    return this.puzzles.removeAll();
+  }
+
+  /** 后台：屏蔽一道题；取消屏蔽回到广场上 */
   adminHide(id: unknown, hidden: boolean): boolean {
     const row = typeof id === 'string' && CUSTOM_PUZZLE_ID.test(id) ? this.puzzles.get(id) : null;
     if (!row) return false;
     if (hidden) this.puzzles.setStatus(row.id, 'hidden', Date.now());
-    else if (row.status === 'hidden') this.puzzles.setStatus(row.id, 'off', Date.now());
+    else if (row.status === 'hidden') this.puzzles.setStatus(row.id, 'open', Date.now());
     return true;
   }
 }

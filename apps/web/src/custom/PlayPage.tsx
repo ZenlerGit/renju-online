@@ -2,9 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { movesFromString, movesToString, type CustomPuzzle, type Point, type PuzzleAnswer } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { Board } from '../components/Board.tsx';
-import { NickDialog } from '../components/NicknameGate.tsx';
 import { dropFromWrongBook, loadPuzzleProgress, markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
-import { hasChosenNickname } from '../identity.ts';
 import { getMode } from '../mode.ts';
 import { up } from '../nav.ts';
 import { useSite } from '../site.ts';
@@ -23,7 +21,6 @@ export function PlayPage({ id }: { id: string }) {
   const [inBook, setInBook] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [naming, setNaming] = useState(false);
 
   const load = async () => {
     try {
@@ -98,7 +95,6 @@ export function PlayPage({ id }: { id: string }) {
     setMoves([...moves, p]);
   };
   const submit = async () => {
-    if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
     setErr('');
     try {
@@ -148,14 +144,6 @@ export function PlayPage({ id }: { id: string }) {
           )}
         </div>
       </div>
-      {naming ? (
-        <NickDialog
-          onDone={() => {
-            setNaming(false);
-            void submit();
-          }}
-        />
-      ) : null}
     </div>
   );
 }

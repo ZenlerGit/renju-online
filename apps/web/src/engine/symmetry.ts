@@ -1,4 +1,4 @@
-import { movesToString, type AnalysisPoint, type GameAnalysis, type Point, type RuleId } from '@renju/core';
+import { isAlternating, moveStones, movesToString, type AnalysisPoint, type GameAnalysis, type MovePoint, type Point, type RuleId } from '@renju/core';
 
 const MAX = 14;
 
@@ -45,9 +45,10 @@ export function canonicalMoves(moves: readonly Point[]): { key: string; transfor
   return { key: bestKey, transform: bestT };
 }
 
-export function canonicalPositionKey(rule: RuleId, moves: readonly Point[]): { key: string; transform: number } {
+export function canonicalPositionKey(rule: RuleId, moves: readonly MovePoint[]): { key: string; transform: number } {
   const c = canonicalMoves(moves);
-  return { key: `${rule}:${c.key}`, transform: c.transform };
+  const colors = isAlternating(moves) ? '' : `:${moveStones(moves).map((s) => s[0]).join('')}`;
+  return { key: `${rule}:${c.key}${colors}`, transform: c.transform };
 }
 
 /** 把单步分析的候选点及后续变化转换到目标方向 */

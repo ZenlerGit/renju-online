@@ -3,7 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { isSeededOpening, normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
-import { duoDirect, duoSeats, type DuoMove } from './duo/index.ts';
+import { bannedFor, duoSeats, newBan, openBan, samePoint, turnsDone, type DuoBan, type DuoMove } from './duo/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -21,6 +21,12 @@ export type Roster = [string[], string[]];
 export type GameAction =
   /** auto：机器人托管时替这个人下的 */
   | { type: 'move'; by: string; x: number; y: number; at: number; auto?: true; duo?: DuoMove }
+  /** 搅局：点错了，这一手不落子，点错的位置变禁点 */
+  | { type: 'duoMiss'; by: string; duo: DuoMove; at: number }
+  /** 搅局：用 🛡️ 消除一个禁点，不占一手 */
+  | { type: 'duoUnban'; by: string; team: TeamId; x: number; y: number; at: number; /** 隔一手才生效；早先的棋谱里没有，是马上生效 */ next?: true }
+  /** 搅局：用 🛡️ 去掉一个错的 ? */
+  | { type: 'duoHint'; by: string; team: TeamId; x: number; y: number; at: number }
   /** 搅局：猜点的人到时间没点，判负 */
   | { type: 'duoTimeout'; team: TeamId; at: number }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
@@ -80,6 +86,10 @@ export interface GameState {
   readonly actions: readonly GameAction[];
   readonly board: Board;
   readonly moves: readonly PlacedMove[];
+  /** 搅局点错、没有落子的手数。轮到哪种颜色按落子和这些一起数 */
+  readonly skipped: number;
+  /** 搅局的禁点（含已经失效的） */
+  readonly bans: readonly DuoBan[];
   /** 每队下一个行动的座位序号（未取模） */
   readonly pointers: readonly [number, number];
   /** 每队执的颜色。无开局规则时先手方执黑。 */
@@ -101,6 +111,7 @@ export type GameErrorCode =
   | 'occupied'
   | 'forbidden'
   | 'forced'
+  | 'duo-ban'
   | 'not-in-game'
   | 'time-up'
   | 'undo-limit'
@@ -128,6 +139,8 @@ export function createGame(config: GameConfig, roster: Roster, startedAt = 0): G
     actions: [],
     board: new Board(),
     moves: [],
+    skipped: 0,
+    bans: [],
     pointers: [0, 0],
     colors,
     clock: { remaining: [total, total], turnStart: startedAt },
@@ -145,14 +158,14 @@ export function teamOfStone(state: GameState, stone: Stone): TeamId {
 /** 当前该谁行动。对局结束返回 null。 */
 export function currentTurn(state: GameState): Turn | null {
   if (state.result) return null;
-  const stone: Stone = state.moves.length % 2 === 0 ? 'black' : 'white';
+  const stone: Stone = turnsDone(state) % 2 === 0 ? 'black' : 'white';
   const step = state.opening ? openingStep(state.opening) : null;
   // 开局阶段由开局规则决定轮到哪支队伍；之后按颜色轮流。队内都由轮到的队员操作（A2）。
   const team = step ? step.team : teamOfStone(state, stone);
   const members = state.roster[team];
   const n = state.pointers[team];
-  // 搅局落的子记在猜的人名下；开头几手直接下的记在自己名下
-  const seat = state.config.duo && members.length > 1 ? duoSeats(n)[duoDirect(state.config.duo, n) ? 0 : 1] : n % members.length;
+  // 搅局落的子记在猜的人名下
+  const seat = state.config.duo && members.length > 1 ? duoSeats(n)[1] : n % members.length;
   return step ? { team, seat, userId: members[seat]!, stone, opening: step } : { team, seat, userId: members[seat]!, stone };
 }
 
@@ -227,6 +240,15 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       const remaining = spend(state, action.team, deadline.at);
       return { ...state, actions, clock: { remaining, turnStart: deadline.at }, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     }
+    case 'duoMiss':
+      return applyDuoMiss(state, action, strict);
+    case 'duoUnban': {
+      if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+      return { ...state, actions, bans: action.next ? openBan(state, action) : state.bans.filter((b) => !samePoint(b, action)) };
+    }
+    case 'duoHint':
+      if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+      return { ...state, actions };
     case 'duoTimeout':
       return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     case 'away':
@@ -318,10 +340,11 @@ function applyOpeningAction(state: GameState, action: Extract<GameAction, { type
 function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' }>, strict: boolean): GameState {
   const turn = currentTurn(state)!;
   if (turn.opening) throw new GameError('opening', '开局阶段请按开局规则操作');
-  if (turn.userId !== action.by) throw new GameError('not-your-turn');
+  if (strict && turn.userId !== action.by) throw new GameError('not-your-turn');
   const { x, y } = action;
   if (!inBoard(x, y, state.board.size)) throw new GameError('out-of-board');
   if (!state.board.isEmpty(x, y)) throw new GameError('occupied');
+  if (bannedFor(state, turn.team).some((b) => samePoint(b, action))) throw new GameError('duo-ban');
   if (strict) checkTime(state, action.at);
 
   const rule = getRule(state.config.rule);
@@ -347,7 +370,35 @@ function applyMove(state: GameState, action: Extract<GameAction, { type: 'move' 
   else if (rule.loses?.(board, x, y, turn.stone)) result = { kind: 'win', winner: otherTeam(turn.team), reason: 'gave-five' };
   else if (board.isFull()) result = { kind: 'draw', reason: 'board-full' };
 
-  return { ...state, board, moves, pointers, actions, clock: { remaining, turnStart: action.at }, result };
+  return drawIfStuck({ ...state, board, moves, pointers, actions, bans: state.bans.filter((b) => !samePoint(b, action)), clock: { remaining, turnStart: action.at }, result });
+}
+
+/** 搅局点错了或没选点：不落子，轮到对方；有点错的位置就变禁点 */
+function applyDuoMiss(state: GameState, action: Extract<GameAction, { type: 'duoMiss' }>, strict: boolean): GameState {
+  const turn = currentTurn(state)!;
+  if (strict && turn.userId !== action.by) throw new GameError('not-your-turn');
+  const p = action.duo.guess;
+  if (p && !inBoard(p.x, p.y, state.board.size)) throw new GameError('out-of-board');
+  if (p && !state.board.isEmpty(p.x, p.y)) throw new GameError('occupied');
+  if (strict) checkTime(state, action.at);
+  const pointers: [number, number] = [state.pointers[0], state.pointers[1]];
+  pointers[turn.team] += 1;
+  return drawIfStuck({
+    ...state,
+    actions: [...state.actions, action],
+    pointers,
+    skipped: state.skipped + 1,
+    bans: p ? [...state.bans, newBan(state, turn.team, p)] : state.bans,
+    clock: { remaining: spend(state, turn.team, action.at), turnStart: action.at },
+  });
+}
+
+/** 轮到的一方剩下的空点全是禁点：和下满一样算和棋 */
+function drawIfStuck(state: GameState): GameState {
+  const turn = currentTurn(state);
+  if (!turn || !state.bans.length) return state;
+  const shut = new Set(bannedFor(state, turn.team).map((b) => `${b.x},${b.y}`));
+  return state.board.size ** 2 - state.moves.length > shut.size ? state : { ...state, result: { kind: 'draw', reason: 'board-full' } };
 }
 
 function applyUndo(state: GameState, action: Extract<GameAction, { type: 'undo' }>, actions: GameAction[], strict: boolean): GameState {

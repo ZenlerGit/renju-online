@@ -22,8 +22,12 @@
 | [docs/规划-简易与完整模式界面.md](docs/规划-简易与完整模式界面.md) | 两种模式的主页、房间、换规则、结束和分享、历史对局、设置菜单后台可配（个人设置在 `apps/web/src/prefs.ts`，菜单项在 core 的 `PREF_ITEMS`）；和规划-简易模式.md 冲突时以它为准 |
 | [docs/规划-安卓原生引擎.md](docs/规划-安卓原生引擎.md) | 安卓 App 里带原生多线程 Rapfi：编译、壳上的桥、网页怎么接、实测和没验证的 |
 | [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；第一版已写好，开头写了怎么用、哪些没做 |
+| [docs/规划-安卓离线朗读.md](docs/规划-安卓离线朗读.md) | 安卓 App 离线朗读：sherpa-onnx 库进 APK、模型从网站下载、网页 `speech.ts`、候选模型 |
 | [docs/规划-自己出题.md](docs/规划-自己出题.md) | 玩家自己出残局：出题、作答、人工批改、题目广场、「我的 → 残局」；两张表、接口和拆好的任务 |
+| [docs/规划-账号登录.md](docs/规划-账号登录.md) | 邮箱登录、小程序绑微信、多设备、棋谱同步到服务器、名字查重和旧数据清理；等 herz 定，没写代码 |
+| [docs/规划-安卓开屏.md](docs/规划-安卓开屏.md) | App 和网页的开屏：后台怎么换、支持的格式、App 打包步骤；微信分享的分析 |
 | [docs/规划-首页推广位.md](docs/规划-首页推广位.md) | 新首页：轮播大图（Embla）、快捷入口、资讯，三块后台可配（站点配置 `home` 和 news 表）；对战挪到「好友对战」tab；全站品牌配色和模式木牌 |
+| [docs/规划-分享与拉起App.md](docs/规划-分享与拉起App.md) | App 里分享走系统分享面板、微信里提示在浏览器打开、浏览器里「在 App 中打开」、App Links 和固定签名；以后接微信 OpenSDK 和开放标签的前提 |
 
 ## 目录地图
 
@@ -33,7 +37,7 @@
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
 | `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts` |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
-| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库 |
+| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库，`splash/` 自带的开屏动画 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
 | `scripts/learn` | 学习包工具：检查、配语音、把本机开局库导出成学习包（用法见 [规划-学习模块.md](docs/规划-学习模块.md)） |
 | `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
@@ -74,6 +78,7 @@ npm run learn:book -- <全谱文件夹> <输出文件夹> 花月   # 导出开�
 7. 服务端说了算：客户端只发意图，规则判定放 `packages/core`，服务端校验。
 8. 删除的东西如果会影响已经存进数据库或后台站点配置的数据（玩家记录、后台保存的设置、上传的题），先问用户，不直接删。
 9. 找回以前删掉的功能时，自己把代码改到能接上现在的代码，再跑测试确认没坏；和现在的某个功能冲突（比如两个都想管同一个按钮）时，先问用户留哪个。
+10. 调试信息一律做成调试条里的一项开关：在 `apps/web/src/engine/debug.ts` 的 `DEBUG_ITEMS` 里加一项，用 `debugNote(项, 文字)` / `debugSend(项, 类型, 数据)` 记，勾了那项才显示、才发到后台调试日志。不要做成一开调试模式就全部显示。
 
 ## 界面规矩
 

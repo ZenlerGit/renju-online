@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Board as Grid, getRule, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
@@ -7,8 +7,8 @@ import { useDrill } from '../kifu/useDrill.ts';
 import { up, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
-import { loadIndex, openBook, type OpeningBook } from './api.ts';
-import { LockAsk, useShelf, VERDICT_TONE } from './ShelfPages.tsx';
+import { loadIndex, lockOf, openBook, opened, type OpeningBook } from './api.ts';
+import { LockAsk, lockNamed, useShelf, VERDICT_TONE, type LockAt } from './ShelfPages.tsx';
 import '../pages/kifu.css';
 
 /** 有一方连成五了 */
@@ -35,13 +35,22 @@ export function OpeningPage({ id }: { id: string }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   /** 点到了锁定的分支 */
-  const [locked, setLocked] = useState(false);
+  const [locked, setLocked] = useState<LockAt | null>(null);
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
   const start0 = new URLSearchParams(useSearch()).get('at') ?? '';
   /** 目录里的打点：着法串 → 第几打 */
-  const { shelf } = useShelf();
+  const { shelf, keys, refresh } = useShelf();
+  /** 这个开局里解开了的锁：变了就重新拿一份，停在原来的地方 */
+  const mine = card ? opened(card, keys).join() : '';
+  const here = useRef('');
+  /** 拿的那一份用的是哪几把锁 */
+  const used = useRef<string | null>(null);
+  useEffect(() => {
+    here.current = '';
+    used.current = null;
+  }, [id]);
   const ranks = new Map<string, ShelfPoint>((shelf?.find((o) => o.id === id)?.fours ?? []).flatMap((f) => f.points.flatMap((p) => (p.move ? [[p.move, p] as const] : []))));
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
@@ -61,15 +70,21 @@ export function OpeningPage({ id }: { id: string }) {
   }, [tree, cur, beyond]);
 
   useEffect(() => {
+    if (used.current === mine && card) return;
     let alive = true;
     void (async () => {
       const c = (await loadIndex()).openings.find((o) => o.id === id);
       if (!c) throw new Error('没有这个开局');
-      const { file, book: b } = await openBook(c);
+      const tag = opened(c, keys).join();
+      if (used.current === tag) return setCard(c);
+      used.current = tag;
+      const { file, book: b } = await openBook(c, keys);
       await b.open();
       // 从目录点进来停在那里；直接打开的，前面只有一条路的不用点，直接到第一个岔口
-      let at = start0 ? KIFU_ROOT : -1;
-      for (const p of start0 ? movesFromString(start0) : []) {
+      // 重新拿的时候停在刚才的地方；刚才是因为锁着退回来的，就还去原来要去的地方
+      const go0 = here.current && !start0.startsWith(here.current) ? here.current : start0;
+      let at = go0 ? KIFU_ROOT : -1;
+      for (const p of go0 ? movesFromString(go0) : []) {
         if (b.pending(at)) await b.load(at);
         at = b.tree.moveAt(at, p);
         if (at < 0 || b.tree.isLocked(at)) break;
@@ -89,12 +104,15 @@ export function OpeningPage({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, mine]);
+  useEffect(() => {
+    if (tree) here.current = tree.moveKey(cur);
+  }, [tree, cur]);
 
   // 走到还没下载的一段，先下载
   useEffect(() => {
     if (!book) return;
-    setLocked(false);
+    setLocked(null);
     if (!book.pending(cur)) return setReady(true);
     let alive = true;
     setReady(false);
@@ -154,7 +172,11 @@ export function OpeningPage({ id }: { id: string }) {
       if (beyond && !taken && !banned) setCur(tree.addMove(cur, p, KifuFlag.User));
       return;
     }
-    if (tree.isLocked(c)) setLocked(true);
+    if (tree.isLocked(c)) {
+      const key = card && lockOf(card, tree.moveKey(c));
+      const o = shelf?.find((x) => x.id === id);
+      if (key && o) setLocked(lockNamed(o, key));
+    }
     else setCur(c);
   };
   const start = (s: Stone) => {
@@ -197,7 +219,7 @@ export function OpeningPage({ id }: { id: string }) {
           {sides.map((s) => <button key={s} type="button" class="btn btn-primary grow" disabled={!ready || soon} onClick={() => start(s)}><span class={`ln-turn ${s}`} />从这里练</button>)}
         </footer>
       )}
-      <LockAsk show={locked} onClose={() => setLocked(false)} />
+      <LockAsk at={locked} onClose={() => setLocked(null)} onRefresh={refresh} />
     </div>
   );
 }

@@ -8,6 +8,11 @@
 - 安卓 App 里的版本是独立的可执行文件，GitHub Actions 打包时现编，编译脚本 `scripts/rapfi-android/build.sh`，说明见 `scripts/rapfi-android/NOTICE.txt`。
 - 服务器上（`deploy/install-engine.sh`）用的是官方发布的 Linux 版，作为独立进程运行。
 
+## Rapfi 认墙版（搅局的机器人用，GPL-3.0）
+
+- 源码：https://github.com/ZenlerGit/rapfi ，`walls-0.43` 分支，提交 `d163141`（上游 Rapfi 加上棋盘里的墙）
+- 放在 `apps/web/public/rapfi/walls-1/`，在玩家自己的浏览器里运行；编译脚本 `scripts/rapfi-walls/build.sh`，改动见该目录的 `NOTICE.txt`。许可正文、权重许可（CC0 1.0）和校验值都在这个目录里。
+
 ## Rapfi 神经网络权重（CC0 1.0）
 
 - 上游：https://github.com/dhbloo/rapfi-networks ，提交 `918b757`（Rapfi 250615 引用的版本）

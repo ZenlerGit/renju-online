@@ -9,10 +9,9 @@ export interface RegisterResult extends AccountProfile {
 }
 
 export interface AccountProvider {
-  methods(): string[];
   register(requestedUserId?: string): RegisterResult;
   verify(userId: string, key: string): boolean;
-  /** 这个 userId 是否已经注册并绑定了设备钥匙 */
+  /** 这个 userId 注册过没有，注册过的必须带钥匙 */
   hasDeviceKey(userId: string): boolean;
   updateProfile(userId: string, nickname?: string, avatar?: string): AccountProfile | null;
 }
