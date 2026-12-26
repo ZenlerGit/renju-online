@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeDuoScheme, addDuoRound, applyAction, createGame, currentTurn, defaultConfig, duoBans, duoPercent, duoStats, duoSeats, duoText, DUO_TEXT_GROUPS, DUO_TEXTS, fixDuoConfig, gradeGame, isAlternating, NEW_DUO_SCORE, positionBefore, type DuoBanRule, type DuoMove, type DuoOutcome, type GameAction, type GameState, type Point } from '../src/index.ts';
+import { activeDuoScheme, addDuoRound, applyAction, canUnban, createGame, currentTurn, defaultConfig, duoBans, duoPercent, duoStats, duoSeats, duoText, duoWalls, DUO_TEXT_GROUPS, DUO_TEXTS, fixDuoConfig, gradeGame, isAlternating, NEW_DUO_SCORE, positionBefore, type DuoBanRule, type DuoMove, type DuoOutcome, type GameAction, type GameState, type Point } from '../src/index.ts';
 
 const a = { x: 7, y: 7 };
 const b = { x: 8, y: 7 };
@@ -89,11 +89,38 @@ describe('点错变禁点', () => {
     expect(move(g, 7, 7).moves).toHaveLength(5);
   });
 
-  it('🛡️ 消除禁点不占一手', () => {
+  it('🛡️ 消除禁点不占一手，对方走过一手、又轮到自己时才能下', () => {
     const g = miss(start({ who: 'both', rounds: 0 }), a);
-    const after = applyAction(g, { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0 });
-    expect(duoBans(after)).toEqual([]);
+    let after = applyAction(g, { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0, next: true });
     expect(currentTurn(after)).toEqual(currentTurn(g));
+    expect(duoBans(after)).toEqual([{ ...a, stone: 'both', left: 1, opening: true }]);
+    expect(duoWalls(g)).toEqual([a]);
+    expect(duoWalls(after)).toEqual([]);
+    expect(() => move(after, 7, 7)).toThrow('duo-ban');
+    after = move(after, 0, 0);
+    expect(() => move(after, 7, 7)).toThrow('duo-ban');
+    after = move(after, 2, 0);
+    expect(duoBans(after)).toEqual([]);
+    expect(move(after, 7, 7).moves).toHaveLength(3);
+  });
+
+  it('早先的棋谱里 🛡️ 马上生效，照样能重放', () => {
+    const g = applyAction(miss(start({ who: 'both', rounds: 0 }), a), { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0 });
+    expect(move(g, 7, 7).moves).toHaveLength(1);
+  });
+
+  it('下回合本来就解除的、已经消除过的，不能再用 🛡️ 消', () => {
+    expect(canUnban({ ...a, stone: 'both' })).toBe(true);
+    expect(canUnban({ ...a, stone: 'both', left: 2 })).toBe(true);
+    expect(canUnban({ ...a, stone: 'both', left: 1 })).toBe(false);
+    expect(canUnban({ ...a, stone: 'both', left: 1, opening: true })).toBe(false);
+  });
+
+  it('只有双方整局都不能下的点算墙', () => {
+    expect(duoWalls(miss(start({ who: 'both', rounds: 3 }), a))).toEqual([]);
+    const own = miss(start({ who: 'own', rounds: 0 }), a);
+    expect(duoWalls(own)).toEqual([]);
+    expect(duoWalls(miss(own, a))).toEqual([a]);
   });
 
   it('剩下的空点全是禁点算和棋', () => {

@@ -1,8 +1,8 @@
-import { DUO_BAN_WHO, DUO_MODES, DUO_NAMES, DUO_TEXT_GROUPS, DUO_TEXTS, MAX_BAN_ROUNDS, MAX_DUO_TEXT, type DuoBanWho, type DuoConfig, type DuoMode, type SiteConfig } from '@renju/core';
+import { DUO_BAN_WHO, DUO_MODES, DUO_NAMES, DUO_POWERS, DUO_TEXT_GROUPS, DUO_TEXTS, MAX_BAN_ROUNDS, MAX_DUO_TEXT, type DuoBanWho, type DuoConfig, type DuoMode, type DuoPower, type SiteConfig } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { Card, Field, Toggle } from './kit.tsx';
 
-const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes' | 'schemes' | 'scheme' | 'texts'>, string, number, number][] = [
+const DUO_FIELDS: [Exclude<keyof DuoConfig, 'modes' | 'power' | 'schemes' | 'scheme' | 'texts'>, string, number, number][] = [
   ['minutes', '默认局时（分）', 1, 999],
   ['moveSeconds', '默认步时（秒），选点、猜点每一步', 5, 999],
   ['fakes', '机器人放几个干扰点', 1, 4],
@@ -46,6 +46,11 @@ export function DuoCard({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) =>
             />
           </Field>
         ))}
+        <Field label="🛡️ 能干什么" hint="消除的禁点下回合才能下">
+          <select class="adm-input" value={c.duo.power} onChange={(e) => set((x) => (x.duo.power = e.currentTarget.value as DuoPower))}>
+            {Object.entries(DUO_POWERS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+          </select>
+        </Field>
       </div>
       <h3 class="adm-h2">禁点方案</h3>
       <p class="adm-hint">点错的位置变成禁点。选中的一套对之后新开的对局生效，正在下的不变。</p>

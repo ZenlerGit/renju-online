@@ -26,6 +26,10 @@ export function isDuoMode(v: unknown): v is DuoMode {
 /** 一队的第 moves 手（从 0 数）谁选好点、谁猜，返回座位号；每手轮换 */
 export const duoSeats = (moves: number): readonly [star: 0 | 1, guess: 0 | 1] => (moves % 2 ? [1, 0] : [0, 1]);
 
+/** 🛡️ 能干什么：ban 消除禁点，fake 去掉一个错的 ?，both 两种都行、每次选一种 */
+export type DuoPower = 'ban' | 'fake' | 'both';
+export const DUO_POWERS: Record<DuoPower, string> = { ban: '消除禁点', fake: '去掉一个错的 ?', both: '两种都行，用时选' };
+
 /** 后台能改的数 */
 export interface DuoConfig {
   /** 开放的模式，按建房卡片的顺序 */
@@ -38,6 +42,8 @@ export interface DuoConfig {
   fakes: number;
   /** 几颗 ♥ 换一个 🛡️ */
   hearts: number;
+  /** 🛡️ 能干什么 */
+  power: DuoPower;
   /** 禁点的几套方案 */
   schemes: DuoScheme[];
   /** 现在用哪一套（id），新开的对局生效 */
@@ -46,7 +52,7 @@ export interface DuoConfig {
   texts: DuoTexts;
 }
 
-export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], minutes: 30, moveSeconds: 60, fakes: 2, hearts: DUO_HEARTS, schemes: DEFAULT_DUO_SCHEMES, scheme: DEFAULT_DUO_SCHEMES[0]!.id, texts: {} };
+export const DEFAULT_DUO_CONFIG: DuoConfig = { modes: [...DUO_MODES], minutes: 30, moveSeconds: 60, fakes: 2, hearts: DUO_HEARTS, power: 'both', schemes: DEFAULT_DUO_SCHEMES, scheme: DEFAULT_DUO_SCHEMES[0]!.id, texts: {} };
 
 const MAX_SCHEMES = 20;
 
@@ -77,6 +83,7 @@ export function fixDuoConfig(raw: unknown): DuoConfig {
     moveSeconds: int(r.moveSeconds, 5, 999, d.moveSeconds),
     fakes: int(r.fakes, 1, 4, d.fakes),
     hearts: int(r.hearts, 2, 5, d.hearts),
+    power: typeof r.power === 'string' && Object.hasOwn(DUO_POWERS, r.power) ? (r.power as DuoPower) : d.power,
     schemes,
     scheme: schemes.some((s) => s.id === r.scheme) ? (r.scheme as string) : schemes[0]!.id,
     texts: fixDuoTexts(r.texts),
@@ -110,7 +117,7 @@ export function duoStats(actions: readonly GameAction[], need = DUO_HEARTS): Duo
   const teams: [DuoScore, DuoScore] = [NEW_DUO_SCORE, NEW_DUO_SCORE];
   const fooled: Record<string, number> = {};
   for (const a of actions) {
-    if (a.type === 'duoUnban') teams[a.team] = { ...teams[a.team], power: false };
+    if (a.type === 'duoUnban' || a.type === 'duoHint') teams[a.team] = { ...teams[a.team], power: false };
     if ((a.type !== 'move' && a.type !== 'duoMiss') || !a.duo) continue;
     const { team, star, guess, fakes } = a.duo;
     const hit = samePoint(star, guess);
@@ -149,6 +156,6 @@ export interface DuoView {
   ask: DuoAsk | null;
   /** 还在等谁。2 对 2 选点时，看不到的人（对面、自己不知情的队友）一律算还在等 */
   waiting: string[];
-  /** 我现在能不能用 🛡️ 消除一个禁点 */
-  canPower: boolean;
+  /** 我现在用 🛡️ 能干什么：ban 消除一个禁点，fake 去掉一个错的 ?；不能用是 null */
+  power: 'ban' | 'fake' | null;
 }

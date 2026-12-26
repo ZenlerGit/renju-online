@@ -10,6 +10,7 @@ import {
   isDuoMode,
   duoDesc,
   duoText,
+  canUnban,
   activeDuoScheme,
   duoRules,
   type DuoMode,
@@ -89,7 +90,7 @@ import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { DuoBar, DuoResult, duoRole, duoTask, DuoTaskBar, type DuoTask } from '../components/room/Duo.tsx';
 import { DuoCoach, DuoSpot } from '../components/room/DuoCoach.tsx';
 import { RoomActionButton, RoomBottomBar, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
-import { preloadWhenIdle } from '../engine/files.ts';
+import { preloadWalls, preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
 
@@ -508,7 +509,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [myTurn]);
   /** 搅局：正在挑一个禁点用 🛡️ 消除 */
   const [unban, setUnban] = useState(false);
-  useEffect(() => (setPreview(null), setUnban(false)), [duo?.key, duo?.canPower]);
+  useEffect(() => (setPreview(null), setUnban(false)), [duo?.key, duo?.power]);
 
   // 复盘（局后摆棋）：本机切换，座位上的人进复盘自动取消准备；开局时自动退出
   const [review, setReview] = useState(false);
@@ -534,7 +535,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roomRule = room?.config.rule;
   useEffect(() => {
     if (roomRule) preloadWhenIdle(roomRule);
-  }, [roomRule]);
+    if (room?.config.duo === 'pick3') void preloadWalls();
+  }, [roomRule, room?.config.duo]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
   const ruleKey = room ? JSON.stringify([room.config.duo, room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
@@ -789,7 +791,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const roleOf = (t: TeamId, i: number) => (room.config.duo && room.seats[t].length > 1 ? duoRole(duo, room.seats[t][i]?.userId, t) : undefined);
   /** 禁点规则：对局里用这一局的，开局前用后台现在的方案 */
   const duoBan = (playing && game?.config.duoBan) || activeDuoScheme(site.duo);
-  const task: DuoTask | null = !duo || !game?.config.duo ? null : unban ? { tone: 'star', icon: '🛡️', title: duoText(site.duo.texts, 'unban') } : duoTask(site.duo.texts, duo, game.config.duo, duoBan, me, game.colors);
+  const task: DuoTask | null = !duo || !game?.config.duo ? null : unban ? { tone: 'star', icon: '🛡️', title: duoText(site.duo.texts, 'unban'), sub: duoText(site.duo.texts, 'unbanSub') } : duoTask(site.duo.texts, duo, game.config.duo, duoBan, me, game.colors);
   const duoHow = (c: GameConfig) => {
     const level = c.duo === 'pick3' && !playing && isHost ? botLevelOf(room.seats[1][0]?.userId) : null;
     return c.duo ? (
@@ -1458,7 +1460,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   ? opening.onPick
                   : unban
                     ? (p) => {
-                        const near = game!.bans!.map((b) => ({ b, d: Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)) })).sort((a, b) => a.d - b.d)[0];
+                        const near = game!.bans!.filter(canUnban).map((b) => ({ b, d: Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)) })).sort((a, b) => a.d - b.d)[0];
                         if (near && near.d <= 1) send({ t: 'duoPower', key: duo!.key, x: near.b.x, y: near.b.y });
                         setUnban(false);
                       }
@@ -1684,7 +1686,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘下：操作栏、开局操作、强制着法、托管提示、第一次落子提示 */}
       <div class="under-board">
-        {playing && game?.config.duo ? <DuoBar game={game} view={duo} need={site.duo.hearts} myTeam={mySeat?.team ?? null} picking={unban} onPower={() => (setPreview(null), setUnban(!unban))} /> : null}
+        {playing && game?.config.duo ? <DuoBar game={game} view={duo} need={site.duo.hearts} texts={site.duo.texts} power={site.duo.power} myTeam={mySeat?.team ?? null} picking={unban} onPower={() => (duo?.power === 'fake' ? send({ t: 'duoPower', key: duo.key }) : (setPreview(null), setUnban(!unban)))} /> : null}
         {playing && isAllBotGame ? (
           isHost ? (
             <div class="ai-ctrl-row" role="group" aria-label="赛博斗蛐蛐控制">
@@ -1915,7 +1917,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {guideOn ? <Guide name="room" steps={guideSteps} chapters={['分享', '座位', '规则', '复盘', '聊天']} finishLabel="开始下棋" onClose={() => (setGuideOn(false), setSheet('none'))} /> : null}
 
-      {duoGuide && shownConfig.duo ? <DuoCoach mode={shownConfig.duo} rule={duoBan} need={site.duo.hearts} onClose={() => (markGuideSeen(`ban-${shownConfig.duo}`), setDuoGuide(false))} /> : null}
+      {duoGuide && shownConfig.duo ? <DuoCoach mode={shownConfig.duo} rule={duoBan} power={site.duo.power} need={site.duo.hearts} onClose={() => (markGuideSeen(`ban-${shownConfig.duo}`), setDuoGuide(false))} /> : null}
 
       <Presence show={!!(sheet === 'settings')}>{() =>
         simple ? (

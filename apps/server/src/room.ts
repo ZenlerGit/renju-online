@@ -78,6 +78,8 @@ import {
   bannedFor,
   duoBans,
   duoStats,
+  duoText,
+  duoWalls,
 } from '@renju/core';
 
 /** 全员准备后倒计时多久开局（后台“准备后倒计时”，简易模式建的房间看简易模式的；0 = 立即） */
@@ -287,7 +289,8 @@ export class Room {
       active: () => this.onlineCount > 0,
       land: (p, duo) => this.actDuo((by, at) => ({ type: 'move', by, x: p.x, y: p.y, at, duo })),
       miss: (duo) => this.actDuo((by, at) => ({ type: 'duoMiss', by, duo, at })),
-      unban: (by, team, p) => void this.act({ type: 'duoUnban', by, team, x: p.x, y: p.y, at: Date.now() }),
+      unban: (by, team, p) => { if (!this.act({ type: 'duoUnban', by, team, x: p.x, y: p.y, at: Date.now(), next: true })) this.duoNotice('opening', team); },
+      hint: (by, team, p) => { if (!this.act({ type: 'duoHint', by, team, x: p.x, y: p.y, at: Date.now() })) this.duoNotice('hint', team); },
       timeout: (team) => void this.act({ type: 'duoTimeout', team, at: Date.now() }),
       changed: () => this.broadcast(),
     });
@@ -1060,10 +1063,15 @@ export class Room {
     return this.game ? this.duo.aim(userId, key, x, y) : 'game-over';
   }
 
-  duoPower(userId: string, key: string, x: number, y: number): Result {
+  duoPower(userId: string, key: string, p: { x: number; y: number } | null): Result {
     if (!this.game) return 'not-in-game';
     this.tick(Date.now());
-    return this.game ? this.duo.power(userId, key, x, y) : 'game-over';
+    return this.game ? this.duo.power(userId, key, p) : 'game-over';
+  }
+
+  /** 有人用了 🛡️，告诉房间里所有人 */
+  private duoNotice(key: 'opening' | 'hint', team: TeamId): void {
+    this.notify(duoText(currentSite().duo.texts, key, this.game!.colors[team]));
   }
 
   /** 搅局的一手揭晓了：记成落子，或者点错没落子 */
@@ -1387,7 +1395,7 @@ export class Room {
         ? { move: openingBookMove }
         : g.opening && turn.opening
           ? { opening: botOpeningAction(g.opening, g.config.rule, level) }
-          : this.askEngine(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...(g.config.duo ? { pos: { rule: g.config.rule, stones: g.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })), toMove: turn.stone }, banned: bannedFor(g, turn.team).map((b) => ({ x: b.x, y: b.y })) } : {}), ...this.botBudget(level, maxTimeMs, turn.userId) }),
+          : this.askEngine(key, turn.userId, { id: randomUUID(), rule: g.config.rule, moves: g.moves.map((m) => ({ x: m.x, y: m.y })), level, ...(g.config.duo ? { pos: { rule: g.config.rule, stones: g.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })), toMove: turn.stone, walls: duoWalls(g) }, banned: bannedFor(g, turn.team).map((b) => ({ x: b.x, y: b.y })) } : {}), ...this.botBudget(level, maxTimeMs, turn.userId) }),
     );
     think
       .then(async (res) => {

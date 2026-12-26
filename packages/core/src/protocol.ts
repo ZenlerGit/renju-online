@@ -36,7 +36,7 @@ export type ClientMessage =
   /** 搅局：放干扰点时先点了哪里（还没确定），只给队友看 */
   | { t: 'duoAim'; key: string; x: number; y: number }
   /** 搅局：用 🛡️ 消除 (x, y) 的禁点 */
-  | { t: 'duoPower'; key: string; x: number; y: number }
+  | { t: 'duoPower'; key: string; x?: number; y?: number }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */

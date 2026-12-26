@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { duoText, type DuoAsk, type DuoBanRule, type DuoBanView, type DuoMark, type DuoMode, type DuoTextKey, type DuoTexts, type Stone } from '@renju/core';
+import { duoText, type DuoAsk, type DuoBanRule, type DuoBanView, type DuoMark, type DuoMode, type DuoPower, type DuoTextKey, type DuoTexts, type Stone } from '@renju/core';
 import { useSite } from '../../site.ts';
 import { Board } from '../Board.tsx';
 import { RichText } from '../RuleHelp.tsx';
@@ -17,8 +17,8 @@ interface Step {
   bans?: DuoBanView[];
   /** 要点棋盘上哪里才往下走 */
   tap?: { x: number; y: number };
-  /** 要点 🛡️ 才往下走 */
-  shield?: true;
+  /** 要点 🛡️ 才往下走，值是按钮上的字 */
+  shield?: string;
 }
 
 /** 演示的棋：前 5 手是平衡开局，你们执白；最后两颗只在打机器人时用（白棋点错，机器人连下） */
@@ -36,7 +36,7 @@ const q = (x: number, y: number): DuoMark => ({ x, y, kind: 'q' });
 const star = (x: number, y: number): DuoMark => ({ x, y, kind: 'star' });
 
 /** 横幅的标题和对局里用同一条文案 */
-function steps(texts: DuoTexts, mode: DuoMode, rule: DuoBanRule, need: number): Step[] {
+function steps(texts: DuoTexts, mode: DuoMode, rule: DuoBanRule, power: DuoPower, need: number): Step[] {
   const bot = mode === 'pick3';
   const foe = bot ? '机器人' : '对面两人';
   /** 演示里点错的一方：对战是对面的黑棋，打机器人是自己的白棋 */
@@ -90,13 +90,22 @@ function steps(texts: DuoTexts, mode: DuoMode, rule: DuoBanRule, need: number): 
       marks: [q(9, 7), q(3, 7), q(9, 9)],
       tap: { x: 9, y: 7 },
     },
-    {
+    power === 'ban' ? null : {
+      task: { tone: 'guess', icon: '?', title: say('coachHintTitle') },
+      who: [['队友', wait, 'wait'], ['你', say('whoPower'), 'guess'], [foe, wait, 'wait']],
+      text: say('coachHint'),
+      stones: bot ? 8 : 6,
+      bans,
+      marks: [q(9, 7), q(3, 7), q(9, 9)],
+      shield: say('powerFake'),
+    },
+    power === 'fake' ? null : {
       task: { tone: 'star', icon: '选', title: say('coachShieldTitle') },
       who: [['你或队友', say('whoPower'), 'star'], [foe, wait, 'wait']],
       text: say('coachShield'),
       stones: bot ? 8 : 6,
       bans,
-      shield: true,
+      shield: say('powerBan'),
     },
     {
       task: { tone: 'show', icon: '🛡️', title: say('coachEndTitle') },
@@ -109,9 +118,9 @@ function steps(texts: DuoTexts, mode: DuoMode, rule: DuoBanRule, need: number): 
 }
 
 /** 搅局教程：遮住整页，只亮一块演示棋盘，照着圈出来的地方点，一步步走完 */
-export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: DuoBanRule; need: number; onClose: () => void }) {
+export function DuoCoach({ mode, rule, power, need, onClose }: { mode: DuoMode; rule: DuoBanRule; power: DuoPower; need: number; onClose: () => void }) {
   const [i, setI] = useState(0);
-  const all = steps(useSite().duo.texts, mode, rule, need);
+  const all = steps(useSite().duo.texts, mode, rule, power, need);
   const s = all[i]!;
   const last = i === all.length - 1;
   const next = () => (last ? onClose() : setI(i + 1));
@@ -130,7 +139,7 @@ export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: D
           ))}
         </div>
         <div class={`duo-coach-board duo-frame ${s.task.tone}`}>
-          <Board stones={STONES.slice(0, s.stones)} showNumbers={false} showCoords={false} duoMarks={s.marks} bans={s.bans} bansPick={s.shield} />
+          <Board stones={STONES.slice(0, s.stones)} showNumbers={false} showCoords={false} duoMarks={s.marks} bans={s.bans} bansPick={!!s.shield && !s.marks} />
           {s.tap ? (
             <button key={i} class="duo-tap" style={{ left: pct(s.tap.x), top: pct(s.tap.y) }} onClick={next}><span>点这里</span></button>
           ) : null}
@@ -138,7 +147,7 @@ export function DuoCoach({ mode, rule, need, onClose }: { mode: DuoMode; rule: D
         <p><RichText text={s.text} /></p>
         <div class="duo-guide-btns">
           {i ? <button onClick={() => setI(i - 1)}>上一步</button> : null}
-          {s.tap ? null : s.shield ? <button class="main duo-pulse" onClick={next}>🛡️ 消除禁点</button> : <button class="main" onClick={next}>{last ? '知道了' : '下一步'}</button>}
+          {s.tap ? null : s.shield ? <button class="main duo-pulse" onClick={next}>🛡️ {s.shield}</button> : <button class="main" onClick={next}>{last ? '知道了' : '下一步'}</button>}
         </div>
       </div>
     </div>

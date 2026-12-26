@@ -3,7 +3,7 @@ import type { GameConfig, TeamId } from './config.ts';
 import type { ForbiddenKind } from './rules/types.ts';
 import { isSeededOpening, normalizeConfig, otherTeam } from './config.ts';
 import { FORCED_TEXT, getRule, isForcedOk } from './rules/index.ts';
-import { bannedFor, duoSeats, newBan, samePoint, turnsDone, type DuoBan, type DuoMove } from './duo/index.ts';
+import { bannedFor, duoSeats, newBan, openBan, samePoint, turnsDone, type DuoBan, type DuoMove } from './duo/index.ts';
 import { applyOpening, createOpening, OpeningError, openingStep, type OpeningAction, type OpeningErrorCode, type OpeningState, type OpeningStep } from './opening.ts';
 
 /**
@@ -24,7 +24,9 @@ export type GameAction =
   /** 搅局：点错了，这一手不落子，点错的位置变禁点 */
   | { type: 'duoMiss'; by: string; duo: DuoMove & { guess: Point }; at: number }
   /** 搅局：用 🛡️ 消除一个禁点，不占一手 */
-  | { type: 'duoUnban'; by: string; team: TeamId; x: number; y: number; at: number }
+  | { type: 'duoUnban'; by: string; team: TeamId; x: number; y: number; at: number; /** 隔一手才生效；早先的棋谱里没有，是马上生效 */ next?: true }
+  /** 搅局：用 🛡️ 去掉一个错的 ? */
+  | { type: 'duoHint'; by: string; team: TeamId; x: number; y: number; at: number }
   /** 搅局：猜点的人到时间没点，判负 */
   | { type: 'duoTimeout'; team: TeamId; at: number }
   /** 服务端：为平衡开局一次性写入引擎库中的 3–5 手。 */
@@ -242,8 +244,11 @@ export function applyAction(state: GameState, action: GameAction, strict = true)
       return applyDuoMiss(state, action, strict);
     case 'duoUnban': {
       if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
-      return { ...state, actions, bans: state.bans.filter((b) => !samePoint(b, action)) };
+      return { ...state, actions, bans: action.next ? openBan(state, action) : state.bans.filter((b) => !samePoint(b, action)) };
     }
+    case 'duoHint':
+      if (teamOfUser(state, action.by) !== action.team) throw new GameError('not-in-game');
+      return { ...state, actions };
     case 'duoTimeout':
       return { ...state, actions, result: { kind: 'win', winner: otherTeam(action.team), reason: 'timeout' } };
     case 'away':

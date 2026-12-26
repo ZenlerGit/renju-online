@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { duoPercent, duoText, type DuoBanRule, type DuoMode, type DuoStats, type DuoTextKey, type DuoTexts, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
+import { duoPercent, duoText, type DuoBanRule, type DuoMode, type DuoPower, type DuoStats, type DuoTextKey, type DuoTexts, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
 import './simple.css';
 import './duo.css';
 
@@ -69,8 +69,8 @@ function Hearts({ stats, team, showPower, need, black }: { stats: DuoStats; team
   );
 }
 
-/** 棋盘下面一条：两队的 ♥，中间是自己队的 🛡️（对面有只亮图标）。picking：正在挑要消除的禁点。机器人那队没有 ♥ */
-export function DuoBar({ game, view, need, myTeam, picking, onPower }: { game: GameView; view?: DuoView; need: number; myTeam: TeamId | null; picking: boolean; onPower: () => void }) {
+/** 棋盘下面一条：两队的 ♥，中间是自己队的 🛡️（对面有只亮图标），按现在这一步能干的事写字。picking：正在挑要消除的禁点。机器人那队没有 ♥ */
+export function DuoBar({ game, view, need, texts, power, myTeam, picking, onPower }: { game: GameView; view?: DuoView; need: number; texts: DuoTexts; power: DuoPower; myTeam: TeamId | null; picking: boolean; onPower: () => void }) {
   const stats = game.duo!;
   const left: TeamId = myTeam ?? 0;
   const right: TeamId = left === 0 ? 1 : 0;
@@ -79,8 +79,8 @@ export function DuoBar({ game, view, need, myTeam, picking, onPower }: { game: G
     <div class="duo-bar">
       {hearts(left)}
       {myTeam !== null && stats.teams[myTeam].power ? (
-        <button class="duo-power" disabled={!view?.canPower} aria-pressed={picking} onClick={onPower}>
-          {picking ? '取消' : '🛡️ 消除禁点'}
+        <button class="duo-power" disabled={!view?.power} aria-pressed={picking} onClick={onPower}>
+          {picking ? '取消' : `🛡️ ${duoText(texts, power === 'fake' || (power === 'both' && view?.step === 'guess') ? 'powerFake' : 'powerBan')}`}
         </button>
       ) : null}
       {hearts(right)}

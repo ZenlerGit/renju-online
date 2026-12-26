@@ -37,6 +37,8 @@ export interface DuoBan extends Point {
   team: 0 | 1;
   /** 走到第几个行动时失效；null = 整局 */
   until: number | null;
+  /** 用 🛡️ 消除了，等着解除 */
+  opening?: true;
 }
 
 /** 棋盘上看到的一个禁点 */
@@ -45,6 +47,8 @@ export interface DuoBanView extends Point {
   stone: Stone | 'both';
   /** 还剩几个回合；整局的没有 */
   left?: number;
+  /** 用 🛡️ 消除了，用的一方下一手起就能下 */
+  opening?: true;
 }
 
 type BanState = Pick<GameState, 'bans' | 'moves' | 'skipped' | 'colors' | 'config'>;
@@ -67,6 +71,17 @@ export function bannedFor(s: BanState, team: 0 | 1): DuoBan[] {
   return s.bans.filter((b) => (b.until === null || now < b.until) && hits(who, b.team, team));
 }
 
+/** 现在用 🛡️ 消除能不能提前：隔一手才生效，本来就快解除的不用消 */
+export const canUnban = (b: DuoBanView): boolean => !b.opening && (b.left === undefined || b.left > 1);
+
+/** 消除 p 的禁点。对方走一手、又轮到用的一方时才能下，对方来得及在这里放干扰点 */
+export const openBan = (s: BanState, p: Point): DuoBan[] =>
+  s.bans.map((b) => (b.x === p.x && b.y === p.y ? { ...b, until: Math.min(b.until ?? Infinity, turnsDone(s) + 2), opening: true } : b));
+
+/** 双方整局都不能下的点，机器人推算时当成墙 */
+export const duoWalls = (s: BanState): Point[] =>
+  bannedFor(s, 0).filter((b) => b.until === null && bannedFor(s, 1).some((o) => o.until === null && o.x === b.x && o.y === b.y)).map((b) => ({ x: b.x, y: b.y })).filter((p, i, all) => all.findIndex((o) => o.x === p.x && o.y === p.y) === i);
+
 /** 现在棋盘上的禁点，一个位置一项 */
 export function duoBans(s: BanState): DuoBanView[] {
   const now = turnsDone(s);
@@ -78,7 +93,7 @@ export function duoBans(s: BanState): DuoBanView[] {
       const left = b.until === null ? Infinity : Math.ceil((b.until - now) / 2);
       const stone = old && old.stone !== s.colors[team] ? 'both' : s.colors[team];
       const most = old ? Math.max(old.left ?? Infinity, left) : left;
-      out.set(k, { x: b.x, y: b.y, stone, ...(most === Infinity ? {} : { left: most }) });
+      out.set(k, { x: b.x, y: b.y, stone, ...(most === Infinity ? {} : { left: most }), ...(b.opening ? { opening: true } : {}) });
     }
   }
   return [...out.values()];

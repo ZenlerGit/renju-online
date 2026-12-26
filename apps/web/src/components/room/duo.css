@@ -25,6 +25,8 @@
 .duo-task em.low { animation: live-dot 1s ease-in-out infinite; }
 .duo-frame.star .board, .duo-frame.fake .board, .duo-frame.guess .board { box-shadow: 0 0 0 4px var(--duo), 0 0 16px var(--duo); }
 .duo-soft { opacity: .5; }
+.duo-ban-open { opacity: .55; }
+.duo-ban-open > circle:nth-child(2) { stroke-dasharray: 4 3; }
 .duo-ban-pick { animation: duo-pulse .8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 /* 教程：整页遮住，只亮演示棋盘 */
 .duo-coach { position: fixed; inset: 0; z-index: 200; display: flex; overflow-y: auto; padding: 10px 8px; background: rgba(20, 16, 10, .92); color: #fff; }

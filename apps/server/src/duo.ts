@@ -1,9 +1,11 @@
 import {
   bannedFor,
+  canUnban,
   currentTurn,
   duoBans,
   duoSeats,
   duoStats,
+  duoWalls,
   inBoard,
   samePoint,
   teamOfUser,
@@ -43,6 +45,8 @@ export interface DuoHost {
   miss(duo: DuoMove & { guess: Point }): void;
   /** 用 🛡️ 消除一个禁点 */
   unban(userId: string, team: TeamId, p: Point): void;
+  /** 用 🛡️ 去掉一个错的 ? */
+  hint(userId: string, team: TeamId, p: Point): void;
   /** 猜点超时，判这一队负 */
   timeout(team: TeamId): void;
   /** 有变化，发快照 */
@@ -144,13 +148,20 @@ export class DuoFlow {
     return undefined;
   }
 
-  /** 用 🛡️ 消除 (x, y) 的禁点，不占这一手 */
-  power(userId: string, key: string, x: number, y: number): ErrorCode | undefined {
+  /** 用 🛡️，不占这一手。选点时消除 p 的禁点；猜的时候随机去掉一个错的 ?，不用给 p */
+  power(userId: string, key: string, p: Point | null): ErrorCode | undefined {
     const r = this.round;
     const g = this.host.game();
     if (!r || !g || key !== this.key(r)) return 'stale';
-    if (!this.canPower(r, g, userId) || !duoBans(g).some((b) => samePoint(b, { x, y }))) return 'bad-request';
-    this.host.unban(userId, r.team, { x, y });
+    const use = this.powerOf(r, g, userId);
+    if (use === 'fake') {
+      const wrong = shuffle(r.options.filter((o) => !samePoint(o, r.star)))[0]!;
+      r.options = r.options.filter((o) => o !== wrong);
+      this.host.hint(userId, r.team, wrong);
+      return undefined;
+    }
+    if (use !== 'ban' || !p || !duoBans(g).some((b) => canUnban(b) && samePoint(b, p))) return 'bad-request';
+    this.host.unban(userId, r.team, p);
     return undefined;
   }
 
@@ -182,7 +193,7 @@ export class DuoFlow {
       marks,
       ask: this.askOf(r, g, userId),
       waiting: this.asked(r, g).filter((id) => !this.pointed(r, g, id) || !this.knows(r, g, userId, id)),
-      canPower: this.canPower(r, g, userId),
+      power: this.powerOf(r, g, userId),
     };
   }
 
@@ -241,10 +252,12 @@ export class DuoFlow {
     return ask === 'star' ? !!r.star : ask === 'fake' ? r.fakes.some((f) => f.by === userId) : !!r.guess;
   }
 
-  /** 自己队选点的时候，两个人都能用 */
-  private canPower(r: Round, g: GameState, userId: string): boolean {
-    if (r.step !== 'pick' || teamOfUser(g, userId) !== r.team || !duoBans(g).length) return false;
-    return duoStats(g.actions, currentSite().duo.hearts).teams[r.team].power;
+  /** 🛡️ 现在能干什么：自己队选点时两个人都能消除禁点；猜的人猜之前能去掉一个错的 ?，至少留一个 */
+  private powerOf(r: Round, g: GameState, userId: string): 'ban' | 'fake' | null {
+    const { power, hearts } = currentSite().duo;
+    if (teamOfUser(g, userId) !== r.team || !duoStats(g.actions, hearts).teams[r.team].power) return null;
+    if (r.step === 'pick') return power !== 'fake' && duoBans(g).some(canUnban) ? 'ban' : null;
+    return r.step === 'guess' && power !== 'ban' && userId === this.players(r, g)[1] && r.options.length > 1 ? 'fake' : null;
   }
 
   private enter(step: DuoStep, ms: number): void {
@@ -314,7 +327,7 @@ export class DuoFlow {
 
   private botFakes(g: GameState, star: Point | null): DuoFake[] {
     const shut = [...bannedFor(g, this.round!.team), ...(star ? [star] : [])];
-    const pool = rankMoves({ rule: g.config.rule, stones: [...g.moves], toMove: currentTurn(g)!.stone }).filter((p) => !shut.some((s) => samePoint(s, p)));
+    const pool = rankMoves({ rule: g.config.rule, stones: [...g.moves], toMove: currentTurn(g)!.stone, walls: duoWalls(g) }).filter((p) => !shut.some((s) => samePoint(s, p)));
     return shuffle(pool.slice(0, FAKE_POOL)).slice(0, currentSite().duo.fakes).map(xy);
   }
 }
