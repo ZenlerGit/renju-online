@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 import { cutLine, endsInFive, kidsAt, leafPaths, nodeStone, nodesOnPath, otherStone, ownFrom, parseCoord, playNode, positionCode, toCoord, toLeaf, withKids, type CustomPuzzle, type Point, type TreeMark, type TreeNode } from '@renju/core';
 import { Board } from '../components/Board.tsx';
@@ -6,8 +7,8 @@ import { CodeButton } from './CodeButton.tsx';
 import { puzzleStones, stoneName } from './parts.tsx';
 
 /**
- * VCT 答案树的棋盘：一次只看一个变化（从第一手到最后一手），变化里的手是带序号的棋子，题目的子没有序号。
- * 黑白轮流点着下，前进后退到哪一手都能改；要加一种防法，点「＋ 白 N 新防点」再下，列表里多一个变化。
+ * VCT 答案树的棋盘：一次只看一个分支（从第一手到最后一手），分支里的手是带序号的棋子，题目的子没有序号。
+ * 黑白轮流点着下，前进后退到哪一手都能改；看到哪一手，「＋ 白 N 新防点」就从哪一手另开一支；「＋ 新分支」从题目局面重新摆。
  * mode：answer 做题人摆；review 出题人批（新加的都算补的，只能改、删自己补的，能给每手打对错）；view 只看。
  */
 
@@ -18,10 +19,11 @@ const pointOf = (n: TreeNode): Point => parseCoord(n.at)!;
 const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 export const pathKey = (path: readonly number[]) => path.join('.');
 
-/** line 是正在看的变化，n 是看到第几手；line 停在还有下一手的地方，就是正在加新防点 */
+/** line 是正在看的分支，n 是看到第几手；line 停在还有下一手的地方，就是正在加新防点或新分支（fresh） */
 interface At {
   line: number[];
   n: number;
+  fresh?: boolean;
 }
 
 export function TreeBoard({
@@ -41,7 +43,7 @@ export function TreeBoard({
   /** 出题人才有「局面代码」，只能复制 */
   copy?: boolean;
 }) {
-  const [{ line, n }, setAt] = useState<At>(() => {
+  const [{ line, n, fresh: restart }, setAt] = useState<At>(() => {
     const first = toLeaf(tree, []);
     return { line: first, n: mode === 'answer' ? first.length : 0 };
   });
@@ -56,6 +58,7 @@ export function TreeBoard({
   const cur = played[n - 1];
   const next = nodes[n];
   const adding = kidsAt(tree, line).length > 0;
+  const fresh = adding && !!restart;
   const base = puzzleStones(puzzle);
   const steps = played.map((x, i) => ({ ...pointOf(x), stone: nodeStone(i, side) }));
   const all = [...base, ...steps];
@@ -69,9 +72,9 @@ export function TreeBoard({
     setMsg('');
     setAt(at);
   };
-  const step = (to: number) => show({ line: adding ? toLeaf(tree, line) : line, n: to });
+  const step = (to: number) => show(fresh ? { line: line.slice(0, to), n: to, fresh } : { line: adding ? toLeaf(tree, line) : line, n: to });
   const change = (t: TreeNode[], at: At, text = '') => {
-    setUndo([...undo, { tree, at: { line, n } }]);
+    setUndo([...undo, { tree, at: { line, n, fresh: restart } }]);
     onChange!(t);
     setAt(at);
     setMsg(text);
@@ -86,10 +89,10 @@ export function TreeBoard({
     const known = kidsAt(tree, here).some((k) => k.at === at);
     if (!known && (!edit || ended)) return;
     if (!known && next && !mine(next)) return setMsg(n % 2 ? `要补防法，先点「＋ ${moveName(n)} 新防点」` : `${moveName(n)} 是答案里的，不能改`);
+    if (known && fresh) return show({ line: [...here, kidsAt(tree, here).findIndex((k) => k.at === at)], n: n + 1, fresh });
     const r = playNode(tree, line, n, { at, ...(mode === 'review' ? { mark: 'add' as const } : {}) });
     if (known) return show({ line: r.line, n: n + 1 });
-    const lost = leafPaths(tree).length - leafPaths(r.tree).length;
-    change(r.tree, { line: r.line, n: n + 1 }, next ? `${moveName(n)} 改到 ${at.toUpperCase()}，后面的手去掉了${lost > 0 ? `（少了 ${lost} 个变化）` : ''}` : '');
+    change(r.tree, { line: r.line, n: n + 1 }, next ? `${moveName(n)} 改到 ${at.toUpperCase()}，后面的手去掉了` : '');
   };
 
   // 加新防点的那一手：轮到防守方且后面有手就是下一手，否则是最近下过的防守手
@@ -106,20 +109,20 @@ export function TreeBoard({
   };
 
   const hints = [
-    ...(adding ? kidsAt(tree, line).map((k) => ({ ...pointOf(k), rank: 1, text: '已' })) : []),
+    ...(adding && !fresh ? kidsAt(tree, line).map((k) => ({ ...pointOf(k), rank: 1, text: '已' })) : []),
     ...(aiHere?.points.filter((p) => !(next && same(pointOf(next), p)) && !adding).map((p) => ({ ...p, rank: 2, text: 'AI' })) ?? []),
   ];
-  const tip = adding
+  const tip = adding && !fresh
     ? `点 ${moveName(n)} 的新防点`
     : ended
-      ? `${stoneName(nodeStone(n - 1, side))}连五，这个变化摆完了`
+      ? `${stoneName(nodeStone(n - 1, side))}连五，这个分支摆完了`
       : next
         ? edit && mine(next)
           ? `▶ 看下一手；点棋盘可以改 ${moveName(n)}`
           : '▶ 看下一手'
         : edit
           ? `轮到 ${moveName(n)}`
-          : '这个变化到头了';
+          : '这个分支到头了';
 
   return (
     <div class="stack" style={{ gap: '8px' }}>
@@ -159,22 +162,25 @@ export function TreeBoard({
         </div>
       ) : null}
       {edit ? (
-        <button type="button" class="btn btn-block pz-add" disabled={target < 1 || adding} onClick={() => show({ line: line.slice(0, target), n: target })}>
-          ＋ {target < 1 ? stoneName(foe) : moveName(target)} 新防点
-        </button>
+        <div class="pz-row">
+          <button type="button" class="btn" disabled={target < 1 || adding} onClick={() => show({ line: line.slice(0, target), n: target })}>
+            ＋ {target < 1 ? stoneName(foe) : moveName(target)} 新防点
+          </button>
+          <button type="button" class="btn" disabled={!tree.length || (fresh && !n)} onClick={() => show({ line: [], n: 0, fresh: true })}>＋ 新分支</button>
+        </div>
       ) : null}
-      <Lines tree={tree} side={side} at={{ line, n }} adding={adding} onGo={(p) => show({ line: p, n: p.length })} canRemove={(p) => edit && nodesOnPath(tree, p).some(mine)} onRemove={removeLine} onCancel={() => step(n)} />
+      <Lines tree={tree} side={side} at={{ line, n }} adding={adding} onGo={(p, to) => show({ line: p, n: to })} canRemove={(p) => edit && nodesOnPath(tree, p).some(mine)} onRemove={removeLine} onCancel={() => show({ line: toLeaf(tree, line), n })} />
     </div>
   );
 }
 
-/** 一个变化一行，只写和上一行不一样的手；点一行看这个变化，× 删掉它 */
+/** 一个分支一行：点名字看到最后一手，点哪一手就停在哪一手，× 删掉它。和上一行一样的手颜色淡 */
 function Lines({ tree, side, at, adding, onGo, canRemove, onRemove, onCancel }: {
   tree: TreeNode[];
   side: CustomPuzzle['side'];
   at: At;
   adding: boolean;
-  onGo: (p: number[]) => void;
+  onGo: (p: number[], n: number) => void;
   canRemove: (p: number[]) => boolean;
   onRemove: (p: number[], i: number) => void;
   onCancel: () => void;
@@ -182,41 +188,43 @@ function Lines({ tree, side, at, adding, onGo, canRemove, onRemove, onCancel }: 
   const lines = leafPaths(tree);
   if (!lines.length) return null;
   const now = pathKey(at.line);
-  const shared = (p: number[]) => at.line.every((x, i) => p[i] === x);
-  /** 正在加的变化排在同一个分岔的最后 */
-  const slot = adding ? lines.map(shared).lastIndexOf(true) : -1;
+  /** 正在加的分支排在同一个分岔的最后 */
+  const slot = adding ? lines.map((p) => at.line.every((x, i) => p[i] === x)).lastIndexOf(true) : -1;
+  const stepClass = (x: TreeNode, d: number) => `pz-tree-step ${nodeStone(d, side)}${x.mark ? ` ${x.mark}` : ''}`;
+  const text = (x: TreeNode, d: number) => (
+    <>
+      <i>{d + 1}</i>{x.at.toUpperCase()}
+      {x.mark ? <b>{MARK_ICON[x.mark]}</b> : null}
+    </>
+  );
   return (
-    <div class="card pz-tree" role="list" aria-label="所有变化">
+    <div class="card pz-tree" role="list" aria-label="所有分支">
       {lines.map((p, i) => {
         const prev = lines[i - 1];
         const from = prev ? p.findIndex((x, d) => prev[d] !== x) : 0;
         const on = !adding && pathKey(p) === now;
         return (
-          <>
-            <div key={pathKey(p)} role="listitem" class={`pz-tree-row${on ? ' on' : ''}`}>
-              <button type="button" class="pz-tree-line" aria-pressed={on} onClick={() => onGo(p)}>
-                <b class="pz-tree-name">变化 {adding && i > slot ? i + 2 : i + 1}</b>
-                {nodesOnPath(tree, p).map((x, d) =>
-                  d < from ? null : (
-                    <span key={d} class={`pz-tree-step ${nodeStone(d, side)}${x.mark ? ` ${x.mark}` : ''}${on && d === at.n - 1 ? ' now' : ''}`}>
-                      <i>{d + 1}</i>{x.at.toUpperCase()}
-                      {x.mark ? <b>{MARK_ICON[x.mark]}</b> : null}
-                    </span>
-                  ),
-                )}
-              </button>
-              {canRemove(p) ? <button type="button" class="pz-tree-x" aria-label={`删掉变化 ${i + 1}`} onClick={() => onRemove(p, i)}>×</button> : null}
+          <Fragment key={pathKey(p)}>
+            <div role="listitem" class={`pz-tree-row${on ? ' on' : ''}`}>
+              <div class="pz-tree-line">
+                <button type="button" class="pz-tree-name" aria-pressed={on} onClick={() => onGo(p, p.length)}>分支 {adding && i > slot ? i + 2 : i + 1}</button>
+                {nodesOnPath(tree, p).map((x, d) => (
+                  <button key={d} type="button" class={`${stepClass(x, d)}${d < from ? ' same' : ''}${on && d === at.n - 1 ? ' now' : ''}`} onClick={() => onGo(p, d + 1)}>{text(x, d)}</button>
+                ))}
+              </div>
+              {canRemove(p) ? <button type="button" class="pz-tree-x" aria-label={`删掉分支 ${i + 1}`} onClick={() => onRemove(p, i)}>×</button> : null}
             </div>
             {i === slot ? (
-              <div key="new" role="listitem" class="pz-tree-row on">
-                <span class="pz-tree-line">
-                  <b class="pz-tree-name">变化 {i + 2}</b>
+              <div role="listitem" class="pz-tree-row on">
+                <div class="pz-tree-line">
+                  <b class="pz-tree-name">分支 {i + 2}</b>
+                  {nodesOnPath(tree, at.line).map((x, d) => <span key={d} class={`${stepClass(x, d)} same`}>{text(x, d)}</span>)}
                   <span class={`pz-tree-step ${nodeStone(at.n, side)}`}><i>{at.n + 1}</i>？</span>
-                </span>
+                </div>
                 <button type="button" class="pz-tree-x" aria-label="不加了" onClick={onCancel}>×</button>
               </div>
             ) : null}
-          </>
+          </Fragment>
         );
       })}
     </div>

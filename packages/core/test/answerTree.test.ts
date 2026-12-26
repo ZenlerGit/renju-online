@@ -22,11 +22,11 @@ describe('VCF 自动判', () => {
 
 describe('VCT 答案树', () => {
   const tree: TreeNode[] = [{ at: 'k8', kids: [{ at: 'l8', kids: [{ at: 'k9' }] }, { at: 'g8' }] }];
-  it('检查：坐标、有子的点、同一条路上重复、进攻方只走一手', () => {
+  it('检查：坐标、有子的点、同一条路上重复、可以有几种攻法', () => {
     expect(checkAnswerTree(tree, pos, { marks: false })).toEqual(tree);
     expect(checkAnswerTree([{ at: 'h8' }], pos, { marks: false })).toBe('H8 已经有子了');
     expect(checkAnswerTree([{ at: 'k8', kids: [{ at: 'k8' }] }], pos, { marks: false })).toBe('K8 已经有子了');
-    expect(checkAnswerTree([{ at: 'k8' }, { at: 'l8' }], pos, { marks: false })).toBe('每种防法下面只能接一手');
+    expect(checkAnswerTree([{ at: 'k8' }, { at: 'l8' }], pos, { marks: false })).toEqual([{ at: 'k8' }, { at: 'l8' }]);
     expect(checkAnswerTree([{ at: 'k8', kids: [{ at: 'l8' }, { at: 'l8' }] }], pos, { marks: false })).toBe('L8 重复了');
     expect(checkAnswerTree([{ at: 'K8', mark: 'bad' }], pos, { marks: false })).toEqual([{ at: 'k8' }]);
     expect(checkAnswerTree([{ at: 'z9' }], pos, { marks: false })).toBe('落子坐标不对');
@@ -48,6 +48,7 @@ describe('VCT 答案树', () => {
     expect(treeVerdict([{ at: 'k8', kids: [{ at: 'l8', mark: 'add' }] }])).toBe('partial');
     expect(treeVerdict([{ at: 'k8', kids: [{ at: 'l8', mark: 'bad' }, { at: 'g8', mark: 'add' }] }])).toBe('mixed');
     expect(treeVerdict([{ at: 'k8', mark: 'bad' }])).toBe('wrong');
+    expect(treeVerdict([{ at: 'k8', mark: 'bad' }, { at: 'g8' }])).toBe('mixed');
   });
 });
 
@@ -78,8 +79,8 @@ describe('一条变化一条变化地改答案树', () => {
     expect(lines(r.tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 h1']);
     expect(nodesOnPath(r.tree, r.line).map((n) => n.at)).toEqual(['a1', 'h1']);
   });
-  it('改共用的进攻手：进攻方一个局面只有一手，后面的变化都去掉', () => {
-    expect(lines(playNode(two.tree, two.line, 2, { at: 'h1' }).tree)).toEqual(['a1 b1 h1']);
+  it('改共用的进攻手：也只有这条变化换过去', () => {
+    expect(lines(playNode(two.tree, two.line, 2, { at: 'h1' }).tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 b1 h1']);
   });
   it('删一条变化，共用的手留着；只剩一条时删光', () => {
     const one = cutLine(two.tree, two.line);

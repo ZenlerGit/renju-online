@@ -86,7 +86,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
       <div class="pz-note">
         出题人 <b>{puzzle.author}</b> · <b>VCT</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
         {puzzle.note ? <div>{puzzle.note}</div> : null}
-        {working ? <div class="small muted">黑白轮流下，下到{me}连五是一个变化；{stoneName(otherStone(puzzle.side))}还能防别处，就加新防点再摆。</div> : null}
+        {working ? <div class="small muted">黑白轮流下，下到{me}连五是一个分支；{stoneName(otherStone(puzzle.side))}还能防别处，就加新防点再摆。</div> : null}
       </div>
       <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={put} copy={puzzle.mine} />
       {closed && !editing ? <div class="pz-note"><b>{closed}</b>{last?.verdict ? <> · <TagView tag={VERDICT_TAG[last.verdict]} /></> : null}</div> : null}
