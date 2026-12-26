@@ -124,10 +124,14 @@ export function Home() {
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
-  const [welcome, setWelcome] = useState(() => !guideSeen('home'));
+  const [welcome, setWelcome] = useState(false);
+  /** 第一次来：不弹公告，直接进首页 */
+  const [firstVisit] = useState(() => !guideSeen('home') && !announceSeen());
   const ann = site.texts.announcement;
   useEffect(() => {
-    if (ann.title && announceSeen() < ann.version) setWelcome(true);
+    if (!ann.title || announceSeen() >= ann.version) return;
+    if (firstVisit) markAnnounceSeen(ann.version);
+    else setWelcome(true);
   }, [ann.version, ann.title]);
 
   const startGuide = () => {
