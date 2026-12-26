@@ -32,7 +32,8 @@ function useHomeNews(count: number): NewsSummary[] | null {
 export function HomeFront({ site }: { site: SiteConfig }) {
   const h = site.home;
   const now = Date.now();
-  const slides = h.carousel.items.filter((x) => homeVisible(x, 'full', now));
+  // 双人成棋全关了，介绍它的那张也不显示
+  const slides = h.carousel.items.filter((x) => homeVisible(x, 'full', now) && (x.id !== 'c-duo' || site.duo.modes.length > 0));
   const quick = h.quick.filter((x) => homeVisible(x, 'full', now));
   const news = useHomeNews(h.news.homeCount);
   const me = useProfile();
