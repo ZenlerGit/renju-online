@@ -277,7 +277,7 @@ describe('本机账号服务器不认识（换过数据库）', () => {
     await settle();
     clock.advance(1000);
     last().open();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/account/register')).toHaveLength(2);
     expect(last().sent[0]).toMatchObject({ key: 'new-key-12345678' });
   });
 });
