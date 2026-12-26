@@ -17,7 +17,7 @@ export function RulePicker({ site, rules, value, picks: rawPicks, onPick, onPick
   const choice = rules.find((r) => r.key === value) ?? rules[0];
   if (!choice) return null;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0]!;
-  const methods = ruleMethods(group.rules);
+  const methods = ruleMethods(group.rules, site.openingNames);
   const method = methods.find((m) => m.key === ruleMethodKey(choice)) ?? methods[0]!;
   const pickRule = (r: SiteRule | undefined) => r && onPick(r);
   const picks = rawPicks?.length ? rawPicks : PICK_IDS;

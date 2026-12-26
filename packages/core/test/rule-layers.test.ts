@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOpening, autoOpeningAction, createOpening, openingDone, openingStep, OpeningError, pickNextPoints, type OpeningState } from '../src/opening.ts';
 import { applyConfigPatch, defaultConfig, normalizeConfig, PICK_IDS, RULE_CHOICES, type OpeningId } from '../src/config.ts';
 import { applyAction, createGame, currentTurn } from '../src/game.ts';
-import { DEFAULT_EDGE_POINTS, DEFAULT_SITE_CONFIG, duoRules, fixEdgePoints, normalizeSiteConfig, ruleMethods, ruleOptionName, ruleReady, selectableRules, symmetricPoints } from '../src/site.ts';
+import { DEFAULT_EDGE_POINTS, DEFAULT_SITE_CONFIG, duoRules, fixEdgePoints, normalizeSiteConfig, openingDisplayName, ruleMethods, ruleOptionName, ruleReady, selectableRules, symmetricPoints } from '../src/site.ts';
 import { matchOpeningLabel, STANDARD_OPENING_LABELS, standardOpeningStones } from '../src/openings-label.ts';
 import { parseCoord, toCoord } from '../src/board.ts';
 
@@ -130,11 +130,23 @@ describe('三层规则', () => {
   it('分组里按开局方式分第二层，AI 随机和比赛规则有第三层', () => {
     const renju = DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '有禁手');
     const methods = ruleMethods(renju);
-    expect(methods.map((m) => m.name)).toEqual(['自由', 'AI 随机', '边角', '指定', '比赛规则']);
+    expect(methods.map((m) => m.name)).toEqual(['有禁手', 'AI 随机', '有禁边角', '有禁指定', '比赛规则']);
     expect(methods[1]!.rules.map(ruleOptionName)).toEqual(['先下 5 手', '先下 3 手']);
     expect(methods[4]!.rules.map((r) => r.key)).toEqual(['rif', 'sakata', 'taraguchi10', 'yamaguchi', 'soosorv8']);
     const fun = ruleMethods(DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '趣味'));
     expect(fun.map((m) => [m.name, m.rules.length])).toEqual([['反向五子棋', 1], ['连六', 1]]);
+  });
+  it('开局方式的名字可改：多条规则的方式显示改后的名字，只有一条的显示规则名；旧配置读成出厂名', () => {
+    const renju = DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '有禁手');
+    const names = { ...DEFAULT_SITE_CONFIG.openingNames, random: '机选', match: '赛事' };
+    const methods = ruleMethods(renju, names);
+    expect(methods.find((m) => m.key === 'random')!.name).toBe('机选');
+    expect(methods.find((m) => m.key === 'match')!.name).toBe('赛事');
+    expect(methods.find((m) => m.key === 'free')!.name).toBe(renju.find((r) => r.opening === 'none')!.name);
+    expect(openingDisplayName({ openingNames: names }, 'random5')).toBe('机选 5 手');
+    expect(openingDisplayName({ openingNames: names }, 'none')).toBe('自由');
+    expect(normalizeSiteConfig({}).openingNames).toEqual(DEFAULT_SITE_CONFIG.openingNames);
+    expect(normalizeSiteConfig({ openingNames: { free: ' 无尽手 ', edge: '' } }).openingNames).toMatchObject({ free: '无尽手', edge: '边角' });
   });
   it('库里没有对应手数的开局时不列 AI 随机；没标点不列边角', () => {
     const site = { ...DEFAULT_SITE_CONFIG, rules: DEFAULT_SITE_CONFIG.rules.map((r) => ({ ...r, enabled: true })), balancedCounts: { freestyle: { 3: 0, 5: 2 }, renju: { 3: 1, 5: 0 } }, edgePoints: { freestyle: [], renju: DEFAULT_EDGE_POINTS.renju } };
