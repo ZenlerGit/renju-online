@@ -1,4 +1,4 @@
-import { isAlternating, moveStones, movesToString, type AnalysisPoint, type GameAnalysis, type MovePoint, type Point, type RuleId } from '@renju/core';
+import { isAlternating, moveStones, movesToString, wallsToString, type AnalysisPoint, type GameAnalysis, type MovePoint, type Point, type RuleId } from '@renju/core';
 
 const MAX = 14;
 
@@ -31,12 +31,12 @@ export function untransformPoint(p: Point, t: number): Point {
   return transformPoint(p, inv);
 }
 
-/** 返回 8 种对称变换下字典序最小的规范手顺与所用变换编号 */
-export function canonicalMoves(moves: readonly Point[]): { key: string; transform: number } {
+/** 返回 8 种对称变换下字典序最小的规范手顺（有禁点时后面接 #禁点）与所用变换编号 */
+export function canonicalMoves(moves: readonly Point[], walls: readonly Point[] = []): { key: string; transform: number } {
   let bestKey = '';
   let bestT = 0;
   for (let t = 0; t < 8; t++) {
-    const code = movesToString(moves.map((m) => transformPoint(m, t)));
+    const code = movesToString(moves.map((m) => transformPoint(m, t))) + (walls.length ? `#${wallsToString(walls.map((w) => transformPoint(w, t)))}` : '');
     if (t === 0 || code < bestKey) {
       bestKey = code;
       bestT = t;
@@ -45,8 +45,8 @@ export function canonicalMoves(moves: readonly Point[]): { key: string; transfor
   return { key: bestKey, transform: bestT };
 }
 
-export function canonicalPositionKey(rule: RuleId, moves: readonly MovePoint[]): { key: string; transform: number } {
-  const c = canonicalMoves(moves);
+export function canonicalPositionKey(rule: RuleId, moves: readonly MovePoint[], walls: readonly Point[] = []): { key: string; transform: number } {
+  const c = canonicalMoves(moves, walls);
   const colors = isAlternating(moves) ? '' : `:${moveStones(moves).map((s) => s[0]).join('')}`;
   return { key: `${rule}:${c.key}${colors}`, transform: c.transform };
 }

@@ -26,6 +26,15 @@ export function movesToString(points: readonly Point[]): string {
   return points.map((p) => toCoord(p).toLowerCase()).join('');
 }
 
+/** 禁点的坐标串：和放的先后无关，同一组点总是同一个串 */
+export function wallsToString(walls: readonly Point[]): string {
+  return movesToString([...walls].sort((a, b) => a.y - b.y || a.x - b.x));
+}
+
+/** 局面代码：落子顺序，有禁点时后面接「禁点」和坐标 */
+export const boardCode = (moves: readonly Point[], walls: readonly Point[]): string =>
+  movesToString(moves) + (walls.length ? ` 禁点${wallsToString(walls)}` : '');
+
 export function movesFromString(text: string): Point[] {
   const out: Point[] = [];
   const re = /([a-oA-O])(\d{1,2})/g;

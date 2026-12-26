@@ -471,9 +471,10 @@ export async function analyzeHere(
   onProgress: (p: AnalyzeProgress) => void,
   signal?: AbortSignal,
   nbest = NBEST,
+  walls: Point[] = [],
 ): Promise<LocalAnalysis> {
   const safeNbest = Math.max(1, Math.min(5, Math.round(nbest)));
-  const pos = positionFromMoves(rule, moves);
+  const pos = { ...positionFromMoves(rule, moves), walls };
   const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, safeNbest).candidates), strong: false });
   if (!engineUsable(rule)) return simple();
   const win = vcfWin(pos);
@@ -495,8 +496,8 @@ export async function analyzeHere(
       note: '对方冲四，只能挡这里',
     };
   }
-  debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
-  const good = await engineCandidates(rule, isAlternating(moves) ? moves : pos, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopWhen: 'sure', signal }, onProgress);
+  if (!walls.length) debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
+  const good = await engineCandidates(rule, isAlternating(moves) && !walls.length ? moves : pos, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopWhen: 'sure', signal }, onProgress);
   const engineMode = getEngineModeLabel();
   if (signal?.aborted) {
     return { points: toPoints(good), strong: true, stopped: true, engineMode };

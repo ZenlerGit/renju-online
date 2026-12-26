@@ -9,6 +9,7 @@ import {
   positionBefore,
   studyKey,
   unpackAnalysis,
+  wallsToString,
   type GameAnalysis,
   type GameAnalysisConfig,
   type MovePoint,
@@ -37,6 +38,8 @@ export interface AnalysisJob {
   number: number;
   rule: RuleId;
   moves: MovePoint[];
+  /** 禁点 */
+  walls?: Point[];
   five: boolean;
   skip: number;
   cfg: GameAnalysisConfig;
@@ -78,20 +81,21 @@ export function jobProgress(j: AnalysisJob): number {
 
 const valueOf = (c: Candidate) => (c.mate !== undefined ? (c.mate > 0 ? 1 : 0) : c.winrate);
 
-/** 第 k 手之前的局面，交给引擎用；黑白交替的直接给手顺 */
-const beforeMove = (rule: RuleId, moves: readonly MovePoint[], k: number) => (isAlternating(moves) ? moves.slice(0, k) : positionBefore(rule, moves, k));
+/** 第 k 手之前的局面，交给引擎用；黑白交替、没有禁点的直接给手顺 */
+const beforeMove = (rule: RuleId, moves: readonly MovePoint[], k: number, walls: Point[] = []) =>
+  isAlternating(moves) && !walls.length ? moves.slice(0, k) : { ...positionBefore(rule, moves, k), walls };
 
 async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
   if (k === j.moves.length && j.five) return null;
-  const cs = await engineCandidates(j.rule, beforeMove(j.rule, j.moves, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2, tag: '整盘扫描' });
+  const cs = await engineCandidates(j.rule, beforeMove(j.rule, j.moves, k, j.walls), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2, tag: '整盘扫描' });
   const best = cs[0];
   if (!best) throw new Error('引擎没有给出落点');
   const second = cs[1];
   return { x: best.move.x, y: best.move.y, w: best.winrate, ...(best.mate !== undefined ? { mate: best.mate } : {}), ...(second ? { w2: valueOf(second) } : {}) };
 }
 
-async function deepLine(rule: RuleId, moves: readonly MovePoint[], i: number, cfg: GameAnalysisConfig): Promise<Point[]> {
-  const cs = await engineCandidates(rule, beforeMove(rule, moves, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1, tag: '整盘细算' });
+async function deepLine(rule: RuleId, moves: readonly MovePoint[], i: number, cfg: GameAnalysisConfig, walls?: Point[]): Promise<Point[]> {
+  const cs = await engineCandidates(rule, beforeMove(rule, moves, i, walls), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1, tag: '整盘细算' });
   return cs[0] ? cs[0].pv.slice(0, MAX_LINE) : [];
 }
 
@@ -114,7 +118,7 @@ async function pump() {
           j.deep ??= gradeGame(j.moves, j.scan, j.skip, j.cfg).keys.map((k) => k.i);
           const next = j.deep.find((i) => !j.lines[i]);
           if (next !== undefined) {
-            const line = await deepLine(j.rule, j.moves, next, j.cfg);
+            const line = await deepLine(j.rule, j.moves, next, j.cfg, j.walls);
             if (jobs.get(j.gameId) !== j || j.status !== 'running') continue;
             j.lines[next] = line;
           } else {
@@ -122,9 +126,9 @@ async function pump() {
             const a: GameAnalysis = { scan: j.scan, lines: j.lines, nodes: j.cfg.scanNodes };
             results.set(j.gameId, a);
             if (isStudyKey(j.gameId)) {
-              const ck = canonicalPositionKey(j.rule, j.moves);
+              const ck = canonicalPositionKey(j.rule, j.moves, j.walls);
               canonResults.set(ck.key, transformGameAnalysis(a, ck.transform));
-              void saveAnalysisHistory(j.rule, j.moves, a);
+              void saveAnalysisHistory(j.rule, j.moves, a, j.walls);
             }
             j.status = 'done';
             if (viewing !== j.gameId) notice = j;
@@ -168,7 +172,7 @@ export function canAnalyzeGame(game: Pick<SharedGame, 'rule' | 'moves'>): boolea
   return game.moves.length > 0 && engineUsable(game.rule);
 }
 
-export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfig): Promise<void> {
+export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfig, walls: Point[] = []): Promise<void> {
   const old = jobs.get(game.id);
   if (old?.status === 'running') return;
   if (old?.status === 'failed' || old?.status === 'paused') {
@@ -177,7 +181,8 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
     emit();
     return void pump();
   }
-  const skip = await openingSkip(game);
+  // 有禁点的棋对不上开局知识库，只跳过前三手
+  const skip = walls.length ? Math.min(3, game.moves.length) : await openingSkip(game);
   // 重新分析时不删除上一次已保存的结果：只有本次全部算完才会覆盖 results，取消/关闭就继续保留旧结果
   jobs.set(game.id, {
     gameId: game.id,
@@ -185,6 +190,7 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
     number: game.number,
     rule: game.rule,
     moves: game.moves.map((m) => ({ x: m.x, y: m.y, ...(m.stone ? { stone: m.stone } : {}) })),
+    ...(walls.length ? { walls } : {}),
     five: game.result?.kind === 'win' && game.result.reason === 'five',
     skip,
     cfg,
@@ -229,8 +235,8 @@ export function cancelGameAnalysis(gameId: string): void {
 }
 
 /** 复盘推演：按当前主线快照开始整盘分析（使用 study: 键，不上传服务器） */
-export async function startStudyAnalysis(rule: RuleId, moves: readonly Point[], cfg: GameAnalysisConfig): Promise<string> {
-  const id = studyKey(rule, movesToString(moves));
+export async function startStudyAnalysis(rule: RuleId, moves: readonly Point[], walls: Point[], cfg: GameAnalysisConfig): Promise<string> {
+  const id = studyKey(rule, movesToString(moves), wallsToString(walls));
   const game = {
     id,
     roomId: '',
@@ -239,7 +245,7 @@ export async function startStudyAnalysis(rule: RuleId, moves: readonly Point[], 
     moves: moves.map((m) => ({ x: m.x, y: m.y })),
     result: null,
   } as unknown as SharedGame;
-  await startGameAnalysis(game, cfg);
+  await startGameAnalysis(game, cfg, walls);
   return id;
 }
 
@@ -260,10 +266,10 @@ export async function fillLine(game: SharedGame, i: number, cfg: GameAnalysisCon
 }
 
 /** 打开一盘棋时：服务器对局查服务器，study: 键查「我的棋谱」 */
-export async function loadSavedAnalysis(game: Pick<SharedGame, 'id' | 'rule' | 'moves'>): Promise<void> {
+export async function loadSavedAnalysis(game: Pick<SharedGame, 'id' | 'rule' | 'moves'> & { walls?: Point[] }): Promise<void> {
   if (results.has(game.id) || jobs.get(game.id)?.status === 'running') return;
   if (isStudyKey(game.id)) {
-    const ck = canonicalPositionKey(game.rule, game.moves);
+    const ck = canonicalPositionKey(game.rule, game.moves, game.walls);
     const canonHit = canonResults.get(ck.key);
     if (canonHit) {
       results.set(game.id, transformGameAnalysis(canonHit, ck.transform, true));
@@ -279,7 +285,7 @@ export async function loadSavedAnalysis(game: Pick<SharedGame, 'id' | 'rule' | '
         emit();
         return;
       }
-      const hist = await findAnalysisHistory(game.rule, game.moves);
+      const hist = await findAnalysisHistory(game.rule, game.moves, game.walls);
       if (hist) {
         results.set(game.id, hist.analysis);
         canonResults.set(ck.key, transformGameAnalysis(hist.analysis, ck.transform));

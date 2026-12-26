@@ -114,13 +114,13 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
                 style={{ gap: '12px', minWidth: 0, textDecoration: 'none', color: 'inherit' }}
               >
                 <div style={{ width: '56px', height: '56px', flex: 'none', pointerEvents: 'none', borderRadius: '4px', overflow: 'hidden' }}>
-                  <Board stones={stones} showNumbers={false} />
+                  <Board stones={stones} bans={movesFromString(g.walls ?? '').map((w) => ({ ...w, stone: 'both' }))} showNumbers={false} />
                 </div>
                 <div class="stack grow" style={{ gap: '3px', minWidth: 0 }}>
                   <span class="bold" style={{ fontSize: '15px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {g.title}
                   </span>
-                  <span class="tiny muted">{formatDate(g.savedAt)} · {moves.length} 手 · {g.rule === 'renju' ? '有禁手' : '无禁手'}</span>
+                  <span class="tiny muted">{formatDate(g.savedAt)} · {moves.length} 手 · {g.rule === 'renju' ? '有禁手' : '无禁手'}{g.walls ? ' · 有禁点' : ''}</span>
                   {summary ? <span class="tiny" style={{ color: 'var(--ok)' }}>{summary}</span> : null}
                 </div>
               </Link>

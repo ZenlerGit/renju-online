@@ -8,6 +8,7 @@ import {
   MY_GAMES_LIMIT,
   packAnalysis,
   parseFunCode,
+  wallsToString,
   reviewBack,
   reviewPlay,
   studyKey,
@@ -17,7 +18,8 @@ import {
   type ReviewState,
   type RuleId,
 } from '@renju/core';
-import { CameraIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from '../components/Study.tsx';
+import { preloadWalls } from '../engine/files.ts';
+import { BanIcon, CameraIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from '../components/Study.tsx';
 import { Board } from '../components/Board.tsx';
 import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
@@ -54,7 +56,18 @@ import { Link } from 'wouter-preact';
 import { up } from '../nav.ts';
 import { track } from '../track.ts';
 
-type Loaded = { tree: ReviewState; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
+type Loaded = { tree: ReviewState; /** 禁点 */ walls: Point[]; rule: RuleId; title: string; numbers: boolean; source: MyGame['source'] };
+
+const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+
+/** 坐标串里的禁点：去掉重复的和有棋子的 */
+function parseWalls(text: string | null | undefined, moves: Point[]): Point[] {
+  try {
+    return movesFromString(text ?? '').filter((w, i, all) => all.findIndex((o) => samePoint(o, w)) === i && !moves.some((m) => samePoint(m, w)));
+  } catch {
+    return [];
+  }
+}
 
 function validMoves(moves: Point[]): boolean {
   let t: ReviewState | null = createReview(null, []);
@@ -65,12 +78,13 @@ function validMoves(moves: Point[]): boolean {
   return true;
 }
 
-const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), rule, title: '', numbers: true, source: 'manual' });
+const EMPTY = (rule: RuleId): Loaded => ({ tree: createReview(null, []), walls: [], rule, title: '', numbers: true, source: 'manual' });
 
 function fromUrl(): Loaded | null {
   const q = new URLSearchParams(location.search);
-  const code = q.get('code');
-  if (!code || !/^[a-o0-9]{2,700}$/i.test(code)) return null;
+  const code = q.get('code') ?? '';
+  const ban = q.get('ban');
+  if (!(code || ban) || !/^[a-o0-9]{0,700}$/i.test(code)) return null;
   try {
     const moves = movesFromString(code);
     if (!validMoves(moves)) return null;
@@ -80,6 +94,7 @@ function fromUrl(): Loaded | null {
     const tree = createReview(null, moves);
     return {
       tree: Number.isInteger(at) && at >= 0 && at < moves.length ? reviewBack(tree, moves.length - at) : tree,
+      walls: parseWalls(ban, moves),
       rule,
       title: '',
       numbers: true,
@@ -90,8 +105,8 @@ function fromUrl(): Loaded | null {
   }
 }
 
-const studyUrl = (line: Point[], at: number, rule: RuleId) =>
-  line.length ? `/study?code=${movesToString(line).replace(/[^a-o0-9]/gi, '')}&rule=${rule}&at=${at}` : `/study?rule=${rule}`;
+const studyUrl = (line: Point[], at: number, rule: RuleId, walls: Point[]) =>
+  (line.length ? `/study?code=${movesToString(line).replace(/[^a-o0-9]/gi, '')}&rule=${rule}&at=${at}` : `/study?rule=${rule}`) + (walls.length ? `&ban=${wallsToString(walls)}` : '');
 
 const WX_HINT_KEY = 'renju.studyWxHint';
 const DRAFT_KEY = 'renju.studyDraft';
@@ -102,20 +117,21 @@ function loadDraft(): Loaded | null {
     if (new URLSearchParams(location.search).get('my')) return null;
     const raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
-    const d = JSON.parse(raw) as { rule?: unknown; code?: unknown; at?: unknown };
-    if (typeof d.code !== 'string' || !d.code) return null;
+    const d = JSON.parse(raw) as { rule?: unknown; code?: unknown; at?: unknown; walls?: unknown };
+    if (typeof d.code !== 'string') return null;
     const moves = movesFromString(d.code);
-    if (!moves.length || !validMoves(moves)) return null;
+    const walls = parseWalls(typeof d.walls === 'string' ? d.walls : '', moves);
+    if (!(moves.length || walls.length) || !validMoves(moves)) return null;
     const rule: RuleId = d.rule === 'freestyle' ? 'freestyle' : 'renju';
     const tree = createReview(null, moves);
     const at = typeof d.at === 'number' && Number.isInteger(d.at) && d.at >= 0 && d.at < moves.length ? d.at : moves.length;
-    return { tree: reviewBack(tree, moves.length - at), rule, title: '', numbers: true, source: 'manual' };
+    return { tree: reviewBack(tree, moves.length - at), walls, rule, title: '', numbers: true, source: 'manual' };
   } catch {
     return null;
   }
 }
 
-type Snapshot = { key: string; rule: RuleId; moves: Point[]; numbers: boolean };
+type Snapshot = { key: string; rule: RuleId; moves: Point[]; walls: Point[]; numbers: boolean };
 
 function defaultTitle(source: MyGame['source'], count: number, title: string): string {
   const t = title.trim();
@@ -158,13 +174,17 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
     const l = fromUrl() ?? loadDraft() ?? EMPTY('renju');
     return pickedRule ? { ...l, rule: pickedRule } : l;
   });
-  const rule = loaded.rule;
+  const { rule, walls } = loaded;
+  const setWalls = (next: Point[]) => setLoaded((l) => ({ ...l, walls: next }));
+  /** 正在摆禁点 */
+  const [banning, setBanning] = useState(false);
   const [image, setImage] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [cur, setCur] = useState<{ line: Point[]; at: number }>({ line: [], at: 0 });
   const currentMovesCode = useMemo(() => movesToString(cur.line), [cur.line]);
-  const currentKey = useMemo(() => studyKey(rule, currentMovesCode), [rule, currentMovesCode]);
+  const wallsCode = useMemo(() => wallsToString(walls), [walls]);
+  const currentKey = useMemo(() => studyKey(rule, currentMovesCode, wallsCode), [rule, currentMovesCode, wallsCode]);
 
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [reviewOn, setReviewOn] = useState(() => new URLSearchParams(location.search).get('analyze') === '1');
@@ -182,8 +202,10 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       if (!g) return;
       const moves = movesFromString(g.moves);
       if (!validMoves(moves)) return;
+      const walls = parseWalls(g.walls, moves);
       setLoaded({
         tree: createReview(null, moves),
+        walls,
         rule: g.rule,
         title: g.title,
         numbers: true,
@@ -194,7 +216,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         const unpacked = unpackAnalysis(g.rule, moves, g.analysis);
         if (unpacked) {
           putCachedAnalysis(g.id, unpacked);
-          setSnapshot({ key: g.id, rule: g.rule, moves, numbers: true });
+          setSnapshot({ key: g.id, rule: g.rule, moves, walls, numbers: true });
           setReviewOn(true);
         }
       }
@@ -215,7 +237,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             ? 'done'
             : 'none';
   const currentFullProgress = currentAv.job ? jobProgress(currentAv.job) : 0;
-  const snapshotChanged = !!(snapshot && (snapshot.rule !== rule || movesToString(snapshot.moves) !== currentMovesCode));
+  const snapshotChanged = !!(snapshot && (snapshot.rule !== rule || movesToString(snapshot.moves) !== currentMovesCode || wallsToString(snapshot.walls) !== wallsCode));
 
   useEffect(() => {
     setViewingGame(reviewOn ? activeKey : currentKey);
@@ -228,6 +250,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         id: currentKey,
         rule,
         moves: cur.line.map((p, i) => ({ x: p.x, y: p.y, stone: i % 2 === 0 ? 'black' : 'white' })),
+        walls,
       });
     }
   }, [currentKey, rule, cur.line]);
@@ -244,7 +267,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get('analyze') === '1' && cur.line.length >= 5) {
-      setSnapshot((old) => old ?? { key: currentKey, rule, moves: cur.line.map((m) => ({ ...m })), numbers: loaded.numbers });
+      setSnapshot((old) => old ?? { key: currentKey, rule, moves: cur.line.map((m) => ({ ...m })), walls, numbers: loaded.numbers });
       setReviewOn(true);
     }
   }, [cur.line.length >= 5]);
@@ -272,27 +295,31 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       return;
     }
     if (parseFunCode(text)) return onFun(text);
-    const rest = text.replace(/[a-o]\d{1,2}/gi, '').replace(/[\s,，;；、.。\-—>→]+/g, '');
+    const [movePart = '', wallPart = '', ...more] = text.split('禁点');
+    const rest = more.length ? '禁点' : (movePart + wallPart).replace(/[a-o]\d{1,2}/gi, '').replace(/[\s,，;；、.。\-—>→]+/g, '');
     if (rest) return `有看不懂的内容：${rest.slice(0, 12)}。列是 a–o，行是 1–15`;
     let moves: Point[];
+    let banned: Point[];
     try {
-      moves = movesFromString(text);
+      moves = movesFromString(movePart);
+      banned = movesFromString(wallPart);
     } catch {
       return '局面代码里有不认识的坐标，列是 a–o，行是 1–15';
     }
-    if (!moves.length) return '没读到坐标，局面代码长这样：h8i9j10';
+    if (!moves.length && !banned.length) return '没读到坐标，局面代码长这样：h8i9j10';
     if (!validMoves(moves)) return '局面代码里有重复的落点，检查一下';
+    if (banned.some((w) => moves.some((m) => samePoint(m, w)))) return '禁点上不能有棋子，检查一下';
     setSnapshot(null);
     setReviewOn(false);
-    setLoaded({ tree: createReview(null, moves), rule, title: `${moves.length} 手`, numbers: true, source: 'code' });
+    setLoaded({ tree: createReview(null, moves), walls: parseWalls(wallPart, moves), rule, title: moves.length ? `${moves.length} 手` : '', numbers: true, source: 'code' });
   };
 
   useEffect(() => {
     if (!new URLSearchParams(location.search).get('my')) {
-      history.replaceState(null, '', studyUrl(cur.line, cur.at, rule));
+      history.replaceState(null, '', studyUrl(cur.line, cur.at, rule, walls));
       try {
-        if (cur.line.length > 0) {
-          localStorage.setItem(DRAFT_KEY, JSON.stringify({ rule, code: movesToString(cur.line), at: cur.at }));
+        if (cur.line.length > 0 || walls.length > 0) {
+          localStorage.setItem(DRAFT_KEY, JSON.stringify({ rule, code: movesToString(cur.line), at: cur.at, ...(walls.length ? { walls: wallsCode } : {}) }));
         } else {
           localStorage.removeItem(DRAFT_KEY);
         }
@@ -300,7 +327,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         /* 存不上就算了 */
       }
     }
-  }, [cur, rule]);
+  }, [cur, rule, walls]);
 
   const titleEl = useRef<HTMLSpanElement>(null);
 
@@ -318,7 +345,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
     } catch {}
   }, []);
   const share = async () => {
-    const path = studyUrl(cur.line, cur.at, rule);
+    const path = studyUrl(cur.line, cur.at, rule, walls);
     const url = location.origin + path;
     const title = `五子棋 · 复盘推演（${cur.line.length} 手）`;
     if (inWeChat()) {
@@ -351,8 +378,8 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
 
   const startFull = async (movesOverride?: Point[]) => {
     const targetMoves = (movesOverride ?? cur.line).map((m) => ({ x: m.x, y: m.y }));
-    const key = await startStudyAnalysis(rule, targetMoves, site.bots.gameAnalysis);
-    setSnapshot({ key, rule, moves: targetMoves, numbers: loaded.numbers });
+    const key = await startStudyAnalysis(rule, targetMoves, walls, site.bots.gameAnalysis);
+    setSnapshot({ key, rule, moves: targetMoves, walls, numbers: loaded.numbers });
     setReviewOn(true);
   };
 
@@ -393,6 +420,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       title,
       rule,
       moves: currentMovesCode,
+      ...(walls.length ? { walls: wallsCode } : {}),
       source: savedGame?.source ?? loaded.source,
       ...(analysisPacked ? { analysis: analysisPacked } : {}),
       savedAt: savedGame?.savedAt ?? now,
@@ -425,66 +453,69 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
 
   const visibleMoves = useMemo(() => cur.line.slice(0, cur.at), [cur.line, cur.at]);
   const currentCanonId = useMemo(
-    () => (visibleMoves.length > 0 ? canonicalPositionKey(rule, visibleMoves).key : null),
-    [rule, visibleMoves],
+    () => (visibleMoves.length > 0 ? canonicalPositionKey(rule, visibleMoves, walls).key : null),
+    [rule, visibleMoves, walls],
   );
   const historyHit = useMemo(
     () => !!currentCanonId && historyEntries.some((e) => e.id === currentCanonId),
     [currentCanonId, historyEntries],
   );
 
+  const pieces = useMemo(() => [...cur.line, ...walls], [cur.line, walls]);
   const canShift = useMemo(() => {
     let minX = 14, maxX = 0, minY = 14, maxY = 0;
-    for (const m of cur.line) {
+    for (const m of pieces) {
       if (m.x < minX) minX = m.x;
       if (m.x > maxX) maxX = m.x;
       if (m.y < minY) minY = m.y;
       if (m.y > maxY) maxY = m.y;
     }
     return {
-      up: cur.line.length > 0 && minY > 0,
-      down: cur.line.length > 0 && maxY < 14,
-      left: cur.line.length > 0 && minX > 0,
-      right: cur.line.length > 0 && maxX < 14,
+      up: pieces.length > 0 && minY > 0,
+      down: pieces.length > 0 && maxY < 14,
+      left: pieces.length > 0 && minX > 0,
+      right: pieces.length > 0 && maxX < 14,
     };
-  }, [cur.line]);
+  }, [pieces]);
 
   const applyTransform = (fn: (p: Point) => Point) => {
-    if (!cur.line.length) return;
+    if (!pieces.length) return;
     const moved = cur.line.map((m) => fn(m));
-    if (moved.some((m) => m.x < 0 || m.x > 14 || m.y < 0 || m.y > 14)) return;
+    const movedWalls = walls.map((w) => fn(w));
+    if ([...moved, ...movedWalls].some((m) => m.x < 0 || m.x > 14 || m.y < 0 || m.y > 14)) return;
     const tree = createReview(null, moved);
     const back = Math.max(0, moved.length - cur.at);
     setSnapshot(null);
     setReviewOn(false);
-    setLoaded((l) => ({ ...l, tree: reviewBack(tree, back) }));
+    setLoaded((l) => ({ ...l, tree: reviewBack(tree, back), walls: movedWalls }));
   };
 
   const openHistoryEntry = (entry: SavedAnalysisEntry, isCurrentMatch: boolean) => {
     setHistoryOpen(false);
     if (isCurrentMatch && visibleMoves.length > 0) {
       const targetMoves = visibleMoves.map((m) => ({ ...m }));
-      const key = studyKey(rule, movesToString(targetMoves));
-      void findAnalysisHistory(rule, targetMoves).then((hit) => {
+      const key = studyKey(rule, movesToString(targetMoves), wallsCode);
+      void findAnalysisHistory(rule, targetMoves, walls).then((hit) => {
         if (!hit) return;
         putCachedAnalysis(key, hit.analysis);
-        setSnapshot({ key, rule, moves: targetMoves, numbers: loaded.numbers });
+        setSnapshot({ key, rule, moves: targetMoves, walls, numbers: loaded.numbers });
         setReviewOn(true);
       });
       return;
     }
     const unpacked = unpackEntryAnalysis(entry);
     if (!unpacked) return say('这份记录已损坏，无法打开');
-    const key = studyKey(entry.rule, entry.code);
+    const key = studyKey(entry.rule, entry.code, entry.walls);
     putCachedAnalysis(key, unpacked.analysis);
     setLoaded({
       tree: createReview(null, unpacked.moves),
+      walls: unpacked.walls,
       rule: entry.rule,
       title: `${unpacked.moves.length} 手`,
       numbers: true,
       source: 'manual',
     });
-    setSnapshot({ key, rule: entry.rule, moves: unpacked.moves, numbers: true });
+    setSnapshot({ key, rule: entry.rule, moves: unpacked.moves, walls: unpacked.walls, numbers: true });
     setReviewOn(true);
   };
 
@@ -519,6 +550,8 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
           <StudyBoard
             initial={loaded.tree}
             rule={rule}
+            walls={walls}
+            onWall={banning ? (p) => setWalls(walls.some((w) => samePoint(w, p)) ? walls.filter((w) => !samePoint(w, p)) : [...walls, p]) : undefined}
             hasGame={false}
             numbers={loaded.numbers}
             onCode={applyCode}
@@ -531,7 +564,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             fullAnalysisDisabledReason={fullAnalysisDisabledReason}
             onStartFullAnalysis={() => void startFull()}
             onEnterFullAnalysis={() => {
-              setSnapshot({ key: currentKey, rule, moves: cur.line.map((m) => ({ ...m })), numbers: loaded.numbers });
+              setSnapshot({ key: currentKey, rule, moves: cur.line.map((m) => ({ ...m })), walls, numbers: loaded.numbers });
               setReviewOn(true);
             }}
             onExitFullAnalysis={() => {
@@ -546,7 +579,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                 <button
                   type="button"
                   class="study-tool-btn"
-                  disabled={cur.line.length === 0}
+                  disabled={pieces.length === 0}
                   title="左右镜像翻转"
                   onClick={() => applyTransform((p) => ({ x: 14 - p.x, y: p.y }))}
                 >
@@ -560,7 +593,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                 <button
                   type="button"
                   class={`study-tool-btn${transformMenu === 'rotate' ? ' on' : ''}`}
-                  disabled={cur.line.length === 0}
+                  disabled={pieces.length === 0}
                   title="旋转棋盘"
                   onClick={() => setTransformMenu((m) => (m === 'rotate' ? null : 'rotate'))}
                 >
@@ -573,7 +606,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                 <button
                   type="button"
                   class={`study-tool-btn${transformMenu === 'shift' ? ' on' : ''}`}
-                  disabled={cur.line.length === 0}
+                  disabled={pieces.length === 0}
                   title="平移棋盘"
                   onClick={() => setTransformMenu((m) => (m === 'shift' ? null : 'shift'))}
                 >
@@ -586,7 +619,13 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
               </div>
             }
             afterNav={
-              cur.line.length > 0 && transformMenu === 'rotate' ? (
+              banning ? (
+                <div class="row" style={{ gap: '8px' }}>
+                  <span class="small grow">点棋盘放禁点，再点一下去掉</span>
+                  <button type="button" class="btn btn-sm" disabled={!walls.length} onClick={() => setWalls([])}>清空</button>
+                  <button type="button" class="btn btn-sm btn-primary" onClick={() => setBanning(false)}>摆好了</button>
+                </div>
+              ) : pieces.length > 0 && transformMenu === 'rotate' ? (
                 <div class="row" style={{ gap: '8px' }}>
                   <button type="button" class="btn btn-sm grow" onClick={() => applyTransform((p) => ({ x: p.y, y: 14 - p.x }))}>
                     ↺ 左转 90°
@@ -595,7 +634,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                     ↻ 右转 90°
                   </button>
                 </div>
-              ) : cur.line.length > 0 && transformMenu === 'shift' ? (
+              ) : pieces.length > 0 && transformMenu === 'shift' ? (
                 <div class="row" style={{ gap: '6px' }}>
                   <button type="button" class="btn btn-sm grow" disabled={!canShift.up} onClick={() => applyTransform((p) => ({ x: p.x, y: p.y - 1 }))}>
                     ↑ 上
@@ -618,6 +657,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                     onBackToSnapshot: () => {
                       setLoaded({
                         tree: createReview(null, snapshot.moves),
+                        walls: snapshot.walls,
                         rule: snapshot.rule,
                         title: `${snapshot.moves.length} 手`,
                         numbers: snapshot.numbers,
@@ -637,6 +677,16 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             }
             extra={
               <>
+                  <IconAction
+                    label={walls.length ? `禁点 ${walls.length}` : '禁点'}
+                    title="加、去掉双方都不能下的点"
+                    on={banning}
+                    onClick={() => {
+                      if (!banning) void preloadWalls();
+                      setBanning(!banning);
+                    }}
+                    icon={<BanIcon />}
+                  />
                   <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
                     ref={fileInput}
@@ -742,6 +792,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                     />
                     <span class="tiny muted">
                       {cur.line.length} 手 · {rule === 'renju' ? '有禁手' : '无禁手'}
+                      {walls.length ? ` · 禁点 ${walls.length} 个` : ''}
                       {currentAv.result ? ' · 带整盘分析' : ''}
                     </span>
                     <div class="row" style={{ gap: '8px' }}>
@@ -794,7 +845,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                     track('recognize');
                     setSnapshot(null);
                     setReviewOn(false);
-                    setLoaded({ tree: createReview(null, moves), rule, title, numbers: !noOrder, source: 'image' });
+                    setLoaded({ tree: createReview(null, moves), walls: [], rule, title, numbers: !noOrder, source: 'image' });
                     setImage(null);
                   }}
                 />

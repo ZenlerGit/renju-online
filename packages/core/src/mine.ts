@@ -14,6 +14,8 @@ export interface MyGame {
   title: string;
   rule: RuleId;
   moves: string;
+  /** 禁点（双方都不能下的点），坐标串；没有就不写 */
+  walls?: string;
   source: 'image' | 'code' | 'manual' | 'share';
   analysis?: PackedAnalysis;
   savedAt: number;
@@ -73,8 +75,8 @@ export function shortHash(input: string): string {
 }
 
 /** 复盘推演整盘分析与「我的棋谱」共用的唯一键 */
-export function studyKey(rule: RuleId, moves: string): string {
-  return `study:${shortHash(`${rule}|${moves}`)}`;
+export function studyKey(rule: RuleId, moves: string, walls = ''): string {
+  return `study:${shortHash(`${rule}|${moves}${walls ? `|${walls}` : ''}`)}`;
 }
 
 export function favoriteGameId(gameId: string): string {

@@ -2,7 +2,7 @@ import { useMemo } from 'preact/hooks';
 import { movesFromString, type Point } from '@renju/core';
 import type { SavedAnalysisEntry } from '../engine/analysisHistory.ts';
 
-function MiniBoard({ code }: { code: string }) {
+function MiniBoard({ code, walls }: { code: string; walls?: string }) {
   const moves = useMemo<Point[]>(() => {
     try {
       return movesFromString(code);
@@ -28,6 +28,9 @@ function MiniBoard({ code }: { code: string }) {
           <line x1={at(0)} y1={at(i)} x2={at(14)} y2={at(i)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
           <line x1={at(i)} y1={at(0)} x2={at(i)} y2={at(14)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
         </g>
+      ))}
+      {movesFromString(walls ?? '').map((w) => (
+        <circle key={`w${w.x}-${w.y}`} cx={at(w.x)} cy={at(w.y)} r={step * 0.36} fill="#fff" stroke="#d92d20" stroke-width="1.2" />
       ))}
       {moves.map((m, i) => {
         const isBlack = i % 2 === 0;
@@ -123,10 +126,10 @@ export function AnalysisHistoryModal({
                   }}
                   onClick={() => onSelect(entry, matched)}
                 >
-                  <MiniBoard code={entry.code} />
+                  <MiniBoard code={entry.code} walls={entry.walls} />
                   <div class="stack grow" style={{ gap: '3px', minWidth: 0 }}>
                     <div class="row" style={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span class="bold small">{entry.rule === 'renju' ? '有禁手' : '无禁手'} · {entry.count} 手</span>
+                      <span class="bold small">{entry.rule === 'renju' ? '有禁手' : '无禁手'} · {entry.count} 手{entry.walls ? ' · 有禁点' : ''}</span>
                       {matched ? (
                         <span
                           class="tiny bold"
