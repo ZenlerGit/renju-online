@@ -33,7 +33,7 @@ function flip(pos: Position): Position {
 }
 
 function place(pos: Position, p: Point): Position {
-  return { rule: pos.rule, stones: [...pos.stones, { x: p.x, y: p.y, stone: pos.toMove }], toMove: otherStone(pos.toMove) };
+  return { ...pos, stones: [...pos.stones, { x: p.x, y: p.y, stone: pos.toMove }], toMove: otherStone(pos.toMove) };
 }
 
 function emptyPoints(b: Board): Point[] {
@@ -217,7 +217,7 @@ function choose(pos: Position, level: number, random: () => number, banned: read
 
   // 3. 中等：自己有连续冲四就走；对方有就提前挡
   if (lv === 3 && brain.vcf) {
-    const me = new Vcf(pos.rule, pos.stones).solve(pos.toMove, 9, 40_000);
+    const me = new Vcf(pos.rule, pos.stones, pos.walls).solve(pos.toMove, 9, 40_000);
     if (me && ranked.some((p) => same(p, me))) return me;
   }
 
@@ -250,7 +250,7 @@ function choose(pos: Position, level: number, random: () => number, banned: read
     const reply = brain.rank(next)[0];
     let val = p.score - 0.6 * (reply?.score ?? 0);
     // 标准五子棋：走完以后对方有连续冲四，这步不好
-    if (brain.vcf && new Vcf(pos.rule, next.stones).solve(next.toMove, 7, 15_000)) val -= 1e8;
+    if (brain.vcf && new Vcf(pos.rule, next.stones, next.walls).solve(next.toMove, 7, 15_000)) val -= 1e8;
     if (val > bestVal) {
       bestVal = val;
       best = p;

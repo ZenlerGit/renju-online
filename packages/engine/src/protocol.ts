@@ -15,9 +15,9 @@ export function parseMoveLine(line: string): Point | null {
   return inBoard(p.x, p.y, BOARD_SIZE) ? p : null;
 }
 
-/** 局面 → BOARD / YXBOARD 的行。1 = 轮到走棋的一方，2 = 对方；按落子顺序给出。 */
+/** 局面 → BOARD / YXBOARD 的行。1 = 轮到走棋的一方，2 = 对方；按落子顺序给出。3 = 墙，只有认得墙的引擎能收。 */
 export function boardLines(pos: Position): string[] {
-  return pos.stones.map((s) => `${s.x},${s.y},${s.stone === pos.toMove ? 1 : 2}`);
+  return [...pos.stones.map((s) => `${s.x},${s.y},${s.stone === pos.toMove ? 1 : 2}`), ...(pos.walls ?? []).map((w) => `${w.x},${w.y},3`)];
 }
 
 /** "+M23" / "-M10" / "153" → 分数与必胜手数 */

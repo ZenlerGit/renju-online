@@ -9,11 +9,14 @@ export interface Position {
   rule: RuleId;
   stones: { x: number; y: number; stone: Stone }[];
   toMove: Stone;
+  /** 双方整局都不能下的点（搅局的禁点），推算时当棋盘边缘 */
+  walls?: Point[];
 }
 
 export function positionToBoard(pos: Position): Board {
   const b = new Board();
   for (const s of pos.stones) b.place(s.x, s.y, s.stone);
+  for (const w of pos.walls ?? []) b.wall(w.x, w.y);
   return b;
 }
 

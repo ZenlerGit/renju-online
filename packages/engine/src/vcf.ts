@@ -12,10 +12,11 @@ export class Vcf {
   /** 搜索的节点上限，防止卡住 */
   private budget = 0;
 
-  constructor(rule: RuleId, stones: readonly (Point & { stone: Stone })[]) {
+  constructor(rule: RuleId, stones: readonly (Point & { stone: Stone })[], walls: readonly Point[] = []) {
     this.rule = getRule(rule);
     this.board = new Board();
     for (const s of stones) this.board.place(s.x, s.y, s.stone);
+    for (const w of walls) this.board.wall(w.x, w.y);
   }
 
   /** 在 (x,y) 下 s 能不能直接成五（黑棋有禁手时长连不算） */
