@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     try {
       process.kill(Number(readFileSync(lock, 'utf8')), 0);
       console.log('已经在跑了');
-      process.exit(1);
+      process.exit(0);
     } catch {
       /* 上次没有正常退出 */
     }
