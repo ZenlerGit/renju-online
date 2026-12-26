@@ -1,0 +1,78 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>账号登录流程演示</title>
+<meta name="claude:search" content="五子棋网页的账号登录方案，左边是能点的手机演示：第一次用邮箱登录、第二台设备登录、忘记密码、用公众号绑微信、管理设备。下面是微信绑定办法对比、同步规则、占多大空间和重名处理。胡桃木色，手机上也能看。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f2eb,#1b1613);--card:light-dark(#fff,#2a231e);--ink:light-dark(#1c1b19,#f3eadb);--mut:light-dark(#625d53,#bfb2a0);--line:light-dark(#ddd5c6,#463b32);--wal:#5c3a1e;--btn:light-dark(#5c3a1e,#e6c08a);--on:light-dark(#fff,#2a1b0e);--wood:#e6c08a;--ok:light-dark(#1a6440,#8fd3ab);--no:light-dark(#a33a12,#ffa27f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.in{max-width:1080px;margin:auto}
+h1,h2{text-wrap:balance}h1{font-size:clamp(30px,5vw,44px);line-height:1.15;margin:0 0 10px}h2{font-size:26px;line-height:1.25;margin:0 0 14px}p{margin:0 0 12px;max-width:38em}
+.top{background:var(--wal);color:#fbf1e0}
+.demo{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(24px,5vw,64px);align-items:center}
+.tabs{display:grid;gap:8px;margin-top:18px}
+.tabs button{min-height:48px;text-align:left;padding:10px 16px;border:0;border-radius:12px;background:#ffffff1a;color:inherit;font:inherit;cursor:pointer}.tabs button[aria-pressed=true]{background:var(--wood);color:#2a1b0e;font-weight:700}
+.phone{background:#120d0a;border-radius:44px;padding:11px;box-shadow:0 24px 50px #0007;width:100%;max-width:340px;margin:auto}
+.scr{background:#f5f2eb;color:#1c1b19;border-radius:34px;height:580px;padding:22px 18px 18px;display:flex;flex-direction:column;gap:12px;overflow:hidden;font-size:15px}
+.scr h3{margin:2px 0 0;font-size:21px}.scr p{margin:0;color:#625d53}
+.scr button{min-height:46px;border:0;border-radius:12px;background:#5c3a1e;color:#fff;font:inherit;font-weight:600;cursor:pointer;width:100%}.scr button.t{background:none;color:#5c3a1e;min-height:44px}.scr button.g{background:#ece4d6;color:#1c1b19}
+.box{background:#fff;border:1px solid #ddd5c6;border-radius:14px;padding:12px 14px}.box b{display:block}.f{color:#1c1b19;font-size:16px}
+.code{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}.code i{font:700 22px/46px system-ui;text-align:center;background:#fff;border:1px solid #d6cfc0;border-radius:10px}
+.sp{flex:1}.where{font-size:13px;color:#8a5a2b;font-weight:600}.big{font:700 38px/1.2 system-ui;letter-spacing:.12em;text-align:center;color:#5c3a1e}
+.wx{background:#ededed}.say{align-self:flex-end;background:#95ec69;border-radius:8px;padding:9px 14px;font-weight:600}.get{align-self:flex-start;background:#fff;border-radius:8px;padding:9px 14px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}.row button{width:auto;padding:0 12px;min-height:44px}
+button:focus-visible,a:focus-visible{outline:3px solid #f2b84b;outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px clamp(24px,5vw,56px)}
+ul{margin:0;padding-left:1.2em}li{margin-bottom:8px}
+.ways{display:grid;gap:0}.ways div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid var(--line)}.ways span{font-weight:700}.y{color:var(--ok)}.n{color:var(--no)}.ways small{display:block;font-size:15px;color:var(--mut)}
+.alt{background:var(--card)}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr);gap:12px;align-items:center;margin-bottom:12px}.bar u{display:block;height:30px;background:var(--wood);border-radius:6px;text-decoration:none}.bar div{display:flex;align-items:center;gap:10px}.bar b{white-space:nowrap}
+.ask{background:var(--wood);color:#2a1b0e}.ask li{margin-bottom:12px}
+.mut{color:var(--mut);font-size:15px}
+@media(max-width:760px){.demo{grid-template-columns:minmax(0,1fr)}.tabs{display:flex;flex-wrap:wrap}.tabs button{min-height:44px;padding:8px 14px}.bar{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style></head><body>
+<header class="band top"><div class="in demo"><div><h1>填邮箱、收 6 位数字，就登录了</h1><p>不登录也能玩。登录后，换手机、换浏览器，棋谱和进度都在。选一种情况，在手机上点一遍。</p><div class="tabs" id="tabs"></div></div><div class="phone"><div class="scr" id="scr" aria-live="polite"></div></div></div></header>
+<main>
+<section class="band"><div class="in"><h2>不上小程序也能绑微信，但不能一点就拉起授权</h2><p>用个人公众号：网页给 6 位码，发到公众号，网页自己就登录了。建议先做邮箱，再加它。</p><div class="ways" id="ways"></div></div></section>
+<section class="band alt"><div class="in two"><div><h2>多台设备用同一个账号</h2><ul><li>浏览器、微信、App 各登录一次，可以同时在线。</li><li>能看到登录过哪些设备，单独退出或全部退出。</li><li>一直在用不用重新登录，180 天没打开才要。</li><li>改了密码，其他设备要重新登录。</li></ul></div><div><h2>本来存着的，放进账号里</h2><ul><li>登录时问一句，因为可能是在朋友的手机上。</li><li>同一份棋谱只留一条，留改得晚的。</li><li>残局做对的题合在一起，最高分取大的。</li><li>一台设备删了，其他设备也跟着删。</li></ul></div></div></section>
+<section class="band"><div class="in"><h2>存在我们自己的服务器，1000 人约 70 MB</h2><p>一般的人约 70 KB：20 份棋谱、20 条收藏、一些残局。每天的备份也包含它。</p><div id="bars"></div><p class="mut">一个人存满约 0.9 MB。1000 人全都存满约 0.9 GB。数字按现在的存储格式估算，服务器硬盘剩多少还没查。</p></div></section>
+<section class="band alt"><div class="in two"><div><h2>名字不许重复，旧的这样处理</h2><ul><li>重名的，对局最多的人留着原名。</li><li>其他人后面加数字：小明变成小明2，打开时提示一次，点一下就能改。</li><li>名字只用来显示，别人知道你的名字也进不了你的账号。</li><li>没登录又 30 天没来的，名字放出来。</li></ul></div><div><h2>旧数据慢慢清，不一刀切</h2><ul><li>上线满 30 天，没登录又没来过的账号删掉。</li><li>有登录的人参加的对局都留着。</li><li>删之前先备份、列出数量，确认了才删。</li></ul></div></div></section>
+<section class="band ask"><div class="in"><h2>要定的三件事</h2><ol><li>先做邮箱，再做公众号绑微信，可以吗？有没有现成的公众号？</li><li>用哪个邮箱发验证码？QQ、163 都行。</li><li>旧数据慢慢清，还是上线时一次清空？</li></ol></div></section>
+</main>
+<script>
+{
+const code=(n,a='')=>`<div class="code">${[...n.padEnd(6)].map(c=>`<i>${c}</i>`).join('')}</div>${a}`,b=(t,c='',g='n')=>`<button data-${g==='n'?'n':`g="${g}"`} class="${c}">${t}</button>`,sp='<div class="sp"></div>',w=t=>`<span class="where">${t}</span>`;
+const mail=`<h3>登录</h3><p>没有账号会自动建一个</p><div class="box f">xiaoming@example.com</div>`,done=(t,x)=>`${sp}<h3>${t}</h3>${x}${sp}<button data-r class="g">再看一遍</button>`;
+const flows=[
+['第一次登录',[
+w('手机浏览器')+`<h3>棋谱已保存</h3><div class="box"><b>和老王的第二盘</b><p>有禁 · 86 手</p></div>${sp}<div class="box"><b>登录后换手机也能看</b><p>对局记录、残局进度也跟着走</p></div>${b('登录')}${b('以后再说','t','0.0')}`,
+mail+b('发验证码')+sp+b('用微信登录','g','3.0')+b('用密码登录','t','2.0'),
+`<h3>填验证码</h3><p>已发到 xiaoming@example.com</p>${code('4820')}${b('填满，自动登录')}<p>没收到？58 秒后再发</p>`,
+done('登录好了','<p>这台设备上的 12 份棋谱、5 条收藏，都在你的账号里了。</p><div class="box"><b>要设个密码吗？</b><p>可以不设，以后收验证码也能登录</p></div>')]],
+['第二台设备',[
+w('微信里打开')+mail+b('发验证码')+sp,
+`<h3>填验证码</h3><p>已发到 xiaoming@example.com</p>${code('7315')}${b('填满，自动登录')}`,
+`${sp}<h3>这台设备上也有东西</h3><p>3 份棋谱、1 条收藏，放进你的账号吗？</p>${b('放进去')}${b('不用','g','1.4')}${sp}`,
+done('都同步好了','<div class="box"><b>15 份棋谱</b><p>两台设备看到的一样</p></div><p>手机浏览器那边不会退出，可以同时用。</p>'),
+done('登录好了','<p>这台设备上原来的棋谱没有放进来，退出登录后还能看到。</p>')]],
+['忘记密码',[
+`<h3>用密码登录</h3><div class="box f">xiaoming@example.com</div><div class="box f">••••••••</div>${b('忘记密码','g')}<p>记得密码的，填好直接登录</p>`,
+`<h3>先收个验证码</h3><p>已发到 xiaoming@example.com</p>${code('1069')}${b('填满，下一步')}`,
+`<h3>设新密码</h3><p>至少 8 位</p><div class="box f">••••••••••</div>${b('改好并登录')}`,
+done('密码改好了','<p>其他设备已经退出，要用新密码或验证码重新登录。</p>')]],
+['绑定微信',[
+w('手机浏览器')+`<h3>用微信登录</h3><p>把这 6 位码发给公众号</p><div class="big">593 814</div><p>5 分钟内有效</p>${sp}${b('复制并打开微信')}<p>微信会打开，但要自己点进公众号。电脑上改成扫公众号二维码。</p>`,
+'§'+w('微信 · 公众号')+`<div class="get">欢迎关注</div>${sp}<div class="say">593814</div>${b('发送')}`,
+'§'+w('微信 · 公众号')+`<div class="say">593814</div><div class="get">登录好了，回到刚才的网页就行</div>${sp}${b('切回浏览器')}`,
+done('登录好了','<p>微信已经绑到你的账号。以后用微信或邮箱，进的是同一个账号。</p>')]],
+['管理设备',[
+`<h3>登录过的设备</h3><div class="box"><b>iPhone · 浏览器</b><p>正在用</p></div><div class="box row"><div><b>安卓 · App</b><p>昨天</p></div>${b('退出','g')}</div><div class="box row"><div><b>电脑 · Edge</b><p>12 月 3 日</p></div>${b('退出','g')}</div>${sp}${b('退出其他设备','t')}`,
+done('那台设备退出了','<p>它上面的账号数据会清掉，变回登录前的游客。你的棋谱还在账号里。</p>')]]];
+const $=i=>document.getElementById(i);let f=0,s=0;
+const draw=()=>{$('tabs').innerHTML=flows.map((x,i)=>`<button id="t${i}" data-f="${i}" aria-pressed="${i===f}">${x[0]}</button>`).join('');const h=flows[f][1][s];$('scr').className='scr'+(h[0]==='§'?' wx':'');$('scr').innerHTML=h.replace('§','')};
+$('tabs').onclick=e=>{const t=e.target.closest('[data-f]');if(t){f=+t.dataset.f;s=0;draw();$('t'+f).focus()}};
+$('scr').onclick=e=>{if(e.target.closest('[data-r]'))s=0;else if(e.target.closest('[data-g]'))[f,s]=e.target.closest('[data-g]').dataset.g.split('.').map(Number);else if(e.target.closest('[data-n]'))s=Math.min(s+1,flows[f][1].length-1);else return;draw()};draw();
+$('ways').innerHTML=[['能做','个人公众号发 6 位码','个人公众号就行，不用认证。我们的域名能不能接上，开工时先试。',1],['做不了','电脑网页扫微信二维码','要网站应用过审。有文章说要企业或个体工商户、300 元和域名备案。'],['做不了','微信里点开自动登录','要已认证的服务号。'],['做不了','App 里直接拉起微信点「允许」','要移动应用过审。个人只能建测试型，最多 100 人登录，还得先有一个上线满 30 天的小程序。']].map(x=>`<div><span class="${x[3]?'y':'n'}">${x[0]}</span><p style="margin:0"><b>${x[1]}</b><small>${x[2]}</small></p></div>`).join('');
+$('bars').innerHTML=[['棋谱，存满 200 份',600,'600 KB'],['收藏，存满 500 条',200,'200 KB'],['残局进度和错题',60,'60 KB']].map(x=>`<div class="bar"><span>${x[0]}</span><div><u style="width:${x[1]/600*78}%"></u><b>${x[2]}</b></div></div>`).join('');
+}
+</script></body></html>
