@@ -1,4 +1,5 @@
 import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
+import { checkLogin } from './account.ts';
 
 /** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
 
@@ -162,6 +163,18 @@ export function authHeaders(): Record<string, string> {
   return { 'x-user-id': getUserId(), 'x-device-key': key };
 }
 
+/** 登录着的邮箱；没登录是 null */
+export const LOGIN_KEY = 'renju.login';
+export const getLogin = (): string | null => safeGet(LOGIN_KEY);
+
+/** 换成这个人；空的清掉，之后重新分配 */
+export function setIdentity(userId: string, key: string, nickname: string, avatar: string): void {
+  for (const [k, v] of [[KEY_ID, userId], [KEY_DEVICE_KEY, key], [KEY_NAME, nickname], [KEY_AVATAR, avatar]] as const) {
+    if (v) safeSet(k, v);
+    else localStorage.removeItem(k);
+  }
+}
+
 let inflightRegister: Promise<string | null> | null = null;
 
 /**
@@ -177,6 +190,11 @@ export async function ensureAccount(force = false): Promise<string | null> {
   if (inflightRegister) return inflightRegister;
   inflightRegister = (async () => {
     try {
+      if (force && getLogin()) {
+        await checkLogin();
+        const key = getDeviceKey();
+        if (key) return key;
+      }
       const currentId = safeGet(KEY_ID);
       const validId = currentId && /^[\w-]{8,64}$/.test(currentId) ? currentId : undefined;
       const r = await fetch('/api/account/register', {
@@ -185,11 +203,16 @@ export async function ensureAccount(force = false): Promise<string | null> {
         body: JSON.stringify(validId ? { userId: validId } : {}),
       });
       if (!r.ok) return null;
-      const data = (await r.json()) as { userId?: string; key?: string };
+      const data = (await r.json()) as { userId?: string; key?: string; nickname?: string; avatar?: string; email?: string | null };
       if (!data.userId || !data.key) return null;
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
-      void syncProfile(getNickname(), getAvatar() || undefined);
+      if (data.nickname && data.nickname !== '棋手') {
+        // 浏览器清掉过本机存的，服务器凭 Cookie 认出了原来的账号：名字、头像、登录状态拿回来，整页重进
+        setIdentity(data.userId, data.key, data.nickname, data.avatar ?? '');
+        if (data.email) safeSet(LOGIN_KEY, data.email);
+        if (getDeviceKey() === data.key) location.reload();
+      } else void syncProfile(getNickname(), getAvatar() || undefined);
       return data.key;
     } catch {
       return null;

@@ -1337,3 +1337,11 @@ html, body { overflow-x: clip; }
 .home-me svg { color: var(--faint); }
 .home-brand { display: flex; align-items: center; gap: 8px; }
 .home-name { font-family: 'Noto Sans SC', 'PingFang SC', sans-serif; font-weight: 900; font-size: 21px; letter-spacing: 1px; line-height: 1; white-space: nowrap; }
+
+/* 我的 → 账号 */
+.acct-card { padding: 18px 16px; gap: 14px; }
+.acct-card h2 { margin: 0; font-size: 19px; }
+.acct-code { font-size: 22px; letter-spacing: 6px; }
+.acct-code::placeholder { font-size: 16px; letter-spacing: 0; }
+.acct-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; cursor: pointer; }
+.acct-email { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

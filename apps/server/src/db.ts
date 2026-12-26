@@ -5,6 +5,7 @@ import type { ChatMessage, GameConfig, GameRecord } from '@renju/core';
 import { PuzzleStore } from './puzzleStore.ts';
 import { LearnStore } from './learn/store.ts';
 import { Perms } from './perms.ts';
+import { LoginStore } from './account/loginStore.ts';
 import { NewsStore } from './newsStore.ts';
 
 /**
@@ -40,6 +41,8 @@ export class Store {
   readonly puzzles: PuzzleStore;
   readonly learn: LearnStore;
   readonly perms: Perms;
+  /** 邮箱登录、设备、棋谱同步 */
+  readonly login: LoginStore;
   /** 首页资讯 */
   readonly news: NewsStore;
 
@@ -165,6 +168,7 @@ export class Store {
     this.puzzles = new PuzzleStore(this.db);
     this.learn = new LearnStore(this.db);
     this.perms = new Perms(this.db);
+    this.login = new LoginStore(this.db);
     this.news = new NewsStore(this.db);
     this.backfillGamePlayers();
     const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
@@ -234,6 +238,11 @@ export class Store {
 
   accountHasIdentityKind(accountId: string, kind: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM identities WHERE account_id = ? AND kind = ? LIMIT 1').get(accountId, kind);
+  }
+
+  lastUsedOf(kind: string, value: string): number {
+    const r = this.db.prepare('SELECT last_used FROM identities WHERE kind = ? AND value = ?').get(kind, value) as { last_used: number } | undefined;
+    return r?.last_used ?? 0;
   }
 
   touchIdentity(kind: string, value: string, lastUsed: number): void {

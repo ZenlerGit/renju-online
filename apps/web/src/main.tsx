@@ -2,7 +2,9 @@ import { render } from 'preact';
 import './styles.css';
 import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
-import { ensureAccount } from './identity.ts';
+import { ensureAccount, getLogin } from './identity.ts';
+import { checkLogin } from './account.ts';
+import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
@@ -15,8 +17,11 @@ document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin')
 
 webSplash();
 
-// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
-if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
+// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）；登录了的看登录还算不算数，再同步
+if (!/^\/(manage|debug)\b/.test(location.pathname)) {
+  if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
+  else void ensureAccount();
+}
 /** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示

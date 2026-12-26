@@ -45,6 +45,7 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
+import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { LearnService } from './learn/service.ts';
@@ -74,7 +75,7 @@ const sanshouPool = new SanshouPool(
   process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
   process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
 );
-const account = new AccountService(store);
+const account = new AccountService(store, mailFromEnv());
 const customPuzzles = new CustomPuzzleService(store, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
@@ -203,7 +204,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
-    if (await account.handle(req, res, url, json, (r, limit) => readBody(r, limit))) return;
+    if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {

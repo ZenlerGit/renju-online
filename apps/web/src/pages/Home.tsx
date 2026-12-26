@@ -36,9 +36,11 @@ import { SimpleCreate } from '../components/SimpleCreate.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { useSynced } from '../store/sync.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
 
+const AccountPage = lazy(() => import('./home/AccountPage.tsx').then((m) => m.AccountPage));
 const PuzzlesPage = lazy(() => import('./home/PuzzlesPage.tsx').then((m) => m.PuzzlesPage));
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
@@ -116,6 +118,7 @@ export function Home() {
   };
 
   const site = useSite();
+  const synced = useSynced();
   const mode = useMode(site);
   const badges = useBadges();
   useEffect(() => {
@@ -203,9 +206,10 @@ export function Home() {
   if (route.kind === 'sub' && mode !== 'simple') {
     const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
+    if (route.page === 'account') return <AccountPage onBack={back} />;
     if (route.page === 'puzzles') return <PuzzlesPage onBack={back} />;
-    if (route.page === 'games') return <MyGamesPage onBack={back} />;
-    return <FavoritesPage onBack={back} />;
+    if (route.page === 'games') return <MyGamesPage key={synced} onBack={back} />;
+    return <FavoritesPage key={synced} onBack={back} />;
   }
 
   return (
@@ -226,6 +230,7 @@ export function Home() {
       {tab === 'learn' ? <LearnTab /> : null}
       {tab === 'me' ? (
         <MeTab
+          key={synced}
           site={site}
           onOpenSub={goSub}
           onStartGuide={startGuide}
