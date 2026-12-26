@@ -11,7 +11,7 @@ import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
-import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, DUO_TEXT, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
+import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
 import { normalizeSplash, type SplashConfig } from './splash.ts';
@@ -172,11 +172,13 @@ export interface SiteConfig {
   minigame: MinigameConfig;
   /** 网页版功能开关 */
   web: { features: Record<WebFeature, boolean> };
+  /** 安卓 App 的最低版本号（build 的 versionCode）：低于它的旧 App 打开就弹不能关的「请更新」；0 = 不强制 */
+  app: { minVersion: number };
   /** 掉线与托管 */
   away: AwayConfig;
   /** 玩家自己出题的上限和定期清理 */
   customPuzzle: CustomPuzzleConfig;
-  /** 搅局：开放哪些模式、默认的局时步时、假点和 ♥ 的个数 */
+  /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
@@ -631,6 +633,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { learn: true, learnKifu: false, learnNotes: false, study: true, endgame: true, plaza: true } },
+  app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
@@ -686,6 +689,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
+    app: { minVersion: typeof r.app?.minVersion === 'number' && r.app.minVersion >= 0 ? Math.floor(r.app.minVersion) : d.app.minVersion },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     duo: fixDuoConfig(r.duo),
@@ -783,8 +787,8 @@ export function ruleMethodKey(r: { key: string; rule: RuleId; opening: OpeningId
 }
 
 /** 双人成棋：按后台开着的模式（和顺序）生成规则，放在趣味里 */
-export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
-  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
+export function duoRules({ modes, texts }: Pick<DuoConfig, 'modes' | 'texts'>): SiteRule[] {
+  return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${duoDesc(texts, m)}。步时是选点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
 }
 
 export function ruleMethods(rules: SiteRule[]): RuleMethod[] {

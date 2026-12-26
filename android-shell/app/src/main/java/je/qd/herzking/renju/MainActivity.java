@@ -3,6 +3,12 @@ package je.qd.herzking.renju;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.os.Environment;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
@@ -25,6 +31,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,6 +50,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private WebChromeClient.FileChooserParams pendingParams;
     private Uri cameraPhotoUri;
+    private ShareBridge share;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -62,7 +70,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " RenjuApp"); // 网页靠它认出在 App 里，不显示「下载到本地」
+        s.setUserAgentString(s.getUserAgentString() + " RenjuApp/" + appVersionCode()); // 网页靠它认出在 App 里，不显示「下载到本地」；后面的数字是版本号，网页据此要求旧版更新
         s.setAllowFileAccess(true);
 
         webView.setWebViewClient(new WebViewClient() {
@@ -85,10 +93,27 @@ public class MainActivity extends Activity {
 
         engine = EngineBridge.create(this, webView);
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
+        share = new ShareBridge(this, webView);
+        webView.addJavascriptInterface(share, "RenjuShare");
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                String path = Uri.parse(url).getPath();
+                if (path != null && path.endsWith(".apk")) {
+                    // 新版安装包：App 里下载，下完直接弹系统安装界面
+                    File old = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), UPDATE_APK);
+                    if (old.exists()) old.delete();
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url))
+                            .setTitle("群弈五子棋")
+                            .setMimeType("application/vnd.android.package-archive")
+                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, UPDATE_APK);
+                    updateDownloadId = dm.enqueue(req);
+                    Toast.makeText(MainActivity.this, "开始下载，下完会弹出安装", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 try {
                     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     startActivity(intent);
@@ -97,6 +122,10 @@ public class MainActivity extends Activity {
                 }
             }
         });
+
+        IntentFilter done = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateDone, done, Context.RECEIVER_EXPORTED);
+        else registerReceiver(updateDone, done);
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -117,7 +146,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(HOME_URL);
+        webView.loadUrl(LinkRouter.startUrl(getIntent()));
 
         // 系统回收后恢复的不算重新打开
         if (savedInstanceState == null) {
@@ -241,17 +270,88 @@ public class MainActivity extends Activity {
         pendingParams = null;
     }
 
+    /** 从外面点链接进来，App 已经开着 */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String link = LinkRouter.urlFor(intent);
+        if (link != null) webView.loadUrl(link);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (share != null) share.onResume();
+    }
+
+    /** 退不回去时第一下返回的时间：两秒内再按一下才退出 */
+    private long backAt;
+
+    /**
+     * 网页能后退就后退。退到头了：后台开着「按两次返回退出后放开屏」时，提示再按一次，两秒内再按就关掉页面，
+     * 下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
+     */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
+        if (keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event);
+        if (webView.canGoBack()) {
             webView.goBack();
             return true;
         }
-        return super.onKeyDown(keyCode, event);
+        if (!new SplashStore(this).backExit()) {
+            moveTaskToBack(true);
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        if (now - backAt > 2000) {
+            backAt = now;
+            Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        finish();
+        return true;
+    }
+
+    private static final String UPDATE_APK = "renju-update.apk";
+    private long updateDownloadId = -1;
+
+    /** 新版安装包下完：拿到文件（Android 7 以上用 DownloadManager 给的 content 地址）交给系统安装器 */
+    private final BroadcastReceiver updateDone = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+            if (id == -1 || id != updateDownloadId) return;
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Uri apk = Build.VERSION.SDK_INT >= 24 ? dm.getUriForDownloadedFile(id) : null;
+            if (apk == null) {
+                Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+                if (c != null && c.moveToFirst()) apk = Uri.parse(c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)));
+                if (c != null) c.close();
+            }
+            if (apk == null) return;
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(apk, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(install);
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(MainActivity.this, "无法打开安装界面", Toast.LENGTH_SHORT).show();
+            }
+        }
+    };
+
+    private int appVersionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
     }
 
     @Override
     protected void onDestroy() {
+        unregisterReceiver(updateDone);
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;

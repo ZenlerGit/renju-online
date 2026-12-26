@@ -18,13 +18,16 @@ import type { Candidate } from './types.ts';
 export interface HumanRequest {
   rule: RuleId;
   moves: readonly Point[];
+  /** 不是黑白交替的局面，有它就不看 moves；banned 是不能下的点 */
+  pos?: Position;
+  banned?: readonly Point[];
   profile: HumanProfile;
   /** 棋钟允许引擎最多算多久 */
   maxMs?: number;
 }
 
 /** 让引擎给出前几个候选点（好的在前，胜率是轮到走棋的一方的） */
-export type HumanAnalyze = (rule: RuleId, moves: readonly Point[], opts: { nodes: number; maxMs: number; nbest: number }) => Promise<Candidate[]>;
+export type HumanAnalyze = (rule: RuleId, moves: readonly Point[] | Position, opts: { nodes: number; maxMs: number; nbest: number; banned?: readonly Point[] }) => Promise<Candidate[]>;
 
 export interface HumanDecision {
   move: Point;
@@ -72,19 +75,20 @@ export function pickHumanMove(pos: Position, candidates: readonly Candidate[], p
 
 /** 下一步棋。analyze 为 null（设备跑不了引擎、或规则引擎不会）时用简易算法的「中等」。没有空点返回 null */
 export async function decideHuman(req: HumanRequest, analyze: HumanAnalyze | null, random: () => number = Math.random): Promise<HumanDecision | null> {
-  const pos = positionFromMoves(req.rule, req.moves);
-  const { profile } = req;
+  const pos = req.pos ?? positionFromMoves(req.rule, req.moves);
+  const { profile, banned = [] } = req;
+  const free = (p: Point) => !banned.some((b) => same(b, p));
   if (getRule(req.rule).strongEngine) {
     const block = forcedBlock(pos);
-    if (block?.kind === 'block') return { move: block.move, ease: 1 };
+    if (block?.kind === 'block' && free(block.move)) return { move: block.move, ease: 1 };
     if (analyze) {
       const maxMs = Math.min(profile.maxSeconds * 1000, req.maxMs ?? Infinity);
-      const cands = await analyze(req.rule, req.moves, { nodes: profile.nodes, maxMs, nbest: profile.nbest });
-      const d = pickHumanMove(pos, cands.filter((c) => legalMove(pos, c.move)), profile, random);
+      const cands = await analyze(req.rule, req.pos ?? req.moves, { nodes: profile.nodes, maxMs, nbest: profile.nbest, ...(banned.length ? { banned } : {}) });
+      const d = pickHumanMove(pos, cands.filter((c) => legalMove(pos, c.move) && free(c.move)), profile, random);
       if (d) return d;
     }
   }
-  const move = localMove(pos, 3, random);
+  const move = localMove(pos, 3, random, banned);
   return move ? { move, ease: 0.5 } : null;
 }
 

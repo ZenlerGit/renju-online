@@ -1,7 +1,8 @@
 import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Point, Stone } from './board.ts';
-import type { DuoMode, DuoStats, DuoView } from './duo/index.ts';
+import type { DuoBanView, DuoMode, DuoStats, DuoView } from './duo/index.ts';
+import type { Position } from './position.ts';
 import type { RuleId } from './rules/index.ts';
 import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
@@ -13,7 +14,7 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  * 客户端与服务端的 WebSocket 消息（JSON）。
  * 服务端是唯一权威：客户端只发“意图”，服务端校验后广播完整房间快照。
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 export type ClientMessage =
   /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
@@ -30,12 +31,12 @@ export type ClientMessage =
   | { t: 'vote'; accept: boolean }
   | { t: 'start' }
   | { t: 'move'; x: number; y: number }
-  /** 搅局：点一个位置（选点、放假点、猜点，由现在的步骤决定）。key 是 DuoView.key */
+  /** 搅局：点一个位置（选好点、放干扰点、猜点，由现在的步骤决定）。key 是 DuoView.key */
   | { t: 'duoPoint'; key: string; x: number; y: number }
-  /** 搅局：放假点时先点了哪里（还没确定），只给队友看 */
+  /** 搅局：放干扰点时先点了哪里（还没确定），只给队友看 */
   | { t: 'duoAim'; key: string; x: number; y: number }
-  /** 搅局：用 🛡️ */
-  | { t: 'duoPower'; key: string }
+  /** 搅局：用 🛡️ 消除 (x, y) 的禁点 */
+  | { t: 'duoPower'; key: string; x: number; y: number }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
@@ -97,6 +98,7 @@ export type ErrorCode =
   | 'forbidden'
   /** 反向五子棋：这一步不在强制着法里 */
   | 'forced'
+  | 'duo-ban'
   | 'game-over'
   | 'not-in-game'
   | 'rate-limit'
@@ -165,6 +167,9 @@ export interface BotJob {
   id: string;
   rule: RuleId;
   moves: Point[];
+  /** 不是黑白交替下出来的局面（搅局），有它就不看 moves；banned 是不能下的点 */
+  pos?: Position;
+  banned?: Point[];
   level: BotLevel;
   nodes: number;
   maxMs: number;
@@ -210,6 +215,8 @@ export interface GameView {
   openingMoves: number;
   /** 搅局的 ♥、🛡️、默契度 */
   duo?: DuoStats;
+  /** 搅局现在的禁点 */
+  bans?: DuoBanView[];
 }
 
 /** 局后摆棋：play 落一子（黑白自动交替），back 退一步，reset 回到终局 */
@@ -388,7 +395,7 @@ export function avatarImage(avatar: string | undefined | null): string | null {
 export const AVATAR_MAX_BYTES = 48 * 1024;
 
 /** 互动道具（动画在网页里，这里只同步“谁扔给谁、扔的什么”） */
-export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng'] as const;
+export const PROP_KINDS = ['rose', 'coffee', 'egg', 'tomato', 'dog', 'peng', 'bird'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
 /** 每人扔道具的最短间隔 */
 export const PROP_INTERVAL_MS = 3000;

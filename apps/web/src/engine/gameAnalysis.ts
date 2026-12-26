@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
   gradeGame,
+  isAlternating,
   lookupOpeningBook,
   MAX_LINE,
   movesToString,
   packAnalysis,
+  positionBefore,
   studyKey,
   unpackAnalysis,
   type GameAnalysis,
   type GameAnalysisConfig,
+  type MovePoint,
   type Point,
   type RuleId,
   type ScanPoint,
@@ -33,7 +36,7 @@ export interface AnalysisJob {
   roomId: string;
   number: number;
   rule: RuleId;
-  moves: Point[];
+  moves: MovePoint[];
   five: boolean;
   skip: number;
   cfg: GameAnalysisConfig;
@@ -75,17 +78,20 @@ export function jobProgress(j: AnalysisJob): number {
 
 const valueOf = (c: Candidate) => (c.mate !== undefined ? (c.mate > 0 ? 1 : 0) : c.winrate);
 
+/** 第 k 手之前的局面，交给引擎用；黑白交替的直接给手顺 */
+const beforeMove = (rule: RuleId, moves: readonly MovePoint[], k: number) => (isAlternating(moves) ? moves.slice(0, k) : positionBefore(rule, moves, k));
+
 async function scanOne(j: AnalysisJob, k: number): Promise<ScanPoint | null> {
   if (k === j.moves.length && j.five) return null;
-  const cs = await engineCandidates(j.rule, j.moves.slice(0, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2, tag: '整盘扫描' });
+  const cs = await engineCandidates(j.rule, beforeMove(j.rule, j.moves, k), { nodes: j.cfg.scanNodes, maxSeconds: j.cfg.scanMaxSeconds, nbest: 2, tag: '整盘扫描' });
   const best = cs[0];
   if (!best) throw new Error('引擎没有给出落点');
   const second = cs[1];
   return { x: best.move.x, y: best.move.y, w: best.winrate, ...(best.mate !== undefined ? { mate: best.mate } : {}), ...(second ? { w2: valueOf(second) } : {}) };
 }
 
-async function deepLine(rule: RuleId, moves: readonly Point[], i: number, cfg: GameAnalysisConfig): Promise<Point[]> {
-  const cs = await engineCandidates(rule, moves.slice(0, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1, tag: '整盘细算' });
+async function deepLine(rule: RuleId, moves: readonly MovePoint[], i: number, cfg: GameAnalysisConfig): Promise<Point[]> {
+  const cs = await engineCandidates(rule, beforeMove(rule, moves, i), { nodes: cfg.deepNodes, maxSeconds: cfg.deepMaxSeconds, nbest: 1, tag: '整盘细算' });
   return cs[0] ? cs[0].pv.slice(0, MAX_LINE) : [];
 }
 
@@ -178,7 +184,7 @@ export async function startGameAnalysis(game: SharedGame, cfg: GameAnalysisConfi
     roomId: game.roomId,
     number: game.number,
     rule: game.rule,
-    moves: game.moves.map((m) => ({ x: m.x, y: m.y })),
+    moves: game.moves.map((m) => ({ x: m.x, y: m.y, ...(m.stone ? { stone: m.stone } : {}) })),
     five: game.result?.kind === 'win' && game.result.reason === 'five',
     skip,
     cfg,

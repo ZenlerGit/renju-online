@@ -10,7 +10,7 @@
 .sv > .duo-role { left: 0; z-index: 3; pointer-events: none; }
 .duo-role.star { background: #f2b84b; color: #3a2a06; }
 .duo-role.fake { background: #c8343c; }
-/* 任务横幅、棋盘框：金 = 放真点，红 = 放假点，蓝 = 猜，灰 = 等 */
+/* 任务横幅、棋盘框：金 = 选好点，红 = 放干扰点，蓝 = 猜，灰 = 等 */
 .duo-task, .duo-frame { --duo: #8a8375; --duo-ink: #fff; }
 .duo-task.star, .duo-frame.star { --duo: #f2b84b; --duo-ink: #3a2a06; }
 .duo-task.fake, .duo-frame.fake { --duo: #c8343c; }
@@ -25,6 +25,7 @@
 .duo-task em.low { animation: live-dot 1s ease-in-out infinite; }
 .duo-frame.star .board, .duo-frame.fake .board, .duo-frame.guess .board { box-shadow: 0 0 0 4px var(--duo), 0 0 16px var(--duo); }
 .duo-soft { opacity: .5; }
+.duo-ban-pick { animation: duo-pulse .8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 /* 教程：整页遮住，只亮演示棋盘 */
 .duo-coach { position: fixed; inset: 0; z-index: 200; display: flex; overflow-y: auto; padding: 10px 8px; background: rgba(20, 16, 10, .92); color: #fff; }
 .duo-coach-in { display: flex; flex-direction: column; gap: 8px; width: min(100%, 460px, max(260px, 100dvh - 330px)); margin: auto; }
@@ -59,5 +60,5 @@
 .duo-result.big b { font-size: 26px; }
 .duo-pop { animation: duo-pop .3s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes duo-pop { from { transform: scale(.3); } }
-@media (prefers-reduced-motion: reduce) { .duo-pop, .duo-task, .duo-task em.low, .duo-tap, .duo-pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .duo-pop, .duo-task, .duo-task em.low, .duo-tap, .duo-pulse, .duo-ban-pick { animation: none; } }
 .duo-hows { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

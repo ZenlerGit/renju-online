@@ -460,6 +460,10 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const mLevels = m.botLevels === undefined ? DEFAULT_SITE_CONFIG.minigame.botLevels : BOT_LEVELS.filter((l) => (m.botLevels as unknown[]).includes(l));
     const minigame: SiteConfig['minigame'] = { entries, rules: [...new Set(mRules)], botLevels: mLevels };
 
+    const ap = isObj(raw.app) ? raw.app : {};
+    const minVersion = ap.minVersion === undefined ? DEFAULT_SITE_CONFIG.app.minVersion : ap.minVersion;
+    need(isInt(minVersion, 0, 99999), 'App 最低版本号只能是 0 以上的整数（0 = 不强制更新）');
+
     const w = isObj(raw.web) ? raw.web : {};
     need(w.features === undefined || isObj(w.features), '网页功能开关格式不对');
     const features = { ...DEFAULT_SITE_CONFIG.web.features };
@@ -526,7 +530,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

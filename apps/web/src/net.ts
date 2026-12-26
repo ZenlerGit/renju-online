@@ -3,6 +3,7 @@ import { computeBotMove, type BotAnswer } from './engine/bot.ts';
 import { engineUsable, multiLikely } from './engine/analyze.ts';
 import { ensureAccount, getDeviceKey, getUserId } from './identity.ts';
 import { trackedMode } from './track.ts';
+import { debugNote } from './engine/debug.ts';
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -71,8 +72,12 @@ export class RoomClient {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
     this.ws = ws;
-    this.arm(CONNECT_TIMEOUT_MS);
+    const t0 = performance.now();
+    const ms = () => `${Math.round(performance.now() - t0)} 毫秒`;
+    debugNote('net', `房间 ${this.roomId} ${this.retry === 0 ? '开始连接' : `第 ${this.retry} 次重连`}`);
+    this.arm(CONNECT_TIMEOUT_MS, '连接');
     ws.onopen = () => {
+      debugNote('net', `连上 ${ms()}`);
       const { userId, nickname, avatar } = this.identity();
       const key = getDeviceKey();
       this.raw({
@@ -86,7 +91,7 @@ export class RoomClient {
         multi: multiLikely(),
       });
       this.raw({ t: 'join', roomId: this.roomId, uiMode: trackedMode() ?? undefined });
-      this.arm(JOIN_TIMEOUT_MS);
+      this.arm(JOIN_TIMEOUT_MS, '进房');
     };
     ws.onmessage = (e) => {
       let msg: ServerMessage;
@@ -96,10 +101,15 @@ export class RoomClient {
         return;
       }
       if (this.joined) window.clearTimeout(this.watchdog);
+      if (this.pingAt) {
+        debugNote('net', `延迟 ${Math.round(performance.now() - this.pingAt)} 毫秒`);
+        this.pingAt = 0;
+      }
       switch (msg.t) {
         case 'room':
           if (!this.joined) {
             this.joined = true;
+            debugNote('net', `进房 ${ms()}`);
             window.clearTimeout(this.watchdog);
             this.pinger = window.setInterval(() => this.ping(), PING_EVERY_MS);
           }
@@ -145,8 +155,10 @@ export class RoomClient {
           return this.fatal(msg.t);
       }
     };
-    ws.onclose = () => {
-      if (this.ws === ws) this.reconnect();
+    ws.onclose = (e) => {
+      if (this.ws !== ws) return;
+      debugNote('net', `断开 ${ms()}，代码 ${e.code}${e.reason ? ` ${e.reason}` : ''}`);
+      this.reconnect();
     };
   }
 
@@ -161,15 +173,21 @@ export class RoomClient {
       });
   }
 
-  /** 到点前没被清掉就断开重连 */
-  private arm(ms: number): void {
+  /** 到点前没被清掉就断开重连；what 是在等什么，记进调试 */
+  private arm(ms: number, what: string): void {
     window.clearTimeout(this.watchdog);
-    this.watchdog = window.setTimeout(() => this.reconnect(), ms);
+    this.watchdog = window.setTimeout(() => {
+      debugNote('net', `${what}超时（${ms / 1000} 秒）`);
+      this.reconnect();
+    }, ms);
   }
 
+  /** 发出 ping 的时间，收到下一条消息时算延迟 */
+  private pingAt = 0;
   private ping(): void {
     this.raw({ t: 'ping' });
-    this.arm(PONG_TIMEOUT_MS);
+    this.pingAt = performance.now();
+    this.arm(PONG_TIMEOUT_MS, '心跳回应');
   }
 
   /** 丢掉当前连接（不再处理它的任何事件），清掉所有计时 */
@@ -191,10 +209,12 @@ export class RoomClient {
     this.drop();
     this.ev.onState('reconnecting');
     const delay = Math.min(10_000, 500 * 2 ** this.retry++);
+    debugNote('net', `${delay / 1000} 秒后重连`);
     this.timer = window.setTimeout(() => this.connect(), delay);
   }
 
   private fatal(reason: 'no-room' | 'kicked' | 'replaced' | 'version' | 'closed'): void {
+    debugNote('net', `不再连接：${reason}`);
     this.stop();
     this.ev.onFatal(reason);
   }

@@ -1,4 +1,4 @@
-import { BOARD_SIZE, columnName, type BoardSize, type DuoMark, type Point, type Stone } from '@renju/core';
+import { BOARD_SIZE, columnName, type BoardSize, type DuoBanView, type DuoMark, type Point, type Stone } from '@renju/core';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -48,12 +48,16 @@ interface Props {
   answerSteps?: readonly AnswerStep[];
   /** 打谱：空点上的字（谱里的棋盘文字），没有字就画一个小圆点（下一步可走的点）；tone 决定颜色 */
   labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain' })[];
-  /** 搅局：? 待猜、真点、假点、♥ 猜中 */
+  /** 搅局：? 待猜、好点、干扰点、♥ 猜中 */
   duoMarks?: readonly DuoMark[];
+  /** 搅局的禁点：红色禁止圈，中间是不能下的颜色（双方都不能下就没有），角上是还剩几回合 */
+  bans?: readonly DuoBanView[];
+  /** 正在挑一个禁点消除：禁点闪动 */
+  bansPick?: boolean;
 }
 
 const LABEL_COLOR = { good: '#15803d', bad: '#c2272d', plain: '#1d4ed8' } as const;
-const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['真', '#f2b84b', '#3a2a06'], fake: ['假', '#c8343c', '#fff'], heart: ['♥', '#2f5d4a', '#fff'] } as const;
+const DUO_MARK = { q: ['?', '#2f5d4a', '#fff'], star: ['✓', '#f2b84b', '#3a2a06'], fake: ['✕', '#c8343c', '#fff'], heart: ['♥', '#2f5d4a', '#fff'] } as const;
 
 const M = 22; // 边距（放坐标）
 const G = 24; // 格距
@@ -68,7 +72,7 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, labels }: Props) {
+export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, bans, bansPick, labels }: Props) {
   const { w, h } = size;
   const width = M * 2 + G * (w - 1);
   const height = M * 2 + G * (h - 1);
@@ -265,6 +269,15 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
           <path d={`M${at(badMove.x) - 6} ${at(badMove.y) - 6}L${at(badMove.x) + 6} ${at(badMove.y) + 6}M${at(badMove.x) + 6} ${at(badMove.y) - 6}L${at(badMove.x) - 6} ${at(badMove.y) + 6}`} stroke="#d92d20" stroke-width="2.6" stroke-linecap="round" />
         </g>
       ) : null}
+      {bans?.map((b) => (
+        <g key={`b${b.x}-${b.y}`} class={`duo-pop${bansPick ? ' duo-ban-pick' : ''}`} style={{ pointerEvents: 'none' }}>
+          <circle cx={at(b.x)} cy={at(b.y)} r={9} fill="#fff" opacity={0.8} />
+          <circle cx={at(b.x)} cy={at(b.y)} r={9} fill="none" stroke="#d92d20" stroke-width="2.4" />
+          <path d={`M${at(b.x) - 6.4} ${at(b.y) - 6.4}l12.8 12.8`} stroke="#d92d20" stroke-width="2.4" />
+          {b.stone !== 'both' ? <circle cx={at(b.x)} cy={at(b.y)} r={4.6} fill={b.stone === 'black' ? '#111' : '#fff'} stroke="#111" stroke-width="1" /> : null}
+          {b.left ? <text x={at(b.x) + 9} y={at(b.y) - 5} font-size="11" font-weight="800" text-anchor="middle" fill="#d92d20" stroke="#fff" stroke-width="2.5" paint-order="stroke">{b.left}</text> : null}
+        </g>
+      ))}
       {duoMarks?.map((m) => (
         <g key={`d${m.kind}${m.x}-${m.y}${m.soft ? 's' : ''}`} class={`duo-pop${m.soft ? ' duo-soft' : ''}`} style={{ pointerEvents: 'none' }}>
           <circle cx={at(m.x)} cy={at(m.y)} r={11} fill={DUO_MARK[m.kind][1]} stroke="#fff" stroke-width="1.6" />

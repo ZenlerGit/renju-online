@@ -37,7 +37,7 @@ import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms
 import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
-import { DuoCard } from './admin/DuoForm.tsx';
+import { DuoCard, DuoTextCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
@@ -320,7 +320,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
           {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
           {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
-          {page.id === 'rules' && !editingRule ? <DuoCard {...form} /> : null}
+          {page.id === 'rules' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}

@@ -154,13 +154,21 @@ async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   }
 }
 
-/** 首页里写上网页现在该放的开屏，一打开就开始下文件，不等页面代码；App（UA 带 RenjuApp）自己放，不写 */
+/** 页面里写上网页现在该放的开屏，一打开就开始下文件，不等页面代码；App（UA 带 RenjuApp）自己放，不写 */
 function homeSplash(html: Buffer, ua: string): Buffer {
   const now = Date.now();
   const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
   if (!item) return html;
-  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok?r.blob():null).catch(()=>null)}</script>`;
+  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok&&r.blob().then(()=>true)).catch(()=>false)}</script>`;
   return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
+}
+
+/** 请求头 Range 里的一段（只认一段），返回首尾字节位置；没给返回 null，超出文件返回 'bad' */
+function byteRange(header: string | undefined, size: number): [number, number] | null | 'bad' {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!m || (!m[1] && !m[2])) return null;
+  const [start, end] = m[1] ? [Number(m[1]), m[2] ? Math.min(Number(m[2]), size - 1) : size - 1] : [Math.max(0, size - Number(m[2])), size - 1];
+  return start > end || start >= size ? 'bad' : [start, end];
 }
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -168,14 +176,17 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   let file = join(WEB_DIST, rel);
   if (!file.startsWith(WEB_DIST)) return void json(res, 400, { error: 'bad path' });
+  let route = false;
   try {
     if (!(await stat(file)).isFile()) throw new Error();
   } catch {
     file = join(WEB_DIST, 'index.html'); // 前端路由：/ 和 /r/123456 都返回首页文件
+    route = true;
   }
   try {
     const body = await readFile(file);
-    if (url.pathname === '/') return sendBody(res, 200, { 'content-type': MIME['.html']!, 'cache-control': 'no-cache' }, homeSplash(body, req.headers['user-agent'] ?? ''));
+    // 首页放开屏；房间、题目这些分享链接打开的页面，后台开了「分享链接也放开屏」才放
+    if (url.pathname === '/' || (route && currentSite().splash.share)) return sendBody(res, 200, { 'content-type': MIME['.html']!, 'cache-control': 'no-cache' }, homeSplash(body, req.headers['user-agent'] ?? ''));
     // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
     const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
     const headers = {
@@ -406,7 +417,18 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
       try {
         const bytes = await readFile(join(BUILTIN_SPLASH_DIR, splashFile)).catch(() => readFile(join(SPLASH_DIR, splashFile)));
-        res.writeHead(200, { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+        const head = { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' };
+        // 视频要能按段取：iPhone（含微信）不给段就不放
+        const part = byteRange(req.headers.range, bytes.length);
+        if (part === 'bad') {
+          res.writeHead(416, { ...head, 'content-range': `bytes */${bytes.length}` });
+          return void res.end();
+        }
+        if (part) {
+          res.writeHead(206, { ...head, 'content-range': `bytes ${part[0]}-${part[1]}/${bytes.length}`, 'content-length': part[1] - part[0] + 1 });
+          return void res.end(bytes.subarray(part[0], part[1] + 1));
+        }
+        res.writeHead(200, { ...head, 'content-length': bytes.length });
         return void res.end(bytes);
       } catch {
         return json(res, 404, { error: 'not-found' });
@@ -484,6 +506,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   'out-of-board': '超出棋盘',
   forbidden: '禁手',
   forced: '反向五子棋有强制着法，这里现在不能下',
+  'duo-ban': '这里是禁点，现在不能下',
   'game-over': '对局已经结束',
   'not-in-game': '你不在这局对局中',
   'rate-limit': '操作太频繁，请稍后',
@@ -650,7 +673,7 @@ wss.on('connection', (ws: WebSocket) => {
         err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;
       case 'duoPower':
-        err = room.duoPower(userId, String(msg.key));
+        err = room.duoPower(userId, String(msg.key), Number(msg.x), Number(msg.y));
         break;
       case 'resign':
         err = room.resign(userId);

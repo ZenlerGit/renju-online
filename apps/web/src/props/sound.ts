@@ -113,10 +113,28 @@ export function unlockPropSound(): void {
   audio();
 }
 
+
+/** 小鸟：绕一圈时轻轻的“啾啾”加一阵风，停下叫一声“吱”，飞走时一阵风 */
+function birdSound(t: number): void {
+  whoosh(t, 1.8, 0.08);
+  [0.15, 0.5, 0.85, 1.2].forEach((d) => {
+    tone(t + d, 2300, 3300, 0.09, 'sine', 0.09);
+    tone(t + d + 0.11, 2900, 2200, 0.08, 'sine', 0.07);
+  });
+  tone(t + 1.8, 3200, 2500, 0.2, 'sine', 0.26);
+  tone(t + 1.9, 3600, 2900, 0.12, 'sine', 0.12);
+  tone(t + 2.0, 2000, 2200, 0.05, 'sine', 0.05);
+  whoosh(t + 2.6, 0.9, 0.12);
+}
+
 export function propSound(kind: string): void {
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.06;
+  if (kind === 'bird') {
+    birdSound(t);
+    return;
+  }
   if (kind === 'coffee') {
     whoosh(t, 0.7, 0.22);
     tone(t + 0.55, 1900, 1900, 0.3, 'sine', 0.22);

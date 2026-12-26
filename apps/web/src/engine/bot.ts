@@ -24,23 +24,23 @@ export interface BotAnswer {
 
 /** 把这台设备上的 Rapfi 交给拟人模块用；算之前先让整盘分析停一下 */
 export function deviceAnalyze(tag: string, signal?: AbortSignal): HumanAnalyze {
-  return (rule, moves, o) => urgentJob(() => engineCandidates(rule, moves, { nodes: o.nodes, maxSeconds: o.maxMs / 1000, nbest: o.nbest, tag, signal, source: 'room' }));
+  return (rule, moves, o) => urgentJob(() => engineCandidates(rule, moves, { nodes: o.nodes, maxSeconds: o.maxMs / 1000, nbest: o.nbest, tag, signal, source: 'room', banned: o.banned }));
 }
 
 export async function computeBotMove(job: BotJob): Promise<BotAnswer | null> {
-  const pos = positionFromMoves(job.rule, job.moves);
+  const pos = job.pos ?? positionFromMoves(job.rule, job.moves);
   const simple = (level: 1 | 2 | 3) => {
-    const move = localMove(pos, level);
+    const move = localMove(pos, level, Math.random, job.banned);
     return move ? { move } : null;
   };
   if (job.human) {
-    return decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, engineUsable(job.rule) ? deviceAnalyze('拟人机器人') : null);
+    return decideHuman({ rule: job.rule, moves: job.moves, pos: job.pos, banned: job.banned, profile: job.human, maxMs: job.maxMs }, engineUsable(job.rule) ? deviceAnalyze('拟人机器人') : null);
   }
   if (job.level <= 3) return simple(job.level as 1 | 2 | 3);
   if (!engineUsable(job.rule)) return simple(3);
   // 整盘分析在算时先让给机器人：它只在两个局面之间停下，最多多等一个局面
   const stop = new AbortController();
-  const ask = () => urgentJob(() => engineCandidates(job.rule, job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, stopWhen: 'win', tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room', signal: stop.signal }));
+  const ask = () => urgentJob(() => engineCandidates(job.rule, job.pos ?? job.moves, { nodes: job.nodes, maxSeconds: job.maxMs / 1000, match: job.match, skill: job.skill, nbest: 1, stopWhen: 'win', tag: job.level === 5 ? '房间·大师' : '房间·困难', source: 'room', signal: stop.signal, banned: job.banned }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<[]>((ok) => {
     timer = setTimeout(() => {

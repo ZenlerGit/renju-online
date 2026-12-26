@@ -21,8 +21,12 @@ import {
   reviewPlay,
   reviewStart,
   toCoord,
+  isAlternating,
+  positionFromMoves,
+  stoneToMove,
   type AnalysisPoint,
   type GameReport,
+  type MovePoint,
   type OpeningLabel,
   type Point,
   type ReviewState,
@@ -67,7 +71,9 @@ export function forbiddenOf(moves: Point[]): Point[] {
   return out;
 }
 
-const stonesOf = (moves: Point[]) => moves.map((m, i) => ({ x: m.x, y: m.y, stone: (i % 2 === 0 ? 'black' : 'white') as Stone }));
+const stonesOf = (moves: MovePoint[]) => positionFromMoves('freestyle', moves).stones;
+/** 从 first 开始黑白交替的第 j 手 */
+const alternate = (first: Stone, j: number): Stone => ((first === 'black') === (j % 2 === 0) ? 'black' : 'white');
 
 interface Props {
   /** 初始的着法树（载入对局时原局就是实战） */
@@ -306,7 +312,8 @@ export function StudyBoard({
       if (abortRef.current === ctrl) abortRef.current = null;
     }
   };
-  const side = depth % 2 === 0 ? '黑' : '白';
+  const toMove = stoneToMove(line, depth);
+  const side = toMove === 'black' ? '黑' : '白';
   const pct = (w: number) => `${Math.round(w * 100)}%`;
   const verdict = (p: AnalysisPoint) => (p.mate !== undefined ? (p.mate > 0 ? `${side}必胜（${p.mate} 手内）` : `${side}必败`) : `${side}胜率 ${pct(p.winrate)}`);
   const done = res?.status === 'done' ? res : undefined;
@@ -335,7 +342,7 @@ export function StudyBoard({
       ? hintPoints.map((p, i) => ({ x: p.x, y: p.y, rank: i === selIdx ? 0 : i + 1, text: p.mate !== undefined ? (p.mate > 0 ? '胜' : '负') : pct(p.winrate).replace('%', '') }))
       : undefined;
   const pvAiLine = pvBranch
-    ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: ((depth + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    ? pvBranch.pv.slice(0, pvBranch.step).map((p, j) => ({ x: p.x, y: p.y, stone: alternate(toMove, j), label: String(j + 1) }))
     : undefined;
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -383,7 +390,7 @@ export function StudyBoard({
   const showLine = curKey && curLine && lineStep !== null;
   const boardStones = showLine ? placed.slice(0, curKey.i) : placed;
   const aiLine = showLine
-    ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: ((curKey.i + j) % 2 === 0 ? 'black' : 'white') as Stone, label: String(j + 1) }))
+    ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: alternate(placed[curKey.i]!.stone, j), label: String(j + 1) }))
     : undefined;
   const ring = curKey ? moves[curKey.i] : null;
   const canAnalyzeHere = site.bots.analysis && moves.length > 0;
@@ -635,7 +642,7 @@ export function StudyBoard({
             icon={playing ? <PauseIcon /> : <PlayIcon />}
           />
         ) : null}
-        <IconAction label="局面代码" title="查看、修改局面代码" onClick={() => setCodeOpen(true)} icon={<CodeIcon />} />
+        <IconAction label="局面代码" title="查看、修改局面代码" disabled={!isAlternating(line)} onClick={() => setCodeOpen(true)} icon={<CodeIcon />} />
         {afterPlay}
         {extra}
       </div>

@@ -162,7 +162,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
         <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
           <span aria-hidden="true">👥</span>
           <b>趣味玩法</b>
-          <small>搅局：两人合下一方，真假点猜着下</small>
+          <small>搅局：两人合下一方，想到一块才能落子</small>
         </button>
       ) : null}
       {error ? <div class="banner" style={{ margin: 0 }}>{error}</div> : null}

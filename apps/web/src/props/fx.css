@@ -63,3 +63,13 @@
 .mv-face .sv-emoji { font-size: 22px; }
 /* 新棋子：等脚踩下去再出现，然后照常弹一下 */
 .stone-new.mv-hold { animation: mv-hold 0.28s step-end both, stone-in 0.42s var(--spring) 0.28s both; }
+
+/* 小鸟道具：容器中心在头像中心，绕一圈（+540deg，从左下顺时针到右上） */
+@keyframes pf-birdOrbit{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes pf-birdWing{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.35)}}
+@keyframes pf-birdShake{0%,100%{rotate:0deg}30%{rotate:-8deg}60%{rotate:7deg}}
+@keyframes pf-birdFeather{0%{opacity:1;translate:0 0;rotate:0deg}100%{opacity:0;translate:var(--dx) var(--dy);rotate:220deg}}
+@keyframes pf-birdUpright{from{transform:rotate(90deg)}to{transform:rotate(-270deg)}}
+@keyframes pf-glowIn{from{opacity:0;scale:.3}to{opacity:var(--op,1);scale:1}}
+@keyframes pf-glowOut{from{opacity:1}to{opacity:0}}
+@keyframes pf-birdFly{from{transform:translate(0,0) scale(1);opacity:1}to{transform:translate(90px,-120px) scale(.45);opacity:0}}
