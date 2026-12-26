@@ -30,5 +30,6 @@ export * from './learn/shelf.ts';
 export * from './learn/skeleton.ts';
 export type * from './learn/schema.ts';
 export type * from './learn/wire.ts';
+export * from './sanshouQuiz.ts';
 export * from './funPuzzle.ts';
 export * from './answerTree.ts';

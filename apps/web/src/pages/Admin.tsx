@@ -3075,7 +3075,13 @@ const SANSHOU_FORMAT_DOC = `{
       "tags": ["反三", "造禁"],      // 题型标签
       "answer": ["H10", "H11", "G10"], // 答案主变化，攻守交替
       "explain": "讲解文字",
-      "note": "备注"
+      "note": "备注",
+      "quiz": {                      // 只有做棋题才写：先判断再下一手，正解是 answer 的第一手，讲解是 explain
+        "judge": "build",            // kill 该杀 / guard 该守 / build 该做棋
+        "options": [{ "at": "H10", "score": 100 }], // 只能从这几个点里选；不写就全盘随便点
+        "lines": [{ "title": "H10 之后", "moves": ["H10", "H11"] }], // 变化演示，"-" 是这一手不下
+        "bad": [{ "at": "G8", "text": "点错这里说的话" }]
+      }
     }
   ]
 }

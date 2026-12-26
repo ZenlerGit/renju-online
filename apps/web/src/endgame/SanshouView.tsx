@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SingleTip } from '../components/SingleTip.tsx';
 import { go, up, useSearch } from '../nav.ts';
-import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type Stone } from '@renju/core';
+import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type SanshouQuiz, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
@@ -9,6 +9,7 @@ import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from
 import { playBlocked, playResult, playStone } from '../sound.ts';
 import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
+import { QuizPlay } from './QuizPlay.tsx';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
 export interface SanshouPuzzle {
@@ -31,6 +32,8 @@ export interface SanshouPuzzle {
   note: string;
   link: string;
   alsoIn: string[];
+  /** 做棋题才有：先判断再下一手 */
+  quiz?: SanshouQuiz;
 }
 
 interface SanshouSet {
@@ -60,7 +63,7 @@ function loadJson<T>(name: string): Promise<T> {
   return p;
 }
 
-function initialStones(p: SanshouPuzzle): BoardStone[] {
+export function initialStones(p: SanshouPuzzle): BoardStone[] {
   const out: BoardStone[] = [];
   for (const [list, stone] of [[p.black, 'black'], [p.white, 'white']] as const) {
     for (const c of list) {
@@ -71,7 +74,7 @@ function initialStones(p: SanshouPuzzle): BoardStone[] {
   return out;
 }
 
-const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
+export const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
 
 /** 残局页的「三手胜」tab：题集 → 题目列表 → 做题 */
 /** 三手胜题目总数（残局主页横条上显示） */
@@ -135,6 +138,9 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
   if (!sets) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
   if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
 
+  if (open && list && idx !== null && list[idx]?.quiz) {
+    return <QuizPlay key={list[idx].id} puzzle={list[idx]} quiz={list[idx].quiz} index={idx} total={list.length} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
+  }
   if (open && list && idx !== null && list[idx]) {
     return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} defend={defend} renju={renju} onRenju={setRenju} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
   }

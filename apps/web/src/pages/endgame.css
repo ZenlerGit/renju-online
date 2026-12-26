@@ -915,5 +915,7 @@
 .ss-turn.win { color: #2e7d4f; font-weight: 700; }
 .ss-turn.lose { color: #c0392b; font-weight: 700; }
 .ss-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ss-bar.three { grid-template-columns: repeat(3, 1fr); }
 .ss-bar .btn { padding: 0 4px; font-size: 14px; }
+.ss-lines { display: flex; flex-wrap: wrap; gap: 8px; }
 .ss-explain { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
