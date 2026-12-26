@@ -40,8 +40,9 @@ export function MeTab({
   const [favCount, setFavCount] = useState<number | null>(null);
 
   const login = getLogin();
-  const [canLogin, setCanLogin] = useState(!!login);
-  useEffect(() => void loginOpen().then((ok) => setCanLogin(ok || !!login)), []);
+  const [mailOk, setMailOk] = useState(false);
+  const canLogin = !!login || (site.web.features.login && mailOk);
+  useEffect(() => void loginOpen().then(setMailOk), []);
 
   useEffect(() => {
     void loadPuzzleProgress().then((p) => setPuzzleLevel(p.bestLevel));
