@@ -51,6 +51,13 @@ jobs:
           # 在模拟的 arm64 上用网站的权重真算一个局面，算不出来就不打包
           node scripts/rapfi-android/verify.mjs "$VERIFY_OUT"/*
 
+      # 离线朗读模型打进 APK（assets/tts）：从 sherpa-onnx 官方包现打，不进仓库；装好就能离线念，不用等下载
+      - name: 打包离线朗读模型
+        run: |
+          node scripts/tts-model/pack.mjs zh-aishell3
+          mkdir -p android-shell/app/src/main/assets/tts
+          cp apps/web/public/tts/zh-aishell3.zip android-shell/app/src/main/assets/tts/
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

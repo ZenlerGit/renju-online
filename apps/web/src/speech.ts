@@ -82,6 +82,21 @@ export async function speak(text: string, rate = 1, onDownload?: (loaded: number
   return systemSpeak(text, rate);
 }
 
+/** App 里有离线语音，并且模型已经装好（不用等下载） */
+export function offlineReady(): boolean {
+  const bridge = win().RenjuSpeech;
+  return !!bridge && !offlineBroken && bridge.has(MODEL);
+}
+
+/** 房间聊天排队念：一条念完再念下一条，积压太多就丢掉最早的，免得越念越晚 */
+let queued = 0;
+let tail: Promise<void> = Promise.resolve();
+export function readQueued(text: string): void {
+  if (queued >= 3) return;
+  queued++;
+  tail = tail.then(() => speak(text)).catch(() => undefined).finally(() => queued--);
+}
+
 export function hush(): void {
   win().RenjuSpeech?.stop();
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();

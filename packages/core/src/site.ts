@@ -182,6 +182,8 @@ export interface SiteConfig {
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
+  /** 朗读：课程和房间聊天念出来用不用 App 里打包的离线语音（模型）；房间聊天朗读默认关 */
+  speech: { lesson: boolean; roomChat: boolean };
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
   fx: Record<FxSwitch, boolean>;
   /** 房间底栏：每种状态下按钮的顺序（后台拖动排序） */
@@ -636,6 +638,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true } },
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
+  speech: { lesson: true, roomChat: false },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
@@ -695,6 +698,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
+    speech: { lesson: typeof r.speech?.lesson === 'boolean' ? r.speech.lesson : d.speech.lesson, roomChat: typeof r.speech?.roomChat === 'boolean' ? r.speech.roomChat : d.speech.roomChat },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,

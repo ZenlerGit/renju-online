@@ -522,6 +522,14 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     const gap = Number(ch.voiceGapSeconds ?? DEFAULT_SITE_CONFIG.chat.voiceGapSeconds);
     const chat: SiteConfig['chat'] = { phrases, voiceGapSeconds: Number.isFinite(gap) ? Math.min(600, Math.max(0, Math.round(gap))) : DEFAULT_SITE_CONFIG.chat.voiceGapSeconds };
 
+    const spRaw = isObj(raw.speech) ? raw.speech : {};
+    need(spRaw.lesson === undefined || typeof spRaw.lesson === 'boolean', '讲解朗读开关格式不对');
+    need(spRaw.roomChat === undefined || typeof spRaw.roomChat === 'boolean', '房间聊天朗读开关格式不对');
+    const speech: SiteConfig['speech'] = {
+      lesson: spRaw.lesson ?? DEFAULT_SITE_CONFIG.speech.lesson,
+      roomChat: spRaw.roomChat ?? DEFAULT_SITE_CONFIG.speech.roomChat,
+    };
+
     const fxRaw = isObj(raw.fx) ? raw.fx : {};
     const fx = { ...DEFAULT_SITE_CONFIG.fx };
     for (const k of Object.keys(FX_SWITCHES) as FxSwitch[]) {
@@ -530,7 +538,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

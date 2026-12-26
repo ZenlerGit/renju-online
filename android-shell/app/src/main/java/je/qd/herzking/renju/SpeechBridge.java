@@ -53,6 +53,7 @@ final class SpeechBridge {
     private static final int DOWNLOAD_TRIES = 3;
 
     private final WebView webView;
+    private final Context context;
     private final File root;
     /** 合成和播放都在这一个线程里按顺序做 */
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -77,6 +78,7 @@ final class SpeechBridge {
 
     private SpeechBridge(Context context, WebView webView) {
         this.webView = webView;
+        this.context = context.getApplicationContext();
         // 不备份的目录：模型几十 MB，不占用户的云备份
         this.root = new File(context.getNoBackupFilesDir(), "tts");
     }
@@ -234,15 +236,26 @@ final class SpeechBridge {
     private void fetch(int id, String name) throws Exception {
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("不能建目录");
         File zip = new File(root, name + ".zip.part");
-        for (int i = 1; ; i++) {
-            try {
-                String sum = checksum(name + ".zip");
-                String got = save(id, FILES_URL + name + ".zip", zip);
-                if (!got.equals(sum)) throw new IOException("下载的文件不对");
-                break;
-            } catch (IOException e) {
-                if (i == DOWNLOAD_TRIES) throw e;
-                Thread.sleep(2000L * i);
+        // 打进 APK 的模型（assets/tts/<名字>.zip）直接用，不用下载；没有就从网站下
+        try (InputStream bundled = bundled(name)) {
+            if (bundled != null) {
+                try (OutputStream out = new FileOutputStream(zip)) {
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = bundled.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            } else {
+                for (int i = 1; ; i++) {
+                    try {
+                        String sum = checksum(name + ".zip");
+                        String got = save(id, FILES_URL + name + ".zip", zip);
+                        if (!got.equals(sum)) throw new IOException("下载的文件不对");
+                        break;
+                    } catch (IOException e) {
+                        if (i == DOWNLOAD_TRIES) throw e;
+                        Thread.sleep(2000L * i);
+                    }
+                }
             }
         }
         File tmp = new File(root, name + ".part");
@@ -265,6 +278,15 @@ final class SpeechBridge {
         if (!new File(tmp, "config.json").isFile()) throw new IOException("模型包里没有 config.json");
         wipe(dir(name));
         if (!tmp.renameTo(dir(name))) throw new IOException("存不了文件");
+    }
+
+    /** 打进 APK 的模型包；没打进去就是 null */
+    private InputStream bundled(String name) {
+        try {
+            return context.getAssets().open("tts/" + name + ".zip");
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private static void wipe(File d) {

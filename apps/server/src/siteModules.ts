@@ -27,6 +27,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'fx', name: '特效与房间底栏', desc: '特效总开关、房间底栏按钮顺序、房间布局', keys: ['fx', 'roomBar', 'roomLayout'] },
   { id: 'web', name: '网页功能与首页', desc: '网页版功能开关、首页轮播、快捷入口、资讯', keys: ['web', 'home'] },
   { id: 'simple', name: '简易模式', desc: '简易模式首页建房、房间页显示什么', keys: ['simple'] },
+  { id: 'speech', name: '语音朗读', desc: '讲解课和房间聊天用不用 App 里的离线语音念出来；房间聊天朗读默认关', keys: ['speech'] },
   { id: 'customPuzzle', name: '玩家出题', desc: '玩家出题的上限和定期清理', keys: ['customPuzzle'] },
   { id: 'away', name: '掉线与托管', desc: '掉线判定、托管、没人时多久解散', keys: ['away'] },
   { id: 'minigame', name: '微信小游戏', desc: '小游戏单独的配置', keys: ['minigame'] },

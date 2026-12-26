@@ -63,6 +63,7 @@ import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
 import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
+import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
@@ -348,6 +349,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
         const voices = new Map(siteRef.current.chat.phrases.filter((p) => p.voice).map((p) => [p.text, p.voice!]));
         const voiced = said.filter((m) => voices.has(m.text) && !hideRef.current(m.userId)).pop();
         if (voiced && fxRef.current.voice && siteRef.current.fx.voice && !roomRef.current?.config.noVoice) playVoice(voiceUrl(voices.get(voiced.text)!), voiced.userId!, siteRef.current.chat.voiceGapSeconds);
+        // 后台开了房间聊天朗读：别人说的话念出来（配了语音文件的快捷语不再念，免得两遍）；声音关着就不念
+        if (siteRef.current.speech.roomChat && !isMuted()) {
+          for (const m of said) if (m.userId !== me && !hideRef.current(m.userId) && !voices.has(m.text)) readQueued(m.text);
+        }
         const ids = new Set(said.map((m) => m.id));
         window.setTimeout(() => setRecent((old) => old.filter((m) => !ids.has(m.id))), SAY_MS);
       },
