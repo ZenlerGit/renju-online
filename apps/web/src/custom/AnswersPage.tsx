@@ -133,7 +133,7 @@ export function AnswersPage({ id }: { id: string }) {
               <AvatarCircle avatar={a.avatar} name={a.nickname} />
               <span class="pz-card-text">
                 <span class="bold pz-one-line">{a.nickname}</span>
-                <span class="tiny muted">{puzzle.kind === 'vct' ? `${leafPaths(readTree(a.moves)).length} 支${a.opened ? '' : ' · 新'}` : `${stoneName(puzzle.side)} ${moveCount(a.moves)} 手`} · {timeText(a.createdAt)}</span>
+                <span class="tiny muted">{puzzle.kind === 'vct' ? `${leafPaths(readTree(a.moves)).length} 个变化${a.opened ? '' : ' · 新'}` : `${stoneName(puzzle.side)} ${moveCount(a.moves)} 手`} · {timeText(a.createdAt)}</span>
               </span>
               <TagView tag={a.verdict ? VERDICT_TAG[a.verdict] : { text: '去批改', kind: 'wait' }} />
             </Link>

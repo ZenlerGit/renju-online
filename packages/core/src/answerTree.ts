@@ -75,6 +75,50 @@ export function leafPaths(roots: readonly TreeNode[], prefix: number[] = []): nu
   return out;
 }
 
+/** 换掉 path 指的那个节点的子节点列表（path 为空是根） */
+export function withKids(roots: readonly TreeNode[], path: readonly number[], f: (kids: TreeNode[]) => TreeNode[]): TreeNode[] {
+  if (!path.length) return f([...roots]);
+  return roots.map((n, i) => (i === path[0] ? { ...n, kids: withKids(n.kids ?? [], path.slice(1), f) } : n));
+}
+
+/** 走到 path 之后，下一手的几种走法 */
+export const kidsAt = (roots: readonly TreeNode[], path: readonly number[]): readonly TreeNode[] =>
+  path.length ? (nodesOnPath(roots, path)[path.length - 1]?.kids ?? []) : roots;
+
+/** 从 path 起一直走第一个子节点，走到叶子 */
+export function toLeaf(roots: readonly TreeNode[], path: readonly number[]): number[] {
+  const out = [...path];
+  for (let kids = kidsAt(roots, path); kids.length; kids = kids[0]!.kids ?? []) out.push(0);
+  return out;
+}
+
+/** 这条变化从第几手（下标）起是它独有的，前面的手和别的变化共用 */
+export function ownFrom(roots: readonly TreeNode[], line: readonly number[]): number {
+  for (let d = line.length - 1; d > 0; d--) if (kidsAt(roots, line.slice(0, d)).length > 1) return d;
+  return 0;
+}
+
+/** 删掉一条变化从第 from 手（下标）起的部分；和别的变化共用的手不动 */
+export function cutLine(roots: readonly TreeNode[], line: readonly number[], from = 0): TreeNode[] {
+  const d = Math.max(from, ownFrom(roots, line));
+  return withKids(roots, line.slice(0, d), (list) => list.filter((_, i) => i !== line[d]));
+}
+
+/**
+ * 在变化 line 的前 n 手后面下 node，返回新的树和现在这条变化。
+ * 已经有这一手就走进去；line 到头了就接上；后面还有手就改掉那一手，它后面的手跟着去掉（防点是共用的，就只有这条变化换过去）。
+ */
+export function playNode(roots: readonly TreeNode[], line: readonly number[], n: number, node: TreeNode): { tree: TreeNode[]; line: number[] } {
+  const here = line.slice(0, n);
+  const old = kidsAt(roots, here).findIndex((k) => k.at === node.at);
+  if (old >= 0) return { tree: [...roots], line: old === line[n] ? [...line] : toLeaf(roots, [...here, old]) };
+  if (n < line.length && (n % 2 === 0 || ownFrom(roots, line) <= n)) {
+    return { tree: withKids(roots, here, (list) => list.map((k, i) => (i === line[n] ? node : k))), line: line.slice(0, n + 1) };
+  }
+  const tree = n < line.length ? cutLine(roots, line) : [...roots];
+  return { tree: withKids(tree, here, (list) => [...list, node]), line: [...here, kidsAt(tree, here).length] };
+}
+
 /** 去掉批改的标记；出题人补的节点留下，变成普通节点（做题人照着补交） */
 export function stripMarks(roots: readonly TreeNode[]): TreeNode[] {
   return roots.map((n) => ({ at: n.at, ...(n.kids?.length ? { kids: stripMarks(n.kids) } : {}) }));
