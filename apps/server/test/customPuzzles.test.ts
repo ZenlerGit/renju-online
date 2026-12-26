@@ -117,8 +117,8 @@ describe('自己出题', () => {
     expect((await call(a, `/api/puzzles/${id}/answers`, { tree })).status).toBe(400);
     expect((await call(b, `/api/puzzles/${id}/answers`, { tree: [{ at: 'h8' }] })).status).toBe(400);
     expect((await call(b, `/api/puzzles/${id}/answers`, { tree: [] })).status).toBe(400);
-    // 进攻方每种局面只走一手
-    expect((await call(b, `/api/puzzles/${id}/answers`, { tree: [{ at: 'g7' }, { at: 'g6' }] })).status).toBe(400);
+    // 同一个局面下不能有两个一样的点
+    expect((await call(b, `/api/puzzles/${id}/answers`, { tree: [{ at: 'g7' }, { at: 'g7' }] })).status).toBe(400);
     const sent = await call(b, `/api/puzzles/${id}/answers`, { tree });
     expect(sent.status).toBe(200);
     expect((await call(b, `/api/puzzles/${id}/answers`, { tree })).status).toBe(409);

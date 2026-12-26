@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
-import { stripMarks, treeVerdict, type CustomPuzzle, type PuzzleAnswer, type TreeNode } from '@renju/core';
+import { otherStone, stripMarks, treeVerdict, type CustomPuzzle, type PuzzleAnswer, type TreeNode } from '@renju/core';
 import { Link } from 'wouter-preact';
-import { editAnswer, PuzzleError, rememberDone, reviewTree, sendAnswer } from './api.ts';
+import { editAnswer, getLocal, PuzzleError, rememberDone, reviewTree, saveDraft, sendAnswer } from './api.ts';
 import { AiScan, type AiResult } from './AiScan.tsx';
 import { TreeBoard } from './TreeBoard.tsx';
 import { ruleName, sideName, stoneName, TagView, VERDICT_TAG } from './parts.tsx';
@@ -26,7 +26,12 @@ const RESULT_TEXT: Record<Exclude<PuzzleAnswer['verdict'], ''>, string> = {
 /** 做 VCT 题：自己摆进攻方的每一手和对方的每种防法，交一整棵树；出题人点开之前都能改 */
 export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzzle; answers: PuzzleAnswer[]; tries: number; onDone: () => Promise<unknown> }) {
   const last = answers[0];
-  const [tree, setTree] = useState<TreeNode[] | null>(null);
+  /** 草稿只接着同一份答案的同一个状态用 */
+  const from = last ? `${last.id}:${last.verdict}` : '';
+  const [tree, setTree] = useState<TreeNode[] | null>(() => {
+    const d = getLocal().drafts[puzzle.id];
+    return d?.from === from ? d.tree : null;
+  });
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,6 +55,11 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
   const start = (): TreeNode[] => (last?.verdict && last.line ? stripMarks(readTree(last.line)) : []);
   const shown = working ? (tree ?? start()) : last ? readTree(last.verdict ? last.line || last.moves : last.moves) : [];
 
+  const put = (t: TreeNode[] | null) => {
+    setTree(t);
+    saveDraft(puzzle.id, from, t);
+  };
+
   const submit = async () => {
     setBusy(true);
     setErr('');
@@ -57,7 +67,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
       if (editing && last) await editAnswer(last.id, shown);
       else await sendAnswer(puzzle.id, { tree: shown });
       rememberDone(puzzle.id, '');
-      setTree(null);
+      put(null);
       setEditing(false);
       await onDone();
     } catch (e) {
@@ -72,20 +82,20 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
       <div class="pz-note">
         出题人 <b>{puzzle.author}</b> · <b>VCT</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
         {puzzle.note ? <div>{puzzle.note}</div> : null}
-        {working ? <div class="small muted">{me}每一手点一个点；轮到对方时，把每种防法都点出来，一种一种往下摆，直到{me}连五。</div> : null}
+        {working ? <div class="small muted">黑白轮流下，下到{me}连五是一个分支；{stoneName(otherStone(puzzle.side))}还能防别处，就加新防点再摆。</div> : null}
       </div>
-      <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={setTree} copy={puzzle.mine} />
+      <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={put} copy={puzzle.mine} />
       {closed && !editing ? <div class="pz-note"><b>{closed}</b>{last?.verdict ? <> · <TagView tag={VERDICT_TAG[last.verdict]} /></> : null}</div> : null}
       {err ? <div class="pz-err" role="alert">{err}</div> : null}
       <div class="pz-row">
         {last?.verdict === '' && !last.opened && !editing && !puzzle.mine ? (
-          <button type="button" class="btn" onClick={() => (setTree(readTree(last.moves)), setEditing(true))}>修改答案</button>
+          <button type="button" class="btn" onClick={() => (put(tree ?? readTree(last.moves)), setEditing(true))}>修改答案</button>
         ) : null}
-        {editing ? <button type="button" class="btn" onClick={() => (setTree(null), setEditing(false))}>不改了</button> : null}
+        {editing ? <button type="button" class="btn" onClick={() => (put(null), setEditing(false))}>不改了</button> : null}
         {last?.verdict ? <Link href={`/p/${puzzle.id}/result/${last.id}`} class={`btn${closed ? ' btn-accent' : ''}`}>看批改</Link> : null}
         {working ? (
           <button type="button" class="btn btn-accent" disabled={!shown.length || busy} onClick={() => void submit()}>
-            {busy ? '正在提交…' : editing ? '保存修改' : '提交答案'}
+            {busy ? '正在提交…' : editing ? '提交修改' : '提交答案'}
           </button>
         ) : null}
       </div>
@@ -114,7 +124,7 @@ export function VctReview({ puzzle, answer, onSent }: { puzzle: CustomPuzzle; an
   return (
     <>
       <div class="pz-note">
-        {answer.nickname}按顺序摆好了，点字母看每种防法。哪手不对就点「✗ 这手错」；少了的防法在那一手直接点出来补上。
+        哪手不对就点「✗ 这手错」；少了防法，就加新防点补上。
       </div>
       <TreeBoard puzzle={puzzle} tree={tree} mode="review" onChange={setTree} ai={ai} copy />
       <AiScan puzzle={puzzle} tree={tree} onResult={setAi} />

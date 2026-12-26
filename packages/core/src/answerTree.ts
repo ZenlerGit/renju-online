@@ -8,7 +8,7 @@ import { VcfJudge } from './vcfJudge.ts';
  * VCF 题：做题人只摆自己一方（只能冲四），答案是一串坐标；交上来由系统按规则回放判对错（对方的挡点是唯一的，自动补上），不用引擎。
  *
  * VCT 题：答案是一棵树，一手一个节点，从先手方开始按深度黑白交替：进攻方的一手下面挂对方的几种防法，
- * 每种防法下面再挂进攻方的下一手（只挂一手）。和学习模块 tree 题型同一种写法（一手一个节点、kids 是下一手的几种走法），
+ * 每种防法下面再挂进攻方的下一手（一般一手，另开分支重摆时可以有几种攻法）。和学习模块 tree 题型同一种写法（一手一个节点、kids 是下一手的几种走法），
  * 批改的结果记在节点的 mark 上：ok 对、bad 错、add 出题人补的。做题时系统不参与，不标防点、不判对错。
  */
 
@@ -75,14 +75,58 @@ export function leafPaths(roots: readonly TreeNode[], prefix: number[] = []): nu
   return out;
 }
 
+/** 换掉 path 指的那个节点的子节点列表（path 为空是根） */
+export function withKids(roots: readonly TreeNode[], path: readonly number[], f: (kids: TreeNode[]) => TreeNode[]): TreeNode[] {
+  if (!path.length) return f([...roots]);
+  return roots.map((n, i) => (i === path[0] ? { ...n, kids: withKids(n.kids ?? [], path.slice(1), f) } : n));
+}
+
+/** 走到 path 之后，下一手的几种走法 */
+export const kidsAt = (roots: readonly TreeNode[], path: readonly number[]): readonly TreeNode[] =>
+  path.length ? (nodesOnPath(roots, path)[path.length - 1]?.kids ?? []) : roots;
+
+/** 从 path 起一直走第一个子节点，走到叶子 */
+export function toLeaf(roots: readonly TreeNode[], path: readonly number[]): number[] {
+  const out = [...path];
+  for (let kids = kidsAt(roots, path); kids.length; kids = kids[0]!.kids ?? []) out.push(0);
+  return out;
+}
+
+/** 这条变化从第几手（下标）起是它独有的，前面的手和别的变化共用 */
+export function ownFrom(roots: readonly TreeNode[], line: readonly number[]): number {
+  for (let d = line.length - 1; d > 0; d--) if (kidsAt(roots, line.slice(0, d)).length > 1) return d;
+  return 0;
+}
+
+/** 删掉一条变化从第 from 手（下标）起的部分；和别的变化共用的手不动 */
+export function cutLine(roots: readonly TreeNode[], line: readonly number[], from = 0): TreeNode[] {
+  const d = Math.max(from, ownFrom(roots, line));
+  return withKids(roots, line.slice(0, d), (list) => list.filter((_, i) => i !== line[d]));
+}
+
+/**
+ * 在变化 line 的前 n 手后面下 node，返回新的树和现在这条变化。
+ * 已经有这一手就走进去；line 到头了就接上；后面还有手就改掉那一手，它后面的手跟着去掉（那一手和别的变化共用，就只有这条变化换过去）。
+ */
+export function playNode(roots: readonly TreeNode[], line: readonly number[], n: number, node: TreeNode): { tree: TreeNode[]; line: number[] } {
+  const here = line.slice(0, n);
+  const old = kidsAt(roots, here).findIndex((k) => k.at === node.at);
+  if (old >= 0) return { tree: [...roots], line: old === line[n] ? [...line] : toLeaf(roots, [...here, old]) };
+  if (n < line.length && ownFrom(roots, line) <= n) {
+    return { tree: withKids(roots, here, (list) => list.map((k, i) => (i === line[n] ? node : k))), line: line.slice(0, n + 1) };
+  }
+  const tree = n < line.length ? cutLine(roots, line) : [...roots];
+  return { tree: withKids(tree, here, (list) => [...list, node]), line: [...here, kidsAt(tree, here).length] };
+}
+
 /** 去掉批改的标记；出题人补的节点留下，变成普通节点（做题人照着补交） */
 export function stripMarks(roots: readonly TreeNode[]): TreeNode[] {
   return roots.map((n) => ({ at: n.at, ...(n.kids?.length ? { kids: stripMarks(n.kids) } : {}) }));
 }
 
-/** 批改结果：根上那一手错就是错；别处有错是「有分支错」；没错但出题人补了是「缺分支」；都没有是全对 */
+/** 批改结果：第一手（有几种就是全部）错就是错；别处有错是「有分支错」；没错但出题人补了是「缺分支」；都没有是全对 */
 export function treeVerdict(roots: readonly TreeNode[]): Exclude<PuzzleVerdict, ''> {
-  if (roots.some((r) => r.mark === 'bad')) return 'wrong';
+  if (roots.length && roots.every((r) => r.mark === 'bad')) return 'wrong';
   const has = (m: TreeMark, list: readonly TreeNode[]): boolean => list.some((n) => n.mark === m || has(m, n.kids ?? []));
   if (has('bad', roots)) return 'mixed';
   if (has('add', roots)) return 'partial';
@@ -99,8 +143,6 @@ export function checkAnswerTree(raw: unknown, pos: PuzzlePosition, opts: { marks
   let count = 0;
   const walk = (list: unknown, depth: number, path: Set<string>): TreeNode[] | string => {
     if (!Array.isArray(list)) return '答案格式不对';
-    // 进攻方每种局面只走一手；防守方可以有几种防法
-    if (depth % 2 === 0 && list.length > 1) return '每种防法下面只能接一手';
     const out: TreeNode[] = [];
     const here = new Set<string>();
     for (const item of list) {
