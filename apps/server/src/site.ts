@@ -17,7 +17,6 @@ import {
   OPENINGS,
   RULE_IDS,
   DEFAULT_RULE_GROUPS,
-  fixOpeningNames,
   COMMON_PHRASE_GROUP,
   type RuleGroupItem,
   type HumanProfile,
@@ -296,9 +295,6 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     });
     for (const r of rules) need(groupKeys.has(r.group), `规则“${r.name}”的分类不在分类列表里`);
 
-    const openingNames = fixOpeningNames(raw.openingNames);
-    for (const n of Object.values(openingNames)) need([...n].length <= 8, '开局方式的名字最多 8 字');
-
     need(isObj(raw.options), '可选项格式不对');
     const o = raw.options;
     // 每队上限从 9 降到了 4：旧配置里更大的值直接按 4 算，不让整份配置失效
@@ -534,7 +530,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, openingNames, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -559,7 +555,6 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
     parts.push(`规则${bits.length ? '（' + bits.join('；') + '）' : '（调整顺序）'}`);
   }
   if (!same(before.ruleGroups, after.ruleGroups)) parts.push('规则分类');
-  if (!same(before.openingNames, after.openingNames)) parts.push('开局方式名字');
   if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
   if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
   const { roomIdleMinutes: idle0, posterThemes: poster0, ...options0 } = before.options;

@@ -5,8 +5,6 @@ import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
 import {
   OPENINGS,
-  OPENING_METHODS,
-  openingDisplayName,
   MAX_QUICK_PHRASES,
   FX_SWITCHES,
   type FxSwitch,
@@ -327,7 +325,6 @@ function Console({ onOut }: { onOut: () => void }) {
             <RuleEditor
               rule={editingRule}
               groups={draft.ruleGroups}
-              openingNames={draft.openingNames}
               isDefault={draft.defaults.ruleKey === editingRule.key}
               onChange={(r) => set((c) => (c.rules = c.rules.map((x) => (x.key === r.key ? r : x))))}
               onBack={() => up(placeUrl('rules'))}
@@ -920,7 +917,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
                     {c.defaults.ruleKey === r.key ? <span class="adm-tag def">默认</span> : null}
                   </div>
                 </td>
-                <td>{openingDisplayName(c, r.opening)}</td>
+                <td>{OPENINGS.find((o) => o.id === r.opening)?.name ?? r.opening}</td>
                 <td class="adm-col-desc adm-muted">{r.desc || '—'}</td>
                 <td class="adm-num">{r.steps.length} 步</td>
                 <td>
@@ -946,7 +943,6 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
         <span class="adm-hint">按住 ≡ 拖动排序。开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
       </div>
       <RuleGroupsEditor c={c} set={set} />
-      <OpeningNamesEditor c={c} set={set} />
     </div>
   );
 }
@@ -985,29 +981,9 @@ function RuleGroupsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) 
   );
 }
 
-/** 开局方式的名字：规则列表的「开局流程」、编辑规则的下拉、建房第二层（一种方式有多条规则时）都显示它 */
-function OpeningNamesEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
-  return (
-    <div class="adm-pad">
-      <h2 class="adm-h2">开局方式名字</h2>
-      <div class="adm-groups">
-        {OPENING_METHODS.map((m) => (
-          <div key={m.key} class="adm-group-row">
-            <input class="adm-input" style={{ maxWidth: '180px' }} maxLength={8} value={c.openingNames[m.key]} aria-label={m.name} onInput={(e) => set((c) => (c.openingNames[m.key] = (e.target as HTMLInputElement).value))} />
-            <span class="adm-hint">出厂叫「{m.name}」</span>
-          </div>
-        ))}
-      </div>
-      <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
-        <span class="adm-hint">一种开局方式下只有一条规则时，建房直接显示那条规则的名称。</span>
-      </div>
-    </div>
-  );
-}
-
 // ---------- 编辑规则 ----------
 
-function RuleEditor({ rule, groups, openingNames, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; openingNames: SiteConfig['openingNames']; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
+function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
   const [sel, setSel] = useState(0);
   const [preview, setPreview] = useState(false);
   const steps = rule.steps;
@@ -1077,7 +1053,7 @@ function RuleEditor({ rule, groups, openingNames, isDefault, onChange, onBack }:
                 />
               </Field>
               <Field label="开局流程">
-                <Select<OpeningId> label="开局流程" value={rule.opening} options={OPENINGS.map((o) => [o.id, openingDisplayName({ openingNames }, o.id)])} onChange={(v) => up((r) => (r.opening = v))} />
+                <Select<OpeningId> label="开局流程" value={rule.opening} options={OPENINGS.map((o) => [o.id, o.name])} onChange={(v) => up((r) => (r.opening = v))} />
               </Field>
               <Field label="一句话说明" hint={`${descLen} / 60 字，显示在建房面板规则下面`} wide>
                 <input class="adm-input" value={rule.desc} maxLength={60} onInput={(e) => up((r) => (r.desc = (e.target as HTMLInputElement).value))} />

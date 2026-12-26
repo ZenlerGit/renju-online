@@ -6,7 +6,7 @@
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
 import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
 import { inBoard, parseCoord, type Point } from './board.ts';
-import { OPENING_METHODS, OPENINGS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId, type OpeningMethod } from './config.ts';
+import { OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -92,8 +92,6 @@ export interface SiteConfig {
   rules: SiteRule[];
   /** 规则分类（按显示顺序）：key 不变、name 是显示的名字；建房和改规则先选分类再选规则 */
   ruleGroups: RuleGroupItem[];
-  /** 开局方式（自由、AI 随机、边角、指定、比赛规则）显示的名字：建房第二层、后台开局流程都用它；一种方式下只有一条规则时第二层直接显示规则名 */
-  openingNames: Record<OpeningMethod, string>;
   defaults: {
     teamSizes: [number, number];
     /** 默认规则的 key */
@@ -584,7 +582,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     showForbidden: c.rule === 'renju',
   })),
   ruleGroups: DEFAULT_RULE_GROUPS,
-  openingNames: defaultOpeningNames(),
   defaults: {
     teamSizes: [1, 1],
     ruleKey: 'freestyle',
@@ -682,7 +679,6 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     rulesVersion: RULES_VERSION,
     rules: fixRules(r.rules, r.rulesVersion),
     ruleGroups: [],
-    openingNames: fixOpeningNames(r.openingNames),
     defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
@@ -708,28 +704,6 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   return out;
-}
-
-export function defaultOpeningNames(): Record<OpeningMethod, string> {
-  return Object.fromEntries(OPENING_METHODS.map((m) => [m.key, m.name])) as Record<OpeningMethod, string>;
-}
-
-/** 开局方式的名字：旧配置没有、或某项不是非空文字就用出厂的 */
-export function fixOpeningNames(raw: unknown): Record<OpeningMethod, string> {
-  const out = defaultOpeningNames();
-  if (raw && typeof raw === 'object') for (const k of Object.keys(out) as OpeningMethod[]) {
-    const v = (raw as Record<string, unknown>)[k];
-    if (typeof v === 'string' && v.trim()) out[k] = v.trim();
-  }
-  return out;
-}
-
-/** 开局流程的显示名：自由、边角、指定用方式名，AI 随机写「方式名 + 手数」，比赛规则用各自的名字 */
-export function openingDisplayName(site: Pick<SiteConfig, 'openingNames'>, id: OpeningId): string {
-  const m = openingMethod(id);
-  if (m === 'random') return `${site.openingNames.random} ${randomMoves(id)} 手`;
-  if (m === 'match') return OPENINGS.find((o) => o.id === id)?.name ?? id;
-  return site.openingNames[m];
 }
 
 /** 规则分类：旧配置没有就用出厂的；规则用到但列表里没有的分类补在后面 */
@@ -817,16 +791,15 @@ export function duoRules(modes: readonly DuoMode[]): SiteRule[] {
   return modes.map((m) => ({ key: m, group: '趣味', name: DUO_NAMES[m], rule: 'freestyle', opening: 'none', desc: `${DUO_TEXT[m]}。步时是放点、猜点每一步的时间。`, enabled: true, steps: [], showForbidden: false, duo: m }));
 }
 
-export function ruleMethods(rules: SiteRule[], names: Record<OpeningMethod, string> = defaultOpeningNames()): RuleMethod[] {
+export function ruleMethods(rules: SiteRule[]): RuleMethod[] {
   const out: RuleMethod[] = [];
   for (const r of rules) {
     const key = ruleMethodKey(r);
     const m = out.find((x) => x.key === key);
     if (m) { m.rules.push(r); continue; }
     const def = key === 'duo' ? { name: '双人成棋', sub: '模式' } : OPENING_METHODS.find((x) => x.key === key);
-    out.push({ key, name: def ? (names[key as OpeningMethod] ?? def.name) : r.name, sub: def?.sub ?? '玩法', rules: [r] });
+    out.push({ key, name: def?.name ?? r.name, sub: def?.sub ?? '玩法', rules: [r] });
   }
-  for (const m of out) if (m.rules.length === 1 && m.key !== 'duo') m.name = m.rules[0]!.name;
   return out;
 }
 
