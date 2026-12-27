@@ -1,4 +1,4 @@
-import { MATCH_STYLES, matchRules, NEW_RATING, ruleReady, type SiteConfig } from '@renju/core';
+import { MATCH_STYLES, matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
 import { go } from '../nav.ts';
 import { lastWant, useMatchInfo } from './api.ts';
 import { RankBadge } from './parts.tsx';
@@ -27,7 +27,7 @@ export function MatchCard({ site }: { site: SiteConfig }) {
         <b>{cfg.style === 'quick' ? '快速匹配' : MATCH_STYLES[cfg.style].name}</b>
         <small>{info?.waiting ? `${info.waiting} 人在等` : HINT[cfg.style]}</small>
       </span>
-      {cfg.style === 'rank' && info ? <RankBadge rating={info.ratings[rule.key] ?? NEW_RATING} /> : null}
+      {cfg.style === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(rule.key, lastWant().sizes?.[0] ?? 1)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
       <span class="mt-go" aria-hidden="true">›</span>
     </button>
   );

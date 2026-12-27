@@ -2,10 +2,11 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { balancedCounts, readBalanced } from './balancedPool.ts';
+import { rateSamples } from './match/rate.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
 import { sharedEngine } from './engine.ts';
@@ -570,6 +571,10 @@ export class Admin {
       const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
       const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
       json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/match/samples') {
+      json(res, 200, { samples: rateSamples(normalizeMatch({ rating: await readBody(16 * 1024) }).rating) });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/match') {

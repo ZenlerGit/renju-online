@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, MATCH_LIMITS, MATCH_SPEED_NAMES, MATCH_STYLES, ruleReady, type BalancedCounts, type MatchSpeed, type MatchStyle } from '@renju/core';
+import { getRule, MATCH_LIMITS, MATCH_SPEED_NAMES, MATCH_STYLES, rankOf, ruleReady, type BalancedCounts, type MatchSize, type MatchSpeed, type MatchStyle } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { call, Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
@@ -14,6 +14,14 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
   useEffect(() => {
     void call<{ stats: Stat[]; counts: BalancedCounts }>('GET', '/api/manage/match').then((r) => (r.status === 401 ? onOut() : r.ok && setData(r.data)));
   }, []);
+  const g = m.rating;
+  const [samples, setSamples] = useState<{ size: MatchSize; fresh: number; old: number }[]>([]);
+  const [ranks, setRanks] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void call<{ samples: typeof samples }>('POST', '/api/manage/match/samples', g).then((r) => alive && r.ok && setSamples(r.data.samples));
+    return () => void (alive = false);
+  }, [g.start, g.spread, g.minSpread]);
   const usable = c.rules.filter((r) => r.enabled && getRule(r.rule).strongEngine && ruleReady({ ...c, balancedCounts: data?.counts }, r));
   const lim = (k: keyof typeof MATCH_LIMITS) => ({ lo: MATCH_LIMITS[k][0], hi: MATCH_LIMITS[k][1] });
   const picked = m.rules.flatMap((k) => usable.filter((r) => r.key === k));
@@ -56,9 +64,42 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           ))}
         </div>
       </Card>
+      <Card title="机器人">
+        <div class="adm-form">
+          <Switch label="没人时配机器人" hint="关着就一直等真人" on={m.bot} onChange={(v) => set((x) => (x.match.bot = v))} />
+          <Switch label="和机器人下算分" on={g.botCounts} onChange={(v) => set((x) => (x.match.rating.botCounts = v))} />
+          <Field label="机器人当多少分" hint="算分时用"><Num label="机器人当多少分" value={g.botScore} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.botScore = v))} /></Field>
+        </div>
+      </Card>
+      <Card title="分数" note="四种做法都记分，只有段位匹配给玩家看。1 对 1 用 Glicko-2，2 对 2 用 OpenSkill，分开记。">
+        <div class="adm-form">
+          <Field label="新人多少分" hint="只影响以后新来的人"><Num label="新人多少分" value={g.start} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.start = v))} /></Field>
+          <Field label="新人涨跌多快" hint="越大，头几局动得越多"><Num label="新人涨跌多快" value={g.spread} {...lim('spread')} onChange={(v) => set((x) => (x.match.rating.spread = v))} /></Field>
+          <Field label="老手涨跌多快" hint="越大，下多了以后每局动得越多"><Num label="老手涨跌多快" value={g.minSpread} lo={MATCH_LIMITS.spread[0]} hi={g.spread} onChange={(v) => set((x) => (x.match.rating.minSpread = v))} /></Field>
+        </div>
+        <table class="adm-match-stats">
+          <thead><tr><th>赢一局同分的人</th><th>新人</th><th>老手</th></tr></thead>
+          <tbody>{samples.map((s) => <tr key={s.size}><td>{s.size} 对 {s.size}</td><td>+{s.fresh}</td><td>+{s.old}</td></tr>)}</tbody>
+        </table>
+      </Card>
+      <Card title="段位" note={`新人是${rankOf(g.start, g).name}；最高的${g.ranks.at(-1)}要 ${g.base + (g.ranks.length - 1) * g.step} 分。`}>
+        <div class="adm-form">
+          <Field label="下几局才显示段位"><Num label="下几局才显示段位" value={g.placement} {...lim('placement')} unit="局" onChange={(v) => set((x) => (x.match.rating.placement = v))} /></Field>
+          <Field label="第一个段位从多少分起"><Num label="第一个段位从多少分起" value={g.base} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.base = v))} /></Field>
+          <Field label="每多少分升一个"><Num label="每多少分升一个" value={g.step} {...lim('rankStep')} unit="分" onChange={(v) => set((x) => (x.match.rating.step = v))} /></Field>
+          <Field label="段位名" hint="从低到高，空格隔开" wide>
+            <textarea class="adm-input adm-textarea" rows={3} value={ranks ?? g.ranks.join(' ')} onBlur={() => setRanks(null)} onInput={(e) => {
+              const text = e.currentTarget.value;
+              const list = text.split(/\s+/).filter(Boolean);
+              setRanks(text);
+              if (list.length) set((x) => (x.match.rating.ranks = list));
+            }} />
+          </Field>
+        </div>
+      </Card>
       <Card title="时间">
         <div class="adm-form">
-          <Field label="等多久没人就配机器人" hint="0 是一直等人">
+          <Field label="等多久没人就配机器人">
             <Num label="等多久没人就配机器人" value={m.botAfterSeconds} {...lim('botAfterSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.botAfterSeconds = v))} />
           </Field>
           <Field label="配上后多久没进来算没来">
@@ -68,7 +109,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           {clock('slow')}
         </div>
       </Card>
-      <Card title="段位匹配找多宽" note="75 分是一个段位。">
+      <Card title="段位匹配找多宽" note={`${g.step} 分是一个段位。`}>
         <div class="adm-form">
           <Field label="一开始分差在多少以内"><Num label="一开始分差在多少以内" value={m.range.start} {...lim('start')} unit="分" onChange={(v) => set((x) => (x.match.range.start = v))} /></Field>
           <Field label="每过几秒放宽一次"><Num label="每过几秒放宽一次" value={m.range.everySeconds} {...lim('everySeconds')} unit="秒" onChange={(v) => set((x) => (x.match.range.everySeconds = v))} /></Field>

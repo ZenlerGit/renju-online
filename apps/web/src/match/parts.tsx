@@ -1,30 +1,25 @@
 import type { ComponentChildren } from 'preact';
-import { PLACEMENT_GAMES, rankLabel, rankOf, type Rating } from '@renju/core';
+import { rankLabel, rankOf, type RankMove, type Rating, type RatingConfig } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import './match.css';
 
-type Shown = Pick<Rating, 'score' | 'games'>;
-
 /** 段位牌：段位名和离下一段的进度；没定级时进度是定级局数 */
-export function RankBadge({ rating }: { rating: Shown }) {
-  const placing = rating.games < PLACEMENT_GAMES;
+export function RankBadge({ rating, cfg }: { rating: Pick<Rating, 'score' | 'games'>; cfg: RatingConfig }) {
+  const placing = rating.games < cfg.placement;
   return (
     <span class="mt-rank">
-      <b>{rankLabel(rating)}</b>
-      <i><i style={{ width: `${Math.round((placing ? rating.games / PLACEMENT_GAMES : rankOf(rating.score).progress) * 100)}%` }} /></i>
+      <b>{rankLabel(rating, cfg)}</b>
+      <i><i style={{ width: `${Math.round((placing ? rating.games / cfg.placement : rankOf(rating.score, cfg).progress) * 100)}%` }} /></i>
     </span>
   );
 }
 
 /** 下完一局段位怎么变的 */
-export function RankChange({ before, after }: { before: Shown; after: Shown }) {
-  const d = Math.round(after.score) - Math.round(before.score);
-  const from = rankLabel(before);
-  const to = rankLabel(after);
+export function RankChange({ from, to, delta: d }: RankMove) {
   return (
     <div class="mt-change">
       <span>{from === to ? to : `${from} → ${to}`}</span>
-      {before.games >= PLACEMENT_GAMES ? <b class={d < 0 ? 'down' : ''}>{d < 0 ? `▼ ${-d}` : `▲ ${d}`}</b> : null}
+      {d !== undefined ? <b class={d < 0 ? 'down' : ''}>{d < 0 ? `▼ ${-d}` : `▲ ${d}`}</b> : null}
     </div>
   );
 }

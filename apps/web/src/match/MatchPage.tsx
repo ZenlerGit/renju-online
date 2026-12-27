@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { MATCH_SPEED_NAMES, MATCH_STYLES, matchRules, NEW_RATING, ruleReady, type MatchConfig, type MatchReply, type MatchSize, type MatchSpeed, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
+import { MATCH_SPEED_NAMES, MATCH_STYLES, matchRules, newRating, ratingMode, ruleReady, type MatchConfig, type MatchReply, type MatchSize, type MatchSpeed, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
@@ -41,7 +41,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
   const [want, setWant] = useState<MatchWant>(() => {
     const w = lastWant();
     const old = keys.filter((k) => w.rules?.includes(k));
-    return { rules: cfg.style === 'pick' ? (old.length ? old : keys) : [old[0] ?? keys[0]!], speeds: w.speeds?.length ? w.speeds : ['fast'], sizes: w.sizes?.length ? w.sizes : [1] };
+    return { rules: cfg.style === 'pick' ? (old.length ? old : keys) : [old[0] ?? keys[0]!], speeds: w.speeds?.length ? w.speeds : ['fast'], sizes: w.sizes?.length ? (cfg.style === 'pick' ? w.sizes : w.sizes.slice(0, 1)) : [1] };
   });
   const [tip, setTip] = useState('');
   const info = useMatchInfo(true, cfg.style === 'board' ? 2_000 : 5_000);
@@ -68,9 +68,14 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
       {cfg.style === 'rank' ? (
         <>
           {ruleTabs}
+          <div class="mt-tabs" role="tablist" aria-label="人数">
+            {([1, 2] as const).map((n) => (
+              <button key={n} role="tab" aria-selected={want.sizes[0] === n} class={want.sizes[0] === n ? 'on' : ''} onClick={() => setWant({ ...want, sizes: [n] })}>{n} 对 {n}</button>
+            ))}
+          </div>
           <div class="mt-mine">
             <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
-            <RankBadge rating={info?.ratings[want.rules[0]!] ?? NEW_RATING} />
+            <RankBadge rating={info?.ratings[ratingMode(want.rules[0]!, want.sizes[0]!)] ?? newRating(cfg.rating)} cfg={cfg.rating} />
           </div>
         </>
       ) : null}
@@ -165,7 +170,7 @@ function Waiting({ cfg }: { cfg: MatchConfig }) {
 
   if (error?.status) return <Notice title="没排上" text={error.message} />;
   const waited = reply?.state === 'waiting' ? reply.waitedMs : 0;
-  const left = cfg.botAfterSeconds ? Math.max(0, Math.ceil(cfg.botAfterSeconds - waited / 1000)) : 0;
+  const left = Math.max(0, Math.ceil(cfg.botAfterSeconds - waited / 1000));
   const range = reply?.state === 'waiting' ? reply.range : undefined;
   return (
     <div class="mt-page mt-dark">
@@ -173,7 +178,7 @@ function Waiting({ cfg }: { cfg: MatchConfig }) {
         <div class="mt-state" role="status">
           <b>{reply?.state === 'found' ? '找到了' : clockText(waited)}</b>
           <span>{error ? '网络不太好，正在重试' : range ? (range[0] === range[1] ? `正在找 ${range[0]}` : `正在找 ${range[0]} 到 ${range[1]}`) : cfg.style === 'board' ? '你在应战台上，等人来应战' : '正在找对手'}</span>
-          {cfg.botAfterSeconds && reply?.state === 'waiting' ? <small>{left ? `${left} 秒后没人，先和机器人下` : '这就安排机器人'}</small> : null}
+          {cfg.bot && reply?.state === 'waiting' ? <small>{left ? `${left} 秒后没人，先和机器人下` : '这就安排机器人'}</small> : null}
         </div>
         <button class="mt-main ghost" onClick={leave}>取消</button>
       </Versus>

@@ -2,9 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   matchRange,
   matchRules,
-  NEW_RATING,
+  newRating,
   rankLabel,
   rankOf,
+  ratingMode,
   ruleReady,
   sanitizeAvatar,
   sanitizeNickname,
@@ -14,6 +15,7 @@ import {
   type MatchSize,
   type MatchSpeed,
   type MatchWant,
+  type RoomMatchView,
   type SiteRule,
 } from '@renju/core';
 import { balancedCounts } from '../balancedPool.ts';
@@ -71,13 +73,13 @@ export class MatchService {
     return matchRules(site.match, site.rules).filter((r) => ruleReady(full, r));
   }
 
-  /** 按现在的做法收拾他想要的：一键全都行，段位和应战台只选一个规则，都是 1 对 1 快棋；自己挑照他勾的 */
+  /** 按现在的做法收拾他想要的：一键全都行，段位选一个规则、一种人数，应战台选一个规则，这三种都是快棋；自己挑照他勾的 */
   private want(raw: unknown): MatchWant {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof MatchWant, unknown>>;
     const all = this.rules().map((r) => r.key);
     const { style } = currentSite().match;
     if (style === 'pick') return { rules: picks(w.rules, all, all), speeds: picks<MatchSpeed>(w.speeds, ['fast', 'slow'], ['fast']), sizes: picks<MatchSize>(w.sizes, [1, 2], [1]) };
-    return { rules: style === 'quick' ? all : picks(w.rules, all, all).slice(0, 1), speeds: ['fast'], sizes: [1] };
+    return { rules: style === 'quick' ? all : picks(w.rules, all, all).slice(0, 1), speeds: ['fast'], sizes: style === 'rank' ? picks<MatchSize>(w.sizes, [1, 2], [1]).slice(0, 1) : [1] };
   }
 
   /** 没下完的匹配局 */
@@ -92,7 +94,8 @@ export class MatchService {
     const want = this.want(body.want);
     const ratings = this.store.match.ratings(userId);
     const avatar = sanitizeAvatar(body.avatar);
-    const rank = currentSite().match.style === 'rank' ? rankLabel(ratings[want.rules[0]!] ?? NEW_RATING) : undefined;
+    const { style, rating } = currentSite().match;
+    const rank = style === 'rank' ? rankLabel(ratings[ratingMode(want.rules[0]!, want.sizes[0]!)] ?? newRating(rating), rating) : undefined;
     return { userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', ...(avatar ? { avatar } : {}), ...(rank ? { rank } : {}), want, ratings, since: this.queue.get(userId)?.since ?? now };
   }
 
@@ -108,9 +111,9 @@ export class MatchService {
     if (room) return { state: 'found', roomId: room };
     const cfg = currentSite().match;
     const waitedMs = now - mine.since;
-    const score = ticketRating(mine, mine.want.rules[0]!).score;
+    const score = ticketRating(mine, { rule: mine.want.rules[0]!, size: mine.want.sizes[0]! }, cfg).score;
     const r = matchRange(cfg, waitedMs);
-    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(cfg.style === 'rank' ? { range: [rankOf(score - r).name, rankOf(score + r).name] as [string, string] } : {}) };
+    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(cfg.style === 'rank' ? { range: [rankOf(score - r, cfg.rating).name, rankOf(score + r, cfg.rating).name] as [string, string] } : {}) };
   }
 
   /** 应战：直接和台上这个人开局。他已经走了或在下了返回 null */
@@ -171,13 +174,12 @@ export class MatchService {
     const now = Date.now();
     const waitedMs = g.players.reduce((sum, p) => sum + now - p.since, 0) / g.players.length;
     const matchId = this.store.match.add({ style: cfg.style, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
-    const rated = cfg.style === 'rank' && g.bots === 0;
-    room.seatMatch(splitTeams(g), {
-      rated,
+    const rated = g.bots === 0 || cfg.rating.botCounts;
+    room.seatMatch(splitTeams(g, cfg), {
       joinMs: cfg.joinSeconds * 1000,
-      done: ({ id, roster, result }) => {
-        this.store.match.finish(matchId, id);
-        return rated ? this.rate(g.rule, roster[0][0]!, roster[1][0]!, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0) : undefined;
+      done: (game) => {
+        this.store.match.finish(matchId, game.id);
+        return rated ? this.rate(g, game) : undefined;
       },
     });
     for (const p of g.players) {
@@ -187,16 +189,23 @@ export class MatchService {
     return room.id;
   }
 
-  private rate(rule: string, a: string, b: string, score: number): ReturnType<MatchDone> {
-    const before = [a, b].map((id) => this.store.match.ratings(id)[rule] ?? NEW_RATING);
-    const after = rateGame(before[0]!, before[1]!, score);
-    const short = (r: { score: number; games: number }) => ({ score: r.score, games: r.games });
-    return Object.fromEntries(
-      [a, b].map((id, i) => {
-        this.store.match.saveRating(id, rule, after[i]!);
-        return [id, { before: short(before[i]!), after: short(after[i]!) }];
-      }),
-    );
+  /** 记分，四种做法都记；只有段位匹配把变化告诉玩家 */
+  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
+    const { style, rating: c } = currentSite().match;
+    const mode = ratingMode(g.rule, g.size);
+    const people = new Set(g.players.map((p) => p.userId));
+    const bot = { ...newRating(c), score: c.botScore, rd: c.minSpread };
+    const team = (ids: string[]) => ids.map((id) => (people.has(id) ? (this.store.match.ratings(id)[mode] ?? newRating(c)) : bot));
+    const before = [team(roster[0]), team(roster[1])].flat();
+    const after = rateGame([team(roster[0]), team(roster[1])], result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
+    const changes: NonNullable<RoomMatchView['changes']> = {};
+    roster.flat().forEach((id, i) => {
+      if (!people.has(id)) return;
+      const [was, now] = [before[i]!, after[i]!];
+      this.store.match.saveRating(id, mode, now);
+      changes[id] = { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) };
+    });
+    return style === 'rank' ? changes : undefined;
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: JsonFn, readBody: (limit?: number) => Promise<unknown>): Promise<boolean> {
