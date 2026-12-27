@@ -30,4 +30,10 @@ describe('大师替补', () => {
     vi.useRealTimers();
     expect(legal((await move)?.move)).toBe(true);
   });
+
+  it('反向五子棋的引擎用不了：用简易算法走一步，不去问 Rapfi', async () => {
+    const moves = [{ x: 7, y: 7 }, { x: 8, y: 8 }];
+    expect(legal((await computeBotMove({ ...job, rule: 'reverse', moves }))?.move)).toBe(true);
+    expect(eng.ask).not.toHaveBeenCalled();
+  });
 });

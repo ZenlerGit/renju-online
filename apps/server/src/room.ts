@@ -495,7 +495,7 @@ export class Room {
     return changed;
   }
 
-  /** 托管难度：趣味规则只有简易算法的几档，取不超过想要难度的最高一档 */
+  /** 托管难度：有的趣味规则没有困难、大师，取不超过想要难度的最高一档 */
   private autoLevel(want: BotLevel): BotLevel {
     const ok = botLevelsForRule(this.config.rule);
     if (ok.includes(want)) return want;
@@ -598,7 +598,7 @@ export class Room {
     } else {
       const site = currentSite();
       if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
-      // 趣味规则只有简易算法的三档
+      // 有的趣味规则只有前三档
       if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
     }
     if (this.config.duo) return this.setDuoBot(userId, team, level);
