@@ -169,12 +169,12 @@ export function RoomBottomBar({
     <>
       {moreOpen ? <div class="drawer-catch clear" onClick={() => onMore(false)} /> : null}
       {moreOpen && simple ? (
-        <div class="pop s-more" role="menu" aria-label="更多">
-          {(inGame ? (['undo', 'draw', 'resign', 'hist'] as const).filter((k) => k !== 'undo' || !noUndo) : (['hist'] as const)).map((k) => {
+        <div class="s-fan" role="menu" aria-label="棋局操作">
+          {(['resign', 'draw', 'undo'] as const).filter((k) => k !== 'undo' || !noUndo).map((k) => {
             const rt = resolveRuntime(k);
             return (
-              <button key={k} type="button" class={`pop-item${k === 'resign' ? ' danger' : ''}`} role="menuitem" disabled={rt.disabled} onClick={rt.onClick}>
-                {rt.label ?? ROOM_ACTIONS[k].name}
+              <button key={k} type="button" class={`s-fan-btn${k === 'resign' ? ' danger' : ''}`} role="menuitem" title={ROOM_ACTIONS[k].name} aria-label={ROOM_ACTIONS[k].name} disabled={rt.disabled} onClick={rt.onClick}>
+                {actionIcon(k)}
               </button>
             );
           })}
@@ -188,25 +188,26 @@ export function RoomBottomBar({
               {...(dndIndexOf ? { draggable: true, 'data-dnd-slot': 'bar', 'data-dnd-index': String(dndIndexOf(item)) } : {})}
               key={item.id}
               type="button"
-              class={`s-pill${rt.active ? ' on' : ''}`}
+              class={`s-pill s-ic${rt.active ? ' on' : ''}`}
               disabled={rt.disabled}
+              aria-label={rt.label ?? itemLabelOf(item)}
               onClick={rt.onClick}
               data-guide={ROOM_ACTIONS[item.id].guide ?? item.id}
             >
               {actionIcon(item.id)}
-              {rt.label ?? itemLabelOf(item)}
               {rt.unread ? <i class="s-dot" aria-label={`${rt.unread} 条新消息`} /> : null}
             </button>
           );
         })}
-        <button type="button" class={`s-pill${specOpen ? ' on' : ''}`} onClick={onSpec} aria-expanded={specOpen}>
-          <RoomSvgIcon d={ROOM_ICONS.eye} />观战 {specCount}
+        <button type="button" class={`s-pill s-ic${specOpen ? ' on' : ''}`} onClick={onSpec} aria-expanded={specOpen} aria-label={`观战 ${specCount} 人`}>
+          <RoomSvgIcon d={ROOM_ICONS.eye} />
+          <span class="s-count num">{specCount}</span>
         </button>
         {simple ? (
           <>
             <span class="grow" />
-            <button type="button" class={`s-pill s-dots${moreOpen ? ' on' : ''}`} aria-label="更多" aria-expanded={moreOpen} data-guide="more" onClick={() => onMore(!moreOpen)}>
-              <RoomSvgIcon d={ROOM_ICONS.more} />
+            <button type="button" class={`s-pill s-ic s-undo-circle${moreOpen ? ' on' : ''}`} aria-label="悔棋、求和、认输" aria-expanded={moreOpen} data-guide="more" disabled={!inGame} onClick={() => onMore(!moreOpen)}>
+              <RoomSvgIcon d={ROOM_ICONS.undo} />
             </button>
           </>
         ) : null}
