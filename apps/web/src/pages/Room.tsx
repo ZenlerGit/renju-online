@@ -706,7 +706,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   hideRef.current = hideUser;
   const visibleChat = chat.filter((m) => !hideUser(m.userId));
   const showBubble = fx.bubble && site.fx.bubble;
-  const sayOf = (id: string) => (showBubble && !hideUser(id) ? [...recent].reverse().find((m) => m.userId === id)?.text : undefined);
+  /** 开关 chatOnlyWhenRoom：人多时（座位超过 2 人）不挂气泡，省出位置 */
+  const crowded = room.seats[0].length + room.seats[1].length > 2 && roomSwitch('chatOnlyWhenRoom');
+  const sayOf = (id: string) => (showBubble && !crowded && !hideUser(id) ? [...recent].reverse().find((m) => m.userId === id)?.text : undefined);
   const danmaku = fx.danmaku && site.fx.danmaku ? recent.filter((m) => m.userId && !seatedIds.has(m.userId) && !hideUser(m.userId)) : [];
   const propsOn = site.fx.prop && !room.config.noProps;
   const emotesOn = site.fx.emote && !room.config.noEmotes;
@@ -1151,6 +1153,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <SimpleSeatRow
         team={t}
         stone={dark ? 'black' : 'white'}
+        marks={roomSwitch('teamColorMarks')}
         side={sideOf(t)}
         clock={fmt(playing && game ? bankLeft(t) : room.config.clock.gameSeconds * 1000)}
         clockActive={!!active}

@@ -308,6 +308,7 @@ function RoomPreviewFrame({
       <SimpleSeatRow
         team={t}
         stone={t === 0 ? 'black' : 'white'}
+        marks={roomSwitch('teamColorMarks')}
         side={t === 0 ? '黑方' : '白方'}
         clock={playing ? '08:26' : '10:00'}
         clockActive={active}
@@ -692,7 +693,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const [vp, setVp] = useState<(typeof VIEWPORTS)[number]['key']>('390');
   const [skin, setSkin] = useState<SkinId>(() => (document.documentElement.dataset.skin as SkinId) || 'pine');
   const [applyToRoom, setApplyToRoom] = useState<boolean>(isApplyDebugLayoutEnabled);
-  const [switches, setSwitches] = useState<Record<RoomSwitch, boolean>>(() => ({ resultByFinishedGame: roomSwitch('resultByFinishedGame'), teamColorMarks: roomSwitch('teamColorMarks'), chatOnlyWhenRoom: roomSwitch('chatOnlyWhenRoom'), nameBesideAvatar: roomSwitch('nameBesideAvatar') }));
+  const [switches, setSwitches] = useState<Record<RoomSwitch, boolean>>(() => ({ resultByFinishedGame: roomSwitch('resultByFinishedGame'), teamColorMarks: roomSwitch('teamColorMarks'), chatOnlyWhenRoom: roomSwitch('chatOnlyWhenRoom') }));
   const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [sim, setSimState] = useState<SimFlags>({

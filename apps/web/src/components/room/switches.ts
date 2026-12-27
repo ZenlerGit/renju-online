@@ -10,7 +10,6 @@ export const ROOM_SWITCHES = {
   /** 聊天有位置才显示最近几条；关 = 一直显示（旧做法） */
   chatOnlyWhenRoom: { label: '聊天有位置才显示', def: true },
   /** 名字放头像右边，下面显示每人剩余时间；关 = 名字在下（旧做法） */
-  nameBesideAvatar: { label: '名字放头像右边 + 时间条', def: false },
 } as const;
 
 export type RoomSwitch = keyof typeof ROOM_SWITCHES;

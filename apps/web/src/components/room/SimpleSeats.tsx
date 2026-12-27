@@ -33,9 +33,11 @@ export interface SeatRowProps {
   onBot: (i: number, el: HTMLElement) => void;
   /** 空位且能加人时点「+」：弹「加入座位 / 加机器人」 */
   onChoose: (i: number, el: HTMLElement) => void;
+  /** 座位上显示这一队的黑白标识（开关 teamColorMarks） */
+  marks: boolean;
 }
 
-function Corner({ c, stone, right, onTap, onRemove, onChoose }: { c: CornerSeat; stone: 'black' | 'white'; right: boolean; onTap: () => void; onRemove: () => void; onChoose: (el: HTMLElement) => void }) {
+function Corner({ c, stone, right, marks, onTap, onRemove, onChoose }: { c: CornerSeat; stone: 'black' | 'white'; right: boolean; marks: boolean; onTap: () => void; onRemove: () => void; onChoose: (el: HTMLElement) => void }) {
   const st = c.seat;
   const name = !st ? '空位' : st.bot ? st.nickname.replace(/^机器人[·・]?/, '') : st.nickname;
   const img = st && !st.bot ? avatarImage(st.avatar) : null;
@@ -49,7 +51,7 @@ function Corner({ c, stone, right, onTap, onRemove, onChoose }: { c: CornerSeat;
           style={st ? { background: st.bot ? '#4a453d' : st.avatar ? '#fff7e6' : stone === 'black' ? '#2b2a28' : '#c9b58c' } : undefined}
         >
           {!st ? '+' : st.bot ? '机' : img ? <img class="avatar-img" src={img} alt="" draggable={false} /> : st.avatar ? <span class="sv-emoji">{st.avatar}</span> : Array.from(st.nickname)[0]}
-          <i class={`sc-stone ${stone}`} aria-hidden="true" />
+          {marks ? <i class={`sc-stone ${stone}`} aria-hidden="true" /> : null}
           {c.host ? <span class="sv-badge host">主</span> : null}
           {c.role ? <i class={`duo-role${c.role === '选' ? ' star' : c.role === '扰' ? ' fake' : ''}`}>{c.role}</i> : null}
         </span>
@@ -91,7 +93,7 @@ function Clock({ p }: { p: SeatRowProps }) {
  */
 export function SimpleSeatRow(p: SeatRowProps) {
   const corner = (c: CornerSeat, right: boolean) => (
-    <Corner key={c.index} c={c} stone={p.stone} right={right} onTap={() => p.onTap(c.index)} onRemove={() => p.onRemove(c.index)} onChoose={(el) => p.onChoose(c.index, el)} />
+    <Corner key={c.index} c={c} stone={p.stone} right={right} marks={p.marks} onTap={() => p.onTap(c.index)} onRemove={() => p.onRemove(c.index)} onChoose={(el) => p.onChoose(c.index, el)} />
   );
   const n = p.seats.length;
   return (
