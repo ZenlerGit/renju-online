@@ -34,7 +34,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '残局',
     pages: [
-      { id: 'pools', name: '残局题库', desc: 'VCF 和三手胜的题：分级、分类、排序、上传', tabs: [{ id: 'vcf', name: 'VCF' }, { id: 'sanshou', name: '三手胜' }] },
+      { id: 'pools', name: '残局题库', desc: 'VCF 和 VCT 的题：分级、分类、排序、上传', tabs: [{ id: 'vcf', name: 'VCF' }, { id: 'sanshou', name: 'VCT' }] },
       { id: 'puzzles', name: '自己出题', desc: '玩家出题的上限，看和屏蔽玩家出的题', saves: true },
     ],
   },
