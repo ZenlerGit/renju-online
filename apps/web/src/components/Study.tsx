@@ -214,7 +214,7 @@ export function StudyBoard({
   const line = useMemo(() => reviewMoves(reviewEnd(tree)), [tree]);
   useEffect(() => onLine?.(line, depth), [line, depth]);
   // 后台预下载 AI 权重时，先下这个规则要用的
-  useEffect(() => preloadWhenIdle(rule), [rule]);
+  useEffect(() => preloadWhenIdle(rule, site.web.features.enginePreloadMetered), [rule, site.web.features.enginePreloadMetered]);
   /** 拖动条：跳到这条线的第 n 手 */
   const goTo = (n: number) => act(n < depth ? reviewBack(tree, depth - n) : reviewForward(tree, n - depth));
 

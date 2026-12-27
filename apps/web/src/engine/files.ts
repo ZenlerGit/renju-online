@@ -153,10 +153,9 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
 
 /** 不管什么规则都要的文件：安卓 App 里引擎在 App 里，只缺一个经典模型 */
 const BASE = nativeCores() ? ['model210901.bin'] : COMMON;
-/** 还没下的文件，按顺序一个一个下：引擎 → 无禁权重 → 有禁手权重 */
-const queue: string[] = [...new Set([...BASE, ...(RULE_WEIGHTS.freestyle ?? []), ...(RULE_WEIGHTS.renju ?? [])])];
+/** 还没下的文件，按顺序一个一个下：引擎 → 这个规则的权重 */
+const queue: string[] = [];
 let running = false;
-let started = false;
 
 async function drain(): Promise<void> {
   if (running) return;
@@ -175,22 +174,21 @@ async function drain(): Promise<void> {
   running = false;
 }
 
+/** 在用流量：浏览器开了省流量，或当前是移动网络 */
+function onMeteredNetwork(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection;
+  return !!c?.saveData || c?.type === 'cellular';
+}
+
 /**
- * 页面加载完、浏览器空闲以后，在后台把引擎和所有规则的权重下好（不提示），存进 Cache Storage（安卓 App 里由 App 存），下过的跳过。
+ * 进了房间、打开复盘这类要用 AI 的页面以后，浏览器空闲时在后台把这个规则要的引擎和权重下好（不提示），存进 Cache Storage（安卓 App 里由 App 存），下过的跳过。
  * 一个文件下完再下下一个，请求标低优先级，不和页面本身抢网速。
- * 传了规则（进了有禁手的房间、打开有禁手的复盘）：这个规则要的文件提到最前面先下。
+ * 在用流量时不预下（allowMetered 为真才下），用到 AI 时再下。
  */
-export function preloadWhenIdle(rule?: RuleId): void {
+export function preloadWhenIdle(rule: RuleId, allowMetered = false): void {
   if (!simdSupported() && !nativeCores()) return;
-  if (rule && RULE_WEIGHTS[rule]) {
-    const need = [...BASE, ...RULE_WEIGHTS[rule]!].filter((n) => queue.includes(n));
-    for (const n of need.reverse()) {
-      queue.splice(queue.indexOf(n), 1);
-      queue.unshift(n);
-    }
-  }
-  if (started) return;
-  started = true;
+  if (!allowMetered && onMeteredNetwork()) return;
+  for (const n of [...BASE, ...(RULE_WEIGHTS[rule] ?? [])]) if (!queue.includes(n)) queue.push(n);
   const start = () => {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
     if (idle) idle(() => void drain(), { timeout: 5000 });

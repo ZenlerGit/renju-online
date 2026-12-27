@@ -542,9 +542,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 后台预下载 AI 权重时，先下这个房间规则要用的（机器人和复盘分析在这台设备上算）
   const roomRule = room?.config.rule;
   useEffect(() => {
-    if (roomRule) preloadWhenIdle(roomRule);
+    if (roomRule) preloadWhenIdle(roomRule, site.web.features.enginePreloadMetered);
     if (room?.config.duo === 'pick3') void preloadWalls();
-  }, [roomRule, room?.config.duo]);
+  }, [roomRule, room?.config.duo, site.web.features.enginePreloadMetered]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
   const ruleKey = room ? JSON.stringify([room.config.duo, room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
