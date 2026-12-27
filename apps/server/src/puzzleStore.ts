@@ -51,8 +51,8 @@ export interface ListFilter {
   limit: number;
 }
 
-const PUZZLE = `SELECT p.*, COALESCE(a.nickname, '棋手') AS author FROM custom_puzzles p LEFT JOIN accounts a ON a.id = p.author_id`;
-const ANSWER = `SELECT s.*, COALESCE(a.nickname, '棋手') AS nickname, COALESCE(a.avatar, '') AS avatar FROM puzzle_answers s LEFT JOIN accounts a ON a.id = s.account_id`;
+const PUZZLE = `SELECT p.*, COALESCE(NULLIF(a.nickname, ''), '棋手') AS author FROM custom_puzzles p LEFT JOIN accounts a ON a.id = p.author_id`;
+const ANSWER = `SELECT s.*, COALESCE(NULLIF(a.nickname, ''), '棋手') AS nickname, COALESCE(a.avatar, '') AS avatar FROM puzzle_answers s LEFT JOIN accounts a ON a.id = s.account_id`;
 
 export function toPuzzle(r: PuzzleRow, uid: string | null): CustomPuzzle {
   const mine = r.author_id === uid;

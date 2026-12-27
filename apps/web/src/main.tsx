@@ -19,7 +19,7 @@ webSplash();
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）；登录了的看登录还算不算数，再同步
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
-  else void ensureAccount().then(checkAccount);
+  else void checkAccount();
 }
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';

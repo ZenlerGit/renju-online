@@ -6,7 +6,6 @@ export * from './duo/index.ts';
 export * from './record.ts';
 export * from './position.ts';
 export * from './protocol.ts';
-export * from './defaultName.ts';
 export * from './chat.ts';
 export * from './bot.ts';
 export * from './human.ts';

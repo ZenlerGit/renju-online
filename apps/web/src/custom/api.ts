@@ -76,13 +76,13 @@ function findVcf(p: VcfQuery): Promise<Point[]> {
 export async function publishPuzzle(p: VcfQuery & { kind: string; title: string; note: string }): Promise<{ id: string }> {
   const proof = p.kind === 'vcf' ? await findVcf(p) : undefined;
   await ensureAccount();
-  await syncProfile(getNickname(), getAvatar());
+  await syncProfile(getNickname() || undefined, getAvatar());
   return call('/api/puzzles', { ...p, proof });
 }
 /** VCF 交一串坐标，VCT 交答案树 */
 export async function sendAnswer(id: string, answer: { moves: string } | { tree: TreeNode[] }): Promise<{ id: number }> {
   await ensureAccount();
-  await syncProfile(getNickname(), getAvatar());
+  await syncProfile(getNickname() || undefined, getAvatar());
   return call(`/api/puzzles/${id}/answers`, answer);
 }
 

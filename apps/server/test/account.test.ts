@@ -35,14 +35,13 @@ describe('guest account provider & player games', () => {
     expect(provider.verify('player-b-123456', other.key)).toBe(true);
   });
 
-  it('默认名不盖掉自己写的名字，自己改名照常', () => {
+  it('新账号没有名字，起了就是最后起的那个；只换头像不动名字', () => {
     const provider = createGuestAccountProvider(new Store(':memory:'));
-    const { userId } = provider.register('player-a-123456');
-    const set = (n: string) => provider.updateProfile(userId, n)?.nickname;
-    expect(set('淡定熊猫27')).toBe('淡定熊猫27');
-    expect(set('老张')).toBe('老张');
-    expect(set('快乐企鹅33')).toBe('老张');
-    expect(set('老张二')).toBe('老张二');
+    const { userId, nickname } = provider.register('player-a-123456');
+    expect(nickname).toBe('');
+    provider.updateProfile(userId, '老张');
+    provider.updateProfile(userId, '老张二');
+    expect(provider.updateProfile(userId, undefined, '🐼')?.nickname).toBe('老张二');
   });
 
   it('updates profile and queries only own seated games and stats', () => {

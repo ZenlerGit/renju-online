@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { isDefaultNickname } from '@renju/core';
 import type { Store } from '../db.ts';
 import type { AccountProfile, AccountProvider, RegisterResult } from './provider.ts';
 
@@ -34,7 +33,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
 
       store.createAccount({
         id: userId,
-        nickname: '棋手',
+        nickname: '',
         avatar: '',
         createdAt: now,
         lastSeen: now,
@@ -47,7 +46,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
         lastUsed: now,
       });
 
-      return { userId, key, nickname: '棋手', avatar: '' };
+      return { userId, key, nickname: '', avatar: '' };
     },
 
     verify(userId: string, key: string): boolean {
@@ -71,9 +70,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
     updateProfile(userId: string, nickname?: string, avatar?: string): AccountProfile | null {
       const acc = store.getAccount(userId);
       if (!acc) return null;
-      // 默认名不盖掉自己写的名字
-      const keep = nickname === undefined || (isDefaultNickname(nickname) && !isDefaultNickname(acc.nickname));
-      const nextNick = keep ? acc.nickname : nickname;
+      const nextNick = nickname ?? acc.nickname;
       const nextAvatar = avatar !== undefined ? avatar : acc.avatar;
       store.updateAccountProfile(userId, nextNick, nextAvatar, Date.now());
       return { userId, nickname: nextNick, avatar: nextAvatar };

@@ -1,4 +1,4 @@
-import { isDefaultNickname, sanitizeAvatar, sanitizeNickname } from '@renju/core';
+import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
 import { checkLogin } from './account.ts';
 
 /** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
@@ -39,14 +39,8 @@ export function getUserId(): string {
   return id;
 }
 
-/** 自己写的名字；还没写过是 null */
-export function ownNickname(): string | null {
-  const saved = sanitizeNickname(safeGet(KEY_NAME));
-  return saved && !isDefaultNickname(saved) ? saved : null;
-}
-
-/** 显示用的名字；还没写过先叫「棋手」 */
-export const getNickname = (): string => ownNickname() ?? '棋手';
+/** 自己起的名字；还没起过是空字符串 */
+export const getNickname = (): string => sanitizeNickname(safeGet(KEY_NAME)) ?? '';
 
 export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
@@ -57,14 +51,23 @@ export function setNickname(name: string): string | null {
 /** 改了名字或头像时发出的事件 */
 export const PROFILE_EVENT = 'renju:profile';
 
-/** 看一眼自己的账号：服务器续上认人的 Cookie；本机还没名字、服务器上有自己写过的，拿回来 */
-export async function checkAccount(): Promise<void> {
-  if (!getDeviceKey()) return;
-  const r = await fetch('/api/account/me', { headers: authHeaders() }).catch(() => null);
-  const name = r?.ok ? sanitizeNickname(((await r.json().catch(() => ({}))) as { nickname?: unknown }).nickname) : null;
-  if (!name || isDefaultNickname(name) || ownNickname()) return;
-  setNickname(name);
-  dispatchEvent(new Event(PROFILE_EVENT));
+let checking: Promise<void> | null = null;
+
+/** 打开网页时看一眼自己的账号：服务器续上认人的 Cookie，名字以服务器上的为准，服务器上没有就是还没起过名 */
+export function checkAccount(): Promise<void> {
+  return (checking ??= (async () => {
+    if (!(await ensureAccount())) return;
+    const before = getNickname();
+    const r = await fetch('/api/account/me', { headers: authHeaders() }).catch(() => null);
+    const me = r?.ok ? ((await r.json().catch(() => null)) as { nickname?: unknown } | null) : null;
+    // 等回信时自己刚起了名，不动
+    if (!me || getNickname() !== before) return;
+    const name = sanitizeNickname(me.nickname) ?? '';
+    if (name === before) return;
+    if (name) setNickname(name);
+    else localStorage.removeItem(KEY_NAME);
+    dispatchEvent(new Event(PROFILE_EVENT));
+  })());
 }
 
 export interface RecentRoom {
@@ -216,12 +219,12 @@ export async function ensureAccount(force = false): Promise<string | null> {
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
       localStorage.removeItem(KEY_NEW_KEY);
-      if (data.nickname && data.nickname !== '棋手') {
+      if (data.nickname || data.email) {
         // 浏览器清掉过本机存的，服务器凭 Cookie 认出了原来的账号：名字、头像、登录状态拿回来，整页重进
-        setIdentity(data.userId, data.key, isDefaultNickname(data.nickname) ? (ownNickname() ?? '') : data.nickname, data.avatar ?? '');
+        setIdentity(data.userId, data.key, data.nickname ?? '', data.avatar ?? '');
         if (data.email) safeSet(LOGIN_KEY, data.email);
         if (getDeviceKey() === data.key) location.reload();
-      } else void syncProfile(ownNickname() ?? undefined, getAvatar() || undefined);
+      } else await syncProfile(getNickname() || undefined, getAvatar() || undefined);
       return data.key;
     } catch {
       return null;

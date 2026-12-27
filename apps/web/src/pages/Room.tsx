@@ -381,7 +381,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
   // 在房间里改了名字、头像，马上告诉大家
   useEffect(() => {
-    const on = () => send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
+    const on = () => getNickname() && send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
     addEventListener(PROFILE_EVENT, on);
     return () => removeEventListener(PROFILE_EVENT, on);
   }, []);
