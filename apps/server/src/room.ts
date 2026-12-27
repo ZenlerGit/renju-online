@@ -33,6 +33,9 @@ import {
   type GameView,
   type MemberView,
   type RoomView,
+  type RoomMatchView,
+  type MatchPerson,
+  type GameResult,
   type Roster,
   type SeatView,
   type ServerMessage,
@@ -209,6 +212,11 @@ function botOpeningAction(s: OpeningState, rule: RuleId, level: BotLevel): Openi
   return (book && bookOpeningAction(s, rule, { book, strict: level >= 3 })) || autoOpeningAction(s)!;
 }
 
+/** 匹配的一局下完：记结果，算分的返回每人分数变化 */
+export type MatchDone = (game: { id: string; roster: Roster; result: GameResult }) => RoomMatchView['changes'];
+
+const matchView = ({ done: _done, ...view }: RoomMatchView & { done: MatchDone }): RoomMatchView => view;
+
 export class Room {
   readonly id: string;
   hostId: string;
@@ -279,6 +287,9 @@ export class Room {
   private restoredAt = 0;
   /** 搅局正在走的这一手 */
   private readonly duo: DuoFlow;
+  /** 匹配配出来的这一局 */
+  private match: (RoomMatchView & { done: MatchDone }) | null = null;
+  private matchTimer: NodeJS.Timeout | null = null;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
     this.store = store;
@@ -366,6 +377,7 @@ export class Room {
       this.config = { ...this.config, name: `${nickname}的房间` };
       this.store.updateRoom(this.id, { hostId: this.hostId, config: this.config, gamesPlayed: this.gamesPlayed });
     }
+    if (this.match?.stage === 'gather' && this.seatOf(userId)) this.ready.add(userId);
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
     // 没人在线时机器人暂停；有人回来就接着下（派过的活没人接时，派给新来的人；他重连前接的活重新派）
@@ -382,6 +394,11 @@ export class Room {
     m.conn = null;
     m.offlineSince = Date.now();
     this.helperGone(userId);
+    // 匹配等人到齐：座位先留着，过了截止时刻才算没来
+    if (this.match?.stage === 'gather') {
+      if (Date.now() >= this.match.until) this.matchAbsent();
+      return this.touch();
+    }
     // 不在对局中：没准备就立刻退回观战席，免得占着座位；已准备则先取消准备，等 sweep 到点再回观战席
     if (!this.game || teamOfUser(this.game, userId) === null) {
       const wasReady = this.ready.delete(userId);
@@ -406,7 +423,58 @@ export class Room {
       this.system(`${m.nickname} 离开了房间`);
     }
     if (this.hostId === userId) this.transferHostAway(userId);
+    if (this.match?.stage === 'gather') this.matchAbsent();
     this.touch();
+  }
+
+  // ---------- 匹配 ----------
+
+  /**
+   * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局；null 的座位放拟人机器人。
+   * 到 joinMs 还没到齐就算有人没来。下完一局 done 记结果，之后就是普通房间。
+   */
+  seatMatch(teams: [(MatchPerson | null)[], (MatchPerson | null)[]], opt: { rated: boolean; joinMs: number; done: MatchDone }): void {
+    const now = Date.now();
+    const seats = ([0, 1] as const).flatMap((t) => teams[t].map((p, i) => ({ t, i, p })));
+    for (const { t, i, p } of seats) if (!p) this.addBot(this.hostId, t, i, HUMAN_BOT_LEVEL);
+    const ranks: Record<string, string> = {};
+    for (const { t, i, p } of seats) {
+      if (!p) continue;
+      this.members.set(p.userId, { userId: p.userId, nickname: p.nickname, avatar: p.avatar ?? '', conn: null, joinedAt: now, offlineSince: now, rapfi: false, multi: false });
+      this.seats[t][i] = p.userId;
+      this.ready.add(p.userId);
+      if (p.rank) ranks[p.userId] = p.rank;
+    }
+    this.match = { stage: 'gather', rated: opt.rated, ranks, until: now + opt.joinMs, done: opt.done };
+    this.matchTimer = setTimeout(() => {
+      // 都到了、正在倒计时开局的不管
+      if (this.match?.stage !== 'gather' || this.canAutoBegin()) return;
+      this.matchAbsent();
+      this.broadcast();
+    }, opt.joinMs);
+  }
+
+  /** 匹配的局开始前和对局中，座位、规则、机器人都不能动 */
+  get matchLocked(): boolean {
+    return this.match?.stage === 'gather' || this.match?.stage === 'play';
+  }
+
+  /** 这个人有没下完的匹配局在这里 */
+  matchHolds(userId: string): boolean {
+    return this.matchLocked && !!this.seatOf(userId);
+  }
+
+  /** 有人没来：没来的让出座位，来了的留在普通房间里 */
+  private matchAbsent(): void {
+    if (this.matchTimer) clearTimeout(this.matchTimer);
+    this.match = { ...this.match!, stage: 'absent' };
+    this.clearCountdown();
+    this.ready.clear();
+    for (const m of [...this.members.values()]) {
+      if (m.conn) continue;
+      this.removeMember(m.userId);
+      if (this.hostId === m.userId) this.transferHostAway(m.userId);
+    }
   }
 
   /**
@@ -899,6 +967,8 @@ export class Room {
       return 'balanced-pool-empty';
     }
     this.clearCountdown();
+    if (this.matchTimer) clearTimeout(this.matchTimer);
+    this.match = this.match?.stage === 'gather' ? { ...this.match, stage: 'play' } : null;
     if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
@@ -1723,6 +1793,7 @@ export class Room {
     const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）', away: '对方掉线超时' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
     this.gamesPlayed += 1;
+    if (this.match) this.match = { ...this.match, stage: 'over', changes: this.match.done({ id: this.meta!.id, roster: this.game!.roster, result: r }) };
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
     this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam), autoStart: false };
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
@@ -1944,6 +2015,7 @@ export class Room {
   dissolve(): void {
     this.clearCountdown();
     this.duo.stop();
+    if (this.matchTimer) clearTimeout(this.matchTimer);
     if (this.voteTimer) clearTimeout(this.voteTimer);
     for (const m of this.members.values()) {
       m.conn?.send({ t: 'closed' });
@@ -1991,6 +2063,7 @@ export class Room {
       aiPaused: this.isAllBotGame() && this.aiPaused,
       aiCanForward: this.isAllBotGame() && this.aiPaused && this.aiRedo.length > 0,
       cyberMode: this.cyberMode,
+      ...(this.match ? { match: matchView(this.match) } : {}),
       now: Date.now(),
     };
   }

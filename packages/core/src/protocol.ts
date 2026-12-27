@@ -8,6 +8,7 @@ import type { ChatChannel, ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
 import type { HumanProfile } from './human.ts';
+import type { RoomMatchView } from './match.ts';
 import type { OpeningAction, OpeningErrorCode } from './opening.ts';
 
 /**
@@ -138,6 +139,8 @@ export type ErrorCode =
   | 'no-vote'
   | 'no-change'
   | 'auth'
+  /** 匹配的对局：座位和规则是定好的 */
+  | 'match-locked'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -327,6 +330,8 @@ export interface RoomView {
   cyberMode?: boolean;
   /** 搅局正在走的这一手（每个人看到的不同） */
   duo?: DuoView;
+  /** 匹配配出来的房间 */
+  match?: RoomMatchView;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }

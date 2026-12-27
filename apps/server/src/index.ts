@@ -49,6 +49,7 @@ import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { LearnService } from './learn/service.ts';
+import { MatchService } from './match/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -77,6 +78,7 @@ const sanshouPool = new SanshouPool(
 );
 const account = new AccountService(store, mailFromEnv());
 const customPuzzles = new CustomPuzzleService(store, account);
+const match = new MatchService(store, rooms, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
@@ -207,6 +209,7 @@ const server = createServer(async (req, res) => {
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
+    if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
@@ -489,7 +492,10 @@ const server = createServer(async (req, res) => {
 
 // ---------- WebSocket：房间内的一切实时操作 ----------
 
+/** 匹配的对局里不能做的：换座位、改规则、加减机器人、请人出去 */
+const MATCH_LOCKED = new Set<ClientMessage['t']>(['sit', 'stand', 'ready', 'config', 'propose', 'start', 'addBot', 'removeBot', 'kick', 'unseat', 'substitute', 'transferHost', 'aiControl']);
 const ERROR_TEXT: Record<ErrorCode, string> = {
+  'match-locked': '匹配的对局不能改设置和座位',
   'bad-request': '请求无效',
   version: '页面版本过旧，请刷新',
   'no-room': '房间不存在',
@@ -632,6 +638,7 @@ wss.on('connection', (ws: WebSocket) => {
       return room.broadcast();
     }
     if (!room) return fail('bad-request');
+    if (room.matchLocked && MATCH_LOCKED.has(msg.t)) return fail('match-locked');
 
     let err: ErrorCode | undefined;
     switch (msg.t) {
@@ -812,6 +819,7 @@ if (process.platform !== 'win32') {
 
 const shutdown = () => {
   rooms.stop();
+  match.stop();
   closeEngine();
   wss.close();
   control.close();
