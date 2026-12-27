@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONNECT_TIMEOUT_MS, JOIN_TIMEOUT_MS, PING_EVERY_MS, PONG_TIMEOUT_MS, RoomClient } from '../src/net.ts';
+import { CONNECT_TIMEOUT_MS, JOIN_TIMEOUT_MS, PING_EVERY_MS, PONG_TIMEOUT_MS, REPLY_TIMEOUT_MS, RESEND_WITHIN_MS, RoomClient } from '../src/net.ts';
 
 import type { BotAnswer } from '../src/engine/bot.ts';
 
@@ -224,6 +224,74 @@ describe('房间连接重连', () => {
   });
 });
 
+describe('下了一步棋，连接其实已经断了', () => {
+  const at = (n: number, id = 'g1') => ({ t: 'room', room: { game: { id, moves: Array.from({ length: n }) } } });
+  const moves = (s = last()) => s.sent.filter((m) => m.t === 'move');
+  const enter = (msg: object) => (last().open(), last().recv(msg));
+  const MOVE = { t: 'move', x: 7, y: 7 } as const;
+  /** 下一步，没回应，重连上来 */
+  const lose = (after: object) => {
+    enter(at(4));
+    client.send(MOVE);
+    clock.advance(REPLY_TIMEOUT_MS + 500);
+    expect(FakeSocket.all).toHaveLength(2);
+    enter(after);
+  };
+
+  it('几秒没回应就重连，局面没变就补交', () => {
+    lose(at(4));
+    expect(moves()).toEqual([MOVE]);
+  });
+
+  it('其实交上了：重连后不再交', () => {
+    lose(at(5));
+    expect(moves()).toEqual([]);
+  });
+
+  it('已经换了一局：不补交', () => {
+    lose(at(4, 'g2'));
+    expect(moves()).toEqual([]);
+  });
+
+  it('有回应就不重连，之后再断线也不重复交', () => {
+    enter(at(4));
+    client.send(MOVE);
+    last().recv(at(5));
+    clock.advance(REPLY_TIMEOUT_MS + 1000);
+    expect(FakeSocket.all).toHaveLength(1);
+    last().drop();
+    clock.advance(500);
+    enter(at(5));
+    expect(moves()).toEqual([]);
+  });
+
+  it('服务器说这步不行：不补交', () => {
+    enter(at(4));
+    client.send(MOVE);
+    last().recv({ t: 'error', code: 'bad-request', message: '' });
+    last().drop();
+    clock.advance(500);
+    enter(at(4));
+    expect(moves()).toEqual([]);
+  });
+
+  it('断线中下的一步重连后补交；隔太久就不交了', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    enter(at(4));
+    last().drop();
+    client.send(MOVE);
+    clock.advance(500);
+    enter(at(4));
+    expect(moves()).toEqual([MOVE]);
+    last().drop();
+    now.mockReturnValue(1_000_000 + RESEND_WITHIN_MS + 1);
+    clock.advance(500);
+    enter(at(4));
+    expect(moves()).toEqual([]);
+    now.mockRestore();
+  });
+});
+
 describe('本机账号服务器不认识（换过数据库）', () => {
   const AUTH = { t: 'error', code: 'auth', message: '' };
   let reload: ReturnType<typeof vi.fn>;
@@ -307,6 +375,17 @@ describe('替机器人算棋', () => {
     await settle();
     expect(bot.compute).toHaveBeenCalledTimes(1);
     expect(answers(b)).toEqual([{ t: 'botResult', id: 'job-1', x: 7, y: 7 }]);
+  });
+
+  it('交了结果没回应：几秒就重连', async () => {
+    bot.compute.mockResolvedValue({ move: { x: 7, y: 7 } });
+    const a = last()!;
+    a.open();
+    a.recv(ROOM);
+    a.recv(JOB);
+    await settle();
+    clock.advance(REPLY_TIMEOUT_MS);
+    expect(a.closed).toBe(true);
   });
 
   it('这次算失败了：服务器再派同一步时重新算', async () => {
