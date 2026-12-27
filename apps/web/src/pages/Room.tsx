@@ -56,7 +56,8 @@ import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
-import { AvatarCircle } from '../components/Profile.tsx';
+import { NicknameGate } from '../components/NicknameGate.tsx';
+import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
@@ -223,6 +224,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
+  // 起好名字才自动入座
+  const named = useNamed();
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
@@ -388,15 +391,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomName, !!room]);
 
   useEffect(() => {
-    // 搅局先看搅局的教程，不叠通用引导
-    if (guideAuto.current || room?.status !== 'waiting' || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    // 先起名再引导；搅局先看搅局的教程，不叠通用引导
+    if (!named || guideAuto.current || room?.status !== 'waiting' || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
-  }, [room?.status]);
+  }, [room?.status, named]);
   const [duoGuide, setDuoGuide] = useState(false);
   useEffect(() => {
-    if (room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
-  }, [room?.status, room?.config.duo]);
+    if (named && room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
+  }, [room?.status, room?.config.duo, named]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -441,7 +444,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const autoSat = useRef(false);
   const seatFly = useRef(false);
   useEffect(() => {
-    if (!room || autoSat.current) return;
+    if (!room || !named || autoSat.current) return;
     autoSat.current = true;
     if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
@@ -454,7 +457,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       send({ t: 'sit', team: t, seat: i });
       return;
     }
-  }, [!!room]);
+  }, [!!room, named]);
   // 入座动效：头像从棋盘中间飞到座位上
   useLayoutEffect(() => {
     if (!seatFly.current || !mySeat) return;
@@ -1891,6 +1894,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
 
       <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
+      {historyOpen ? null : <NicknameGate inRoom={roomId} />}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>

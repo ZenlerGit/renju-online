@@ -38,8 +38,8 @@ describe('identity account helpers', () => {
       'x-user-id': 'u-server-12345',
       'x-device-key': 'k-secret-12345678',
     });
-    // 只注册一次，注册完把默认名字也存到账号
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/account/register', '/api/account/profile']);
+    // 只注册一次
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/account/register')).toHaveLength(1);
   });
 
   it('ensureAccount(true) 带着本机编号重新注册，以服务端给的编号为准', async () => {
@@ -106,10 +106,13 @@ describe('identity account helpers', () => {
     expect(getNickname()).toBe('小李');
   });
 
-  it('没起过名字就给一个默认名字，以后不变', async () => {
-    const { getNickname } = await import('../src/identity.ts');
-    const name = getNickname();
-    expect(name).toMatch(/^[\u4e00-\u9fa5]{4,5}\d{2}$/);
-    expect(getNickname()).toBe(name);
+  it('没写过名字、只有系统给的默认名，都算还没起名', async () => {
+    const { getNickname, ownNickname, setNickname } = await import('../src/identity.ts');
+    expect(ownNickname()).toBeNull();
+    store.set('renju.nickname', '淡定熊猫27');
+    expect(ownNickname()).toBeNull();
+    expect(getNickname()).toBe('棋手');
+    setNickname('老张');
+    expect(ownNickname()).toBe('老张');
   });
 });

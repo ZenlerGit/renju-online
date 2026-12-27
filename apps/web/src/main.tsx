@@ -28,6 +28,7 @@ const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
+import { NicknameGate } from './components/NicknameGate.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -82,6 +83,8 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    {/* 房间页自己弹，见 Room.tsx */}
+    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NicknameGate />}
     </AppUpdateGate>
   );
 }
