@@ -27,3 +27,6 @@
 .gp-guide-sub { font-size: 15px; margin-top: 10px; color: #ddd; }
 .gp-guide-art { width: min(320px, 88vw); margin-top: 18px; color: var(--ink); }
 .gp-guide-close { margin-top: 18px; color: #bbb; }
+
+/* 顶栏「更多」小三角 */
+.more-btn svg { width: 18px; height: 18px; }

@@ -282,6 +282,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [exitAsk, setExitAsk] = useState(false);
   /** 顶栏齿轮：打开的设置弹框贴着齿轮显示 */
   const [prefsAnchor, setPrefsAnchor] = useState<DOMRect | null>(null);
+  const [moreAnchor, setMoreAnchor] = useState<DOMRect | null>(null);
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
   const wasMyTurn = useRef(false);
   const [resultFor, setResultFor] = useState<string | null>(null);
@@ -1221,24 +1222,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {review ? null : <i aria-hidden="true">?</i>}
           </button>
         ) : null}
-        {simple ? (
-          <button class="s-invite" onClick={() => setSheet('invite')} data-guide="share">
-            邀请好友
-          </button>
-        ) : (
-          <button class="ri-icon" aria-label="分享" onClick={() => setSheet('invite')} data-guide="share">
-            {icon(IC.share)}
-          </button>
-        )}
         <button
-          class={`ri-icon${prefsAnchor ? ' on' : ''}`}
-          aria-label="设置"
+          class={`ri-icon more-btn${moreAnchor ? ' on' : ''}`}
+          aria-label="更多：邀请、设置"
           aria-haspopup="menu"
-          aria-expanded={!!prefsAnchor}
+          aria-expanded={!!moreAnchor}
           data-guide="settings"
-          onClick={(e) => setPrefsAnchor(prefsAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}
+          onClick={(e) => setMoreAnchor(moreAnchor ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}
         >
-          <GearIcon />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z" fill="currentColor" stroke="none" /></svg>
         </button>
       </header>
 
@@ -1250,6 +1242,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
+      {moreAnchor ? (
+        <>
+          <div class="drawer-catch clear" onClick={() => setMoreAnchor(null)} />
+          <div class="pop" role="menu" style={{ top: moreAnchor.bottom + 6, right: Math.max(8, window.innerWidth - moreAnchor.right), width: '168px' }}>
+            <button class="pop-item" role="menuitem" onClick={() => (setMoreAnchor(null), setSheet('invite'))}>邀请好友</button>
+            <button class="pop-item" role="menuitem" onClick={() => (setPrefsAnchor(moreAnchor), setMoreAnchor(null))}>房间设置</button>
+          </div>
+        </>
+      ) : null}
       <SettingsMenu
         anchor={prefsAnchor}
         onClose={() => setPrefsAnchor(null)}
