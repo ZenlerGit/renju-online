@@ -42,7 +42,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const [game, setGame] = useState<SharedGame | null>(null);
   const [note, setNote] = useState('');
   const [guide, setGuide] = useState(false);
-  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
+  const [sheet, setSheet] = useState(false);
   const [reviewOn, setReviewOn] = useState(false);
   const [skip, setSkip] = useState<number | null>(null);
   const [starred, setStarred] = useState(false);
@@ -215,10 +215,9 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
           ) : null}
           {game ? (
             <span class="ge-share-group">
-              <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={() => setSheet('png')}>
+              <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={() => setSheet(true)}>
                 <ShareIcon />
               </button>
-              <button class="btn btn-sm" aria-label="做成动图分享" title="做成动图分享" onClick={() => setSheet('gif')}>动图</button>
             </span>
           ) : null}
           {openId ? (
@@ -318,8 +317,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
             url={location.origin + gamePath(roomId, game.id)}
             png={() => drawBoardCard(c.card())}
             gif={() => encodeGameGif(c.card(), site.gif)}
-            initial={sheet}
-            onClose={() => setSheet(null)}
+            onClose={() => setSheet(false)}
             flash={flash}
           />
         );

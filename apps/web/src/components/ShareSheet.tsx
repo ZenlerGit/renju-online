@@ -3,8 +3,8 @@ import { copyText, inWeChat } from './Invite.tsx';
 import './room/gameEnd.css';
 
 /**
- * 分享页：上面选「图片」或「动图」，下面是生成好的图，底下是保存和分享。
- * 对局结束、历史对局、复盘推演都用它。动图要现算一会儿，第一次切到动图时才生成。
+ * 分享页：只有一个分享入口。预览图右下角悬浮一个「动图」勾选框（默认不勾，就是静态图），
+ * 勾上才现算动图（要等一会儿）。保存和分享按的是当前选中的那一种。
  */
 export interface ShareSheetProps {
   title: string;
@@ -14,18 +14,15 @@ export interface ShareSheetProps {
   url: string;
   png: () => Promise<string>;
   gif: () => Promise<Blob | null>;
-  initial: 'png' | 'gif';
   onClose: () => void;
   flash: (text: string) => void;
 }
-
-type Kind = 'png' | 'gif';
 
 const dataUrlBlob = async (u: string): Promise<Blob> => (await fetch(u)).blob();
 
 export function ShareSheet(p: ShareSheetProps) {
   const wechat = inWeChat();
-  const [kind, setKind] = useState<Kind>(p.initial);
+  const [animated, setAnimated] = useState(false);
   const [png, setPng] = useState<string | null>(null);
   const [gif, setGif] = useState<Blob | null>(null);
   const [gifUrl, setGifUrl] = useState<string | null>(null);
@@ -38,7 +35,7 @@ export function ShareSheet(p: ShareSheetProps) {
   }, []);
 
   useEffect(() => {
-    if (kind !== 'gif' || gifAsked.current) return;
+    if (!animated || gifAsked.current) return;
     gifAsked.current = true;
     setGifBusy(true);
     void p
@@ -48,16 +45,19 @@ export function ShareSheet(p: ShareSheetProps) {
         if (b) setGifUrl(URL.createObjectURL(b));
       })
       .finally(() => setGifBusy(false));
-  }, [kind]);
+  }, [animated]);
 
-  useEffect(() => () => {
-    if (gifUrl) URL.revokeObjectURL(gifUrl);
-  }, [gifUrl]);
+  useEffect(
+    () => () => {
+      if (gifUrl) URL.revokeObjectURL(gifUrl);
+    },
+    [gifUrl],
+  );
 
-  const current = kind === 'png' ? png : gifUrl;
-  const fileName = () => `${p.fileBase}.${kind === 'png' ? 'png' : 'gif'}`;
-
-  const blob = async (): Promise<Blob | null> => (kind === 'png' ? (png ? dataUrlBlob(png) : null) : gif);
+  const shown = animated ? gifUrl : png;
+  const ext = animated ? 'gif' : 'png';
+  const fileName = () => `${p.fileBase}.${ext}`;
+  const blob = async (): Promise<Blob | null> => (animated ? gif : png ? dataUrlBlob(png) : null);
 
   const save = async () => {
     if (wechat) return setTip('微信里请长按上面的图片保存');
@@ -75,7 +75,7 @@ export function ShareSheet(p: ShareSheetProps) {
   const share = async () => {
     const b = await blob();
     if (!b) return;
-    const f = new File([b], fileName(), { type: kind === 'png' ? 'image/png' : 'image/gif' });
+    const f = new File([b], fileName(), { type: animated ? 'image/gif' : 'image/png' });
     if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [f] })) {
       try {
         await navigator.share({ files: [f], title: p.title, text: `${p.title}\n${p.url}` });
@@ -99,24 +99,20 @@ export function ShareSheet(p: ShareSheetProps) {
   return (
     <div class="overlay ge-share" onClick={p.onClose}>
       <div class="ge-share-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`分享：${p.title}`}>
-        <div class="row" role="tablist">
-          <button type="button" role="tab" aria-selected={kind === 'png'} class={`btn btn-sm${kind === 'png' ? ' btn-primary' : ''}`} onClick={() => setKind('png')}>
-            图片
-          </button>
-          <button type="button" role="tab" aria-selected={kind === 'gif'} class={`btn btn-sm${kind === 'gif' ? ' btn-primary' : ''}`} onClick={() => setKind('gif')}>
-            动图
-          </button>
-        </div>
         <div class="ge-share-view">
-          {current ? <img src={current} alt={p.title} /> : <span class="small muted">{kind === 'gif' && gifBusy ? '正在生成动图，请稍等…' : '正在画图…'}</span>}
-          {kind === 'gif' && !gifBusy && !gif ? <span class="small muted">这盘还没有子，没法做动图。</span> : null}
+          {shown ? <img src={shown} alt={p.title} /> : <span class="small muted">{animated && gifBusy ? '正在生成动图，请稍等…' : '正在画图…'}</span>}
+          <label class="ss-float">
+            <input type="checkbox" checked={animated} onChange={(e) => setAnimated((e.target as HTMLInputElement).checked)} />
+            动图
+          </label>
         </div>
+        {animated && !gifBusy && !gif ? <span class="small muted">这盘还没有子，没法做动图。</span> : null}
         {tip ? <span class="ge-tip">{tip}</span> : null}
         <div class="ge-btns">
-          <button class="ge-sub" disabled={!current} onClick={() => void save()}>
+          <button class="ge-sub" disabled={!shown} onClick={() => void save()}>
             保存到手机
           </button>
-          <button class="ge-go" disabled={!current} onClick={() => void share()}>
+          <button class="ge-go" disabled={!shown || (animated && gifBusy)} onClick={() => void share()}>
             分享给好友
           </button>
         </div>

@@ -320,7 +320,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       }
     } catch {}
   }, []);
-  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
+  const [sheet, setSheet] = useState(false);
   /** 复盘推演的分享页：棋盘 + 二维码（扫出来是这个局面的复盘链接），没有头像 */
   const reviewShare = () => {
     const url = location.origin + studyUrl(cur.line, cur.at, rule);
@@ -493,10 +493,9 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         <div class="gp-topbar-actions">
           <HomeSettings />
           <span class="ge-share-group">
-            <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => setSheet('png')}>
+            <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => setSheet(true)}>
               <ShareIcon />
             </button>
-            <button type="button" class="btn btn-sm" aria-label="做成动图分享" title="做成动图分享" onClick={() => setSheet('gif')}>动图</button>
           </span>
         </div>
       </div>
@@ -510,8 +509,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             url={r.url}
             png={() => drawBoardCard(r.card)}
             gif={() => encodeGameGif(r.card, site.gif)}
-            initial={sheet}
-            onClose={() => setSheet(null)}
+            onClose={() => setSheet(false)}
             flash={say}
           />
         );

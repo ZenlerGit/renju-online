@@ -47,7 +47,7 @@ const QR = 110;
 
 /** 棋盘在图上的位置和头部高度（没有头像的图头部更矮） */
 export function cardLayout(card: BoardCard) {
-  const HB = card.sides ? 180 : card.title ? 118 : 0;
+  const HB = card.sides ? 150 : card.title ? 118 : 0;
   return { HB, H: HB + B + FOOT, BX, BY: HB, B, PAD, CELL };
 }
 
@@ -84,8 +84,8 @@ export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
     sides.forEach((side, si) => {
       const list = side.players.slice(0, 4);
       const n = Math.max(1, list.length);
-      const AV = Math.min(96, Math.floor((half - (n - 1) * 8) / n));
-      const cy = 90;
+      const AV = Math.min(72, Math.floor((half - (n - 1) * 8) / n));
+      const cy = 72;
       list.forEach((p, i) => {
         const img = imgs[k + i] ?? null;
         const x0 = si === 0 ? 20 : CARD_W - 20 - AV;
@@ -123,14 +123,14 @@ export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
       g.font = font(15, 600);
       g.fillStyle = '#3a2a10';
       g.textAlign = si === 0 ? 'left' : 'right';
-      g.fillText((side.color === 'black' ? '黑 ' : '白 ') + names, si === 0 ? 20 : CARD_W - 20, 164);
+      g.fillText(names, si === 0 ? 20 : CARD_W - 20, 72 + AV / 2 + 22);
       k += side.players.length;
     });
     // 中间：胜负
     g.textAlign = 'center';
     g.fillStyle = '#4a3220';
     g.font = font(34, 900, true);
-    g.fillText(card.title, CARD_W / 2, 100);
+    g.fillText(card.title, CARD_W / 2, 90);
   } else if (card.title) {
     g.fillStyle = '#4a3220';
     g.font = font(38, 900, true);

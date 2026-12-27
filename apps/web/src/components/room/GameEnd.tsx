@@ -52,7 +52,7 @@ function TeamBox({ game, t, players, win, lose }: { game: GameView; t: TeamId; p
 
 /** 对局结束页：胜负、两队、整盘棋（带手数，连五描出来）、再来一局 / 分享 / 复盘 */
 export function GameEnd(p: GameEndProps) {
-  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
+  const [sheet, setSheet] = useState(false);
   const site = useSite();
   const card = () => gameBoardCard(p.game, p.teams, p.roomId, p.title, [`房间 ${p.roomId} · 第 ${p.game.number} 局`, p.info], p.winLine);
   const r = p.game.result;
@@ -81,8 +81,7 @@ export function GameEnd(p: GameEndProps) {
             <button class="ge-go" onClick={p.onAgain}>再来一局</button>
           ) : null}
           <span class="ge-share-group">
-            <button class="ge-sub" onClick={() => setSheet('png')}>分享</button>
-            <button class="ge-sub" onClick={() => setSheet('gif')}>动图</button>
+            <button class="ge-sub" onClick={() => setSheet(true)}>分享</button>
           </span>
           {p.onReview ? (
             <button class="ge-sub" onClick={p.onReview}>复盘</button>
@@ -96,8 +95,7 @@ export function GameEnd(p: GameEndProps) {
           url={location.origin + gamePath(p.roomId, p.game.id)}
           png={() => drawBoardCard(card())}
           gif={() => encodeGameGif(card(), site.gif)}
-          initial={sheet}
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet(false)}
           flash={p.flash}
         />
       ) : null}
