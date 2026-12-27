@@ -11,7 +11,7 @@ interface ShareBridge {
 
 type Win = { RenjuShare?: ShareBridge; __renjuShare?: (id: number, result: string) => void };
 
-const IMAGE = /^image\/(png|jpeg|webp)$/;
+const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
 
 function base64Of(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

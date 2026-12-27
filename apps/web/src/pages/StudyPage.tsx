@@ -27,6 +27,8 @@ import { Presence } from '../components/Presence.tsx';
 import { HomeSettings } from '../components/Settings.tsx';
 import { copyText, inWeChat } from '../components/Invite.tsx';
 import { popIn } from '../flip.ts';
+import { encodeGameGif } from '../gameGif.ts';
+import { GameGifDialog } from '../components/GameGifDialog.tsx';
 import { engineUsable } from '../engine/analyze.ts';
 import {
   analysisOf,
@@ -171,6 +173,8 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
 
   const [savedGame, setSavedGame] = useState<MyGame | null>(null);
   const [saveDialog, setSaveDialog] = useState<{ title: string; isUpdate: boolean } | null>(null);
+  const [gif, setGif] = useState<Blob | null>(null);
+  const [gifBusy, setGifBusy] = useState(false);
   const [saveBannerDismissedKey, setSaveBannerDismissedKey] = useState<string | null>(null);
   const prevJobRunningRef = useRef(false);
 
@@ -317,6 +321,18 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       }
     } catch {}
   }, []);
+  const makeGif = async () => {
+    setGifBusy(true);
+    try {
+      const blob = await encodeGameGif(cur.line);
+      if (blob) setGif(blob);
+    } catch {
+      say('动图生成失败，请稍后再试');
+    } finally {
+      setGifBusy(false);
+    }
+  };
+
   const share = async () => {
     const path = studyUrl(cur.line, cur.at, rule);
     const url = location.origin + path;
@@ -505,9 +521,13 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
           <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => void share()}>
             <ShareIcon />
           </button>
+          <button type="button" class="icon-btn gp-share-btn" aria-label="整盘动图" title="整盘动图" disabled={gifBusy || cur.line.length === 0} onClick={() => void makeGif()}>
+            <span class="tiny" style={{ fontWeight: 700 }}>GIF</span>
+          </button>
         </div>
       </div>
       {note ? <div class="toast" role="status">{note}</div> : null}
+      {gif ? <GameGifDialog blob={gif} title={`五子棋-${cur.line.length}手`} onClose={() => setGif(null)} /> : null}
 
       {!f.study ? (
         <div class="gp-empty stack">
