@@ -310,6 +310,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, o
     if (rule.isWin(board, p.x, p.y, me)) {
       setResult('win');
       playResult('win');
+      track('endgame_right', { kind: 'sanshou' });
       return;
     }
     const run = ++runRef.current;
@@ -347,6 +348,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, o
       if (rule.isWin(board, reply.move.x, reply.move.y, ai)) {
         setResult('lose');
         playResult('lose');
+        track('endgame_wrong', { kind: 'sanshou' });
       }
     } catch {
       if (run !== runRef.current) return;
