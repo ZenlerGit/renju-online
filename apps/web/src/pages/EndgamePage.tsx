@@ -1039,7 +1039,7 @@ export function EndgamePage() {
   const titles: Record<Screen, string> = {
     home: '残局',
     vcf_practice: 'VCF 练习',
-    sanshou: '三手胜练习',
+    sanshou: 'VCT 残局',
     challenge: `残局闯关 · 等级${challengeLevel}`,
     result: '挑战结算',
     select: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`,
@@ -1144,7 +1144,7 @@ export function EndgamePage() {
             <button class="eg-row eg-row-ss" type="button" onClick={() => setScreen('sanshou')}>
               <MiniBoard kind="sanshou" />
               <span class="grow">
-                <span class="eg-row-name">三手胜</span>
+                <span class="eg-row-name">VCT 残局</span>
                 <span class="eg-row-sub">活三、四三抢先手 · 按题集分类</span>
               </span>
               {sanshouTotal ? <span class="eg-row-count num">{sanshouTotal}<small>题</small></span> : null}

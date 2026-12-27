@@ -19,7 +19,7 @@ function shortDate(ts: number): string {
 
 export function PracticeTab({ site }: { site: SiteConfig }) {
   const [recentGames, setRecentGames] = useState<MyGame[]>([]);
-  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · 三手胜');
+  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · VCT 残局');
 
   /** 广场上最新的和点赞最多的各一道（是同一道就只剩一道） */
   const [plaza, setPlaza] = useState<CustomPuzzle[]>([]);

@@ -323,6 +323,9 @@ const server = createServer(async (req, res) => {
       }
       return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', etag: openCache.etag }, openCache.body, 'rooms-open');
     }
+    // 房间还开着没有（输房间号加入前先问）
+    const roomPath = /^\/api\/rooms\/(\d{6})$/.exec(url.pathname);
+    if (req.method === 'GET' && roomPath) return json(res, 200, { alive: !!rooms.get(roomPath[1]!) });
     // 本房间历史对局列表（复盘用）
     const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
     if (req.method === 'GET' && gamesPath) {

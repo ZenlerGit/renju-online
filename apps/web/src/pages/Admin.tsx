@@ -2858,7 +2858,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const load = async () => {
     const r = await call<SanshouStats>('GET', '/api/manage/sanshou');
     if (r.status === 401) return onOut();
-    if (!r.ok) return onError(r.data.error ?? '读取三手胜题库失败');
+    if (!r.ok) return onError(r.data.error ?? '读取 VCT 题库失败');
     take(r.data);
   };
   useEffect(() => {
@@ -2877,7 +2877,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '保存失败');
     take(r.data);
-    onOk('三手胜题集设置已保存');
+    onOk('VCT 题集设置已保存');
   };
 
   const toggleSet = async (name: string) => {
@@ -2954,7 +2954,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <div>
-            <h2 class="adm-h2">三手胜题集</h2>
+            <h2 class="adm-h2">VCT 题集</h2>
             <Field label="每人每天能看几道题的答案">
               <Num label="每人每天能看几道题的答案" value={answersPerDay} lo={0} hi={999} unit="道" onChange={setAnswersPerDay} />
             </Field>

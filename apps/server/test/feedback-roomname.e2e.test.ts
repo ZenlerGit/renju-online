@@ -146,3 +146,12 @@ describe('房间名称', () => {
     guest.ws.close();
   });
 });
+
+describe('输房间号加入前先查', () => {
+  it('开着的房间说在，没有的房间号说不在', async () => {
+    const id = await createRoom('alive');
+    const get = async (no: string) => ((await (await fetch(`${BASE}/api/rooms/${no}`)).json()) as { alive: boolean }).alive;
+    expect(await get(id)).toBe(true);
+    expect(await get(id === '999999' ? '999998' : '999999')).toBe(false);
+  });
+});
