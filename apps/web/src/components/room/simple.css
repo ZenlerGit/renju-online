@@ -30,7 +30,7 @@
 .simple-mode .rc-btns .rc-btn { min-height: 46px; font-size: 15px; }
 
 /* 简易模式四角座位 */
-.sc-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 12px; min-height: 64px; position: relative; }
+.sc-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 12px; height: 72px; box-sizing: border-box; position: relative; }
 .sc-corner { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .sc-corner.right { flex-direction: row-reverse; text-align: right; }
 .sc-av-btn { border: 0; background: none; padding: 0; flex: none; }
@@ -55,7 +55,7 @@
 .sc-chip.last10 { background: #e03131; color: #fff; font-weight: 700; }
 .sc-chip.off { background: #f6dcdc; color: #b42323; }
 .sc-bot { white-space: nowrap; border: 1px solid #c9b88f; background: #fbf8f1; color: #6b4a1a; font: inherit; font-size: 13px; font-weight: 700; height: 30px; padding: 0 10px; border-radius: 15px; }
-.sc-clock { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: #fbf8f1; border: 1px solid #e2d8c3; color: #4a3d28; flex: none; position: relative; }
+.sc-clock { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: 16px; background: #fbf8f1; border: 1px solid #e2d8c3; color: #4a3d28; flex: none; position: relative; }
 .sc-clock .sc-stone { position: static; width: 12px; height: 12px; border: 1px solid #bfb39a; }
 .sc-clock b { font-size: 16px; }
 .sc-clock.on { background: #2f5d4a; border-color: #2f5d4a; color: #fff; }
@@ -76,7 +76,7 @@
 .s-pill.s-dots { width: 44px; padding: 0; justify-content: center; }
 .s-dot { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #e03131; }
 /* 一队 3 人以上：头像缩小，名字和状态放到头像下面，局时在中间 */
-.sc-row.many { gap: 2px; padding: 4px 8px; min-height: 80px; }
+.sc-row.many { gap: 2px; padding: 4px 8px; height: 76px; }
 .sc-row.many .sc-corner, .sc-row.many .sc-corner.right { flex: 1 1 0; flex-direction: column; gap: 3px; text-align: center; }
 .sc-row.many .sc-av { width: 36px; height: 36px; font-size: 16px; }
 .sc-row.many .sc-info, .sc-row.many .sc-corner.right .sc-info { align-items: center; gap: 1px; max-width: 100%; }

@@ -282,6 +282,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [exitAsk, setExitAsk] = useState(false);
   /** 顶栏齿轮：打开的设置弹框贴着齿轮显示 */
   const [prefsAnchor, setPrefsAnchor] = useState<DOMRect | null>(null);
+  const [seatPick, setSeatPick] = useState<{ team: TeamId; seat: number; anchor: DOMRect } | null>(null);
   const lastMoves = useRef<{ game: string; n: number } | null>(null);
   const wasMyTurn = useRef(false);
   const [resultFor, setResultFor] = useState<string | null>(null);
@@ -1171,6 +1172,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           setBotAnchor(el.getBoundingClientRect());
           setSheet('addBot');
         }}
+        onChoose={(i, el) => setSeatPick({ team: t, seat: i, anchor: el.getBoundingClientRect() })}
       />
     );
   };
@@ -1252,6 +1254,28 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       ) : null}
 
+      {seatPick ? (
+        <>
+          <div class="drawer-catch clear" onClick={() => setSeatPick(null)} />
+          <div class="pop" role="menu" style={{ top: seatPick.anchor.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - 176, seatPick.anchor.left - 40)), width: '168px' }}>
+            <button class="pop-item" role="menuitem" onClick={() => (setSeatPick(null), tapSeat(seatPick.team, seatPick.seat))}>加入座位</button>
+            <button
+              class="pop-item"
+              role="menuitem"
+              onClick={() => {
+                const pk = seatPick;
+                setSeatPick(null);
+                setBotTeam(pk.team);
+                setBotSeat(pk.seat);
+                setBotAnchor(pk.anchor);
+                setSheet('addBot');
+              }}
+            >
+              加机器人
+            </button>
+          </div>
+        </>
+      ) : null}
       <SettingsMenu
         anchor={prefsAnchor}
         onClose={() => setPrefsAnchor(null)}

@@ -330,6 +330,7 @@ function RoomPreviewFrame({
         onTap={(i) => onToast(`点击：座位 ${i + 1}`)}
         onRemove={() => onToast('点击：移除机器人')}
         onBot={() => onToast('点击：加机器人')}
+        onChoose={() => onToast('点击：加入座位或加机器人')}
       />
     );
   };
