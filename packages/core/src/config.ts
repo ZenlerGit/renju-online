@@ -90,6 +90,8 @@ export interface GameConfig {
   edgePoints?: Point[];
   /** 先手方（开局规则的“第一方”，无开局规则时执黑） */
   firstTeam: TeamId;
+  /** 每局结束后不交换先后手（默认交换）；开了就一直是 firstTeam 那队先手 */
+  keepFirstTeam?: boolean;
   clock: ClockConfig;
   chatMode: ChatMode;
   /** 每队每局悔棋次数（请求即消耗，被拒绝也算） */
@@ -186,6 +188,7 @@ export function applyConfigPatch(base: GameConfig, patch: ConfigPatch): GameConf
     if (picks.length) next.picks = picks;
   }
   if (patch.firstTeam === 0 || patch.firstTeam === 1) next.firstTeam = patch.firstTeam;
+  if (typeof patch.keepFirstTeam === 'boolean') next.keepFirstTeam = patch.keepFirstTeam;
   if (patch.chatMode === 'single' || patch.chatMode === 'split' || patch.chatMode === 'team') next.chatMode = patch.chatMode;
   if (typeof patch.autoStart === 'boolean') next.autoStart = patch.autoStart;
   if (typeof patch.simple === 'boolean') next.simple = patch.simple;

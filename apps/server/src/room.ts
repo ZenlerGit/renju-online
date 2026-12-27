@@ -1724,7 +1724,7 @@ export class Room {
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
     this.gamesPlayed += 1;
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
-    this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam), autoStart: false };
+    this.config = { ...this.config, firstTeam: this.config.keepFirstTeam ? this.config.firstTeam : otherTeam(this.config.firstTeam), autoStart: false };
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
     for (const t of [0, 1] as const) {
       this.seats[t] = this.seats[t].map((id) => (id && (this.members.has(id) || isBotId(id)) ? id : null));

@@ -14,7 +14,7 @@ export function SimpleCreate({ creating, fun, onClose, onCreate }: { creating: b
   const [size, setSize] = useState(s.tabs[0]?.teamSize ?? 1);
   const [duo, setDuo] = useState<DuoMode | null>(fun ? (site.duo.modes[0] ?? null) : null);
   const time = () => (duo ? { minutes: site.duo.minutes, moveSeconds: site.duo.moveSeconds } : { minutes: s.tabs.find((t) => t.teamSize === size)?.minutes ?? s.minutes[0] ?? 10, moveSeconds: s.defaults.moveSeconds });
-  const [v, setV] = useState<SimpleRuleValue>({ ...time(), hostColor: s.defaults.hostColor });
+  const [v, setV] = useState<SimpleRuleValue>({ ...time(), hostColor: s.defaults.hostColor, keepFirstTeam: false });
   // 换玩法、换人数、站点配置晚到时，回到默认时间
   useEffect(() => setV((o) => ({ ...o, ...time() })), [size, !!duo, site]);
   const submit = () => {
@@ -23,7 +23,7 @@ export function SimpleCreate({ creating, fun, onClose, onCreate }: { creating: b
     onCreate(
       duo
         ? { ...common, duo, firstTeam: 0 }
-        : { ...common, teamSizes: [size, size], rule: 'freestyle', opening: 'none', firstTeam: firstTeamFor(v.hostColor, 0), hostColor: v.hostColor, undoLimit: s.defaults.undoLimit, chatMode: s.defaults.chatMode },
+        : { ...common, teamSizes: [size, size], rule: 'freestyle', opening: 'none', firstTeam: firstTeamFor(v.hostColor, 0), keepFirstTeam: v.keepFirstTeam, hostColor: v.hostColor, undoLimit: s.defaults.undoLimit, chatMode: s.defaults.chatMode },
     );
   };
   return (
