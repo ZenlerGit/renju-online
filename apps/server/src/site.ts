@@ -13,6 +13,8 @@ import {
   VOICE_FILE_RE,
   type QuickPhrase,
   WEB_FEATURES,
+  ACCOUNT_PLANS,
+  type AccountPlan,
   type WebFeature,
   OPENINGS,
   RULE_IDS,
@@ -474,6 +476,10 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     }
     const web: SiteConfig['web'] = { features };
 
+    const plan = isObj(raw.account) ? raw.account.plan : DEFAULT_SITE_CONFIG.account.plan;
+    need(typeof plan === 'string' && Object.hasOwn(ACCOUNT_PLANS, plan), '账号方案不对');
+    const account = { plan: plan as AccountPlan };
+
     const aw = isObj(raw.away) ? raw.away : {};
     const away = { ...DEFAULT_SITE_CONFIG.away } as Record<string, unknown>;
     for (const [k, v] of Object.entries(aw)) if (k in away) away[k] = v;
@@ -538,7 +544,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, account, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

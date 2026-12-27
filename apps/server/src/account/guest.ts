@@ -16,7 +16,7 @@ const IDLE_MS = 180 * 24 * 60 * 60_000;
  * 第一套「游客」账号实现：
  * - 新设备打开网页自动注册，发一把设备钥匙（服务器只存 SHA-256）；
  * - 已有老 userId 且还没注册过账号的，沿用同一个 userId（老对局记录不断）。
- * 登录过邮箱的账号可以有多把钥匙，一台设备一把，180 天没用过的失效。
+ * 登录过的账号可以有多把钥匙，一台设备一把；能凭邮箱或名字再登录的，180 天没用过的失效。
  */
 export function createGuestAccountProvider(store: Store): AccountProvider {
   return {
@@ -52,7 +52,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
       const id = store.findAccountByIdentity('device', keyHash);
       if (!id || id !== userId) return false;
       const now = Date.now();
-      if (store.lastUsedOf('device', keyHash) < now - IDLE_MS && store.login.emailOf(userId)) {
+      if (store.lastUsedOf('device', keyHash) < now - IDLE_MS && store.login.canReturn(userId)) {
         store.login.signOut(userId, keyHash);
         return false;
       }

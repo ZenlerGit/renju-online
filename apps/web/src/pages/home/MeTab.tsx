@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
 import type { SiteConfig } from '@renju/core';
-import { loginOpen } from '../../account.ts';
+import { loginMethods } from '../../account.ts';
 import { authHeaders, ensureAccount, getLogin } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
@@ -40,9 +40,9 @@ export function MeTab({
   const [favCount, setFavCount] = useState<number | null>(null);
 
   const login = getLogin();
-  const [mailOk, setMailOk] = useState(false);
-  const canLogin = !!login || (site.web.features.login && mailOk);
-  useEffect(() => void loginOpen().then(setMailOk), []);
+  const [hasMethod, setHasMethod] = useState(false);
+  const canLogin = !!login || (site.web.features.login && hasMethod);
+  useEffect(() => void loginMethods().then((m) => setHasMethod(m.length > 0)), []);
 
   useEffect(() => {
     void loadPuzzleProgress().then((p) => setPuzzleLevel(p.bestLevel));

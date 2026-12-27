@@ -75,7 +75,7 @@ const sanshouPool = new SanshouPool(
   process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
   process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
 );
-const account = new AccountService(store, mailFromEnv());
+const account = new AccountService(store, mailFromEnv(), () => currentSite().account.plan);
 const customPuzzles = new CustomPuzzleService(store, account);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
@@ -601,7 +601,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
       if (!account.verifyWsHello(msg.userId, msg.key)) return fail('auth');
       userId = msg.userId;
-      nickname = sanitizeNickname(msg.nickname) ?? '棋手';
+      nickname = account.shownName(userId, sanitizeNickname(msg.nickname) ?? '棋手');
       avatar = sanitizeAvatar(msg.avatar);
       rapfi = msg.rapfi === true;
       multi = msg.multi === true;
@@ -638,9 +638,9 @@ wss.on('connection', (ws: WebSocket) => {
       case 'rename': {
         const n = sanitizeNickname(msg.nickname);
         if (!n) return fail('bad-request');
-        nickname = n;
+        nickname = account.shownName(userId, n);
         if (msg.avatar !== undefined) avatar = sanitizeAvatar(msg.avatar);
-        err = room.rename(userId, n, msg.avatar === undefined ? undefined : avatar);
+        err = room.rename(userId, nickname, msg.avatar === undefined ? undefined : avatar);
         break;
       }
       case 'sit':

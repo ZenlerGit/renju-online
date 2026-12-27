@@ -1345,4 +1345,7 @@ html, body { overflow-x: clip; }
 .acct-code { font-size: 22px; letter-spacing: 6px; }
 .acct-code::placeholder { font-size: 16px; letter-spacing: 0; }
 .acct-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; cursor: pointer; }
+.acct-qr { width: 200px; height: 200px; align-self: center; background: #fff; border-radius: 12px; }
+.acct-qr svg { display: block; width: 100%; height: 100%; }
+.acct-ticket { align-self: center; font-size: 26px; font-weight: 700; letter-spacing: 3px; user-select: all; }
 .acct-email { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

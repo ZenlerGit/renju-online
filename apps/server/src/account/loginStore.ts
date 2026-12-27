@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { NICKNAME_MAX } from '@renju/core';
 
 /** 存到账号里的东西和各自最多几条 */
 export const SYNC_LIMITS: Record<string, number> = { myGames: 200, favorites: 500, puzzleProgress: 1, learnProgress: 1000 };
@@ -20,7 +21,10 @@ export interface DeviceRow {
   lastUsed: number;
 }
 
-/** 登录账号用的表：邮箱和设备在 identities，密码在 accounts，棋谱收藏进度在 sync_items */
+/** 比名字用：不分大小写、全角半角，空格不算 */
+export const nameKey = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+
+/** 登录账号用的表：邮箱、名字、扫码连过（link）和设备在 identities，密码在 accounts，棋谱收藏进度在 sync_items */
 export class LoginStore {
   private readonly db: DatabaseSync;
 
@@ -59,13 +63,67 @@ export class LoginStore {
     return r?.value ?? null;
   }
 
-  /** 换成这个邮箱（一个账号一个） */
-  setEmail(accountId: string, email: string): void {
+  private has(accountId: string, kind: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM identities WHERE account_id = ? AND kind = ? LIMIT 1').get(accountId, kind);
+  }
+
+  /** 这个账号每种只有一个：换成 value */
+  private setOne(accountId: string, kind: string, value: string): void {
     const now = Date.now();
     this.tx(() => {
-      this.db.prepare(`DELETE FROM identities WHERE account_id = ? AND kind = 'email'`).run(accountId);
-      this.db.prepare(`INSERT INTO identities (kind, value, account_id, created_at, last_used) VALUES ('email', ?, ?, ?, ?)`).run(email, accountId, now, now);
+      this.db.prepare('DELETE FROM identities WHERE account_id = ? AND kind = ?').run(accountId, kind);
+      this.db.prepare('INSERT INTO identities (kind, value, account_id, created_at, last_used) VALUES (?, ?, ?, ?, ?)').run(kind, value, accountId, now, now);
     });
+  }
+
+  /** 换成这个邮箱（一个账号一个） */
+  setEmail(accountId: string, email: string): void {
+    this.setOne(accountId, 'email', email);
+  }
+
+  /** 名字归这个账号了没有（设过密码的才归） */
+  ownsName(accountId: string): boolean {
+    return this.has(accountId, 'name');
+  }
+
+  /** 这个名字归谁；没人占是 null */
+  nameOwner(name: string): string | null {
+    const r = this.db.prepare(`SELECT account_id FROM identities WHERE kind = 'name' AND value = ?`).get(nameKey(name)) as { account_id: string } | undefined;
+    return r?.account_id ?? null;
+  }
+
+  /** 名字给这个账号；别人占着返回 false */
+  claimName(accountId: string, name: string): boolean {
+    const owner = this.nameOwner(name);
+    if (owner && owner !== accountId) return false;
+    this.setOne(accountId, 'name', nameKey(name));
+    return true;
+  }
+
+  /** 被占了的名字换几个能用的：后面加数字 */
+  freeNames(name: string, n = 3): string[] {
+    const out: string[] = [];
+    for (let i = 2; out.length < n; i++) {
+      const tail = String(i);
+      const next = Array.from(name).slice(0, NICKNAME_MAX - tail.length).join('') + tail;
+      if (!this.nameOwner(next)) out.push(next);
+    }
+    return out;
+  }
+
+  /** 扫码连过别的设备 */
+  setLinked(accountId: string): void {
+    this.setOne(accountId, 'link', accountId);
+  }
+
+  /** 登录过的账号（不是游客） */
+  isMember(accountId: string): boolean {
+    return this.has(accountId, 'email') || this.has(accountId, 'name') || this.has(accountId, 'link');
+  }
+
+  /** 所有设备都退出了还能不能再登录 */
+  canReturn(accountId: string): boolean {
+    return this.has(accountId, 'email') || this.has(accountId, 'name');
   }
 
   passwordOf(accountId: string): string | null {

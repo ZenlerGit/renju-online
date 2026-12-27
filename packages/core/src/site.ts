@@ -172,6 +172,8 @@ export interface SiteConfig {
   minigame: MinigameConfig;
   /** 网页版功能开关 */
   web: { features: Record<WebFeature, boolean> };
+  /** 登录用哪一套（见 docs/规划-账号方案对比.md） */
+  account: { plan: AccountPlan };
   /** 安卓 App 的最低版本号（build 的 versionCode）：低于它的旧 App 打开就弹不能关的「请更新」；0 = 不强制 */
   app: { minVersion: number };
   /** 掉线与托管 */
@@ -541,13 +543,23 @@ export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
   learnNotes: '学习：看谱时显示谱的批注',
-  login: '“我的”里的邮箱登录入口（先在服务器配好发信邮箱）',
+  login: '“我的”里的登录入口（用哪种登录方式在下面「账号方案」选）',
   study: '练习页“复盘推演”入口',
   endgame: '练习页“残局挑战”入口',
   plaza: '练习页“题目广场”',
   studyBans: '复盘推演“禁点”（打开后，在哪台设备的意见反馈里输入“禁点模式”，那台才有）',
 } as const;
 export type WebFeature = keyof typeof WEB_FEATURES;
+/** 登录方式。以后接微信就是加一种 */
+export type LoginMethod = 'email' | 'name' | 'scan';
+/** 账号方案：后台单选一套，每套用哪几种登录方式；第一种是登录页先显示的 */
+export const ACCOUNT_PLANS = {
+  email: { name: '邮箱验证码', methods: ['email'], good: '设备全丢了也能找回；不用记密码', bad: '要填邮箱、等邮件；服务器要配好发信邮箱' },
+  name: { name: '名字 + 密码', methods: ['name'], good: '最快，不用邮箱；设了密码的名字别人不能用', bad: '忘了密码、又没有还登录着的设备，就找不回来' },
+  scan: { name: '扫码换设备', methods: ['scan'], good: '什么都不用填，老设备扫一下、点同意；以后微信小程序扫码走同一套', bad: '只有一台设备又丢了，就找不回来' },
+  all: { name: '合起来', methods: ['name', 'scan', 'email'], good: '平时用名字和密码，换设备扫码，邮箱想绑就绑、用来找回', bad: '登录页的选择最多' },
+} as const satisfies Record<string, { name: string; methods: readonly LoginMethod[]; good: string; bad: string }>;
+export type AccountPlan = keyof typeof ACCOUNT_PLANS;
 /** 练习页的入口开关，放在后台「首页」里配，其余在「功能开关」 */
 export const PRACTICE_ENTRIES: readonly WebFeature[] = ['study', 'endgame', 'plaza'];
 
@@ -637,6 +649,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     botLevels: [1, 2, 3, 4],
   },
   web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true, studyBans: false } },
+  account: { plan: 'email' },
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   speech: { lesson: true, roomChat: false },
@@ -694,6 +707,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
       entries: { ...d.minigame.entries, ...r.minigame?.entries },
     },
     web: { features: { ...d.web.features, ...r.web?.features } },
+    account: { plan: r.account && Object.hasOwn(ACCOUNT_PLANS, r.account.plan) ? r.account.plan : d.account.plan },
     app: { minVersion: typeof r.app?.minVersion === 'number' && r.app.minVersion >= 0 ? Math.floor(r.app.minVersion) : d.app.minVersion },
     away: { ...d.away, ...r.away },
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },

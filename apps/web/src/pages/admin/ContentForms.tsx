@@ -1,4 +1,4 @@
-import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, PRACTICE_ENTRIES, WEB_FEATURES, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
+import { ACCOUNT_PLANS, BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, PRACTICE_ENTRIES, WEB_FEATURES, type AccountPlan, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
 import { Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
 /** 一排能多选的按钮 */
@@ -21,6 +21,20 @@ export function FeaturesForm({ c, set }: FormProps) {
         <div class="adm-form">
           {(Object.keys(WEB_FEATURES) as WebFeature[]).filter((k) => !PRACTICE_ENTRIES.includes(k)).map((k) => (
             <Switch key={k} label={WEB_FEATURES[k]} on={c.web.features[k]} onChange={(v) => set((x) => (x.web.features[k] = v))} />
+          ))}
+        </div>
+      </Card>
+      <Card title="账号方案" note="选一套，保存后玩家刷新就换。换方案不丢账号，已登录的照样登录着。">
+        <div class="stack" role="radiogroup" aria-label="账号方案" style={{ gap: '8px' }}>
+          {(Object.keys(ACCOUNT_PLANS) as AccountPlan[]).map((k) => (
+            <label key={k} class="row" style={{ gap: '10px', alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="radio" name="account-plan" checked={c.account.plan === k} onChange={() => set((x) => (x.account.plan = k))} style={{ marginTop: '4px' }} />
+              <span class="stack" style={{ gap: '2px' }}>
+                <b>{ACCOUNT_PLANS[k].name}</b>
+                <span class="small">好处：{ACCOUNT_PLANS[k].good}</span>
+                <span class="small muted">不足：{ACCOUNT_PLANS[k].bad}</span>
+              </span>
+            </label>
           ))}
         </div>
       </Card>

@@ -1,15 +1,26 @@
 import { authHeaders, ensureAccount, getAvatar, getDeviceKey, getLogin, getNickname, getUserId, LOGIN_KEY, setIdentity } from './identity.ts';
+import type { LoginMethod } from '@renju/core';
 import { SYNC_KEYS, SYNC_STATE_KEY, syncNow } from './store/sync.ts';
 
-/** 邮箱登录：登录、退出，和登录前这台设备的游客怎么处理 */
+/** 登录、退出，和登录前这台设备的游客怎么处理 */
 
 export interface LoginResult {
   userId: string;
   key: string;
   nickname: string;
   avatar: string;
-  email: string;
+  /** 「我的」里显示的登录身份：邮箱、名字，或「已登录」 */
+  login: string;
   created: boolean;
+}
+
+/** 服务器说没成功；名字被占时带几个能用的 */
+export class AccountError extends Error {
+  readonly suggest: string[];
+  constructor(message: string, suggest: string[] = []) {
+    super(message);
+    this.suggest = suggest;
+  }
 }
 
 export async function accountApi<T>(path: string, body?: unknown): Promise<T> {
@@ -19,16 +30,16 @@ export async function accountApi<T>(path: string, body?: unknown): Promise<T> {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }).catch(() => null);
   if (!r) throw new Error('没连上网，稍后再试');
-  const d = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw new Error(d.error && /[\u4e00-\u9fa5]/.test(d.error) ? d.error : '没成功，稍后再试');
+  const d = (await r.json().catch(() => ({}))) as T & { error?: string; suggest?: string[] };
+  if (!r.ok) throw new AccountError(d.error && /[\u4e00-\u9fa5]/.test(d.error) ? d.error : '没成功，稍后再试', d.suggest);
   return d;
 }
 
-/** 能不能用邮箱登录：服务器配了发信邮箱才行 */
-let canLogin: Promise<boolean> | null = null;
-export function loginOpen(): Promise<boolean> {
-  canLogin ??= accountApi<{ email?: boolean }>('config').then((d) => d.email === true, () => ((canLogin = null), false));
-  return canLogin;
+/** 现在能用哪几种登录方式（后台选的账号方案；邮箱要服务器配了发信邮箱才有） */
+let methods: Promise<LoginMethod[]> | null = null;
+export function loginMethods(): Promise<LoginMethod[]> {
+  methods ??= accountApi<{ methods?: LoginMethod[] }>('config').then((d) => d.methods ?? [], () => ((methods = null), []));
+  return methods;
 }
 
 /** 跟着人走的本机数据，换人时一起换 */
@@ -67,14 +78,24 @@ export interface Ask {
   answer: (put: boolean) => Promise<void>;
 }
 
+/** 登录：只给 code 是验证码登录，只给 password 是密码登录，都给是设新密码 */
+export async function signIn(body: { email?: string; name?: string; code?: string; password?: string }): Promise<Ask | null> {
+  await ensureAccount();
+  return arrive(await accountApi<LoginResult>('login', body));
+}
+
+/** 游客变成登录的账号（编号和钥匙不变）：记下来，开始同步 */
+export function becomeMember(login: string): void {
+  localStorage.setItem(LOGIN_KEY, login);
+  void syncNow().then(() => location.reload());
+}
+
 /**
- * 登录：只给 code 是验证码登录，只给 password 是密码登录，都给是设新密码。
+ * 服务器说登录好了，换成那个账号。
  * 换成另一个账号、这台设备上又有东西时返回要问的话，否则登好了返回 null（随后整页刷新）。
  */
-export async function signIn(body: { email: string; code?: string; password?: string }): Promise<Ask | null> {
-  await ensureAccount();
+export async function arrive(r: LoginResult): Promise<Ask | null> {
   const before = getUserId();
-  const r = await accountApi<LoginResult>('login', body);
   if (r.userId === before) {
     enter(r);
     return null;
@@ -109,7 +130,7 @@ function clearMine(): void {
 function enter(r: LoginResult): void {
   localStorage.removeItem(SYNC_STATE_KEY);
   setIdentity(r.userId, r.key, r.nickname, r.avatar);
-  localStorage.setItem(LOGIN_KEY, r.email);
+  localStorage.setItem(LOGIN_KEY, r.login);
   void syncNow().then(() => location.reload());
 }
 

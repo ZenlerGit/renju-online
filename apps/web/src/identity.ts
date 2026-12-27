@@ -163,7 +163,7 @@ export function authHeaders(): Record<string, string> {
   return { 'x-user-id': getUserId(), 'x-device-key': key };
 }
 
-/** 登录着的邮箱；没登录是 null */
+/** 登录着的身份（邮箱、名字，或「已登录」）；没登录是 null */
 export const LOGIN_KEY = 'renju.login';
 export const getLogin = (): string | null => safeGet(LOGIN_KEY);
 
@@ -203,14 +203,14 @@ export async function ensureAccount(force = false): Promise<string | null> {
         body: JSON.stringify(validId ? { userId: validId } : {}),
       });
       if (!r.ok) return null;
-      const data = (await r.json()) as { userId?: string; key?: string; nickname?: string; avatar?: string; email?: string | null };
+      const data = (await r.json()) as { userId?: string; key?: string; nickname?: string; avatar?: string; login?: string | null };
       if (!data.userId || !data.key) return null;
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
       if (data.nickname && data.nickname !== '棋手') {
         // 浏览器清掉过本机存的，服务器凭 Cookie 认出了原来的账号：名字、头像、登录状态拿回来，整页重进
         setIdentity(data.userId, data.key, data.nickname, data.avatar ?? '');
-        if (data.email) safeSet(LOGIN_KEY, data.email);
+        if (data.login) safeSet(LOGIN_KEY, data.login);
         if (getDeviceKey() === data.key) location.reload();
       } else void syncProfile(getNickname(), getAvatar() || undefined);
       return data.key;
@@ -223,12 +223,12 @@ export async function ensureAccount(force = false): Promise<string | null> {
   return inflightRegister;
 }
 
-/** 把昵称、头像同步到服务端账号（失败静默） */
-export async function syncProfile(nickname?: string, avatar?: string): Promise<void> {
+/** 把昵称、头像同步到服务端账号（断网静默）；名字归了别人的返回几个能用的 */
+export async function syncProfile(nickname?: string, avatar?: string): Promise<string[] | null> {
   const key = getDeviceKey();
-  if (!key) return;
+  if (!key) return null;
   try {
-    await fetch('/api/account/profile', {
+    const r = await fetch('/api/account/profile', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-user-id': getUserId(), 'x-device-key': key },
       body: JSON.stringify({
@@ -236,7 +236,9 @@ export async function syncProfile(nickname?: string, avatar?: string): Promise<v
         ...(avatar !== undefined ? { avatar } : {}),
       }),
     });
+    if (r.status === 409) return ((await r.json()) as { suggest?: string[] }).suggest ?? [];
   } catch {
     /* 离线时忽略 */
   }
+  return null;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
+import { ensureAccount, getAvatar, getLogin, getNickname, LOGIN_KEY, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
 export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
@@ -30,14 +30,28 @@ export function useProfile(): { name: string; avatar: string } {
   return me;
 }
 
-/** 保存改好的昵称和头像（本机，再同步到账号） */
-function saveProfile(n: string, a: string): void {
+/** 保存改好的昵称和头像（账号和本机）；名字归了别人的不存，返回几个能用的 */
+async function saveProfile(n: string, a: string): Promise<string[] | null> {
+  await ensureAccount();
+  const before = getNickname();
+  const taken = await syncProfile(sanitizeNickname(n) ?? undefined, a);
+  if (taken) return taken;
   const name = setNickname(n);
-  const avatar = setAvatar(a);
+  // 登录身份显示的是名字的，跟着改
+  if (name && getLogin() === before) localStorage.setItem(LOGIN_KEY, name);
+  setAvatar(a);
   dispatchEvent(new Event(PROFILE_EVENT));
-  void ensureAccount().then((key) => {
-    if (key) void syncProfile(name ?? undefined, avatar);
-  });
+  return null;
+}
+
+/** 名字有人用了，点一个能用的 */
+export function TakenName({ names, onPick }: { names: string[]; onPick: (name: string) => void }) {
+  return (
+    <div class="row" role="alert" style={{ gap: '6px', flexWrap: 'wrap' }}>
+      <span class="small" style={{ color: '#b42318' }}>有人用了，换一个：</span>
+      {names.map((n) => <button key={n} type="button" class="btn btn-sm" onClick={() => onPick(n)}>{n}</button>)}
+    </div>
+  );
 }
 
 /** 改名和换头像 */
@@ -46,7 +60,10 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
   const [v, setV] = useState(name);
   const [a, setA] = useState(avatar);
   const [up, setUp] = useState<'idle' | 'busy' | string>('idle');
-  const ok = !!sanitizeNickname(v) && up !== 'busy';
+  /** 名字有人用了时，几个能用的 */
+  const [taken, setTaken] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const ok = !!sanitizeNickname(v) && up !== 'busy' && !saving;
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
     setUp('busy');
@@ -65,8 +82,12 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!ok) return;
-          saveProfile(v, a);
-          onClose();
+          setSaving(true);
+          void saveProfile(v, a).then((t) => {
+            setSaving(false);
+            setTaken(t);
+            if (!t) onClose();
+          });
         }}
         role="dialog"
         aria-label="我的资料"
@@ -80,7 +101,8 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
             <span class="tiny muted">下棋和聊天时大家看到的名字和头像</span>
           </div>
         </div>
-        <input id="profile-nick" class="input" maxLength={NICKNAME_MAX} placeholder="1–12 个字，可以重名" value={v} onInput={(e) => setV((e.currentTarget as HTMLInputElement).value)} />
+        <input id="profile-nick" class="input" maxLength={NICKNAME_MAX} placeholder="1–12 个字" value={v} onInput={(e) => (setTaken(null), setV((e.currentTarget as HTMLInputElement).value))} />
+        {taken ? <TakenName names={taken} onPick={(n) => (setTaken(null), setV(n))} /> : null}
         <div class="stack" style={{ gap: '8px' }}>
           <span class="small muted">头像</span>
           <div class="avatar-grid" role="radiogroup" aria-label="选择头像">

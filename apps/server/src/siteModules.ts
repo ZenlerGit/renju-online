@@ -25,7 +25,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'duo', name: '双人成棋', desc: '开放的模式、默认局时步时、干扰点和 ♥ 个数、禁点方案', keys: ['duo'] },
   { id: 'chat', name: '聊天', desc: '快捷短语和语音间隔', keys: ['chat'] },
   { id: 'fx', name: '特效与房间底栏', desc: '特效总开关、房间底栏按钮顺序、房间布局', keys: ['fx', 'roomBar', 'roomLayout'] },
-  { id: 'web', name: '网页功能与首页', desc: '网页版功能开关、首页轮播、快捷入口、资讯', keys: ['web', 'home'] },
+  { id: 'web', name: '网页功能与首页', desc: '网页版功能开关、账号方案、首页轮播、快捷入口、资讯', keys: ['web', 'account', 'home'] },
   { id: 'simple', name: '简易模式', desc: '简易模式首页建房、房间页显示什么', keys: ['simple'] },
   { id: 'speech', name: '语音朗读', desc: '讲解课和房间聊天用不用 App 里的离线语音念出来；房间聊天朗读默认关', keys: ['speech'] },
   { id: 'customPuzzle', name: '玩家出题', desc: '玩家出题的上限和定期清理', keys: ['customPuzzle'] },

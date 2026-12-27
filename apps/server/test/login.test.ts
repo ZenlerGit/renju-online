@@ -1,22 +1,24 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { defaultConfig } from '@renju/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { defaultConfig, normalizeSiteConfig, type AccountPlan } from '@renju/core';
 import { EmailCodes, normalizeEmail } from '../src/account/codes.ts';
 import { AccountService, type JsonFn } from '../src/account/routes.ts';
+import { LoginTickets, TICKET_MS } from '../src/account/tickets.ts';
 import { Store } from '../src/db.ts';
 
 /** 邮箱登录走真的 HTTP；邮件不真发，验证码从「信」里取 */
 let base = '';
 let server: Server;
 let store: Store;
+let plan: AccountPlan = 'email';
 const inbox = new Map<string, string>();
 const mail = async (to: string, subject: string) => void inbox.set(to, subject.slice(0, 6));
 let ip = 0;
 
 beforeAll(async () => {
   store = new Store(':memory:');
-  const account = new AccountService(store, mail);
+  const account = new AccountService(store, mail, () => plan);
   const json: JsonFn = (res, status, body, headers) => void res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
   server = createServer(async (req, res) => {
     let raw = '';
@@ -85,7 +87,7 @@ describe('登录', () => {
     const s = new AccountService(new Store(':memory:'));
     let got: unknown;
     await s.handle({ method: 'GET', headers: {} } as never, {} as never, new URL('http://x/api/account/config'), '1', (_r, _s, b) => (got = b), async () => ({}));
-    expect(got).toEqual({ email: false });
+    expect(got).toEqual({ methods: [] });
   });
 
   it('新邮箱：游客账号直接变成它的；第二台设备进同一个账号，两台都能用', async () => {
@@ -93,7 +95,7 @@ describe('登录', () => {
     const a = await guest();
     await call('/api/account/profile', { nickname: '小明' }, a);
     const r1 = (await call('/api/account/login', { email, code: await code(email) }, a)).d;
-    expect(r1).toMatchObject({ userId: a.userId, created: true, nickname: '小明', email });
+    expect(r1).toMatchObject({ userId: a.userId, created: true, nickname: '小明', login: email });
     const old = store.login.devices(a.userId);
     expect(old).toHaveLength(1);
     expect(old[0]!.name).toBe('iPhone · 微信');
@@ -166,6 +168,107 @@ describe('登录', () => {
     await call('/api/account/profile', { nickname: '老王' }, a.d);
     const back = await call('/api/account/register', { userId: 'brand-new-id-1' }, undefined, a.cookie.split(';')[0]);
     expect(back.d).toMatchObject({ userId: a.d.userId, nickname: '老王' });
+  });
+});
+
+describe('账号方案', () => {
+  afterEach(() => void (plan = 'email'));
+  const methods = async () => (await call('/api/account/config')).d.methods;
+
+  it('后台选哪套就只开哪套的登录方式；旧配置和乱填的当邮箱', async () => {
+    expect(await methods()).toEqual(['email']);
+    const g = await guest();
+    expect((await call('/api/account/name', { name: '甲', password: 'test-pass-1' }, g)).status).toBe(404);
+    expect((await call('/api/account/ticket', {}, g)).status).toBe(404);
+    plan = 'all';
+    expect(await methods()).toEqual(['name', 'scan', 'email']);
+    expect(normalizeSiteConfig({}).account.plan).toBe('email');
+    expect(normalizeSiteConfig({ account: { plan: 'toString' } }).account.plan).toBe('email');
+    expect(normalizeSiteConfig({ account: { plan: 'scan' } }).account.plan).toBe('scan');
+  });
+
+  it('名字 + 密码：设好后换设备能登录；名字别人占不了，也冒充不了', async () => {
+    plan = 'name';
+    const a = await guest();
+    expect((await call('/api/account/name', { name: 'Tom 猫', password: '123' }, a)).status).toBe(400);
+    expect((await call('/api/account/name', { name: 'Tom 猫', password: 'test-pass-1' }, a)).d).toEqual({ nickname: 'Tom 猫', login: 'Tom 猫' });
+    const b = await guest();
+    for (const path of ['name', 'profile'])
+      for (const same of ['tom猫', 'ＴＯＭ猫']) {
+        const r = await call(`/api/account/${path}`, { name: same, nickname: same, password: 'test-pass-2' }, b);
+        expect(r.status).toBe(409);
+        expect(r.d.suggest).toHaveLength(3);
+      }
+    const service = new AccountService(store, null, () => 'name');
+    expect(service.shownName(b.userId, 'tom猫')).toBe('tom猫2');
+    expect(service.shownName(a.userId, 'Tom 猫')).toBe('Tom 猫');
+    expect((await call('/api/account/login', { name: 'Tom 猫', password: 'wrong-pass' })).status).toBe(401);
+    expect((await call('/api/account/login', { name: '没这个人', password: 'test-pass-1' })).status).toBe(401);
+    const c = (await call('/api/account/login', { name: 'tom猫', password: 'test-pass-1' }, b)).d;
+    expect(c).toMatchObject({ userId: a.userId, nickname: 'Tom 猫', login: 'Tom 猫' });
+    // 改名：旧名字放出来，新名字归他；改密码后别的设备要重新登录
+    expect((await call('/api/account/profile', { nickname: '新名字' }, c)).status).toBe(200);
+    expect((await call('/api/account/profile', { nickname: 'Tom 猫' }, b)).status).toBe(200);
+    expect((await call('/api/account/login', { name: '新名字', password: 'test-pass-1' })).d.userId).toBe(a.userId);
+    expect((await call('/api/account/name', { name: '新名字', password: 'test-pass-3' }, c)).status).toBe(200);
+    expect((await call('/api/account/me', undefined, a)).d).toEqual({ error: 'signed-out' });
+    expect((await call('/api/me/sync', { since: 0, items: [] }, c)).status).toBe(200);
+  });
+
+  it('名字登录试错太多次先锁住；换名字建议不超过 12 个字', async () => {
+    plan = 'name';
+    const long = '一二三四五六七八九十甲乙';
+    await call('/api/account/name', { name: long, password: 'test-pass-1' }, await guest());
+    expect(store.login.freeNames(long, 1)).toEqual(['一二三四五六七八九十甲2']);
+    for (let i = 0; i < 10; i++) expect((await call('/api/account/login', { name: long, password: 'x' })).status).toBe(401);
+    expect((await call('/api/account/login', { name: long, password: 'test-pass-1' })).status).toBe(429);
+  });
+
+  it('扫码：老设备同意后新设备登录成同一个账号，码只能用一次', async () => {
+    plan = 'scan';
+    const old = await guest();
+    await call('/api/account/profile', { nickname: '老设备' }, old);
+    const fresh = await guest();
+    const t = (await call('/api/account/ticket', {}, fresh)).d;
+    expect(t.code).toMatch(/^[A-Z2-9]{8}$/);
+    expect((await call('/api/account/ticket/take', { ticket: t.ticket }, fresh)).d).toEqual({ state: 'wait' });
+    // 只看见码的人取不走
+    expect((await call('/api/account/ticket/take', { ticket: t.code })).d).toEqual({ state: 'gone' });
+    expect((await call('/api/account/ticket/look', { code: t.code })).status).toBe(401);
+    const spoken = `${t.code.slice(0, 4).toLowerCase()} ${t.code.slice(4)}`;
+    expect((await call('/api/account/ticket/look', { code: spoken }, old)).d.device).toBe('iPhone · 微信');
+    // 只看不算同意
+    expect((await call('/api/account/ticket/take', { ticket: t.ticket }, fresh)).d).toEqual({ state: 'wait' });
+    expect((await call('/api/account/ticket/ok', { code: spoken }, old)).d.login).toBe('已登录');
+    expect((await call('/api/account/ticket/ok', { code: t.code }, fresh)).status).toBe(404);
+    const r = (await call('/api/account/ticket/take', { ticket: t.ticket }, fresh)).d;
+    expect(r).toMatchObject({ userId: old.userId, nickname: '老设备', login: '已登录' });
+    expect((await call('/api/account/ticket/take', { ticket: t.ticket }, fresh)).d).toEqual({ state: 'gone' });
+    expect((await call('/api/account/me', undefined, old)).status).toBe(200);
+    expect((await call('/api/account/me', undefined, r)).d).toMatchObject({ login: '已登录', methods: ['scan'] });
+    // 新设备原来的游客能并进来
+    expect((await call('/api/account/merge', { userId: fresh.userId, key: fresh.key }, r)).status).toBe(200);
+  });
+
+  it('票 5 分钟过期', () => {
+    const t = new LoginTickets();
+    const a = t.create('电脑', 0)!;
+    expect(t.deviceOf(a.code, TICKET_MS)).toBe('电脑');
+    expect(t.approve(a.code, 'x', TICKET_MS + 1)).toBe(false);
+    expect(t.take(a.ticket, TICKET_MS + 1)).toBe('gone');
+  });
+
+  it('合起来：名字账号再绑邮箱，两种都能登录；换回邮箱方案账号还在', async () => {
+    plan = 'all';
+    const a = await guest();
+    await call('/api/account/name', { name: '合起来', password: 'test-pass-1' }, a);
+    const email = fresh();
+    expect((await call('/api/account/email', { email, newCode: await code(email) }, a)).d).toEqual({ email });
+    expect((await call('/api/account/login', { email, password: 'test-pass-1' })).d.userId).toBe(a.userId);
+    expect((await call('/api/account/login', { name: '合起来', password: 'test-pass-1' })).d.userId).toBe(a.userId);
+    plan = 'email';
+    expect((await call('/api/account/me', undefined, a)).d).toMatchObject({ login: email, ownsName: true });
+    expect((await call('/api/account/login', { email, password: 'test-pass-1' })).d.userId).toBe(a.userId);
   });
 });
 
