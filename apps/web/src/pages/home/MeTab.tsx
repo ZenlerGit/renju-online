@@ -12,6 +12,7 @@ import { Presence } from '../../components/Presence.tsx';
 import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
+import { SIMPLE_MODE_OPEN } from '../../mode.ts';
 
 /** 段位显示组件（做匹配前固定显示未定级） */
 export function RankBadge({ label = '未定级' }: { label?: string }) {
@@ -170,14 +171,14 @@ export function MeTab({
       <div class="stack" style={{ gap: '6px' }}>
         <span class="tiny muted" style={{ paddingLeft: '6px' }}>设置</span>
         <div class="card me-list">
-          <button type="button" class="me-list-row" onClick={() => setModeAsk(true)}>
+          {SIMPLE_MODE_OPEN ? <button type="button" class="me-list-row" onClick={() => setModeAsk(true)}>
             <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
               <path d="M7 7h11l-3-3M17 17H6l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <span class="grow" style={{ textAlign: 'left' }}>界面模式</span>
             <span class="tiny muted">完整</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
-          </button>
+          </button> : null}
         </div>
       </div>
       {modeAsk ? <ModeSwitchDialog to="simple" onClose={() => setModeAsk(false)} /> : null}

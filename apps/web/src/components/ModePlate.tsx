@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
-import type { Mode } from '../mode.ts';
+import { SIMPLE_MODE_OPEN, type Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
 
 /** 顶栏的模式木牌：写当前模式，点了弹确认再切到另一个模式 */
 export function ModePlate({ mode }: { mode: Mode }) {
   const [open, setOpen] = useState(false);
+  if (!SIMPLE_MODE_OPEN) return null;
   const name = mode === 'simple' ? '简易模式' : '完整模式';
   return (
     <>
