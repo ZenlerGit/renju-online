@@ -32,7 +32,7 @@ import { Board, type BoardStone } from '../components/Board.tsx';
 import { invalidateSite } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
-import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
+import { FeaturesForm, GifTimingCard, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
 import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
@@ -242,7 +242,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'simple': return <SimpleForm {...form} />;
       case 'away': return <AwayForm {...form} />;
       case 'ai': return <AiForm {...form} tab={t as AiTab} />;
-      case 'puzzles': return <PuzzleLimitsCard {...form} />;
+      case 'puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
       case 'chat': return <><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;

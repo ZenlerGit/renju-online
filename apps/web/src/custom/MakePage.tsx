@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
+import { GameGifDialog } from '../components/GameGifDialog.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
 import { getNickname } from '../identity.ts';
+import { encodeGameGif } from '../gameGif.ts';
 import { go, up, setSearch, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
@@ -53,7 +55,8 @@ export function MakePage() {
 
 /** 自己摆局面出题：选先手，发布到广场。VCF 做题人只摆自己一方、系统判；VCT 做题人摆整棵树（含对方的防法）、出题人批 */
 function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
-  const limits = useSite().customPuzzle;
+  const site = useSite();
+  const limits = site.customPuzzle;
   /** 摆子的每一步都留着，at 是现在停在哪一步 */
   const [hist, setHist] = useState<{ steps: BoardStone[][]; at: number }>({ steps: [[]], at: 0 });
   /** alt：黑白交替落子；黑/白：连续下这个颜色；擦除：点子就拿掉 */
@@ -64,6 +67,8 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const [note, setNote] = useState('');
   const [image, setImage] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [gif, setGif] = useState<Blob | null>(null);
+  const [gifBusy, setGifBusy] = useState(false);
   const [err, setErr] = useState<{ text: string; sameId?: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const stones = hist.steps[hist.at]!;
@@ -124,6 +129,18 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
     }
   };
 
+  const makeGif = async () => {
+    setGifBusy(true);
+    try {
+      const blob = await encodeGameGif(stones.map((x) => ({ x: x.x, y: x.y, stone: x.stone })), site.gif);
+      if (blob) setGif(blob);
+    } catch {
+      setErr({ text: '动图生成失败，请稍后再试' });
+    } finally {
+      setGifBusy(false);
+    }
+  };
+
   const last = hist.steps.length - 1;
   return (
     <>
@@ -140,8 +157,10 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
           }}
         />
         <IconAction label="图片识谱" onClick={() => file.current?.click()} icon={<CameraIcon />} />
+        <IconAction label="动图" title="把摆好的子做成动图" disabled={gifBusy || !stones.length} onClick={() => void makeGif()} icon={<span class="tiny" style={{ fontWeight: 700 }}>GIF</span>} />
         <IconAction label="清空" disabled={!stones.length} onClick={() => put([])} icon={<TrashIcon />} />
         <IconAction label={tool === 'alt' ? '擦除/改色' : TOOL_NAME[tool]} title="擦除、改色" on={tool !== 'alt'} onClick={() => setToolOpen((v) => !v)} icon={<EraserIcon />} />
+        {gif ? <GameGifDialog blob={gif} title={`自定义题-${stones.length}子`} onClose={() => setGif(null)} /> : null}
         <input
           ref={file}
           type="file"

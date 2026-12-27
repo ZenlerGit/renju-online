@@ -1,15 +1,16 @@
-import { BOARD_SIZE, columnName, type Point } from '@renju/core';
+import { BOARD_SIZE, columnName, gifFrameDelay, type GifTiming, type Point, type Stone } from '@renju/core';
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 
 /**
- * 整盘对局做成动图（GIF），在玩家手机上生成，不占服务器。
- * 每一帧是「前 k 手」的棋盘，黑白子上标手数，最后一手标红。
- * 停留时间：前 FAST_MOVES 手每手 FAST_MS，之后每手 SLOW_MS，最后一帧停 END_MS 再循环。
- * 后台分段配置以后接到站点配置里，现在先用这里的默认值。
+ * 整盘动图（GIF），在玩家手机上生成，不占服务器。
+ * 每一帧是前 k 手摆好的棋盘，子上标手数，最后一手标红。
+ * 停留时间用后台配的分段（gifFrameDelay），整盘摆完那一帧停 endMs。
+ * 子的颜色：给了 stone 就用它（出题页摆的局面），没给就按轮流下（黑先）。
  */
-export const GIF_TIMING = { fastMoves: 10, fastMs: 300, slowMs: 800, endMs: 3000 };
 
-/** 画布边长（像素）：和棋盘同比例放大到这个宽度 */
+export type GifStone = Point & { stone?: Stone };
+
+/** 画布边长（像素） */
 const PX = 480;
 const M = 22;
 const G = 24;
@@ -17,14 +18,8 @@ const at = (i: number) => M + i * G;
 const WIDTH = M * 2 + G * (BOARD_SIZE - 1);
 const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
 
-/** 第 k 帧（0 = 空盘）停留多少毫秒 */
-export function frameDelay(k: number, total: number, t = GIF_TIMING): number {
-  if (k === total) return t.endMs;
-  return k <= t.fastMoves ? t.fastMs : t.slowMs;
-}
-
-/** 第 k 帧的 SVG：前 k 手，黑子先下 */
-export function frameSvg(moves: readonly Point[], k: number): string {
+/** 第 k 帧的 SVG：前 k 手 */
+export function frameSvg(moves: readonly GifStone[], k: number): string {
   const size = WIDTH;
   let grid = '';
   for (let i = 0; i < BOARD_SIZE; i++) grid += `M${M} ${at(i)}H${at(BOARD_SIZE - 1)}`;
@@ -40,7 +35,7 @@ export function frameSvg(moves: readonly Point[], k: number): string {
   }
   for (let i = 0; i < k; i++) {
     const p = moves[i]!;
-    const black = i % 2 === 0;
+    const black = (p.stone ?? (i % 2 === 0 ? 'black' : 'white')) === 'black';
     const last = i === k - 1;
     const fill = black ? '#141311' : '#ffffff';
     const stroke = black ? '#000' : '#888';
@@ -84,8 +79,8 @@ function rasterize(svg: string): Promise<ImageData> {
   });
 }
 
-/** 整盘做成 GIF 的 Blob。moves 为空时返回 null */
-export async function encodeGameGif(moves: readonly Point[]): Promise<Blob | null> {
+/** 整盘做成 GIF 的 Blob。没有子时返回 null */
+export async function encodeGameGif(moves: readonly GifStone[], timing: GifTiming): Promise<Blob | null> {
   if (!moves.length) return null;
   const enc = GIFEncoder();
   const total = moves.length;
@@ -93,7 +88,7 @@ export async function encodeGameGif(moves: readonly Point[]): Promise<Blob | nul
     const frame = await rasterize(frameSvg(moves, k));
     const palette = quantize(frame.data, 256);
     const index = applyPalette(frame.data, palette);
-    enc.writeFrame(index, PX, PX, { palette, delay: frameDelay(k, total), repeat: 0 });
+    enc.writeFrame(index, PX, PX, { palette, delay: gifFrameDelay(k, total, timing), repeat: 0 });
   }
   enc.finish();
   return new Blob([enc.bytes() as BlobPart], { type: 'image/gif' });

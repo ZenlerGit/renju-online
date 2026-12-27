@@ -1,4 +1,4 @@
-import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, MINIGAME_ENTRIES, PRACTICE_ENTRIES, WEB_FEATURES, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
+import { BOT_LEVELS, BOT_LEVEL_NAMES, DEFAULT_SITE_CONFIG, GIF_LIMITS, MINIGAME_ENTRIES, PRACTICE_ENTRIES, WEB_FEATURES, type GifSegment, type MinigameEntry, type SiteConfig, type WebFeature } from '@renju/core';
 import { Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
 /** 一排能多选的按钮 */
@@ -74,6 +74,34 @@ export function PuzzleLimitsCard({ c, set }: FormProps) {
             <Num label={label} value={c.customPuzzle[k]} lo={lo} hi={hi} unit={unit} onChange={(v) => set((x) => (x.customPuzzle[k] = v))} />
           </Field>
         ))}
+      </div>
+    </Card>
+  );
+}
+
+export function GifTimingCard({ c, set }: FormProps) {
+  const segs = c.gif.segments;
+  const edit = (fn: (g: GifSegment[]) => void) => set((x) => fn(x.gif.segments));
+  return (
+    <Card title="整盘动图" note="每一帧停多久。前面的段管到第几手为止，最后一段管剩下的所有手。">
+      <div class="adm-form">
+        {segs.map((s, i) => (
+          <Field key={i} label={`第 ${i + 1} 段`}>
+            <div class="row">
+              {s.upTo === null ? <span class="small">之后的所有手</span> : <Num label="到第几手" value={s.upTo} lo={GIF_LIMITS.upTo[0]} hi={GIF_LIMITS.upTo[1]} unit="手" onChange={(v) => edit((g) => (g[i]!.upTo = v))} />}
+              <Num label="每帧停留" value={s.ms} lo={GIF_LIMITS.ms[0]} hi={GIF_LIMITS.ms[1]} unit="毫秒" onChange={(v) => edit((g) => (g[i]!.ms = v))} />
+              {segs.length > 1 ? <button type="button" class="btn btn-sm" onClick={() => edit((g) => void g.splice(i, 1))}>删除</button> : null}
+            </div>
+          </Field>
+        ))}
+        {segs.length < GIF_LIMITS.segments ? (
+          <button type="button" class="btn btn-sm" onClick={() => edit((g) => void g.splice(g.length - 1, 0, { upTo: Math.min(GIF_LIMITS.upTo[1], (g[g.length - 2]?.upTo ?? 0) + 10), ms: 500 }))}>
+            加一段
+          </button>
+        ) : null}
+        <Field label="整盘摆完停留" hint="最后一帧停这么久再循环">
+          <Num label="整盘摆完停留" value={c.gif.endMs} lo={GIF_LIMITS.endMs[0]} hi={GIF_LIMITS.endMs[1]} unit="毫秒" onChange={(v) => set((x) => (x.gif.endMs = v))} />
+        </Field>
       </div>
     </Card>
   );
