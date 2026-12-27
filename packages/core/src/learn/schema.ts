@@ -86,6 +86,8 @@ const opening = z.strictObject({
   kind: z.literal('opening'),
   /** 每一支都只有结论，变化以后再补 */
   soon: z.boolean().optional(),
+  /** 新手谱：不进 26 个开局的目录，单独列在「新手必学」 */
+  starter: z.literal(true).optional(),
   id: id('o'),
   title: z.string().trim().min(1).max(20),
   cover: position,

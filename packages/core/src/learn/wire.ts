@@ -22,6 +22,8 @@ export interface LearnIndex {
   sections: { id: string; name: string; lessons: LearnCard[] }[];
   /** 对上了目录的开局谱 */
   openings: LearnCard[];
+  /** 新手谱，按开局的先后；没有就不写 */
+  starters?: LearnCard[];
   /** 棋谱学习的目录（ShelfOpening[]）的文件，几个开局 */
   shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
@@ -86,6 +88,8 @@ export interface LearnRow {
   says: number;
   voiced: number;
   nodes: number;
+  /** 新手谱 */
+  starter?: true;
   /** 课的自检结果，还没查就空 */
   check: LearnCheck['issues'] | null;
 }
