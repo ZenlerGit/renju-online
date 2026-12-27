@@ -75,7 +75,7 @@ describe('identity account helpers', () => {
     expect(url).toBe('/api/account/profile');
     expect(init.headers['x-user-id']).toBe('user-12345678');
     expect(init.headers['x-device-key']).toBe('key-1234567890');
-    expect(JSON.parse(String(init.body))).toEqual({ nickname: '测试棋手', avatar: 'fox' });
+    expect(JSON.parse(String(init.body))).toEqual({ nickname: '测试棋手', keepIfNamed: false, avatar: 'fox' });
   });
 
   it('没起过名字就给一个默认名字，以后不变', async () => {

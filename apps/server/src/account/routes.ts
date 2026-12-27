@@ -99,8 +99,13 @@ export class AccountService {
         json(res, 401, { error: 'auth' });
         return true;
       }
-      const body = (await readBody(req)) as { nickname?: unknown; avatar?: unknown };
-      const nick = body.nickname !== undefined ? sanitizeNickname(body.nickname) ?? undefined : undefined;
+      const body = (await readBody(req)) as { nickname?: unknown; avatar?: unknown; keepIfNamed?: unknown };
+      let nick = body.nickname !== undefined ? sanitizeNickname(body.nickname) ?? undefined : undefined;
+      // 默认名（客户端随机给的）不覆盖服务器上已经有的真名；“棋手”是服务器给新账号的占位名
+      if (body.keepIfNamed === true && nick !== undefined) {
+        const cur = this.store.getAccount(uid)?.nickname;
+        if (cur && cur !== '棋手') nick = undefined;
+      }
       const avatar = body.avatar !== undefined ? sanitizeAvatar(body.avatar) : undefined;
       const updated = this.provider.updateProfile(uid, nick, avatar);
       if (!updated) {

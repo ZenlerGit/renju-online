@@ -2,7 +2,7 @@ import { render } from 'preact';
 import './styles.css';
 import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
-import { ensureAccount, getLogin } from './identity.ts';
+import { ensureAccount, getLogin, restoreNickname } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
@@ -21,6 +21,7 @@ webSplash();
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
   else void ensureAccount();
+  void restoreNickname();
 }
 /** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);

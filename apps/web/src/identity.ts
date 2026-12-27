@@ -5,6 +5,8 @@ import { checkLogin } from './account.ts';
 
 const KEY_ID = 'renju.userId';
 const KEY_NAME = 'renju.nickname';
+/** 名字是不是系统随机给的默认名（没人改过）：默认名不覆盖服务器上已有的名字 */
+const KEY_NAME_DEFAULT = 'renju.nicknameDefault';
 const KEY_RECENT = 'renju.recentRooms';
 
 function safeGet(key: string): string | null {
@@ -51,13 +53,42 @@ export function getNickname(): string {
   if (saved) return saved;
   const name = defaultNickname();
   safeSet(KEY_NAME, name);
+  safeSet(KEY_NAME_DEFAULT, '1');
   return name;
+}
+
+export function isDefaultNickname(): boolean {
+  return safeGet(KEY_NAME_DEFAULT) === '1';
 }
 
 export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
-  if (clean) safeSet(KEY_NAME, clean);
+  if (clean) {
+    safeSet(KEY_NAME, clean);
+    safeSet(KEY_NAME_DEFAULT, '0');
+  }
   return clean;
+}
+
+/**
+ * 本机没有名字（清过存储、换了浏览器）但还有钥匙：先去服务器取回原来的名字。
+ * 本机只有默认名时，服务器上的真名也换回来。服务器也没有真名才保留默认名。
+ */
+export async function restoreNickname(): Promise<void> {
+  if (!getDeviceKey()) return;
+  if (sanitizeNickname(safeGet(KEY_NAME)) && !isDefaultNickname()) return;
+  try {
+    const r = await fetch('/api/account/me', { headers: authHeaders() });
+    if (!r.ok) return;
+    const d = (await r.json()) as { nickname?: string; avatar?: string };
+    const real = sanitizeNickname(d.nickname);
+    if (!real || real === '棋手') return;
+    safeSet(KEY_NAME, real);
+    safeSet(KEY_NAME_DEFAULT, '0');
+    if (d.avatar !== undefined && !getAvatar()) setAvatar(d.avatar);
+  } catch {
+    /* 断网：先用本机的默认名，下次进来再取 */
+  }
 }
 
 export interface RecentRoom {
@@ -232,7 +263,7 @@ export async function syncProfile(nickname?: string, avatar?: string): Promise<v
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-user-id': getUserId(), 'x-device-key': key },
       body: JSON.stringify({
-        ...(nickname !== undefined ? { nickname } : {}),
+        ...(nickname !== undefined ? { nickname, keepIfNamed: isDefaultNickname() } : {}),
         ...(avatar !== undefined ? { avatar } : {}),
       }),
     });
