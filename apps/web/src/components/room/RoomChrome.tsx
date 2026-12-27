@@ -170,11 +170,13 @@ export function RoomBottomBar({
       {moreOpen ? <div class="drawer-catch clear" onClick={() => onMore(false)} /> : null}
       {moreOpen && simple ? (
         <div class="s-fan" role="menu" aria-label="棋局操作">
-          {(['resign', 'draw', 'undo'] as const).filter((k) => k !== 'undo' || !noUndo).map((k) => {
+          {(['undo', 'resign', 'draw'] as const).filter((k) => k !== 'undo' || !noUndo).map((k) => {
             const rt = resolveRuntime(k);
+            const left = k === 'undo' ? (rt.label ?? '').replace(/\D/g, '') : '';
             return (
-              <button key={k} type="button" class={`s-fan-btn${k === 'resign' ? ' danger' : ''}`} role="menuitem" title={ROOM_ACTIONS[k].name} aria-label={ROOM_ACTIONS[k].name} disabled={rt.disabled} onClick={rt.onClick}>
-                {actionIcon(k)}
+              <button key={k} type="button" class={`s-fan-btn${k === 'resign' ? ' danger' : ''}`} role="menuitem" title={ROOM_ACTIONS[k].name} aria-label={k === 'undo' ? `毁棋，还剩 ${left} 次` : ROOM_ACTIONS[k].name} disabled={rt.disabled} onClick={rt.onClick}>
+                {k === 'undo' ? <span class="s-fan-word">毁</span> : actionIcon(k)}
+                {k === 'undo' && left ? <i class="s-fan-count num">{left}</i> : null}
               </button>
             );
           })}
@@ -206,8 +208,8 @@ export function RoomBottomBar({
         {simple ? (
           <>
             <span class="grow" />
-            <button type="button" class={`s-pill s-ic s-undo-circle${moreOpen ? ' on' : ''}`} aria-label="悔棋、求和、认输" aria-expanded={moreOpen} data-guide="more" disabled={!inGame} onClick={() => onMore(!moreOpen)}>
-              <RoomSvgIcon d={ROOM_ICONS.undo} />
+            <button type="button" class={`s-pill s-ic s-undo-circle${moreOpen ? ' on' : ''}`} aria-label="毁棋、认输、求和" aria-expanded={moreOpen} data-guide="more" disabled={!inGame} onClick={() => onMore(!moreOpen)}>
+              <span class="s-fan-word">毁</span>
             </button>
           </>
         ) : null}
