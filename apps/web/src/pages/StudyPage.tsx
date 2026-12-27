@@ -33,7 +33,6 @@ import '../gamepage.css';
 import { Presence } from '../components/Presence.tsx';
 import { HomeSettings } from '../components/Settings.tsx';
 import { copyText, inWeChat } from '../components/Invite.tsx';
-import { popIn } from '../flip.ts';
 import { engineUsable } from '../engine/analyze.ts';
 import {
   analysisOf,
