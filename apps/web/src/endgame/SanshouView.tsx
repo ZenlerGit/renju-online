@@ -107,8 +107,6 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
   const [defend, setDefend] = useState<{ nodes: number; seconds: number }>({ nodes: 1_700_000, seconds: 8 });
   const [sets, setSets] = useState<SanshouSet[] | null>(null);
   const [err, setErr] = useState(false);
-  /** 黑先的题按不按禁手下；换题时保留，离开三手胜再进来又是勾上的 */
-  const [renju, setRenju] = useState(true);
   const [list, setList] = useState<SanshouPuzzle[] | null>(null);
   const q = new URLSearchParams(useSearch());
   const setKey = q.get('set');
@@ -136,7 +134,7 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
   if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
 
   if (open && list && idx !== null && list[idx]) {
-    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} defend={defend} renju={renju} onRenju={setRenju} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
+    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} defend={defend} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
   }
   if (open) {
     return (
@@ -255,10 +253,10 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { node
 
 type Result = 'win' | 'lose' | null;
 
-function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; defend: { nodes: number; seconds: number }; renju: boolean; onRenju: (on: boolean) => void; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
+function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; defend: { nodes: number; seconds: number }; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
   const me = puzzle.side;
-  // 白先的题常靠抓黑棋禁手取胜，一律有禁手
-  const ruleId: RuleId = me === 'white' || renju ? 'renju' : 'freestyle';
+  // 题库里的题都按有禁手出
+  const ruleId: RuleId = 'renju';
   // 对方的子排在最后：开局时对方的一颗子上带红色三角，一眼看出轮到谁下
   const base = initialStones(puzzle).sort((a, b) => Number(a.stone !== me) - Number(b.stone !== me));
   const [moves, setMoves] = useState<BoardStone[]>([]);
@@ -389,12 +387,6 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
         {puzzle.difficulty ? <span class="ss-chip">{puzzle.difficulty}</span> : null}
         {puzzle.stars ? <span class="ss-chip">{'★'.repeat(puzzle.stars)}</span> : null}
         <span class="ss-chip">第 {puzzle.no} 题</span>
-        {me === 'black' ? (
-          <label class="ss-rule">
-            <input type="checkbox" checked={renju} onChange={(e) => { restart(); onRenju(e.currentTarget.checked); }} />
-            禁手
-          </label>
-        ) : null}
       </div>
       <div class="ss-board">
         <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} />
