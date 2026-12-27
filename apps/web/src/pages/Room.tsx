@@ -856,6 +856,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
         flash('赛博斗蛐蛐模式下不能上座');
         return;
       }
+      if (mySeat && mySeat.team !== t) {
+        flash('你已经在座位上了，先离座再换边');
+        return;
+      }
       send({ t: 'sit', team: t, seat: i });
       return;
     }
