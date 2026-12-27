@@ -87,6 +87,7 @@ import {
 } from '../components/room/roomLayout.ts';
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
+import { roomSwitch } from '../components/room/switches.ts';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { DuoBar, DuoCover, DuoResult, duoRole, duoTask, DuoTaskBar, type DuoTask } from '../components/room/Duo.tsx';
 import { DuoCoach, DuoSpot } from '../components/room/DuoCoach.tsx';
@@ -412,6 +413,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   const game = room?.game ?? null;
   const playing = room?.status === 'playing';
+  /** 执子：开关开时，对局结束到下一局开始前，仍按刚下完那局的颜色 */
+  const stoneIsBlack = (t: TeamId): boolean =>
+    game && (playing || roomSwitch('resultByFinishedGame')) ? game.colors[t] === 'black' : room?.config.firstTeam === t;
   const turn = playing ? game?.turn ?? null : null;
   /** 搅局：正在走的这一手，和现在要我点什么 */
   const duo = playing ? room?.duo : undefined;
@@ -763,7 +767,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return st && !st.bot ? st.userId : null;
   };
   /** 黑方 / 白方：对局中按执子，等待中按先手（先手执黑） */
-  const sideOf = (t: TeamId): string => ((playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t) ? '黑方' : '白方');
+  const sideOf = (t: TeamId): string => (stoneIsBlack(t) ? '黑方' : '白方');
   /** 队名：第一个真人的名字前三个字 + 队（AI 不当队长）；全是机器人用难度名 + AI队；没人就是黑方 / 白方 */
   const teamName = (t: TeamId): string => teamLabel(room.seats[t].map((st) => st?.userId), nameOf, sideOf(t));
   /** 上一局的队名：按那局的名单（座位后来空了也不变） */
@@ -1140,7 +1144,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   /** 简易模式的一排座位：t 队，bottom 是下面一排 */
   const simpleRow = (t: TeamId, bottom: boolean) => {
-    const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
+    const dark = stoneIsBlack(t);
     const active = playing && turn?.team === t;
     const stepOn = playing && !!stepSeconds;
     return (
@@ -1321,7 +1325,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           const active = playing && turn?.team === t;
           const black = playing && game ? game.colors[t] === 'black' : null;
           // 队伍框按执子定深浅：执黑（先手，交换后随执子对调）深色、棋子黑；执白浅色、棋子白。等待阶段按先手定
-          const dark = playing && game ? game.colors[t] === 'black' : room.config.firstTeam === t;
+          const dark = stoneIsBlack(t);
           const last10 = active && stepLeft <= 10_000;
           const labelName = teamName(t);
           const sideTitle = labelName && labelName !== sideOf(t) ? `${sideOf(t)}(${labelName})` : sideOf(t);

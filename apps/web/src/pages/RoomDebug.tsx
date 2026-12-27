@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ROOM_SWITCHES, roomSwitch, setRoomSwitch, type RoomSwitch } from '../components/room/switches.ts';
 import {
   matchOpeningLabel,
   type SiteConfig,
@@ -691,6 +692,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const [vp, setVp] = useState<(typeof VIEWPORTS)[number]['key']>('390');
   const [skin, setSkin] = useState<SkinId>(() => (document.documentElement.dataset.skin as SkinId) || 'pine');
   const [applyToRoom, setApplyToRoom] = useState<boolean>(isApplyDebugLayoutEnabled);
+  const [switches, setSwitches] = useState<Record<RoomSwitch, boolean>>(() => ({ resultByFinishedGame: roomSwitch('resultByFinishedGame'), teamColorMarks: roomSwitch('teamColorMarks'), chatOnlyWhenRoom: roomSwitch('chatOnlyWhenRoom'), nameBesideAvatar: roomSwitch('nameBesideAvatar') }));
   const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [sim, setSimState] = useState<SimFlags>({
@@ -908,6 +910,16 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
           <option value="sunset">主题：夕阳</option>
           <option value="midnight">主题：子夜</option>
         </select>
+        {(Object.keys(ROOM_SWITCHES) as RoomSwitch[]).map((k) => (
+          <label key={k} class="row small" style={{ gap: '4px', cursor: 'pointer' }}>
+            <input type="checkbox" checked={switches[k]} onChange={(e) => {
+              const on = (e.currentTarget as HTMLInputElement).checked;
+              setRoomSwitch(k, on);
+              setSwitches((old) => ({ ...old, [k]: on }));
+            }} />
+            <span>{ROOM_SWITCHES[k].label}</span>
+          </label>
+        ))}
         {simple ? (
           <span class="small muted" style={{ marginLeft: 'auto' }}>简易布局发布后才生效</span>
         ) : (
