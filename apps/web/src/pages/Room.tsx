@@ -190,7 +190,9 @@ function winLineOf(g: GameView): { x: number; y: number }[] | undefined {
 function resultText(g: GameView, team: (t: TeamId) => string = (t) => (g.colors[t] === 'black' ? '黑方' : '白方')): { title: string; sub: string } {
   const r = g.result as GameResult;
   if (r.kind === 'draw') return { title: '和棋', sub: r.reason === 'board-full' ? '棋盘下满' : '双方同意和棋' };
-  const why = { five: '连成五子', resign: '对方认输', forbidden: `对方禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: '对方超时', 'gave-five': '对方连成五子', away: '对方掉线超时' }[r.reason];
+  // 原因写输的一方：「白方认输」「黑方超时」，不写「对方」（看的人容易以为是对手认输）
+  const lose = team(r.winner === 0 ? 1 : 0);
+  const why = { five: '连成五子', resign: `${lose}认输`, forbidden: `${lose}禁手（${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}）`, timeout: `${lose}超时`, 'gave-five': `${lose}连成五子`, away: `${lose}掉线超时` }[r.reason];
   return { title: `${team(r.winner)}获胜`, sub: `${why} · 共 ${g.moves.length} 手` };
 }
 
