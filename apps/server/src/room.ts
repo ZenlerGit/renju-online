@@ -1300,6 +1300,7 @@ export class Room {
         this.timer = null;
       }
       this.game = { ...g, result: { kind: 'draw', reason: 'agreed' } };
+      this.saveGame();
       this.system('房主停止了赛博斗蛐蛐');
       this.endGame();
       return undefined;
@@ -1466,13 +1467,13 @@ export class Room {
       try {
         if (job.human) {
           const d = await decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, async (rule, moves, o) => {
-            const a = await sharedEngine().analyze('stones' in moves ? moves : positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes });
+            const a = await sharedEngine().analyze('stones' in moves ? moves : positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes, urgent: true });
             if (a.engine === 'simple') throw new Error('服务器上的 Rapfi 用不了');
             return a.candidates;
           });
           if (d) return d;
         }
-        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill });
+        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill, urgent: true });
         const best = a.candidates[0];
         if (best && a.engine !== 'simple') return { move: best.move, winrate: best.winrate };
       } catch (e) {
@@ -2052,7 +2053,8 @@ export class Room {
   }
 
   private viewOfRecord(r: GameRecord): GameView {
-    return this.viewOfGame(replay(r.config, r.roster, r.actions, r.startedAt), {
+    // 房主中途停止的局，结果不在操作记录里，以存的结果为准
+    return this.viewOfGame({ ...replay(r.config, r.roster, r.actions, r.startedAt), result: r.result }, {
       id: r.id,
       number: r.number,
       nicknames: r.nicknames,

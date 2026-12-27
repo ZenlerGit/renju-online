@@ -100,7 +100,12 @@ function parseCookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // 编码不完整的 Cookie 当作没有
+    }
   }
   return out;
 }
@@ -575,12 +580,6 @@ export class Admin {
       if (body!.adopted) this.store.perms.give(who.user, who.unlock ? learnPerm(who.unlock) : ADOPTED_PERM, 'feedback', String(body!.id));
       else this.store.perms.revoke('feedback', String(body!.id));
       json(res, 200, { ok: true });
-      return true;
-    }
-    if (m === 'POST' && p === '/api/manage/feedback/hide') {
-      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
-      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
-      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/feedback/hide') {
