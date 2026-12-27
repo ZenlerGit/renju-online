@@ -3,14 +3,14 @@ import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
-import { cellToPoint, lockKeyOf, NO_REPLY, packStep, pointToCell, readStep, stepKey, StepFlag, toCoord, type ShelfOpening, type ShelfState, type StepBookRow, type StepMove, type StepState } from '@renju/core';
+import { cellToPoint, lockKeyOf, pointToCell, stepBack, stepKey, StepMark, stepTurns, toCoord, type ShelfOpening, type ShelfState, type StepBookRow, type StepMove, type StepState } from '@renju/core';
 
 /**
  * 一步一问的谱库：数据目录 learn/step/<开局>.<时间>.db，一个开局一份，只读。
  *   meta book：{ title, stones 前三手, made 导出时间, entries 每个白 4 的打点 }
- *   mask：编号 → 从哪几个 entries 走得到（十六进制的位）
- *   pos：局面键 → mask 编号、防点（packStep 的格式）    note：局面键 → 注释
- * 能不能问，看局面是从哪几个打点走到的，里面有一个开放的就给；换次序也绕不过锁。
+ *   pos：局面键 → 结论（0 不知道、1 黑胜、2 白胜）、该走的一手（225 没有）、谱里的下一手（每个 2 字节：点、标记，研究多的在前）
+ *   note：局面键 → 注释
+ * 黑白两边的点都在里面。能不能问，看盘面上有没有哪个开放的打点的五个子；换次序也绕不过锁。
  */
 
 interface Entry {
@@ -18,7 +18,6 @@ interface Entry {
   rank: number;
   cells: number[];
   state: StepState;
-  left: number;
 }
 
 interface Book {
@@ -27,7 +26,8 @@ interface Book {
   made: number;
   entries: Entry[];
   ids: string[];
-  masks: bigint[];
+  /** 每个打点的五个子在 8 个方向上的位置 */
+  turned: number[][][];
   pos: StatementSync;
   note: StatementSync;
   db: DatabaseSync;
@@ -109,27 +109,46 @@ export class StepBooks {
   }
 
   private answer(b: Book, gates: readonly Gate[], cells: readonly number[], unlocked: () => readonly string[]): StepAnswer {
-    if (cells.length % 2 === 0) return null;
     const mine = gates.some((g) => g.state === 'lock') ? new Set(unlocked()) : null;
     const open = (g: Gate) => g.state === 'open' || (g.state === 'lock' && !!g.lock && !!mine?.has(g.lock));
-    const here = stepKey(cells);
-    if (cells.length === b.stones.length) {
-      const root = stepKey(b.stones);
-      if (root.key !== here.key) return null;
-      const moves = b.entries.flatMap((e, i): StepMove[] => {
-        const g = gates[i]!;
-        if (g.state === 'hide' || e.state === 'none') return [];
-        const locked = g.state === 'lock' && !open(g);
-        return [{ at: e.cells[3]!, reply: locked ? NO_REPLY : e.cells[4]!, flags: locked ? StepFlag.Locked : (g.state === 'soon' ? StepFlag.Soon : 0) | (e.state === 'author' ? StepFlag.Unproven : e.state === 'gap' ? StepFlag.Gap : 0), left: locked || !e.left ? 0 : e.left + 1 }];
-      });
-      return { moves: readStep(packStep(moves, root.turns), here.turn), note: '' };
-    }
-    const row = b.pos.get(here.key) as { m: number; v: Uint8Array } | undefined;
+    if (cells.length < 5) return this.start(b, gates, open, cells);
+    const stone = new Map(cells.map((c, i) => [c, i % 2]));
+    const on = b.turned.map((turns) => turns.some((t) => t.every((c, i) => stone.get(c) === i % 2)));
+    if (!on.includes(true)) return null;
+    if (!gates.some((g, i) => on[i] && b.entries[i]!.state !== 'none' && open(g))) return 'lock';
+    const { key, turns } = stepKey(cells);
+    const row = (b.pos.get(key) as { v: Uint8Array } | undefined)?.v;
     if (!row) return null;
-    const mask = b.masks[row.m] ?? 0n;
-    if (!gates.some((g, i) => (mask >> BigInt(i)) & 1n && open(g))) return 'lock';
-    const notes = [cells.slice(0, -1), cells].map((c, i) => (b.note.get(i ? here.key : stepKey(c).key) as { t: string } | undefined)?.t ?? '');
-    return { moves: readStep(row.v, here.turn), note: notes.filter(Boolean).join('\n') };
+    const win = cells.length % 2 ? 2 : 1;
+    const marks = new Map<number, number>();
+    for (let i = 2; i < row.length; i += 2) for (const at of stepBack(row[i]!, turns)) if (!stone.has(at)) marks.set(at, row[i + 1]!);
+    // 谱里没写胜败的，看走完那个局面算过没有
+    for (const [at, m] of marks) {
+      if (m !== StepMark.None) continue;
+      const s = (b.pos.get(stepKey([...cells, at]).key) as { v: Uint8Array } | undefined)?.v[0];
+      if (s) marks.set(at, s === win ? StepMark.Win : StepMark.Lose);
+    }
+    if (row[1] !== 225 && row[0]) for (const at of stepBack(row[1]!, turns)) if (!stone.has(at) && !marks.has(at)) marks.set(at, row[0] === win ? StepMark.Win : StepMark.Lose);
+    const note = (b.note.get(key) as { t: string } | undefined)?.t ?? '';
+    return { moves: [...marks].map(([at, mark]) => ({ at, mark })), note };
+  }
+
+  /** 白 4 和黑 5 的打点：按哪些打点给看来列 */
+  private start(b: Book, gates: readonly Gate[], open: (g: Gate) => boolean, cells: readonly number[]): StepAnswer {
+    const n = cells.length;
+    const moves = new Map<number, number>();
+    b.entries.forEach((e, i) => {
+      const g = gates[i]!;
+      if (g.state === 'hide' || e.state === 'none') return;
+      for (const t of b.turned[i]!) {
+        if (!cells.every((c, k) => c === t[k] || (k % 2 === 0 && n > 2 && c === t[2 - k]))) continue;
+        const mark = g.state === 'soon' ? (n === 4 ? StepMark.Soon : StepMark.None) : !open(g) ? StepMark.Locked : n === 4 ? StepMark.Rank + e.rank : StepMark.None;
+        // 白 4 只要有一个打点能进就不锁
+        const had = moves.get(t[n]!);
+        moves.set(t[n]!, had === undefined || had === StepMark.Locked ? mark : had);
+      }
+    });
+    return moves.size ? { moves: [...moves].map(([at, mark]) => ({ at, mark })), note: '' } : null;
   }
 
   /** 每个打点在目录里的状态；目录里找不到就当隐藏 */
@@ -207,10 +226,8 @@ function open(file: string): Book {
     const { title, stones, made, entries } = JSON.parse(meta.v) as Pick<Book, 'title' | 'stones' | 'made' | 'entries'>;
     const states: StepState[] = ['ok', 'author', 'gap', 'none'];
     if (!TITLE.test(title) || stones.length !== 3 || !entries.length || !entries.every((e) => e.cells.length === 5 && e.cells.every((c) => c >= 0 && c < 225) && states.includes(e.state))) throw new Error('格式不对');
-    const masks: bigint[] = [];
-    for (const r of db.prepare('SELECT id, v FROM mask').all() as { id: number; v: string }[]) masks[r.id] = BigInt(`0x${r.v}`);
-    const pos = db.prepare('SELECT m, v FROM pos WHERE k=?');
-    return { title, stones, made, entries, ids: entries.map((e) => `${title}/${e.w4}/${toCoord(cellToPoint(e.cells[4]!))}`), masks, pos, note: db.prepare('SELECT t FROM note WHERE k=?'), db, file, bytes: statSync(file).size };
+    const pos = db.prepare('SELECT v FROM pos WHERE k=?');
+    return { title, stones, made, entries, ids: entries.map((e) => `${title}/${e.w4}/${toCoord(cellToPoint(e.cells[4]!))}`), turned: entries.map((e) => stepTurns(e.cells)), pos, note: db.prepare('SELECT t FROM note WHERE k=?'), db, file, bytes: statSync(file).size };
   } catch (e) {
     db.close();
     throw e;

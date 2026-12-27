@@ -145,7 +145,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      {data.steps.length ? <StarterPicker books={data.steps} saved={data.starterPicks} onSave={(p) => void send('POST', '/starter', p, '已保存，玩家马上能看到')} /> : null}
+      {data.steps.length ? <StarterPicker books={data.steps} saved={data.starterPicks} onSave={(picks) => void send('POST', '/starter', { picks }, '已保存，玩家马上能看到')} /> : null}
 
       <ShelfPicker shelf={data.shelf} states={data.shelfStates} skeleton={data.skeleton} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
 

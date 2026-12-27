@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { STEP_SHOW, toCoord, type StarterPicks, type StepBookRow, type StepState } from '@renju/core';
+import { toCoord, type StepBookRow, type StepState } from '@renju/core';
 import { Card, fmtTime } from './kit.tsx';
 
 const STATE: Record<StepState, [string, string]> = {
@@ -14,17 +14,17 @@ type Entry = StepBookRow['entries'][number];
 const firsts = (b: StepBookRow) => b.entries.filter((e) => e.rank === 1 && (e.state === 'ok' || e.state === 'author'));
 
 /** 新手必学：从谱库里按 开局 → 白 4 → 第几打 勾，保存就生效 */
-export function StarterPicker({ books, saved, onSave }: { books: StepBookRow[]; saved: StarterPicks; onSave: (p: StarterPicks) => void }) {
+export function StarterPicker({ books, saved, onSave }: { books: StepBookRow[]; saved: string[]; onSave: (picks: string[]) => void }) {
   const [draft, setDraft] = useState(saved);
   const [open, setOpen] = useState<string[]>(books.length === 1 ? [books[0]!.title] : []);
   useEffect(() => setDraft(saved), [JSON.stringify(saved)]);
-  const picks = new Set(draft.picks);
+  const picks = new Set(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const change = (list: readonly Entry[], on: boolean) => {
     const next = new Set(picks);
     for (const e of list) if (on) next.add(e.id);
     else next.delete(e.id);
-    setDraft({ ...draft, picks: [...next] });
+    setDraft([...next]);
   };
   const all = books.flatMap((b) => b.entries);
   const fours = (b: StepBookRow) => [...new Set(b.entries.map((e) => e.w4))];
@@ -50,10 +50,6 @@ export function StarterPicker({ books, saved, onSave }: { books: StepBookRow[]; 
             {shown ? (
               <div class="adm-pick">
                 {batch([b], b.entries)}
-                <label>白每步先标几个防点 <input class="adm-input" type="number" min={1} max={225} value={draft.show[b.title] ?? STEP_SHOW} onChange={(e) => {
-                  const n = Math.round(Number((e.currentTarget as HTMLInputElement).value));
-                  if (n >= 1 && n <= 225) setDraft({ ...draft, show: { ...draft.show, [b.title]: n } });
-                }} /><span class="adm-hint">其余的点「更多」看；棋谱学习里也按这个</span></label>
                 {fours(b).map((w4) => (
                   <fieldset key={w4}>
                     <legend>{w4}　{toCoord(b.entries.find((e) => e.w4 === w4)!.at4)}</legend>

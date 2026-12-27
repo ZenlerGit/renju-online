@@ -40,8 +40,6 @@ export interface StepOpening {
   title: string;
   /** 黑 1、白 2、黑 3 */
   stones: Point[];
-  /** 白每步先标几个防点 */
-  show: number;
   /** 目录里这个开局的键；新手必学的不写 */
   key?: string;
   /** 目录里哪些打点有谱库的内容（ShelfPoint 的键）；新手必学的不写 */
@@ -60,14 +58,6 @@ export interface StepBookRow {
   bytes: number;
   /** id 是「花月/花缅/F7」，换了新的谱库也不变 */
   entries: { id: string; w4: string; rank: number; at4: Point; at5: Point; state: StepState }[];
-}
-
-/** 后台挑的新手必学 */
-export interface StarterPicks {
-  /** 打点的 id */
-  picks: string[];
-  /** 开局 → 白每步先标几个防点，没写就是 STEP_SHOW（step.ts） */
-  show: Record<string, number>;
 }
 
 export type TheoryCard = Pick<Theory, 'id' | 'type' | 'name' | 'text' | 'when' | 'alias' | 'pos' | 'marks' | 'group'>;
@@ -150,7 +140,8 @@ export interface LearnAdmin {
   engine: boolean;
   /** 谱库和挑进新手必学的，保存就生效，不用发布 */
   steps: StepBookRow[];
-  starterPicks: StarterPicks;
+  /** 打点的 id */
+  starterPicks: string[];
   /** 有改动还没发布 */
   dirty: boolean;
 }

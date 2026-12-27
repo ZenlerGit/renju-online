@@ -151,17 +151,6 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
   return buf;
 }
 
-/** 这个规则要的引擎文件都在手机里了，不用再下载：App 自带引擎，或者以前下过（单线程、多线程的有一套就行） */
-export async function engineReady(rule: RuleId): Promise<boolean> {
-  if (nativeCores()) return true;
-  const cache = await openCache();
-  if (!cache) return false;
-  const have = async (names: string[] | null) => !!names && (await Promise.all(names.filter((n) => n !== MULTI_SCRIPT).map((n) => cache.match(ENGINE_DIR + n)))).every(Boolean);
-  return have(engineFiles(rule, threadsSupported()));
-}
-
-export const engineBytes = (rule: RuleId): number => (engineFiles(rule) ?? []).reduce((n, f) => n + (FILE_BYTES[f] ?? 0), 0);
-
 /** 不管什么规则都要的文件：安卓 App 里引擎在 App 里，只缺一个经典模型 */
 const BASE = nativeCores() ? ['model210901.bin'] : COMMON;
 /** 还没下的文件，按顺序一个一个下：引擎 → 这个规则的权重 */

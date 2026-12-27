@@ -1,13 +1,12 @@
-import { cellsToHex, cellToPoint, decodeAnswer, KIFU_ROOT, KifuFlag, KifuTree, NO_REPLY, pointToCell, StepFlag, VERDICT_MARK, type Point } from '@renju/core';
+import { cellsToHex, cellToPoint, decodeAnswer, KIFU_ROOT, KifuFlag, KifuTree, pointToCell, rankText, StepMark, VERDICT_MARK, type Point, type StepMove } from '@renju/core';
 import { authHeaders } from '../identity.ts';
 
 /** 一次最多等多久 */
 const TIMEOUT_MS = 8000;
 
-/**
- * 一步一问的谱：走到哪问到哪，问来的接在树上，只在内存里，关掉页面就没有了。
- * 停在轮到白下的局面问一次，白的防点和黑对每个防点的应手一起回来，玩家点了防点黑棋不用再等。
- */
+const TEXT: Record<number, string> = { [StepMark.Win]: '胜', [StepMark.Lose]: '败', [StepMark.Strong]: '强', [StepMark.Trap]: '骗', [StepMark.Locked]: '🔒' };
+
+/** 一步一问的谱：走到哪问到哪，问来的点和标记接在树上，只在内存里，关掉页面就没有了 */
 export class StepBook {
   readonly tree = new KifuTree();
   /** 前三手下完 */
@@ -15,11 +14,7 @@ export class StepBook {
   /** 问过的局面 → 注释 */
   private readonly asked = new Map<number, string>();
   private readonly asking = new Map<number, Promise<void>>();
-  /** 白的防点（开头是黑的打点）→ 这一条的标记 */
-  private readonly flags = new Map<number, number>();
-  /** 谱停笔的局面 → 标记 */
-  private readonly tails = new Map<number, number>();
-  private readonly left = new Map<number, number>();
+  private readonly marks = new Map<number, number>();
   private readonly url: string;
 
   /** starter：按新手必学挑的打点问，不然按棋谱学习的目录 */
@@ -30,9 +25,8 @@ export class StepBook {
     this.top = at;
   }
 
-  /** 停在 node 要先问：轮到白下、还没问过，也不是谱停笔以后。黑连成五、锁着的、敬请期待的由页面先判断 */
   pending(node: number): boolean {
-    return this.tree.nextStone(node) === 'white' && this.tree.moves(node).length >= 3 && !this.asked.has(node) && this.tailOf(node) === undefined;
+    return !this.asked.has(node);
   }
 
   load(node: number): Promise<void> {
@@ -45,53 +39,52 @@ export class StepBook {
   }
 
   private async ask(node: number): Promise<void> {
-    const cells = this.tree.moves(node).map(pointToCell);
     let r: Response;
+    let got: { moves: StepMove[]; note: string } = { moves: [], note: '' };
     try {
-      r = await fetch(this.url + cellsToHex(cells), { headers: authHeaders(), cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (r.status === 404) return void this.asked.set(node, '');
-      if (r.status === 403) throw new Error('这里还没解锁');
-      if (r.status === 429) throw new Error('走得太快了，歇一会儿再试');
-      if (!r.ok) throw new Error();
-      const { moves, note } = decodeAnswer(new Uint8Array(await r.arrayBuffer()));
-      for (const m of moves) {
-        const w = this.white(node, cellToPoint(m.at), !!(m.flags & StepFlag.Locked));
-        this.left.set(w, m.left);
-        const had = m.reply === NO_REPLY ? -1 : this.tree.moveAt(w, cellToPoint(m.reply));
-        const b = m.reply === NO_REPLY ? w : had >= 0 ? had : this.tree.addMove(w, cellToPoint(m.reply));
-        this.flags.set(w, m.flags);
-        this.flags.set(b, m.flags);
-        if (m.flags & StepFlag.Tail) this.tails.set(b, m.flags);
-        if (m.flags & StepFlag.Soon) this.tree.setBoardText(b, VERDICT_MARK.win);
-      }
-      this.asked.set(node, note);
-    } catch (e) {
-      throw e instanceof Error && /[一-龥]/.test(e.message) ? e : new Error('网络不通，没问到这一步');
+      r = await fetch(this.url + cellsToHex(this.tree.moves(node).map(pointToCell)), { headers: authHeaders(), cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (r.ok) got = decodeAnswer(new Uint8Array(await r.arrayBuffer()));
+    } catch {
+      throw new Error('网络不通，再试一次');
     }
+    if (r.status === 403) throw new Error('这里还没解锁');
+    if (r.status === 429) throw new Error('走得太快了，歇一会儿再试');
+    if (!r.ok && r.status !== 404) throw new Error('网络不通，再试一次');
+    this.put(node, got.moves);
+    this.asked.set(node, got.note);
   }
 
-  private white(node: number, p: Point, locked: boolean): number {
-    const had = this.tree.moveAt(node, p);
-    return had >= 0 ? had : this.tree.addMove(node, p, locked ? KifuFlag.Locked : 0);
+  /** 把点和标记接到 node 后面；user：不是谱里的 */
+  put(node: number, moves: readonly StepMove[], user = false): void {
+    for (const m of moves) {
+      const p = cellToPoint(m.at);
+      const had = this.tree.moveAt(node, p);
+      const c = had >= 0 ? had : this.tree.addMove(node, p, user ? KifuFlag.User : m.mark === StepMark.Locked ? KifuFlag.Locked : 0);
+      this.marks.set(c, m.mark);
+      if (m.mark === StepMark.Soon) this.tree.setBoardText(c, VERDICT_MARK.win);
+      // 跟谱练按棋盘文字认出坏棋
+      else if (m.mark === StepMark.Lose && this.tree.stone(c) === 'black') this.tree.setBoardText(c, TEXT[StepMark.Lose]!);
+    }
   }
 
   note(node: number): string {
     return this.asked.get(node) ?? '';
   }
 
-  /** 走到 node 这一手的标记；谱外的是 0 */
-  flagsOf(node: number): number {
-    return this.flags.get(node) ?? 0;
+  /** 下了 node 这一手，是不是这一方赢 */
+  wins(node: number): boolean {
+    const m = this.marks.get(node) ?? 0;
+    return m === StepMark.Win || m >= StepMark.Rank;
   }
 
-  /** node 在谱停笔的地方或者以后：停笔那一手的标记；不是就没有 */
-  tailOf(node: number): number | undefined {
-    for (let n = node; n !== this.top && n !== KIFU_ROOT; n = this.tree.parent(n)) if (this.tails.has(n)) return this.tails.get(n);
-    return undefined;
-  }
-
-  /** 白这一手以后，黑最多还要几手连五；0 是不知道 */
-  leftOf(white: number): number {
-    return this.left.get(white) ?? 0;
+  /** node 后面标出来的点：谱里的和算出来的一样标；玩家自己随手下的不标 */
+  labels(node: number): (Point & { text?: string; tone: 'plain' | 'good' | 'bad' })[] {
+    return this.tree.moveChildren(node).flatMap((c) => {
+      const m = this.marks.get(c);
+      const p = this.tree.point(c);
+      if (m === undefined || !p) return [];
+      if (m >= StepMark.Rank) return [{ ...p, text: rankText({ rank: m - StepMark.Rank, prime: false }), tone: 'good' as const }];
+      return [{ ...p, text: TEXT[m], tone: m === StepMark.Win ? ('good' as const) : m === StepMark.Lose ? ('bad' as const) : ('plain' as const) }];
+    });
   }
 }

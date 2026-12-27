@@ -41,9 +41,7 @@ import {
   type LearnItem,
   type LearnOutline,
   type LearnRow,
-  type StarterPicks,
   type StepOpening,
-  STEP_SHOW,
   type Lesson,
   type LessonFile,
   type Opening,
@@ -66,7 +64,7 @@ const FILE_MAX = 590_000;
 const JSON_MAX = 590_000;
 
 /** 一步一问：一个人、一个网络最多问多少次。手机网络常常很多人共用一个地址，按网络的放宽 */
-const STEP_LIMITS = { user: [60, 3000], ip: [1200, 40_000] } as const;
+const STEP_LIMITS = { user: [120, 6000], ip: [2400, 80_000] } as const;
 
 class Refuse extends Error {}
 
@@ -111,17 +109,16 @@ export class LearnService {
     if (name === 'index.json') {
       const { plan: _, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
       const picks = this.starterPicks();
-      const show = (title: string) => picks.show[title] ?? STEP_SHOW;
       const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
         const points = this.steps.points(o);
-        return points.length ? [{ title: o.title, stones: o.stones, show: show(o.title), key: o.key, points }] : [];
+        return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points }] : [];
       });
       const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), this.shelfOrder()).map((o) => o.title);
       const starterSteps = this.steps
         .rows()
-        .filter((b) => b.entries.some((e) => e.state !== 'none' && picks.picks.includes(e.id)))
+        .filter((b) => b.entries.some((e) => e.state !== 'none' && picks.includes(e.id)))
         .sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title))
-        .map((b): StepOpening => ({ title: b.title, stones: b.stones, show: show(b.title) }));
+        .map((b): StepOpening => ({ title: b.title, stones: b.stones }));
       json(res, 200, { ...index, ...(steps.length ? { steps } : {}), ...(starterSteps.length ? { starterSteps } : {}) } satisfies LearnIndex);
       return true;
     }
@@ -160,11 +157,11 @@ export class LearnService {
     return this.live.shelf;
   }
 
-  private starterPicks(): StarterPicks {
-    return (this.db.get('steps', 'starter') as StarterPicks | null) ?? { picks: [], show: {} };
+  private starterPicks(): string[] {
+    return ((this.db.get('steps', 'starter') as { picks: string[] } | null) ?? { picks: [] }).picks;
   }
 
-  /** 一步一问：回这个局面白的防点和黑的应手，只回这一步。带 starter 的按新手必学挑的打点，不带的按棋谱学习的目录 */
+  /** 一步一问：回这个局面能走的点和标记，只回这一步。带 starter 的按新手必学挑的打点，不带的按棋谱学习的目录 */
   private async step(req: IncomingMessage, res: ServerResponse, title: string, q: URLSearchParams, ip: string, json: Json): Promise<void> {
     const user = this.authUserId(req);
     const { stepLimits: l } = this;
@@ -172,7 +169,7 @@ export class LearnService {
     const cells = hexToCells(q.get('p') ?? '');
     if (!cells) return json(res, 400, { error: 'bad' });
     const o = q.has('starter') ? null : (await this.liveShelf()).find((x) => x.title === title);
-    const got = q.has('starter') ? this.steps.askStarter(title, cells, new Set(this.starterPicks().picks)) : o ? this.steps.ask(o, cells, () => this.unlocked(user)) : null;
+    const got = q.has('starter') ? this.steps.askStarter(title, cells, new Set(this.starterPicks())) : o ? this.steps.ask(o, cells, () => this.unlocked(user)) : null;
     if (!got || got === 'lock') return json(res, got ? 403 : 404, { error: got ?? 'not-found' });
     const body = encodeAnswer(got.moves, got.note);
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': body.length, 'cache-control': 'no-store' });
@@ -272,7 +269,7 @@ export class LearnService {
           return true;
         }
         case 'POST /starter':
-          this.db.put('steps', 'starter', readPicks(await body<StarterPicks>()));
+          this.db.put('steps', 'starter', readPicks(await body<{ picks: string[] }>()));
           break;
         case 'POST /outline':
           this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
@@ -607,11 +604,9 @@ function readUpload(id: unknown): string {
   return id;
 }
 
-function readPicks(b: Partial<StarterPicks>): StarterPicks {
-  const show = Object.entries((b.show ?? {}) as Record<string, unknown>);
-  const ok = Array.isArray(b.picks) && b.picks.length <= 5000 && b.picks.every((x) => typeof x === 'string' && x.length <= 40) && show.length <= 100 && show.every(([k, n]) => k.length <= 10 && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 225);
-  if (!ok) throw new Refuse('新手必学的格式不对');
-  return { picks: [...new Set(b.picks)], show: Object.fromEntries(show) as Record<string, number> };
+function readPicks(b: { picks?: unknown }): { picks: string[] } {
+  if (!Array.isArray(b.picks) || b.picks.length > 5000 || !b.picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
+  return { picks: [...new Set(b.picks as string[])] };
 }
 
 function readOutline(b: Partial<LearnOutline>): LearnOutline {
