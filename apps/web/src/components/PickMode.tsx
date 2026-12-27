@@ -1,8 +1,8 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { PickPresets } from '@renju/core';
 import { applyPickPreset, usePrefs } from '../prefs.ts';
 import { useSite } from '../site.ts';
-import { useNamed } from './Profile.tsx';
+import { NicknameGate } from './NicknameGate.tsx';
 
 const KEY = 'renju.pick';
 
@@ -15,20 +15,19 @@ function picked(): boolean {
   }
 }
 
-/** 打开网页时还没名字、刚刚起好：该选游玩方式了。选完或跳过调第二个 */
-export function usePicking(): [boolean, () => void] {
-  const named = useNamed();
-  const before = useRef(named);
-  const [done, setDone] = useState(picked);
-  return [
-    named && !before.current && !done,
-    () => {
+/** 要不要弹选游玩方式：起名框里起好名字调 ask，选完或跳过调 done */
+export function usePicking(): { picking: boolean; ask: () => void; done: () => void } {
+  const [picking, setPicking] = useState(false);
+  return {
+    picking,
+    ask: () => setPicking(!picked()),
+    done: () => {
       try {
         localStorage.setItem(KEY, '1');
       } catch {}
-      setDone(true);
+      setPicking(false);
     },
-  ];
+  };
 }
 
 const CHOICES: { id: keyof PickPresets; icon: string; name: string; text: string }[] = [
@@ -70,8 +69,13 @@ export function PickMode({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** 房间以外的页面用；房间页自己弹，选完再出引导，见 Room.tsx */
-export function PickModeGate() {
-  const [picking, done] = usePicking();
-  return picking ? <PickMode onDone={done} /> : null;
+/** 新玩家进站：起名，再选游玩方式。房间以外的页面用；房间页自己弹，选完再出引导，见 Room.tsx */
+export function NewPlayerGate() {
+  const pick = usePicking();
+  return (
+    <>
+      <NicknameGate onNamed={pick.ask} />
+      {pick.picking ? <PickMode onDone={pick.done} /> : null}
+    </>
+  );
 }

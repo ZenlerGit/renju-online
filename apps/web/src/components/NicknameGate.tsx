@@ -10,7 +10,7 @@ const WAIT_MS = 3000;
  * 没写过名字就弹起名框，写过一次浏览器记住，不再弹。
  * 弹之前先问服务器：这个浏览器以前写过名字的，直接拿回来。
  */
-export function NicknameGate({ inRoom }: { inRoom?: string }) {
+export function NicknameGate({ inRoom, onNamed }: { inRoom?: string; /** 自己在这里起好了名字（从服务器拿回来的不算） */ onNamed?: () => void }) {
   const named = useNamed();
   const [asked, setAsked] = useState(false);
   const [v, setV] = useState('');
@@ -30,7 +30,9 @@ export function NicknameGate({ inRoom }: { inRoom?: string }) {
         class="dialog"
         onSubmit={(e) => {
           e.preventDefault();
-          if (clean && !taken) saveProfile(clean, getAvatar());
+          if (!clean || taken) return;
+          saveProfile(clean, getAvatar());
+          onNamed?.();
         }}
       >
         <label for="first-nick" class="bold" style={{ fontSize: '18px' }}>

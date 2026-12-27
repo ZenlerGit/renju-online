@@ -230,7 +230,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, []);
   // 起好名字才自动入座
   const named = useNamed();
-  const [picking, donePicking] = usePicking();
+  const { picking, ask: askPick, done: donePick } = usePicking();
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
@@ -1898,8 +1898,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
 
       <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
-      {historyOpen ? null : <NicknameGate inRoom={roomId} />}
-      {picking ? <PickMode onDone={donePicking} /> : null}
+      {historyOpen ? null : <NicknameGate inRoom={roomId} onNamed={askPick} />}
+      {picking ? <PickMode onDone={donePick} /> : null}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>
