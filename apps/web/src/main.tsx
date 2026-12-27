@@ -1,7 +1,6 @@
 import { render } from 'preact';
 import './styles.css';
 import { loadSite, useSite } from './site.ts';
-import { preloadWhenIdle } from './engine/files.ts';
 import { ensureAccount, getLogin } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
@@ -22,10 +21,6 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
   else void ensureAccount();
 }
-/** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
-const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
-// AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
-if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
@@ -88,6 +83,8 @@ function App() {
 
 const root = document.getElementById('app')!;
 
+/** 残局和自己出题：做题要快，不接着跑整盘分析 */
+const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (!quietPage) resumeGameAnalysis();
