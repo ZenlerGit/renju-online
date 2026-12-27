@@ -135,6 +135,12 @@
   --row-accent: #6a4bd1;
 }
 
+.eg-row-hard {
+  background: linear-gradient(120deg, #fdeeea 0%, #f8d8cf 100%);
+  border-color: #efc0b3;
+  --row-accent: #b3402a;
+}
+
 .eg-row-icon { width: 52px; height: 52px; flex: none; }
 .eg-mb-bg { fill: #f3d9a4; stroke: #d8b06a; stroke-width: 1.5; }
 .eg-mb-line { stroke: #a9844a; stroke-width: 1; }
