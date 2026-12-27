@@ -1265,8 +1265,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {seatPick ? (
         <>
-          <div class="drawer-catch clear" onClick={() => setSeatPick(null)} />
-          <div class="pop" role="menu" style={{ top: seatPick.anchor.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - 176, seatPick.anchor.left - 40)), width: '168px' }}>
+          <div class="drawer-catch clear" style={{ zIndex: 80 }} onClick={() => setSeatPick(null)} />
+          <div class="pop" role="menu" style={{ zIndex: 81, top: seatPick.anchor.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - 176, seatPick.anchor.left - 40)), width: '168px' }}>
             <button class="pop-item" role="menuitem" onClick={() => (setSeatPick(null), tapSeat(seatPick.team, seatPick.seat))}>加入座位</button>
             <button
               class="pop-item"
