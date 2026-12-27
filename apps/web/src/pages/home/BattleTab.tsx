@@ -9,6 +9,7 @@ import { ModePlate } from '../../components/ModePlate.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { useTip } from '../../custom/Tip.tsx';
 import { useMode } from '../../mode.ts';
+import { MatchCard } from '../../match/MatchCard.tsx';
 import './battle.css';
 
 function greeting(h = new Date().getHours()): string {
@@ -164,6 +165,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
           </span>
         </button>
       </div>
+      <MatchCard site={site} />
       {site.duo.modes.length ? (
         <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
           <span aria-hidden="true">👥</span>

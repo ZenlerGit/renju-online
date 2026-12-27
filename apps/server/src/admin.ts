@@ -2,9 +2,13 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
+import { balancedCounts, readBalanced } from './balancedPool.ts';
+import { readPersona, type PersonaService } from './match/personas.ts';
+import { rateSamples } from './match/rate.ts';
+import { playerCard } from './match/service.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
 import { sharedEngine } from './engine.ts';
@@ -123,8 +127,9 @@ export class Admin {
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
+  private readonly personas: PersonaService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.homeImageDir = homeImageDir;
     this.splashDir = splashDir;
@@ -132,6 +137,7 @@ export class Admin {
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
     this.learn = learn;
+    this.personas = personas;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -167,24 +173,6 @@ export class Admin {
     return this.checkToken(parseCookies(req)[COOKIE]);
   }
 
-  /** 平衡开局库各有几条：按规则、按手数（3 手 / 5 手） */
-  private balancedCounts(): BalancedCounts {
-    const by = (rule: RuleId) => {
-      const pool = this.readBalanced(rule);
-      return { 3: pool.filter((x) => x.stones.length === 3).length, 5: pool.filter((x) => x.stones.length === 5).length };
-    };
-    return { freestyle: by('freestyle'), renju: by('renju') };
-  }
-
-  private readBalanced(rule: RuleId): BalancedOpening[] {
-    try {
-      const raw = this.store.getMeta(`balanced:${rule}`);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed as BalancedOpening[] : [];
-    } catch {
-      return [];
-    }
-  }
 
   private cookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
@@ -210,8 +198,9 @@ export class Admin {
       const site = currentSite();
       json(res, 200, {
         ...site,
+        match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
         home: publicHome(site.home, Date.now()),
-        balancedCounts: this.balancedCounts(),
+        balancedCounts: balancedCounts(this.store),
         vcfPkCounts: this.readVcfPkCounts(),
       });
       return true;
@@ -320,7 +309,7 @@ export class Admin {
     }
     if (m === 'GET' && p === '/api/manage/balanced') {
       json(res, 200, {
-        counts: this.balancedCounts(),
+        counts: balancedCounts(this.store),
         range: currentSite().balancedWinrate,
         engineReady: sharedEngine().strongAvailable,
       });
@@ -332,11 +321,11 @@ export class Admin {
         json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
-      const pool = this.readBalanced(body.rule);
+      const pool = readBalanced(this.store, body.rule);
       const next = pool.filter((x) => x.stones.length !== body.moves);
       const removed = pool.length - next.length;
       this.store.setMeta(`balanced:${body.rule}`, JSON.stringify(next));
-      json(res, 200, { removed, counts: this.balancedCounts() });
+      json(res, 200, { removed, counts: balancedCounts(this.store) });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/generate') {
@@ -354,7 +343,7 @@ export class Admin {
         return true;
       }
       const range = currentSite().balancedWinrate;
-      const pool = this.readBalanced(rule);
+      const pool = readBalanced(this.store, rule);
       let accepted = 0;
       let attempts = 0;
       let lastError = '';
@@ -384,7 +373,7 @@ export class Admin {
         accepted,
         attempts,
         timedOut: Date.now() >= deadline && accepted < count,
-        counts: this.balancedCounts(),
+        counts: balancedCounts(this.store),
         range,
         engineReady: engine.strongAvailable,
         ...(accepted === 0 && lastError ? { error: lastError } : {}),
@@ -600,6 +589,30 @@ export class Admin {
       const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
       const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
       json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/match/samples') {
+      json(res, 200, { samples: rateSamples(normalizeMatch({ rating: await readBody(16 * 1024) }).rating) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/match') {
+      json(res, 200, { stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/personas') {
+      json(res, 200, { model: this.personas.ready, list: this.store.personas.list().map((x) => ({ ...x, card: playerCard(this.store, x.id) })) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/personas') {
+      const one = readPersona(await readBody(4096));
+      if (!one) json(res, 400, { error: '名字空着，或者有不能用的字' });
+      else if (!this.store.personas.save(one)) json(res, 404, { error: '没有这个分身' });
+      else json(res, 200, { ok: true });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/personas/model') {
+      const ok = this.personas.install(await readBody(600 * 1024));
+      json(res, ok ? 200 : 400, ok ? { ok: true } : { error: '这不是分身的模型文件' });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/events') {

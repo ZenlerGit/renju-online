@@ -1,0 +1,32 @@
+import { MATCH_MODES, matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
+import { go } from '../nav.ts';
+import { lastWant, useMatchInfo } from './api.ts';
+import { RankBadge } from './parts.tsx';
+
+/** 对战页上的匹配入口；没下完的匹配局在这里回去 */
+export function MatchCard({ site }: { site: SiteConfig }) {
+  const cfg = site.match;
+  const rules = matchRules(cfg, site.rules).filter((r) => ruleReady(site, r));
+  const on = cfg.enabled && rules.length > 0;
+  const info = useMatchInfo(on, 5_000);
+  if (!on) return null;
+  if (info?.roomId) {
+    return (
+      <a class="mt-card" href={`/r/${info.roomId}`}>
+        <span><b>回到对局</b><small>你有一局还没下完</small></span>
+        <span class="mt-go" aria-hidden="true">›</span>
+      </a>
+    );
+  }
+  const { mode = 'casual', size = 1 } = lastWant();
+  return (
+    <button class="mt-card" onClick={() => go('/match')}>
+      <span>
+        <b>{Object.values(MATCH_MODES).join(' / ')}</b>
+        <small>{info?.waiting ? `${info.waiting} 人在等` : '找个人下一局'}</small>
+      </span>
+      {mode === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(size)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
+      <span class="mt-go" aria-hidden="true">›</span>
+    </button>
+  );
+}

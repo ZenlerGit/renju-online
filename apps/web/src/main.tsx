@@ -46,6 +46,7 @@ const LearnPages = lazy(() => import('./learn/pages.tsx').then((m) => m.LearnPag
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
+const MatchPage = lazy(() => import('./match/MatchPage.tsx').then((m) => m.MatchPage));
 const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPage));
 
 function App() {
@@ -68,6 +69,8 @@ function App() {
           <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
           {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
+          {/* 匹配 */}
+          <Route path="/match" component={MatchPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间 */}

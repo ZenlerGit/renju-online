@@ -50,6 +50,8 @@ import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
+import { PersonaService } from './match/personas.ts';
+import { MatchService } from './match/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -79,6 +81,8 @@ const sanshouPool = new SanshouPool(
 );
 const account = new AccountService(store, mailFromEnv());
 const customPuzzles = new CustomPuzzleService(store, account);
+const personas = new PersonaService(store, rooms);
+const match = new MatchService(store, rooms, account, personas);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
@@ -89,7 +93,7 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 /** 自带的开屏动画，跟着仓库走 */
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const visitLimiter = new RateLimiter(120, 60 * 60_000); // 进站上报：每个网络每小时最多 120 次
@@ -233,6 +237,7 @@ const server = createServer(async (req, res) => {
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
+    if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
@@ -532,7 +537,10 @@ const server = createServer(async (req, res) => {
 
 // ---------- WebSocket：房间内的一切实时操作 ----------
 
+/** 匹配的对局里不能做的：换座位、改规则、加减机器人、请人出去 */
+const MATCH_LOCKED = new Set<ClientMessage['t']>(['sit', 'stand', 'ready', 'config', 'propose', 'start', 'addBot', 'removeBot', 'kick', 'unseat', 'substitute', 'transferHost', 'aiControl']);
 const ERROR_TEXT: Record<ErrorCode, string> = {
+  'match-locked': '匹配的对局不能改设置和座位',
   'bad-request': '请求无效',
   version: '页面版本过旧，请刷新',
   'no-room': '房间不存在',
@@ -675,6 +683,7 @@ wss.on('connection', (ws: WebSocket) => {
       return room.broadcast();
     }
     if (!room) return fail('bad-request');
+    if (room.matchLocked && MATCH_LOCKED.has(msg.t)) return fail('match-locked');
 
     let err: ErrorCode | undefined;
     switch (msg.t) {
@@ -855,6 +864,7 @@ if (process.platform !== 'win32') {
 
 const shutdown = () => {
   rooms.stop();
+  match.stop();
   closeEngine();
   wss.close();
   control.close();

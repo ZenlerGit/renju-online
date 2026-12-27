@@ -7,6 +7,8 @@ import { LearnStore } from './learn/store.ts';
 import { Perms } from './perms.ts';
 import { LoginStore } from './account/loginStore.ts';
 import { NewsStore } from './newsStore.ts';
+import { MatchStore } from './match/store.ts';
+import { PersonaStore } from './match/personaStore.ts';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -45,6 +47,9 @@ export class Store {
   readonly login: LoginStore;
   /** 首页资讯 */
   readonly news: NewsStore;
+  /** 匹配记录和段位分 */
+  readonly match: MatchStore;
+  readonly personas: PersonaStore;
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -170,6 +175,8 @@ export class Store {
     this.perms = new Perms(this.db);
     this.login = new LoginStore(this.db);
     this.news = new NewsStore(this.db);
+    this.match = new MatchStore(this.db);
+    this.personas = new PersonaStore(this.db);
     this.backfillGamePlayers();
     const cols = this.db.prepare('PRAGMA table_info(user_events)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'ui_mode')) this.db.exec('ALTER TABLE user_events ADD COLUMN ui_mode TEXT');

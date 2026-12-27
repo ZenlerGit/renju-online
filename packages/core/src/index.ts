@@ -24,6 +24,7 @@ export * from './opening-book.ts';
 export * from './gameAnalysis.ts';
 export * from './mine.ts';
 export * from './customPuzzle.ts';
+export * from './match.ts';
 export * from './kifu/index.ts';
 export * from './learn/play.ts';
 export * from './learn/book.ts';

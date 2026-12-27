@@ -387,3 +387,17 @@ button.adm-branch-name { cursor: pointer; }
 .adm-fold[open] > summary::before { transform: rotate(90deg); }
 .adm-fold[open] > summary { margin-bottom: 12px; }
 .adm-fold > summary .adm-h2 { margin: 0; }
+/* 匹配 */
+.adm-persona { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--adm-line); }
+.adm-persona > input { width: 9em; }
+.adm-persona > select { width: auto; }
+.adm-persona label { display: flex; align-items: center; gap: 6px; }
+.adm-persona .adm-num-in .adm-input { width: 4.5em; }
+.adm-persona > small { flex: 1; min-width: 9em; opacity: .7; }
+.adm-match-rules { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.adm-match-list { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.adm-match-rule { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--adm-line); border-radius: 10px; background: #fff; }
+.adm-match-rule span { flex: 1; }
+.adm-match-rule > button:last-child { border: 0; background: none; font: inherit; cursor: pointer; }
+.adm-match-stats { width: 100%; border-collapse: collapse; }
+.adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }

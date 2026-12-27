@@ -67,6 +67,9 @@ import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio
 import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
+import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
+import { PlayerRecord } from '../match/parts.tsx';
+import { RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
 import { ChatPanel } from '../components/Chat.tsx';
@@ -303,7 +306,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
 
   useEffect(() => {
-    rememberRoom(roomId);
     const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname(), avatar: getAvatar() }), {
       onRoom: (r) => {
         // 对局刚结束：弹出结果
@@ -387,12 +389,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hostNick = room ? [...room.seats.flat(), ...room.spectators].find((p) => p?.userId === room.hostId)?.nickname : undefined;
   const roomName = room?.config.name || (hostNick ? `${hostNick}的房间` : '');
   useEffect(() => {
-    if (room) rememberRoom(roomId, roomName || undefined);
+    if (room && !room.match) rememberRoom(roomId, roomName || undefined);
   }, [roomName, !!room]);
 
   useEffect(() => {
     // 先起名再引导；搅局先看搅局的教程，不叠通用引导
-    if (!named || guideAuto.current || room?.status !== 'waiting' || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    if (!named || guideAuto.current || room?.status !== 'waiting' || room.match || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
   }, [room?.status, named]);
@@ -955,12 +957,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (i >= 0) send({ t: 'sit', team: t, seat: i });
   };
   /** 离开房间回首页 */
-  const leaveRoom = () => {
+  const leaveRoom = (to = '/battle') => {
     setLeaving(true);
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
-      location.href = '/battle';
+      location.href = to;
     }, 150);
   };
   /** 对局中我这队只有我一个人：退出就认输 */
@@ -2073,6 +2075,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>
           <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
             <span class="pop-title">{memberTarget.nickname}</span>
+            {targetSeat?.bot ? null : <PlayerRecord id={memberTarget.userId} cfg={site.match.rating} />}
             {memberTarget.userId !== me && propsOn ? (
               <>
                 <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>
@@ -2271,7 +2274,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   }
                 : undefined
             }
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : undefined}
+            onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备
@@ -2282,6 +2286,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           />
         );
       }}</Presence>
+
+      <MatchCover room={room} me={me} skew={skew.current} onLeave={() => leaveRoom()} onAgain={() => leaveRoom(AGAIN_URL)} />
 
       {toast ? <div class="toast">{toast}</div> : null}
     </div>

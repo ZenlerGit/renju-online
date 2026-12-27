@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，有的页里再分几块（tabs）。当前在哪一页、哪一块记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一块不跟着走的标 own。
  */
-export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy' | 'transfer';
+export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'match' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy' | 'transfer';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -25,6 +25,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '房间',
     pages: [
+      { id: 'match', name: '匹配', desc: '开关、规则、时间、分身、段位', saves: true },
       { id: 'full', name: '完整模式', desc: '建房能选什么、默认选什么，设置菜单的默认值', saves: true },
       { id: 'simple', name: '简易模式', desc: '建房能选什么、默认选什么，设置菜单显示哪些', saves: true },
       { id: 'away', name: '掉线与托管', desc: '掉线多久算离开、谁来托管，没人时多久解散', saves: true },
