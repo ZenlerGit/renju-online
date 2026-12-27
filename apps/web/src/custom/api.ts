@@ -8,9 +8,12 @@ import type { VcfQuery } from './findVcf.worker.ts';
 export class PuzzleError extends Error {
   /** 查重没过时：广场上那道一样的题 */
   readonly sameId?: string;
-  constructor(message: string, sameId?: string) {
+  /** 提示里大字下面的小字 */
+  readonly hint?: string;
+  constructor(message: string, more: { sameId?: string; hint?: string } = {}) {
     super(message);
-    this.sameId = sameId;
+    this.sameId = more.sameId;
+    this.hint = more.hint;
   }
 }
 
@@ -27,7 +30,7 @@ async function call<T>(path: string, data?: unknown): Promise<T> {
     throw new PuzzleError('网络不太好，稍后再试');
   }
   const body = (await r.json().catch(() => ({}))) as T & { error?: string; sameId?: string };
-  if (!r.ok) throw new PuzzleError(body.error ?? '出错了，稍后再试', body.sameId);
+  if (!r.ok) throw new PuzzleError(body.error ?? '出错了，稍后再试', { sameId: body.sameId });
   return body;
 }
 
@@ -56,11 +59,11 @@ const VCF_MS = 20_000;
 function findVcf(p: VcfQuery): Promise<Point[]> {
   const worker = new Worker(new URL('./findVcf.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Point[]>((ok, fail) => {
-    const timer = setTimeout(() => fail(new PuzzleError(`算了 ${VCF_MS / 1000} 秒没找到 VCF，发不了`)), VCF_MS);
+    const timer = setTimeout(() => fail(new PuzzleError('没找到 VCF', { hint: `算了 ${VCF_MS / 1000} 秒还没找到杀法，不能当 VCF 题发布` })), VCF_MS);
     worker.onmessage = (e: MessageEvent<Point[] | null>) => {
       clearTimeout(timer);
       if (e.data) ok(e.data);
-      else fail(new PuzzleError(`${p.side === 'black' ? '黑' : '白'}先没找到 VCF，检查一下局面和先手`));
+      else fail(new PuzzleError('没找到 VCF', { hint: `${p.side === 'black' ? '黑' : '白'}先没有连续冲四的杀法` }));
     };
     worker.onerror = () => {
       clearTimeout(timer);
