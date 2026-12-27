@@ -27,11 +27,16 @@ export const JOIN_TIMEOUT_MS = 5_000;
 export const PING_EVERY_MS = 20_000;
 /** 发出心跳后多久没收到任何消息就判定断开 */
 export const PONG_TIMEOUT_MS = 10_000;
+/** 交了一步棋后多久没收到任何消息就判定断开 */
+export const REPLY_TIMEOUT_MS = 3_000;
+/** 没交上去的一步棋，多久以内重连上还补交 */
+export const RESEND_WITHIN_MS = 60_000;
 
 /**
  * 房间连接：自动重连（手机切后台、断网后回来会自动恢复），
  * 每次连上都重新 hello + join，服务端按身份恢复座位。
- * 连接卡住（连不上、连上了收不到房间信息、心跳没回应）都关掉重连；
+ * 连接卡住（连不上、连上了收不到房间信息、心跳没回应、落子没回应）都关掉重连；
+ * 断线时没交上去的一步棋，重连后局面没变就补交；
  * 切回页面或网络恢复时，连接不健康就立刻重连，健康就马上发一次心跳确认。
  */
 export class RoomClient {
@@ -107,17 +112,20 @@ export class RoomClient {
       }
       switch (msg.t) {
         case 'room':
+          this.resend(msg.room);
           if (!this.joined) {
             this.joined = true;
             debugNote('net', `进房 ${ms()}`);
             window.clearTimeout(this.watchdog);
             this.pinger = window.setInterval(() => this.ping(), PING_EVERY_MS);
+            if (this.unsent) this.confirm();
           }
           this.retry = 0;
           this.ev.onState('open');
           this.ev.onRoom(msg.room);
           break;
         case 'error':
+          this.unsent = null;
           if (msg.code === 'no-room' || msg.code === 'version') return this.fatal(msg.code);
           if (msg.code === 'banned') return this.fatal('kicked');
           if (msg.code === 'auth' && !this.authRetried) {
@@ -167,7 +175,11 @@ export class RoomClient {
   private botJob(job: BotJob): void {
     const cur = this.job?.id === job.id ? this.job : (this.job = { id: job.id, answer: computeBotMove(job) });
     void cur.answer
-      .then((a) => a && this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}), ...(a.ease !== undefined ? { ease: a.ease } : {}) }))
+      .then((a) => {
+        if (!a) return;
+        this.raw({ t: 'botResult', id: job.id, x: a.move.x, y: a.move.y, ...(a.winrate !== undefined ? { winrate: a.winrate } : {}), ...(a.speed ? { speed: a.speed } : {}), ...(a.ease !== undefined ? { ease: a.ease } : {}) });
+        this.confirm();
+      })
       .catch(() => {
         if (this.job === cur) this.job = null;
       });
@@ -184,10 +196,27 @@ export class RoomClient {
 
   /** 发出 ping 的时间，收到下一条消息时算延迟 */
   private pingAt = 0;
-  private ping(): void {
+  private ping(timeout = PONG_TIMEOUT_MS, what = '心跳回应'): void {
     this.raw({ t: 'ping' });
     this.pingAt = performance.now();
-    this.arm(PONG_TIMEOUT_MS, '心跳回应');
+    this.arm(timeout, what);
+  }
+
+  /** 刚交了一步棋：很快就该有回应，没有就是连接断了 */
+  private confirm(): void {
+    if (this.joined && this.ws?.readyState === WebSocket.OPEN) this.ping(REPLY_TIMEOUT_MS, '落子回应');
+  }
+
+  /** 我刚下、还没见到上棋盘的一步，at 是哪一局第几手 */
+  private unsent: { msg: ClientMessage; at: string; time: number } | null = null;
+  /** 现在是哪一局第几手 */
+  private position = '';
+  /** 收到房间信息：局面变了说明那步交上了（或作废了），没变又是刚重连上就补交 */
+  private resend(room: RoomView): void {
+    this.position = `${room.game?.id}#${room.game?.moves.length}`;
+    if (!this.unsent) return;
+    if (this.unsent.at !== this.position || Date.now() - this.unsent.time > RESEND_WITHIN_MS) this.unsent = null;
+    else if (!this.joined) this.raw(this.unsent.msg);
   }
 
   /** 丢掉当前连接（不再处理它的任何事件），清掉所有计时 */
@@ -225,6 +254,9 @@ export class RoomClient {
 
   send(msg: ClientMessage): void {
     this.raw(msg);
+    if (msg.t !== 'move') return;
+    this.unsent = { msg, at: this.position, time: Date.now() };
+    this.confirm();
   }
 
   stop(): void {

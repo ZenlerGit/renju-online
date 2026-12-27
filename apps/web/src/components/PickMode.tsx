@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { PickPresets } from '@renju/core';
-import { applyPickPreset, usePrefs } from '../prefs.ts';
+import { applyPickPreset } from '../prefs.ts';
 import { useSite } from '../site.ts';
 import { NicknameGate } from './NicknameGate.tsx';
 
@@ -38,7 +38,6 @@ const CHOICES: { id: keyof PickPresets; icon: string; name: string; text: string
 /** 新玩家起好名字后问一次：选了把后台这一套开关写到本机，跳过就保持默认 */
 export function PickMode({ onDone }: { onDone: () => void }) {
   const site = useSite();
-  const prefs = usePrefs(site);
   return (
     <div class="overlay nick-overlay" role="dialog" aria-modal="true" aria-label="选游玩方式">
       <div class="dialog pick-dialog">
@@ -63,7 +62,7 @@ export function PickMode({ onDone }: { onDone: () => void }) {
             </span>
           </button>
         ))}
-        {prefs.shown('fxMove') ? <span class="small muted">以后在设置里能改</span> : null}
+        <span class="small muted">以后在设置里能改</span>
       </div>
     </div>
   );
