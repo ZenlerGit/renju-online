@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { canEnter, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { useSite } from '../site.ts';
+import { inkOn } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
@@ -9,7 +11,6 @@ import { getJson, myUnlocks, useLearnIndex } from './api.ts';
 
 /** 结论的颜色（对黑棋说）：绿 = 必胜，蓝 = 平衡，红 = 必败 */
 export const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad', unknown: 'plain' } as const;
-const VERDICT_NAME = { win: '必胜', balance: '平衡', lose: '必败', unknown: '未定' } as const;
 const RANK_NAME = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
 let cached: { file: string; shelf: ShelfOpening[] } | null = null;
@@ -172,12 +173,12 @@ export function ShelfPage() {
   );
 }
 
-/** 一个四的胜、平、负各几个点 */
+/** 一个四每种结论各几个点 */
 function Counts({ f }: { f: ShelfFour }) {
-  const n = (v: keyof typeof VERDICT_TONE) => f.points.filter((p) => p.verdict === v).length;
+  const grades = useSite().openingGrades;
   return (
     <span class="ln-counts">
-      {(['win', 'balance', 'lose'] as const).map((v) => (n(v) ? <i key={v} class={VERDICT_TONE[v]}>{n(v)}</i> : null))}
+      {countGrades(f.points, grades).map(({ grade, n }) => <i key={grade.key} title={grade.name} style={{ background: grade.color, color: inkOn(grade.color) }}>{n}</i>)}
     </span>
   );
 }
@@ -208,13 +209,12 @@ export function ShelfOpeningPage({ code }: { code: string }) {
   );
 }
 
-const VERDICT_COLOR = { win: '#1f9d55', balance: '#2563eb', lose: '#d92d20', unknown: '#8a8a8a' } as const;
-
 /** 第三级：一个四的所有打点，一行一个，按第几打排，前面小图标出打点，颜色是结论 */
 export function ShelfFourPage({ code, name }: { code: string; name: string }) {
   const { shelf, error, refresh } = useShelf();
   const o = shelf?.find((x) => x.key === code);
   const f = o?.fours.find((x) => x.name === name);
+  const grades = useSite().openingGrades;
   const [soon, setSoon] = useState(false);
   const [lock, setLock] = useState<LockAt | null>(null);
   if (!o || !f) return <Shell title={name} back={`/learn/book/${code}`}>{error || (shelf ? <p class="ln-empty">这里没有内容</p> : null)}</Shell>;
@@ -230,16 +230,19 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`} onRefresh={refresh}>
       {soon ? <div class="ln-status" aria-live="polite"><span>后面的变化敬请期待</span></div> : null}
       <div class="ln-rows">
-        {points.map((p) => (
+        {points.map((p) => {
+          const g = gradeOf(p, grades);
+          return (
           <button key={p.key} type="button" class="card ln-row" onClick={() => open(p)}>
-            <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} mark={{ x: p.at.x - 3, y: p.at.y - 3, color: VERDICT_COLOR[p.verdict] }} /></span>
+            <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} mark={{ x: p.at.x - 3, y: p.at.y - 3, color: g.color }} /></span>
             <span class="grow ln-pt">
               <b>{p.rank ? `${RANK_NAME[p.rank] ?? p.rank}打${p.prime ? '′' : ''}` : '谱里的'}</b>
-              <span>{toCoord(p.at)} <i class={`ln-verdict ${VERDICT_TONE[p.verdict]}`}>{VERDICT_NAME[p.verdict]}</i></span>
+              <span>{toCoord(p.at)} <i class="ln-verdict" style={{ background: g.color, color: inkOn(g.color) }}>{g.name}</i></span>
             </span>
             {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !canEnter(p) || !o.id ? <small class="ln-tag">敬请期待</small> : null}
           </button>
-        ))}
+          );
+        })}
       </div>
       {whole ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/o/${o.id}?at=${f.move}`)}>整体练这个四</button> : null}
       <LockAsk at={lock} onClose={() => setLock(null)} onRefresh={refresh} />

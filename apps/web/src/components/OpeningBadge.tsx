@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { countPoints, countsText, lookupOpeningBook, openingCounts, pointText, toCoord, VERDICT_TEXT, type BookHit, type OpeningBook, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
+import { countGrades, gradeOf, hardestFour, lookupOpeningBook, pointText, ranksText, toCoord, type BookHit, type BookPoint, type OpeningBook, type OpeningGrade, type OpeningLabel, type RuleId, type Stone } from '@renju/core';
+import { useSite } from '../site.ts';
+import { inkOn } from './Board.tsx';
 import { loadOpeningBook, loadOpeningBookImages } from '../openingBook.ts';
 import { DEFAULT_OPENING_LAYOUT, type OpeningLayoutConfig } from './room/roomLayout.ts';
 
@@ -11,14 +13,15 @@ function subtitle(label: OpeningLabel): string {
 }
 
 /** 前几手在开局知识库里的位置：只有有禁手、标准开局、后台开着「显示知识库」时才查（第一次查时下载知识库） */
-function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: number; stone: Stone }[] | undefined, rule: RuleId | undefined): BookHit | null {
+function useBookHit(label: OpeningLabel | null, moves: readonly { x: number; y: number; stone: Stone }[] | undefined, rule: RuleId | undefined): { hit: BookHit | null; source: string } {
   const on = !!label && label.kind === 'standard' && !!label.book && rule === 'renju' && !!moves && moves.length >= 3;
   const [book, setBook] = useState<OpeningBook | null>(null);
   useEffect(() => {
     if (on && !book) void loadOpeningBook().then(setBook);
   }, [on]);
   const key = moves ? moves.slice(0, 5).map((m) => `${m.x},${m.y}`).join(';') : '';
-  return useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
+  const hit = useMemo(() => (on && book && moves ? lookupOpeningBook(book, moves.slice(0, 5)) : null), [on, book, key]);
+  return { hit, source: book?.source ?? '' };
 }
 
 /** 标准开局编号：direct-3 → 3D，indirect-7 → 7I（对照漱星阁开局指南） */
@@ -33,6 +36,7 @@ function openingCode(label: OpeningLabel): string {
  * 大字弹出仍保持极简：第 3 手 3D(疏星)、第 4 手 疏遇(H6)、第 5 手 6打黑败
  */
 function badgeText(
+  grades: readonly OpeningGrade[],
   label: OpeningLabel,
   hit: BookHit | null,
   moves?: readonly { x: number; y: number; stone: Stone }[],
@@ -42,7 +46,7 @@ function badgeText(
   const code = openingCode(label);
   const rawVariant = hit?.variant?.name ?? '';
   const variant = rawVariant ? (label.variantNames?.[rawVariant] || rawVariant) : '';
-  const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${VERDICT_TEXT[hit.point.verdict]}` : '';
+  const point = hit?.point ? `${hit.point.rank}${hit.point.prime ? '′' : ''}打${gradeOf(hit.point, grades).name}` : '';
   const coord = moves && moves.length >= 4 && moves[3] ? toCoord(moves[3]) : '';
   if (template && template.trim()) {
     const raw = template
@@ -64,6 +68,7 @@ function badgeText(
 
 /** 弹出大字与角标保持一致的极简格式，背景框只包住文字 */
 function splashContent(
+  grades: readonly OpeningGrade[],
   label: OpeningLabel | null,
   hit: BookHit | null,
   moveCount: number,
@@ -89,7 +94,7 @@ function splashContent(
     const p = hit.point;
     return {
       key: `${label.id}:5:${p.rank}:${p.prime ? 'p' : 'b'}`,
-      name: `${p.rank}${p.prime ? '′' : ''}打${VERDICT_TEXT[p.verdict]}`,
+      name: `${p.rank}${p.prime ? '′' : ''}打${gradeOf(p, grades).name}`,
       sub: '',
       extra: null,
     };
@@ -120,42 +125,56 @@ function splashContent(
   };
 }
 
-/** 介绍下面的知识块：开局的胜负统计；下到第 4 手是哪个变例和它的打点；第 5 手是第几打 */
-function BookInfo({ hit, moveCount }: { hit: BookHit; moveCount: number }) {
+/** 每种结论几个，一种一个色块 */
+function GradeCounts({ points, grades }: { points: readonly BookPoint[]; grades: readonly OpeningGrade[] }) {
+  return (
+    <span class="ob-counts">
+      {countGrades(points, grades).map(({ grade, n }) => <i key={grade.key} style={{ background: grade.color, color: inkOn(grade.color) }}>{grade.name} {n}</i>)}
+    </span>
+  );
+}
+
+/** 介绍下面的知识块：对黑最不利的白 4 和每种结论的个数；下到第 4 手是哪个变例和它的打点；第 5 手是第几打 */
+function BookInfo({ hit, moveCount, grades, source, names }: { hit: BookHit; moveCount: number; grades: readonly OpeningGrade[]; source: string; names?: Record<string, string> }) {
   const { opening, variant, point } = hit;
-  const oc = openingCounts(opening);
+  const nameOf = (v: { name: string }) => names?.[v.name] || v.name;
+  const all = opening.variants.flatMap((v) => v.points);
+  const hardest = hardestFour(opening, grades);
   return (
     <div class="opening-book">
-      <span class="tiny muted">漱星阁开局指南 · 有禁手</span>
-      <p class="opening-book-line">白 4 共 {opening.variants.length} 种变例、{oc.total} 个打点：{countsText(oc)}</p>
+      <span class="tiny muted">{source} · 有禁手</span>
       {variant ? (
         <>
           <p class="opening-book-line">
-            <b>白 4 变例：{variant.name}</b>（原书第 {variant.page} 页）
+            <b>白 4 变例：{nameOf(variant)}</b>{variant.page ? `（原书第 ${variant.page} 页）` : ''}
           </p>
-          <p class="opening-book-line">共 {variant.points.length} 打：{countsText(countPoints(variant.points))}</p>
+          <p class="opening-book-line">{ranksText(variant.points, grades)}</p>
           <div class="opening-book-dots" aria-label="打点总览">
-            {variant.points.map((p) => (
-              <span key={`${p.rank}${p.prime}`} class={`ob-dot ob-${p.verdict}${p === point ? ' on' : ''}`} title={`${pointText(p)}${p.prime ? '（补充打点）' : ''}`}>
-                {p.rank}
-                {p.prime ? '′' : ''}
-                {p.uncertain ? <i>?</i> : null}
-              </span>
-            ))}
+            {variant.points.map((p) => {
+              const g = gradeOf(p, grades);
+              return (
+                <span key={`${p.x},${p.y}`} class={`ob-dot${p === point ? ' on' : ''}`} style={{ background: g.color, color: inkOn(g.color) }} title={`${pointText(p, grades)}${p.prime ? '（补充打点）' : ''}`}>
+                  {p.rank}
+                  {p.prime ? '′' : ''}
+                  {p.uncertain ? <i>?</i> : null}
+                </span>
+              );
+            })}
           </div>
-          <p class="tiny muted">绿色黑胜、灰色平衡、红色黑败，带 ? 的原书存疑，空心是未定。</p>
-          {moveCount >= 5 ? <p class="opening-book-line"><b>第 5 手：{point ? pointText(point) : '不在书里的打点'}</b></p> : null}
+          <GradeCounts points={variant.points} grades={grades} />
+          {moveCount >= 5 ? <p class="opening-book-line"><b>第 5 手：{point ? pointText(point, grades) : '不在书里的打点'}</b></p> : null}
         </>
       ) : moveCount >= 4 ? (
         <p class="opening-book-line">白 4 不在书里。</p>
       ) : (
-        <ul class="opening-book-vars">
-          {opening.variants.map((v) => (
-            <li key={v.name}>
-              <b>{v.name}</b> · {v.points.length} 打 · {countsText(countPoints(v.points))}
-            </li>
-          ))}
-        </ul>
+        <>
+          {hardest ? <p class="opening-book-line">白 4 对黑最不利的是<b>{nameOf(hardest)}</b>：{ranksText(hardest.points, grades)}</p> : null}
+          <p class="opening-book-line">白 4 共 {opening.variants.length} 种，{all.length} 个打点</p>
+          <GradeCounts points={all} grades={grades} />
+          <ul class="opening-book-vars">
+            {opening.variants.map((v) => <li key={v.name}><b>{nameOf(v)}</b> · {ranksText(v.points, grades)}</li>)}
+          </ul>
+        </>
       )}
     </div>
   );
@@ -184,9 +203,10 @@ export function OpeningBadge({
   debugMode?: boolean;
   debugShowSplash?: boolean;
 }) {
-  const hit = useBookHit(label, moves, rule);
+  const grades = useSite().openingGrades;
+  const { hit, source } = useBookHit(label, moves, rule);
   const moveCount = moves?.length ?? 0;
-  const activeSplash = splashContent(label, hit, moveCount, debugShowSplash, moves);
+  const activeSplash = splashContent(grades, label, hit, moveCount, debugShowSplash, moves);
   const splashKey = activeSplash?.key ?? '';
   const [splash, setSplash] = useState(false);
   const [details, setDetails] = useState(false);
@@ -245,7 +265,7 @@ export function OpeningBadge({
     transform: `translate(-50%, -50%) scale(${cfg.splash.scale})`,
     ...(debugMode && debugShowSplash ? { opacity: 1, animation: 'none' } : null),
   };
-  const bText = badgeText(label, hit, moves, cfg.badgeFormat);
+  const bText = badgeText(grades, label, hit, moves, cfg.badgeFormat);
 
   const [imgMap, setImgMap] = useState<Record<string, string> | null>(null);
   const [imgFailed, setImgFailed] = useState('');
@@ -294,7 +314,7 @@ export function OpeningBadge({
               <OpeningMiniDiagram pattern={label.pattern} />
             )}
             <p>{label.intro || '暂无开局介绍。'}</p>
-            {hit && moves ? <BookInfo hit={hit} moveCount={moves.length} /> : null}
+            {hit && moves ? <BookInfo hit={hit} moveCount={moves.length} grades={grades} source={source} names={label.variantNames} /> : null}
           </section>
         </div>
       ) : null}

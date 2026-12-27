@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
+import { OpeningBookCards } from './admin/OpeningBookForm.tsx';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
 import {
@@ -332,7 +333,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onBack={() => up(placeUrl('rules'))}
             />
           ) : null}
-          {page.id === 'openings' ? <OpeningLabelsForm {...form} /> : null}
+          {page.id === 'openings' ? (tab === 'book' ? <OpeningBookCards {...form} {...notices} /> : <OpeningLabelsForm {...form} />) : null}
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
           {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
@@ -1417,7 +1418,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
         <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></div>
         <div class="adm-form"><Field label="黑 1 不在天元也识别" hint={standardsAnywhere ? '打开：黑 1 下在棋盘任何位置都认（平移也认）' : '关着：黑 1 必须下在天元才认'}><Toggle on={standardsAnywhere} label="黑 1 不在天元也识别" onChange={(v) => set((site) => site.openingLabels.forEach((x) => { if (x.kind !== 'standard') return; if (v) x.anywhere = true; else delete x.anywhere; }))} /></Field></div>
         <p class="adm-hint">对局第 3 手落下时，棋盘中间浮出开局名，之后停在棋盘左下角，点开能看介绍。复盘、复盘推演、历史对局、分享页也显示。</p>
-        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示《漱星阁开局指南》的胜负统计；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、黑胜还是黑败，角标上也跟着写。知识库不能在后台改，机器人开局（交换、打点、选点）也按它走。</p>
+        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示开局库里的结论：对黑最不利的白 4、每种结论几个；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、什么结论，角标上也跟着写。胜负不用写进介绍，开局库在「打点和结论」里改。</p>
         {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>

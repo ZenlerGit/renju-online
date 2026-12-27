@@ -369,3 +369,14 @@ button.adm-branch-name { cursor: pointer; }
 .duo-text-reset { border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: #2f5d4a; }
 .duo-text-reset { flex: none; }
 @media (max-width: 640px) { .duo-texts .adm-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* 开局库和结论类型 */
+.obk-grade { display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap; background: #fff; }
+.obk-grade .adm-input { width: 120px; }
+.obk-grade .obk-color { width: 52px; padding: 4px; }
+.obk-word { width: 72px; font-weight: 600; }
+.obk-chip { font-style: normal; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; min-width: 62px; text-align: center; }
+.obk-pick { display: flex; gap: 10px; margin-bottom: 12px; }
+.obk-pick .adm-input { width: auto; }
+.obk-four { display: grid; grid-template-columns: minmax(0, 420px) minmax(240px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .obk-four { grid-template-columns: minmax(0, 1fr); } }

@@ -114,18 +114,12 @@
 .ln-thumb-sm { width: 52px; flex: none; }
 .ln-thumb .ln-mark, .ln-row .ln-mark { font-style: normal; font-size: 14px; }
 .ln-thumb .ln-mark { position: absolute; right: -4px; top: -6px; background: none; width: auto; height: auto; }
-.ln-counts { display: flex; gap: 4px; }
+.ln-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .ln-counts i { font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: #fff; }
-.ln-counts .good { background: #1f9d55; }
-.ln-verdict.good { color: #1f9d55; }
-.ln-counts .plain { background: #2563eb; }
-.ln-verdict.plain { color: #2563eb; }
-.ln-counts .bad { background: #d92d20; }
-.ln-verdict.bad { color: #d92d20; }
 .ln-whole { margin-top: 18px; }
 .ln-note { margin: 0 16px 8px; }
 button.ln-row { width: 100%; text-align: left; font: inherit; color: inherit; border: none; cursor: pointer; }
 .ln-pt { display: flex; flex-direction: column; gap: 2px; }
 .ln-pt b { font-size: 16px; }
-.ln-verdict { font-style: normal; font-weight: 600; margin-left: 4px; }
+.ln-verdict { font-style: normal; font-size: 12px; font-weight: 700; margin-left: 4px; padding: 2px 7px; border-radius: 999px; }
 .ln-tag { color: var(--muted, #888); white-space: nowrap; }
