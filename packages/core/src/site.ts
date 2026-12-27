@@ -548,6 +548,7 @@ export const WEB_FEATURES = {
   study: '练习页“复盘推演”入口',
   endgame: '练习页“残局挑战”入口',
   plaza: '练习页“题目广场”',
+  studyBans: '复盘推演“禁点”（打开后，在哪台设备的意见反馈里输入“禁点模式”，那台才有）',
 } as const;
 export type WebFeature = keyof typeof WEB_FEATURES;
 /** 练习页的入口开关，放在后台「首页」里配，其余在「功能开关」 */
@@ -639,7 +640,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     rules: RULE_CHOICES.map((c) => c.key),
     botLevels: [1, 2, 3, 4],
   },
-  web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true } },
+  web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true, studyBans: false } },
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   speech: { lesson: true, roomChat: false },

@@ -10,6 +10,7 @@ import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
 import { CodeButton } from './CodeButton.tsx';
+import { useTip } from './Tip.tsx';
 import { FunMake } from './FunMake.tsx';
 import { PageHead } from './parts.tsx';
 
@@ -64,18 +65,14 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const [note, setNote] = useState('');
   const [image, setImage] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<{ text: string; sameId?: string } | null>(null);
+  const [tip, showTip] = useTip();
   const file = useRef<HTMLInputElement>(null);
   const stones = hist.steps[hist.at]!;
 
   const put = (next: BoardStone[]) => {
-    setErr(null);
     setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), next], at: h.at + 1 }));
   };
-  const jump = (at: number) => {
-    setErr(null);
-    setHist((h) => ({ ...h, at }));
-  };
+  const jump = (at: number) => setHist((h) => ({ ...h, at }));
   /** 按导入的局面从空棋盘重新摆，黑白交替一颗颗下，每颗都是一步 */
   const importPos = (pos: { black: Point[]; white: Point[] }) => {
     const steps: BoardStone[][] = [];
@@ -88,7 +85,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
       if (b) add(b, 'black');
       if (w) add(w, 'white');
     }
-    setErr(null);
     setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), ...steps], at: h.at + steps.length }));
   };
   const pick = (p: Point) => {
@@ -111,15 +107,14 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const code = positionCode(posOf(stones));
   const publish = async () => {
     const bad = checkPuzzlePosition(posOf(stones));
-    if (bad) return setErr({ text: bad });
+    if (bad) return showTip({ title: bad });
     setBusy(true);
-    setErr(null);
     try {
       const { id } = await publishPuzzle({ rule, side, kind, code, title, note });
       go(`/p/${id}/answers`, true);
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr({ text: e.message, sameId: e.sameId });
+      showTip({ title: e.message, text: e.hint, action: e.sameId ? <Link href={`/p/${e.sameId}`}>去看那道题 ›</Link> : undefined });
       setBusy(false);
     }
   };
@@ -179,14 +174,9 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
       </div>
       <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={`${getNickname()}出的题`} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
       <textarea class="input pz-note-input" aria-label="描述（选填）" rows={2} maxLength={limits.noteMax} placeholder="可以写本局考点或提示，玩家能看到" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
-      {err ? (
-        <div class="pz-err" role="alert">
-          {err.text}
-          {err.sameId ? <> <Link href={`/p/${err.sameId}`}>去看那道题 ›</Link></> : null}
-        </div>
-      ) : null}
+      {tip}
       <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
-        {busy ? '正在发布…' : '发布到广场'}
+        {busy ? (kind === 'vcf' ? '正在校验…' : '正在发布…') : '发布到广场'}
       </button>
       <Presence show={!!image}>
         {() =>

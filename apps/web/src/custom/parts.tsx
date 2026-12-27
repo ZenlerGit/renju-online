@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesFromString, otherStone, parseFunCode, parsePositionCode, PUZZLE_KIND_NAMES, type BoardSize, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleRule, type Stone } from '@renju/core';
+import { movesFromString, otherStone, parseFunCode, parsePositionCode, PUZZLE_KIND_NAMES, type BoardSize, type CustomPuzzle, type Point, type PuzzleAnswer, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import type { BoardStone } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import type { PuzzleInfo } from '../endgame/progress.ts';
@@ -82,10 +82,11 @@ export function PlazaCard({ p }: { p: CustomPuzzle }) {
   return <PuzzleCard stones={puzzleStones(p)} size={puzzleSize(p)} title={p.title} sub={`${p.author} · ${p.board ? '趣味 VCF' : PUZZLE_KIND_NAMES[p.kind]} · ${sideName(p.side)} ${ruleName(p.rule)}${p.board ? '' : ` · 答 ${p.answers}`} · ♡ ${p.likes}`} tag={tag} href={p.mine ? `/p/${p.id}/answers` : `/p/${p.id}`} />;
 }
 
-export function PageHead({ title, onBack, children }: { title: string; onBack: () => void; children?: ComponentChildren }) {
+export function PageHead({ title, kind, onBack, children }: { title: string; kind?: PuzzleKind; onBack: () => void; children?: ComponentChildren }) {
   return (
     <header class="topbar">
       <button type="button" class="pz-back" aria-label="返回" onClick={onBack}>‹</button>
+      {kind ? <span class={`pz-kind ${kind}`}>{PUZZLE_KIND_NAMES[kind]}</span> : null}
       <h1 class="grow pz-title pz-one-line">{title}</h1>
       {children}
     </header>

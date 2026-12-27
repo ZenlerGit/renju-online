@@ -1,3 +1,4 @@
+import { BOARD_SIZE } from '@renju/core';
 import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/browser';
 
 /**
@@ -10,7 +11,7 @@ import { parseCandidates, parseMoveLine, type Candidate } from '@renju/engine/br
 
 export type ToWorker =
   | { type: 'init'; script?: string; scriptUrl?: string; wasm?: ArrayBuffer; files: Record<string, ArrayBuffer>; config: string; ruleCode: number; memoryMb: number; threads?: number }
-  | { type: 'analyze'; id: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; banned?: string[] }
+  | { type: 'analyze'; id: number; /** 几路棋盘 */ size: number; board: string[]; nbest: number; nodes: number; maxMs: number; match?: { totalMs: number; leftMs: number }; skill?: number; banned?: string[] }
   | { type: 'stop' };
 
 export type FromWorker =
@@ -54,6 +55,8 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
   let mateSince = 0;
   /** 上一次给过不能下的点，下次要先清掉 */
   let blocked = false;
+  /** 引擎现在开的是几路棋盘 */
+  let size = BOARD_SIZE;
 
   function finishAnalyze() {
     if (current < 0) return;
@@ -132,7 +135,7 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
         // 线程数写在 config.toml 的 default_thread_num 里；引擎不认 INFO threads，发了会报错卡住
         for (const c of [
           `INFO rule ${msg.ruleCode}`,
-          'START 15',
+          `START ${size}`,
           `INFO max_memory ${msg.memoryMb * 1024 * 1024}`,
           'INFO timeout_match 100000000',
           'INFO time_left 2147483647',
@@ -171,6 +174,10 @@ export function createHost(post: (m: FromWorker) => void, load: (msg: Extract<To
       errLines = [];
       current = msg.id;
       mateSign = 0;
+      if (msg.size !== size) {
+        size = msg.size;
+        engine.sendCommand(`START ${size}`);
+      }
       engine.sendCommand(`INFO timeout_turn ${Math.max(100, Math.round(msg.maxMs))}`);
       engine.sendCommand(`INFO max_node ${Math.max(0, Math.round(msg.nodes))}`);
       // 一盘的总时间和剩余时间：引擎按这个分配每步（和五子棋计算器一样）；不给时当作不限

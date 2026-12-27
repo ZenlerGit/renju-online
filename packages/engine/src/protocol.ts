@@ -1,4 +1,4 @@
-import { BOARD_SIZE, inBoard, type Point, type Position, type RuleId } from '@renju/core';
+import { inBoard, MAX_BOARD, type Point, type Position, type RuleId } from '@renju/core';
 import type { Candidate } from './types.ts';
 
 /** Piskvork / Rapfi 协议里的规则编号 */
@@ -12,7 +12,7 @@ export function parseMoveLine(line: string): Point | null {
   const m = /^(\d{1,2}),(\d{1,2})$/.exec(line.trim());
   if (!m) return null;
   const p = { x: Number(m[1]), y: Number(m[2]) };
-  return inBoard(p.x, p.y, BOARD_SIZE) ? p : null;
+  return inBoard(p.x, p.y, MAX_BOARD) ? p : null;
 }
 
 /** 局面 → BOARD / YXBOARD 的行。1 = 轮到走棋的一方，2 = 对方；按落子顺序给出。3 = 墙，只有认得墙的引擎能收。 */

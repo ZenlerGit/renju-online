@@ -9,6 +9,7 @@ import { FunTry } from './fun/FunTry.tsx';
 import { cutText, textToCells } from './fun/glyph.ts';
 import { MAKE_MAX, MAKE_MIN, type FunBest } from './fun/maker.ts';
 import { ZoomBoard } from './fun/ZoomBoard.tsx';
+import { useTip } from './Tip.tsx';
 
 /** 最多算多久，到点自动用最好的一版 */
 const MAX_MS = 180_000;
@@ -36,7 +37,7 @@ export function FunMake() {
   const [running, setRunning] = useState(false);
   /** 正在算的时候是最新一版，算完就是做好的题；null 是还在摆字形 */
   const [best, setBest] = useState<FunBest | null>(null);
-  const [msg, setMsg] = useState<{ text: string; sameId?: string } | null>(null);
+  const [tip, showTip] = useTip();
   const [busy, setBusy] = useState(false);
   const job = useRef<{ workers: Worker[]; timer: ReturnType<typeof setTimeout>; best: FunBest | null } | null>(null);
 
@@ -50,7 +51,7 @@ export function FunMake() {
   const type = (raw: string) => {
     setText(raw);
     setBest(null);
-    setMsg(cutText(raw).length < [...raw.replace(/\s/g, '')].length ? { text: '最多 4 个汉字或 8 个字母数字，不支持表情' } : null);
+    if (cutText(raw).length < [...raw.replace(/\s/g, '')].length) showTip({ title: '字太多了', text: '最多 4 个汉字或 8 个字母数字，不支持表情' });
     const got = textToCells(raw);
     if (got) setSize(got.size);
     setPoints(got?.points ?? []);
@@ -61,7 +62,6 @@ export function FunMake() {
   };
   const toggle = (p: Point) => {
     const rest = points.filter((q) => q.x !== p.x || q.y !== p.y);
-    setMsg(null);
     setPoints(rest.length < points.length ? rest : [...points, p]);
   };
 
@@ -69,7 +69,7 @@ export function FunMake() {
     const found = job.current?.best;
     kill();
     setRunning(false);
-    if (!found) setMsg({ text: '没做出来，再试一次，或者换个字' });
+    if (!found) showTip({ title: '没做出来', text: '再试一次，或者换个字' });
   };
   const start = () => {
     let cells = points;
@@ -79,10 +79,9 @@ export function FunMake() {
       const end = cells.reduce((a, b) => (around(b) < around(a) ? b : a));
       cells = cells.filter((p) => p !== end);
     }
-    if (cells.length < MAKE_MIN) return setMsg({ text: `棋子太少，至少 ${MAKE_MIN} 颗` });
-    if (cells.length > MAKE_MAX) return setMsg({ text: `棋子太多，最多 ${MAKE_MAX} 颗` });
+    if (cells.length < MAKE_MIN) return showTip({ title: '棋子太少', text: `至少 ${MAKE_MIN} 颗` });
+    if (cells.length > MAKE_MAX) return showTip({ title: '棋子太多', text: `最多 ${MAKE_MAX} 颗` });
     setPoints(cells);
-    setMsg(null);
     setBest(null);
     setRunning(true);
     const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1));
@@ -107,7 +106,6 @@ export function FunMake() {
     const bad = pos && checkFunPosition(pos, 'renju', 'black');
     if (bad) return bad;
     setText('');
-    setMsg(null);
     setPoints(pos ? [...pos.black, ...pos.white] : []);
     if (pos) setSize(pos.size);
     const stones: BoardStone[] = pos ? [...pos.black.map((p) => ({ ...p, stone: 'black' as const })), ...pos.white.map((p) => ({ ...p, stone: 'white' as const }))] : [];
@@ -116,13 +114,12 @@ export function FunMake() {
   const codeButton = <CodeButton code={made ? funCode(made) : ''} hint="开头是棋盘大小，比如 24x13;b:h8i9;w:j10。" placeholder="24x13;b:h8i9;w:j10" onOk={load} />;
   const publish = async () => {
     setBusy(true);
-    setMsg(null);
     try {
       const { id } = await publishPuzzle({ rule: 'renju', side: 'black', kind: 'vcf', code: funCode(made!), title: cutText(text).join(''), note: '' });
       go(`/p/${id}/answers`, true);
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setMsg({ text: e.message, sameId: e.sameId });
+      showTip({ title: e.message, text: e.hint, action: e.sameId ? <Link href={`/p/${e.sameId}`}>去看那道题 ›</Link> : undefined });
       setBusy(false);
     }
   };
@@ -138,12 +135,8 @@ export function FunMake() {
       </div>
       {running ? (
         <div class="pz-note" aria-live="polite">{best ? <><b>{best.moves} 手</b> · 用上 {best.used}/{points.length >> 1} 颗黑子，越等越好</> : '正在找…'}</div>
-      ) : msg ? (
-        <div class="pz-err" role="alert">
-          {msg.text}
-          {msg.sameId ? <> <Link href={`/p/${msg.sameId}`}>去看那道题 ›</Link></> : null}
-        </div>
       ) : null}
+      {tip}
       {made ? (
         <>
           <FunTry key={funCode(made)} pos={made} />

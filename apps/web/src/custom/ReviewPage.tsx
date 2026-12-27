@@ -4,6 +4,7 @@ import { Board } from '../components/Board.tsx';
 import { go, up } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { getAnswer, loadBadges, PuzzleError, reviewAnswer } from './api.ts';
+import { useTip } from './Tip.tsx';
 import { VctReview } from './VctPages.tsx';
 import { Empty, lineStones, ownSteps, PageHead, puzzleStones, stoneName } from './parts.tsx';
 
@@ -13,7 +14,8 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
   const [data, setData] = useState<{ puzzle: CustomPuzzle; answer: PuzzleAnswer } | null>(null);
   const [line, setLine] = useState<Point[]>([]);
   const [verdict, setVerdict] = useState<'ok' | 'wrong' | null>(null);
-  const [err, setErr] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const [tip, showTip] = useTip();
   const [busy, setBusy] = useState(false);
   const list = `/p/${id}/answers`;
   const back = () => up(list);
@@ -26,7 +28,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
         if (d.answer.verdict || !d.puzzle.mine) go(`/p/${id}/result/${aid}`, true);
         else setData(d);
       },
-      (e: Error) => setErr(e.message),
+      (e: Error) => setLoadErr(e.message),
     );
   }, [aid]);
 
@@ -34,7 +36,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
     return (
       <div class="page">
         <PageHead title="批改" onBack={back} />
-        <Empty text={err || '加载中…'} />
+        <Empty text={loadErr || '加载中…'} />
       </div>
     );
   }
@@ -67,7 +69,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
       back();
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr(e.message);
+      showTip({ title: e.message });
       setBusy(false);
     }
   };
@@ -89,7 +91,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
           <button type="button" class={`btn pz-verdict ok${verdict === 'ok' ? ' on' : ''}`} aria-pressed={verdict === 'ok'} onClick={() => setVerdict('ok')}>✓ 对</button>
           <button type="button" class={`btn pz-verdict bad${verdict === 'wrong' ? ' on' : ''}`} aria-pressed={verdict === 'wrong'} onClick={() => setVerdict('wrong')}>✗ 错</button>
         </div>
-        {err ? <div class="pz-err" role="alert">{err}</div> : null}
+        {tip}
         <button type="button" class="btn btn-accent btn-block" disabled={!verdict || busy} onClick={() => void send()}>
           {busy ? '正在发送…' : `发给${answer.nickname}`}
         </button>

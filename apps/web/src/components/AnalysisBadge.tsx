@@ -1,6 +1,6 @@
 import { badgeState, cancelGameAnalysis, dismissNotice, isStudyKey, jobProgress, useGameAnalysis } from '../engine/gameAnalysis.ts';
-import { movesToString } from '@renju/core';
 import { go } from '../nav.ts';
+import { studyUrl } from '../studyUrl.ts';
 
 /** 房间页收到这个事件就直接打开那盘历史对局，不用整页跳转 */
 export const OPEN_GAME_EVENT = 'renju:open-game';
@@ -19,8 +19,7 @@ export function AnalysisBadge() {
   const open = () => {
     dismissNotice();
     if (study) {
-      const code = movesToString(job.moves).replace(/[^a-o0-9]/gi, '');
-      go(`/study?code=${encodeURIComponent(code)}&rule=${job.rule}&analyze=1`);
+      go(`${studyUrl(job.moves, job.moves.length, job.rule, job.walls, job.size)}&analyze=1`);
       return;
     }
     const here = new RegExp(`^/r/${job.roomId}/?$`).test(location.pathname);
