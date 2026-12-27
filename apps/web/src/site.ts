@@ -45,6 +45,11 @@ export function useSite(): SiteConfig {
   return site;
 }
 
+/** 不等网络：已经取到就用取到的，没有就出厂默认值（朗读这类同步判断用） */
+export function siteNow(): SiteConfig {
+  return cached ?? DEFAULT_SITE_CONFIG;
+}
+
 /** 后台保存后让本页重新取（管理页用） */
 export function invalidateSite(): void {
   cached = null;

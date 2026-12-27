@@ -13,9 +13,8 @@ import {
   isDuoMode,
   duoRules,
 } from '@renju/core';
-import { getUserId, hasChosenNickname } from '../identity.ts';
+import { getUserId } from '../identity.ts';
 import { trackedMode } from '../track.ts';
-import { NAMED_EVENT } from '../components/NicknameGate.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
@@ -37,9 +36,11 @@ import { SimpleCreate } from '../components/SimpleCreate.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { useSynced } from '../store/sync.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
 
+const AccountPage = lazy(() => import('./home/AccountPage.tsx').then((m) => m.AccountPage));
 const PuzzlesPage = lazy(() => import('./home/PuzzlesPage.tsx').then((m) => m.PuzzlesPage));
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
@@ -117,6 +118,7 @@ export function Home() {
   };
 
   const site = useSite();
+  const synced = useSynced();
   const mode = useMode(site);
   const badges = useBadges();
   useEffect(() => {
@@ -125,16 +127,14 @@ export function Home() {
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
-  const [welcome, setWelcome] = useState(() => !guideSeen('home'));
-  const [named, setNamed] = useState(hasChosenNickname);
-  useEffect(() => {
-    const on = () => setNamed(true);
-    addEventListener(NAMED_EVENT, on);
-    return () => removeEventListener(NAMED_EVENT, on);
-  }, []);
+  const [welcome, setWelcome] = useState(false);
+  /** 第一次来：不弹公告，直接进首页 */
+  const [firstVisit] = useState(() => !guideSeen('home') && !announceSeen());
   const ann = site.texts.announcement;
   useEffect(() => {
-    if (ann.title && announceSeen() < ann.version) setWelcome(true);
+    if (!ann.title || announceSeen() >= ann.version) return;
+    if (firstVisit) markAnnounceSeen(ann.version);
+    else setWelcome(true);
   }, [ann.version, ann.title]);
 
   const startGuide = () => {
@@ -206,9 +206,10 @@ export function Home() {
   if (route.kind === 'sub' && mode !== 'simple') {
     const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
+    if (route.page === 'account') return <AccountPage onBack={back} />;
     if (route.page === 'puzzles') return <PuzzlesPage onBack={back} />;
-    if (route.page === 'games') return <MyGamesPage onBack={back} />;
-    return <FavoritesPage onBack={back} />;
+    if (route.page === 'games') return <MyGamesPage key={synced} onBack={back} />;
+    return <FavoritesPage key={synced} onBack={back} />;
   }
 
   return (
@@ -229,6 +230,7 @@ export function Home() {
       {tab === 'learn' ? <LearnTab /> : null}
       {tab === 'me' ? (
         <MeTab
+          key={synced}
           site={site}
           onOpenSub={goSub}
           onStartGuide={startGuide}
@@ -259,7 +261,7 @@ export function Home() {
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
-      <Presence show={!!welcome && named}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
+      <Presence show={welcome}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? (
         <Guide
           name="home"
@@ -363,7 +365,7 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
   const d = site.defaults;
   const o = site.options;
   const normal = selectableRules(site);
-  const rules = [...duoRules(site.duo.modes), ...normal];
+  const rules = [...duoRules(site.duo), ...normal];
   const [key, setKey] = useState<string>(fun ? (site.duo.modes[0] ?? d.ruleKey) : (preset ?? d.ruleKey));
   const [picks, setPicks] = useState<string[] | undefined>(undefined);
   const duo = isDuoMode(key) ? key : null;

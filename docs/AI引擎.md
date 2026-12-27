@@ -15,6 +15,15 @@
 
 和 Rapfi 通信用 Piskvork 文本协议（`START 15` / `YXBOARD … DONE` / `YXNBEST n`），解析在 `packages/engine/src/protocol.ts`。
 
+### 有禁点的局面：认墙的 Rapfi
+
+搅局里双方整局都不能下的禁点，当成棋盘里的墙来算。原来的引擎只能用 `YXBLOCK` 避开自己这一步，往后算时以为那里还能下。
+
+- 局面里有墙（`Position.walls`）就换用 `apps/web/public/rapfi/walls-1/`，没有墙照旧用 250615。源码是 https://github.com/ZenlerGit/rapfi 的 `walls-0.43` 分支（Gomoku Lab 用的同一份），编译脚本 `scripts/rapfi-walls/build.sh`。`BOARD` 里墙写成 `x,y,3`。
+- 只用经典评估，不下神经网络权重，整套约 2.7 MB（每台设备下单线程或多线程其中一份）。搅局闯关的房间一进去就先下好。
+- 安卓 App 遇到有墙的局面也用网页版这个引擎。
+- 对下实测（2026-12-26，电脑上每步 0.2 秒，随机 1–5 个墙）：对原来的引擎加 `YXBLOCK` 是 85 胜 7 负；没有墙时 15 胜 19 负 2 和，差不多。
+
 ### 引擎文件
 
 - `scripts/rapfi-wasm/build.sh` 从上游源码编译：Emscripten，单线程，WebAssembly SIMD。上游 250615 的神经网络评估必须有 SIMD 才能编译，所以只有 SIMD 版；浏览器要求 iOS 16.4、安卓 Chrome / WebView 91 起。不支持的设备用简易算法。

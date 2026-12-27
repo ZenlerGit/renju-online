@@ -58,16 +58,24 @@
 .pz-zoom { overflow: auto; touch-action: pan-x pan-y; border-radius: 6px; flex: none; }
 .pz-size { width: 72px; text-align: center; }
 
-/* VCT 答案树：所有分支一行一条 */
-.pz-tree { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
-.pz-tree-line { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; border: 1px solid transparent; border-radius: 6px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
-.pz-tree-line.on { border-color: var(--accent); }
-.pz-tree-step { padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+/* VCT 答案：一个分支一行 */
+.study-nav.has-tools.pz-tree-nav .btn.big { flex: 1 1 48px; }
+.pz-tree-nav .study-act { flex: none; }
+.pz-tree { display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+.pz-tree-row { display: flex; align-items: center; border: 1.5px solid transparent; border-radius: 10px; }
+.pz-tree-row.on { border-color: var(--accent); }
+.pz-tree-line { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; }
+.pz-tree-name { min-height: 32px; display: inline-flex; align-items: center; padding: 0 4px 0 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: inherit; white-space: nowrap; }
+.pz-tree-x { flex: none; width: 40px; align-self: stretch; border: 0; background: none; color: var(--faint); font-size: 18px; }
+.pz-tree-step { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; border: 1px solid #222; font: inherit; font-size: 13px; line-height: 28px; font-variant-numeric: tabular-nums; }
+.pz-tree-step i { font-style: normal; font-weight: 700; opacity: 0.65; }
 .pz-tree-step.black { background: #222; color: #fff; }
-.pz-tree-step.white { background: #fff; color: #222; border: 1px solid #999; }
-.pz-tree-step b { margin-left: 2px; }
-.pz-tree-step.ok b { color: var(--ok); }
+.pz-tree-step.white { background: #fff; color: #222; border-color: #999; }
+.pz-tree-step.same { opacity: 0.45; }
+.pz-tree-step.now { opacity: 1; }
+.pz-tree-step.ok b { color: #2fae6a; }
 .pz-tree-step.bad { outline: 2px solid #c23a2b; }
-.pz-tree-step.bad b { color: #c23a2b; }
+.pz-tree-step.bad b { color: #e0503f; }
 .pz-tree-step.add { outline: 2px dashed var(--accent); }
+.pz-tree-step.now { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px #e5242b; }
 .pz-row > .pz-go { flex: none; padding: 0 16px; }

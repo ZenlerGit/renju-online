@@ -72,8 +72,23 @@ export function EdgeBoard({ points, size }: { points: readonly Point[]; size: nu
 const DIRECT = STANDARD_OPENING_LABELS.filter((x) => x.id.startsWith('direct-'));
 const INDIRECT = STANDARD_OPENING_LABELS.filter((x) => x.id.startsWith('indirect-'));
 
-/** 勾选指定开局：直指、斜指各一列，各有全选；右上角管 26 种、旁边是完成。一种都没选时不能点完成，点外面关掉就不改 */
-function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p: string[]) => void; onClose: () => void }) {
+/** 房间里规则旁边的「开局列表」：看房主选了哪些开局，不能改 */
+export function PickListButton({ picks }: { picks?: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button class="rp-list-btn" onClick={() => setOpen(true)}>开局列表</button>
+      {open ? <PickSheet picks={picks?.length ? picks : PICK_IDS} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * 指定开局的列表：直指、斜指各一列。
+ * 有 onChange 时可以勾选，各列有全选，右上角管 26 种、旁边是完成；一种都没选时不能点完成，点外面关掉就不改。
+ * 没有 onChange 时只能看，右上角是关闭。
+ */
+function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange?: (p: string[]) => void; onClose: () => void }) {
   const [on, setOn] = useState(() => new Set(picks));
   const set = (ids: string[], val: boolean) => {
     const next = new Set(on);
@@ -83,7 +98,7 @@ function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p
   const all = (ids: string[]) => ids.every((id) => on.has(id));
   const toggleAll = (ids: string[]) => set(ids, !all(ids));
   const done = () => {
-    onChange(PICK_IDS.filter((id) => on.has(id)));
+    onChange?.(PICK_IDS.filter((id) => on.has(id)));
     onClose();
   };
   const column = (title: string, list: typeof DIRECT) => {
@@ -92,10 +107,10 @@ function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p
       <div class="rp-col">
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <span class="bold small">{title}</span>
-          <button class="rp-link-btn" onClick={() => toggleAll(ids)}>{all(ids) ? '全不选' : '全选'}</button>
+          {onChange ? <button class="rp-link-btn" onClick={() => toggleAll(ids)}>{all(ids) ? '全不选' : '全选'}</button> : null}
         </div>
         {list.map((x) => (
-          <button key={x.id} class={`rp-item${on.has(x.id) ? ' on' : ''}`} aria-pressed={on.has(x.id)} onClick={() => set([x.id], !on.has(x.id))}>
+          <button key={x.id} class={`rp-item${on.has(x.id) ? ' on' : ''}`} aria-pressed={on.has(x.id)} disabled={!onChange} onClick={() => set([x.id], !on.has(x.id))}>
             <span aria-hidden="true">{on.has(x.id) ? '☑' : '☐'}</span>
             <OpeningThumb pattern={x.pattern} />
             <span>{x.name}</span>
@@ -107,12 +122,16 @@ function PickSheet({ picks, onChange, onClose }: { picks: string[]; onChange: (p
   return createPortal(
     <div class="overlay rp-overlay" onClick={onClose}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label="可以开的局面" onClick={(e) => e.stopPropagation()}>
-        <div class="row" style={{ justifyContent: 'space-between' }}>
-          <span class="bold" style={{ fontSize: '16px' }}>可以开的局面</span>
-          <span class="row" style={{ gap: '8px' }}>
+        <div class="row rp-head">
+          <span class="bold" style={{ fontSize: '16px' }}>{onChange ? '可以开的局面' : `开局列表（能开 ${picks.length} / ${PICK_IDS.length}）`}</span>
+          {onChange ? <span class="row" style={{ gap: '8px' }}>
             <button class="rp-link-btn" onClick={() => toggleAll(PICK_IDS)}>{all(PICK_IDS) ? '全不选' : '全选'}</button>
             <button class="btn btn-accent btn-sm" disabled={on.size === 0} onClick={done}>{on.size ? `完成（${on.size}）` : '至少选一种'}</button>
-          </span>
+          </span> : (
+            <button class="rp-close" aria-label="关闭" onClick={onClose}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          )}
         </div>
         <div class="rp-cols">
           {column('直指 13 种', DIRECT)}

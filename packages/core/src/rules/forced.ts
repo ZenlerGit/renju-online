@@ -235,6 +235,15 @@ function threeAlive(cells: Cells, t: Three, s: Stone): boolean {
   return false;
 }
 
+/** 对手已经有冲四、活三时，me 必须挡的点：four 挡冲四，three 挡活三。shut：对手不能下的点 */
+export function mustBlock(board: Board, me: Stone, shut: readonly Point[]): Record<'four' | 'three', Point[]> {
+  const cells = new Cells(board);
+  const enemy: Stone = me === 'black' ? 'white' : 'black';
+  for (const p of shut) cells.c[idx(p.x, p.y, cells.size)] = me;
+  const points = (list: number[]) => list.map((i) => ({ x: i % cells.size, y: Math.floor(i / cells.size) }));
+  return { four: points(fiveMoves(cells, enemy)), three: points(blockThreeMoves(cells, me, enemy)) };
+}
+
 /** me 挡对手（enemy）活三的点：下了以后至少有一个活三走不成活四 */
 function blockThreeMoves(cells: Cells, me: Stone, enemy: Stone): number[] {
   const ts = threes(cells, enemy);

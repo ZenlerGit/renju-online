@@ -1,4 +1,6 @@
 import { voiceKey } from '@renju/core';
+import { hush as hushModel, offlineReady, speak as speakModel } from '../speech.ts';
+import { siteNow } from '../site.ts';
 
 /** 讲解的声音：先放服务器上的语音文件，没有或者放不了就用设备自带的朗读，都不行就只留够看字的时间 */
 
@@ -18,6 +20,7 @@ let stop: (() => void) | null = null;
 
 export function hush(): void {
   stop?.();
+  hushModel();
 }
 
 export function voiceUrl(say: string, files: Record<string, string>): string | null {
@@ -36,6 +39,8 @@ const readMs = (say: string) => 1100 + say.length * 130;
 /** 念一句，念完或者被 hush() 打断时返回 */
 export function speak(say: string, url: string | null): Promise<void> {
   hush();
+  // App 里装了离线语音，并且后台开着讲解朗读：用离线语音念，不用录好的文件
+  if (voiceOn() && siteNow().speech.lesson && offlineReady()) return speakModel(say).then(() => undefined);
   return new Promise((resolve) => {
     let timer = 0;
     const done = () => {

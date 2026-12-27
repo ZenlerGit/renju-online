@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAnswerTree, endsInFive, judgeVcf, leafPaths, nodesOnPath, stripMarks, treeVerdict, type TreeNode } from '../src/answerTree.ts';
+import { checkAnswerTree, cutLine, endsInFive, judgeVcf, leafPaths, nodesOnPath, ownFrom, playNode, stripMarks, treeVerdict, type TreeNode } from '../src/answerTree.ts';
 import { parsePositionCode } from '../src/customPuzzle.ts';
 import { movesFromString } from '../src/record.ts';
 
@@ -22,11 +22,11 @@ describe('VCF 自动判', () => {
 
 describe('VCT 答案树', () => {
   const tree: TreeNode[] = [{ at: 'k8', kids: [{ at: 'l8', kids: [{ at: 'k9' }] }, { at: 'g8' }] }];
-  it('检查：坐标、有子的点、同一条路上重复、进攻方只走一手', () => {
+  it('检查：坐标、有子的点、同一条路上重复、可以有几种攻法', () => {
     expect(checkAnswerTree(tree, pos, { marks: false })).toEqual(tree);
     expect(checkAnswerTree([{ at: 'h8' }], pos, { marks: false })).toBe('H8 已经有子了');
     expect(checkAnswerTree([{ at: 'k8', kids: [{ at: 'k8' }] }], pos, { marks: false })).toBe('K8 已经有子了');
-    expect(checkAnswerTree([{ at: 'k8' }, { at: 'l8' }], pos, { marks: false })).toBe('每种防法下面只能接一手');
+    expect(checkAnswerTree([{ at: 'k8' }, { at: 'l8' }], pos, { marks: false })).toEqual([{ at: 'k8' }, { at: 'l8' }]);
     expect(checkAnswerTree([{ at: 'k8', kids: [{ at: 'l8' }, { at: 'l8' }] }], pos, { marks: false })).toBe('L8 重复了');
     expect(checkAnswerTree([{ at: 'K8', mark: 'bad' }], pos, { marks: false })).toEqual([{ at: 'k8' }]);
     expect(checkAnswerTree([{ at: 'z9' }], pos, { marks: false })).toBe('落子坐标不对');
@@ -48,5 +48,44 @@ describe('VCT 答案树', () => {
     expect(treeVerdict([{ at: 'k8', kids: [{ at: 'l8', mark: 'add' }] }])).toBe('partial');
     expect(treeVerdict([{ at: 'k8', kids: [{ at: 'l8', mark: 'bad' }, { at: 'g8', mark: 'add' }] }])).toBe('mixed');
     expect(treeVerdict([{ at: 'k8', mark: 'bad' }])).toBe('wrong');
+    expect(treeVerdict([{ at: 'k8', mark: 'bad' }, { at: 'g8' }])).toBe('mixed');
+  });
+});
+
+describe('一条变化一条变化地改答案树', () => {
+  const chain = (...at: string[]): TreeNode[] => at.reduceRight<TreeNode[]>((kids, a) => [{ at: a, ...(kids.length ? { kids } : {}) }], []);
+  const lines = (t: TreeNode[]) => leafPaths(t).map((p) => nodesOnPath(t, p).map((n) => n.at).join(' '));
+  // 变化 1：a b c d e；变化 2 从第 4 手分出来：a b c f g
+  const four = playNode(chain('a1', 'b1', 'c1', 'd1', 'e1'), [0, 0, 0], 3, { at: 'f1' });
+  const two = playNode(four.tree, four.line, 4, { at: 'g1' });
+
+  it('到头了接上，新防点另起一条，原来的变化不动', () => {
+    expect(lines(two.tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 b1 c1 f1 g1']);
+    expect(two.line).toEqual([0, 0, 0, 1, 0]);
+    expect(ownFrom(two.tree, two.line)).toBe(3);
+  });
+  it('下已经有的手只是走进去', () => {
+    const r = playNode(two.tree, two.line, 3, { at: 'd1' });
+    expect(r.tree).toEqual(two.tree);
+    expect(r.line).toEqual([0, 0, 0, 0, 0]);
+  });
+  it('改自己独有的手：换掉它和后面的手', () => {
+    const r = playNode(two.tree, two.line, 3, { at: 'h1' });
+    expect(lines(r.tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 b1 c1 h1']);
+    expect(r.line).toEqual([0, 0, 0, 1]);
+  });
+  it('改共用的防点：只有这条变化换过去', () => {
+    const r = playNode(two.tree, two.line, 1, { at: 'h1' });
+    expect(lines(r.tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 h1']);
+    expect(nodesOnPath(r.tree, r.line).map((n) => n.at)).toEqual(['a1', 'h1']);
+  });
+  it('改共用的进攻手：也只有这条变化换过去', () => {
+    expect(lines(playNode(two.tree, two.line, 2, { at: 'h1' }).tree)).toEqual(['a1 b1 c1 d1 e1', 'a1 b1 h1']);
+  });
+  it('删一条变化，共用的手留着；只剩一条时删光', () => {
+    const one = cutLine(two.tree, two.line);
+    expect(lines(one)).toEqual(['a1 b1 c1 d1 e1']);
+    expect(cutLine(one, [0, 0, 0, 0, 0])).toEqual([]);
+    expect(lines(cutLine(one, [0, 0, 0, 0, 0], 3))).toEqual(['a1 b1 c1']);
   });
 });

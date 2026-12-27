@@ -101,14 +101,16 @@ interface Local {
   liked: string[];
   /** 交过答案的题号 → 批改结果（空是待批改） */
   done: Record<string, PuzzleVerdict>;
+  /** VCT 摆到一半的答案：题号 → 树；from 是从哪份答案接着改的 */
+  drafts: Record<string, { from: string; tree: TreeNode[] }>;
 }
 
 export function getLocal(): Local {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Local>;
-    return { liked: v.liked ?? [], done: v.done ?? {} };
+    return { liked: v.liked ?? [], done: v.done ?? {}, drafts: v.drafts ?? {} };
   } catch {
-    return { liked: [], done: {} };
+    return { liked: [], done: {}, drafts: {} };
   }
 }
 
@@ -123,6 +125,13 @@ function saveLocal(v: Local): void {
 export function rememberDone(id: string, verdict: PuzzleVerdict): void {
   const v = getLocal();
   if (v.done[id] !== verdict) saveLocal({ ...v, done: { ...v.done, [id]: verdict } });
+}
+
+/** 摆一手存一次；tree 为 null 是交了或不要了 */
+export function saveDraft(id: string, from: string, tree: TreeNode[] | null): void {
+  const v = getLocal();
+  const { [id]: _, ...drafts } = v.drafts;
+  saveLocal({ ...v, drafts: tree ? { ...drafts, [id]: { from, tree } } : drafts });
 }
 
 /** 点赞；返回最新的赞数 */

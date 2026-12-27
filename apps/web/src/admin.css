@@ -358,3 +358,14 @@ button.adm-branch-name { cursor: pointer; }
 .adm-splash-where label { display: flex; align-items: center; gap: 8px; }
 .adm-splash img, .adm-splash video { width: 100%; height: 100%; }
 .adm-splash i { font-size: 11px; font-style: normal; color: #fff; }
+
+/* 双人成棋的提示文案：一组一个折叠块 */
+.duo-texts { border-top: 1px solid #e7e1d3; }
+.duo-texts summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 48px; cursor: pointer; }
+.duo-texts summary::before { content: '›'; width: 14px; font-size: 20px; line-height: 1; transition: transform 0.15s; }
+.duo-texts[open] summary::before { transform: rotate(90deg); }
+.duo-texts .adm-form { padding-bottom: 18px; }
+.duo-text-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.duo-text-reset { border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: #2f5d4a; }
+.duo-text-reset { flex: none; }
+@media (max-width: 640px) { .duo-texts .adm-form { grid-template-columns: minmax(0, 1fr); } }

@@ -6,9 +6,11 @@ import { createHost, type FromWorker, type RapfiFactory, type ToWorker } from '.
  */
 
 /** 多线程网页版（和「五子棋计算器」一样）用 <script> 加载胶水脚本，Emscripten 才能拿到脚本地址给子线程用 */
-let loading: Promise<RapfiFactory> | null = null;
+const loading = new Map<string, Promise<RapfiFactory>>();
 function loadScript(url: string): Promise<RapfiFactory> {
-  loading ??= new Promise<RapfiFactory>((ok, fail) => {
+  const old = loading.get(url);
+  if (old) return old;
+  const p = new Promise<RapfiFactory>((ok, fail) => {
     const el = document.createElement('script');
     el.src = url;
     el.async = true;
@@ -20,10 +22,11 @@ function loadScript(url: string): Promise<RapfiFactory> {
     el.onerror = () => fail(new Error(`下载 ${url} 失败`));
     document.head.appendChild(el);
   }).catch((err: unknown) => {
-    loading = null;
+    loading.delete(url);
     throw err;
   });
-  return loading;
+  loading.set(url, p);
+  return p;
 }
 
 export interface EngineChannel {

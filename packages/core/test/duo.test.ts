@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeDuoScheme, addDuoRound, applyAction, createGame, currentTurn, defaultConfig, duoBans, duoPercent, duoStats, duoSeats, fixDuoConfig, gradeGame, isAlternating, NEW_DUO_SCORE, positionBefore, type DuoBanRule, type DuoMove, type DuoOutcome, type GameAction, type GameState, type Point } from '../src/index.ts';
+import { activeDuoScheme, addDuoRound, applyAction, canUnban, createGame, currentTurn, defaultConfig, duoBans, duoPercent, duoStats, duoSeats, duoText, duoWalls, DUO_TEXT_GROUPS, DUO_TEXTS, fixDuoConfig, gradeGame, isAlternating, NEW_DUO_SCORE, positionBefore, type DuoBanRule, type DuoMove, type DuoOutcome, type GameAction, type GameState, type Point } from '../src/index.ts';
 
 const a = { x: 7, y: 7 };
 const b = { x: 8, y: 7 };
@@ -89,11 +89,38 @@ describe('点错变禁点', () => {
     expect(move(g, 7, 7).moves).toHaveLength(5);
   });
 
-  it('🛡️ 消除禁点不占一手', () => {
+  it('🛡️ 消除禁点不占一手，对方走过一手、又轮到自己时才能下', () => {
     const g = miss(start({ who: 'both', rounds: 0 }), a);
-    const after = applyAction(g, { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0 });
-    expect(duoBans(after)).toEqual([]);
+    let after = applyAction(g, { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0, next: true });
     expect(currentTurn(after)).toEqual(currentTurn(g));
+    expect(duoBans(after)).toEqual([{ ...a, stone: 'both', left: 1, opening: true }]);
+    expect(duoWalls(g)).toEqual([a]);
+    expect(duoWalls(after)).toEqual([]);
+    expect(() => move(after, 7, 7)).toThrow('duo-ban');
+    after = move(after, 0, 0);
+    expect(() => move(after, 7, 7)).toThrow('duo-ban');
+    after = move(after, 2, 0);
+    expect(duoBans(after)).toEqual([]);
+    expect(move(after, 7, 7).moves).toHaveLength(3);
+  });
+
+  it('早先的棋谱里 🛡️ 马上生效，照样能重放', () => {
+    const g = applyAction(miss(start({ who: 'both', rounds: 0 }), a), { type: 'duoUnban', by: 'c', team: 1, ...a, at: 0 });
+    expect(move(g, 7, 7).moves).toHaveLength(1);
+  });
+
+  it('下回合本来就解除的、已经消除过的，不能再用 🛡️ 消', () => {
+    expect(canUnban({ ...a, stone: 'both' })).toBe(true);
+    expect(canUnban({ ...a, stone: 'both', left: 2 })).toBe(true);
+    expect(canUnban({ ...a, stone: 'both', left: 1 })).toBe(false);
+    expect(canUnban({ ...a, stone: 'both', left: 1, opening: true })).toBe(false);
+  });
+
+  it('只有双方整局都不能下的点算墙', () => {
+    expect(duoWalls(miss(start({ who: 'both', rounds: 3 }), a))).toEqual([]);
+    const own = miss(start({ who: 'own', rounds: 0 }), a);
+    expect(duoWalls(own)).toEqual([]);
+    expect(duoWalls(miss(own, a))).toEqual([a]);
   });
 
   it('剩下的空点全是禁点算和棋', () => {
@@ -118,5 +145,25 @@ describe('点错变禁点', () => {
     expect(r.curve.map((v) => Math.round(v * 10))).toEqual([5, 5, 2, 6, 9]);
     // 白 2 之后还是白走，局面更好，不算失误；白 3 从 80% 掉到 40%
     expect(r.keys).toMatchObject([{ i: 2, kind: 'mistake', side: 1, before: 0.8, after: 0.4 }]);
+  });
+});
+
+describe('双人成棋的提示文案', () => {
+  it('只存改过的；不能留空的清空就用出厂的，能留空的清空就不显示', () => {
+    const { texts } = fixDuoConfig({ texts: { star: ' 帮{棋}找个好地方 ', fake: DUO_TEXTS.fake.text, guess: '  ', starSub: '', nope: 'x', hit: 3 } });
+    expect(texts).toEqual({ star: '帮{棋}找个好地方', starSub: '' });
+    expect(duoText(texts, 'star', 'black')).toBe('帮黑棋找个好地方');
+    expect(duoText(texts, 'starSub', 'black')).toBe('');
+    expect(duoText(texts, 'guess', 'white')).toBe('队友给白棋选了哪个？');
+  });
+
+  it('换占位；不认识的原样留着', () => {
+    expect(duoText({}, 'watchPick', 'white')).toBe('白棋在选好点，黑棋在制造障碍');
+    expect(duoText({}, 'banOneN', 'black', { 回合: 3 })).toBe('黑棋 3 回合不能下这里');
+    expect(duoText({ hit: '{什么}' }, 'hit')).toBe('{什么}');
+  });
+
+  it('每条文案在后台都能改到，且只出现一次', () => {
+    expect(DUO_TEXT_GROUPS.flatMap((g) => g.keys).sort()).toEqual(Object.keys(DUO_TEXTS).sort());
   });
 });

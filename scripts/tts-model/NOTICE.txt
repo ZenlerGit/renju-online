@@ -1,0 +1,18 @@
+离线朗读用到的开源软件
+
+sherpa-onnx
+  https://github.com/k2-fsa/sherpa-onnx
+  Copyright (c) 2022-2026 Xiaomi Corporation and the sherpa-onnx contributors
+  Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0
+
+ONNX Runtime（随 sherpa-onnx 的安卓包带进来）
+  https://github.com/microsoft/onnxruntime
+  Copyright (c) Microsoft Corporation
+  MIT License：https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+
+Kotlin 标准库
+  https://github.com/JetBrains/kotlin
+  Apache License 2.0
+
+语音模型不在 App 里，第一次朗读时从网站下载，来自 sherpa-onnx 发布的预训练模型：
+  https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/index.html

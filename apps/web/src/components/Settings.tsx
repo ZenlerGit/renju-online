@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BOARD_SKINS, PREF_ITEMS, type BoardSkinId, type FxSwitch, type GameConfig, type PrefKey, type PrefSwitch } from '@renju/core';
 import { Presence } from './Presence.tsx';
+import { AvatarCircle, ProfileDialog, useProfile } from './Profile.tsx';
 import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
@@ -12,7 +13,7 @@ import { syncEngineDebugPanel } from './EngineDebug.tsx';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用，项和顺序见 core 的 PREF_ITEMS。
- * 一级：切换模式 ›、棋盘与界面 ›、特效与聊天 ›、声音、屏蔽的人 ›；简易模式只出后台勾了的项（prefs.ts）。
+ * 一级：我的名字和头像、切换模式 ›、棋盘与界面 ›、特效与聊天 ›、声音、屏蔽的人 ›；简易模式只出后台勾了的项（prefs.ts）。
  * 所有个人设置都记在本机，首页改了进房间就生效。
  */
 
@@ -58,6 +59,8 @@ const MODE_TEXT: Record<Mode, [string, string]> = { simple: ['简易模式', '�
 export function SettingsMenu(p: SettingsMenuProps) {
   const [sub, setSub] = useState<'none' | 'mode' | 'board' | 'fx' | 'blocked'>('none');
   const [switchTo, setSwitchTo] = useState<Mode | null>(null);
+  const [profile, setProfile] = useState(false);
+  const me = useProfile();
   const site = useSite();
   const prefs = usePrefs(site);
   const items = (group: string) => PREF_ITEMS.filter((x) => x.group === group && prefs.shown(x.key)).map((x) => x.key);
@@ -126,6 +129,11 @@ export function SettingsMenu(p: SettingsMenuProps) {
             ) : (
               <>
                 <span class="pop-title">设置</span>
+                <button class="pop-item pref-item" role="menuitem" onClick={() => (close(), setProfile(true))}>
+                  <AvatarCircle avatar={me.avatar} name={me.name} size={26} />
+                  <span class="grow">{me.name}</span>
+                  <span class="pref-note">改名</span>
+                </button>
                 {prefs.shown('mode') ? more('⇄', '切换模式', 'mode', MODE_TEXT[prefs.mode][0]) : null}
                 {board.length ? more('🎨', '棋盘与界面', 'board') : null}
                 {fx.length || hostFx ? more('✨', '特效与聊天', 'fx') : null}
@@ -156,6 +164,7 @@ export function SettingsMenu(p: SettingsMenuProps) {
           </div>
         </div>
       )}</Presence>
+      <Presence show={profile}>{() => <ProfileDialog onClose={() => setProfile(false)} />}</Presence>
       {switchTo ? <ModeSwitchDialog to={switchTo} onClose={() => setSwitchTo(null)} /> : null}
     </>
   );

@@ -2,7 +2,9 @@ import { render } from 'preact';
 import './styles.css';
 import { loadSite, useSite } from './site.ts';
 import { preloadWhenIdle } from './engine/files.ts';
-import { ensureAccount } from './identity.ts';
+import { ensureAccount, getLogin } from './identity.ts';
+import { checkLogin } from './account.ts';
+import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
@@ -15,15 +17,17 @@ document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin')
 
 webSplash();
 
-// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）
-if (!/^\/(manage|debug)\b/.test(location.pathname)) void ensureAccount();
+// 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）；登录了的看登录还算不算数，再同步
+if (!/^\/(manage|debug)\b/.test(location.pathname)) {
+  if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
+  else void ensureAccount();
+}
 /** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
 if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
-import { NicknameGate } from './components/NicknameGate.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -55,27 +59,25 @@ function App() {
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
-          {/* 管理后台：不经过昵称门 */}
+          {/* 管理后台 */}
           <Route path="/manage" component={AdminPage} />
-          {/* 复盘推演：自己导入、摆变化、AI 分析；不用起昵称 */}
+          {/* 复盘推演：自己导入、摆变化、AI 分析 */}
           <Route path="/study" component={StudyPage} />
           {/* 学习：上课、练开局、名词、自己的谱 */}
           <Route path={/^\/learn\/.+$/} component={LearnPages} />
           {/* 残局：VCF、三手胜、PK */}
           <Route path="/endgame" component={EndgamePage} />
           <Route path="/vcf" component={EndgamePage} />
-          {/* 自己出题：广场、出题、做题、批改；发布和提交答案时才起昵称 */}
+          {/* 自己出题：广场、出题、做题、批改 */}
           <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
-          {/* 首页资讯：全部、一条的正文；不用起昵称 */}
+          {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
-          {/* 房间：先进房间看到页面，没起过名字在房间里弹起名框（Room.tsx） */}
+          {/* 房间 */}
           <Route path={/^\/r\/(?<id>\d{6})\/?$/}>{(p: { id: string }) => <RoomPage roomId={p.id} />}</Route>
           <Route>
-            <NicknameGate>
-              <Home />
-            </NicknameGate>
+            <Home />
           </Route>
         </Switch>
       </Suspense>

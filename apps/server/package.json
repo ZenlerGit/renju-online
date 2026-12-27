@@ -11,9 +11,11 @@
     "@casl/ability": "^7.1.4",
     "@renju/core": "*",
     "@renju/engine": "*",
+    "nodemailer": "^11.2.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "@types/ws": "^8.5.12"
   }
 }

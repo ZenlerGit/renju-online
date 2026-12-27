@@ -79,7 +79,7 @@ export function StepBoardSvg({ board, size = 140 }: { board: StepBoard; size?: n
 }
 
 /** 把 **加粗** 变成 <b>；换行保留 */
-function RichText({ text }: { text: string }) {
+export function RichText({ text }: { text: string }) {
   const parts = text.split('**');
   return <>{parts.map((p, i) => (i % 2 === 1 ? <b key={i}>{p}</b> : p))}</>;
 }

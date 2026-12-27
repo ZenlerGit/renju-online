@@ -24,7 +24,7 @@ export function markWin(pos: Position, c: Candidate): Candidate {
 export function vcfWin(pos: Position): Analysis | null {
   const started = Date.now();
   const me = pos.toMove;
-  const v = new Vcf(pos.rule, pos.stones);
+  const v = new Vcf(pos.rule, pos.stones, pos.walls);
   let first: Point | null = null;
   let depth = 0;
   while (!first && depth < 20 && Date.now() - started < 300) first = v.solve(me, ++depth, 5_000);
@@ -58,7 +58,7 @@ export function vcfWin(pos: Position): Analysis | null {
 export function forcedBlock(pos: Position): { kind: 'block' | 'lose'; move: Point } | null {
   const me = pos.toMove;
   const opp = me === 'black' ? 'white' : 'black';
-  const v = new Vcf(pos.rule, pos.stones);
+  const v = new Vcf(pos.rule, pos.stones, pos.walls);
   if (v.fivePoints(me).length > 0) return null;
   const oppFives = v.fivePoints(opp);
   if (oppFives.length !== 1) return null;

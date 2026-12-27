@@ -1,4 +1,4 @@
-import { BOARD_SIZE, columnName, type BoardSize, type DuoBanView, type DuoMark, type Point, type Stone } from '@renju/core';
+import { BOARD_SIZE, canUnban, columnName, type BoardSize, type DuoBanView, type DuoMark, type Point, type Stone } from '@renju/core';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -270,7 +270,7 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
         </g>
       ) : null}
       {bans?.map((b) => (
-        <g key={`b${b.x}-${b.y}`} class={`duo-pop${bansPick ? ' duo-ban-pick' : ''}`} style={{ pointerEvents: 'none' }}>
+        <g key={`b${b.x}-${b.y}${b.opening ? 'o' : ''}`} class={`duo-pop${b.opening ? ' duo-ban-open' : bansPick && canUnban(b) ? ' duo-ban-pick' : ''}`} style={{ pointerEvents: 'none' }}>
           <circle cx={at(b.x)} cy={at(b.y)} r={9} fill="#fff" opacity={0.8} />
           <circle cx={at(b.x)} cy={at(b.y)} r={9} fill="none" stroke="#d92d20" stroke-width="2.4" />
           <path d={`M${at(b.x) - 6.4} ${at(b.y) - 6.4}l12.8 12.8`} stroke="#d92d20" stroke-width="2.4" />

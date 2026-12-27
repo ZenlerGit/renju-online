@@ -162,7 +162,7 @@ describe('三层规则', () => {
   });
   it('双人成棋是趣味里的一种开局方式，第三层是对战、闯关', () => {
     const site = { ...DEFAULT_SITE_CONFIG, rules: DEFAULT_SITE_CONFIG.rules.map((r) => ({ ...r, enabled: true })) };
-    const fun = [...duoRules(['stir', 'pick3']), ...selectableRules(site)].filter((r) => r.group === '趣味');
+    const fun = [...duoRules({ modes: ['stir', 'pick3'], texts: {} }), ...selectableRules(site)].filter((r) => r.group === '趣味');
     const methods = ruleMethods(fun);
     const duo = methods.find((m) => m.key === 'duo')!;
     expect(duo.name).toBe('双人成棋');

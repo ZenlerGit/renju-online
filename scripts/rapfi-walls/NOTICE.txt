@@ -1,0 +1,15 @@
+这个目录是搅局玩法的机器人用的五子棋 AI 引擎 Rapfi（加了「墙」），在玩家自己的手机或电脑上运行。
+
+Rapfi
+  作者：dhbloo 等（见上游 AUTHORS）
+  源码：https://github.com/ZenlerGit/rapfi ，walls-0.43 分支，提交 d163141
+    （上游 https://github.com/dhbloo/rapfi 提交 3c94c2a，加上棋盘里的墙；墙的思路参考 https://github.com/imnwngr/rapfi ）
+  许可：GNU General Public License v3.0，正文见 LICENSE-GPL-3.0.txt
+  编译方式和编译时的改动：scripts/rapfi-walls/build.sh（墙的个数上限从 10 改成 225；补两处 #include <vector>；
+    去掉 closure 压缩和权重打包）。
+
+经典模型（model210901.bin）
+  来源：https://github.com/dhbloo/rapfi-networks （0.43.02 用的格式）
+  许可：CC0 1.0，正文见 LICENSE-networks-CC0.txt
+
+文件校验值见 SHA256SUMS。

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { duoPercent, type DuoBanRule, type DuoMode, type DuoStats, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
+import { duoPercent, duoText, type DuoBanRule, type DuoMode, type DuoPower, type DuoStats, type DuoTextKey, type DuoTexts, type DuoView, type GameView, type Stone, type TeamId } from '@renju/core';
 import './simple.css';
 import './duo.css';
 
@@ -11,34 +11,30 @@ export interface DuoTask {
   sub?: string;
 }
 
-const CHESS: Record<Stone, string> = { black: '黑棋', white: '白棋' };
-
-/** 禁点对谁有效、多久：「黑棋不能再下这里」「这里 3 回合谁都不能下」。missed：点错的一方执什么 */
-export function banText(rule: DuoBanRule, missed: Stone): string {
-  const time = rule.rounds ? ` ${rule.rounds} 回合` : '';
-  if (rule.who === 'both') return `这里${time}谁都不能下`;
+/** 禁点对谁有效、多久。missed：点错的一方执什么 */
+export function banText(texts: DuoTexts, rule: DuoBanRule, missed: Stone): string {
+  if (rule.who === 'both') return duoText(texts, rule.rounds ? 'banBothN' : 'banBoth', undefined, { 回合: rule.rounds });
   const stone: Stone = (rule.who === 'own') === (missed === 'black') ? 'black' : 'white';
-  return `${CHESS[stone]}${time || '再也'}不能下这里`;
+  return duoText(texts, rule.rounds ? 'banOneN' : 'banOne', stone, { 回合: rule.rounds });
 }
 
 /** colors：两队执什么；每句话都说清是帮哪种颜色的棋、还是给它捣乱 */
-export function duoTask(v: DuoView, mode: DuoMode, rule: DuoBanRule, me: string, colors: readonly [Stone, Stone]): DuoTask {
+export function duoTask(texts: DuoTexts, v: DuoView, mode: DuoMode, rule: DuoBanRule, me: string, colors: readonly [Stone, Stone]): DuoTask {
   const stone = colors[v.team];
-  const us = CHESS[stone];
-  const foes = CHESS[stone === 'black' ? 'white' : 'black'];
+  const say = (key: DuoTextKey) => duoText(texts, key, stone);
   const mate = v.star === me || v.guesser === me;
   if (v.step === 'reveal') {
-    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: '想到一块了！' };
-    return { tone: 'show', icon: '✕', title: v.marks.some((m) => m.kind === 'star') ? `点错了，${us}这手没下成` : `没选好点，${us}这手没下成`, sub: banText(rule, stone) };
+    if (v.marks.some((m) => m.kind === 'heart')) return { tone: 'show', icon: '♥', title: say('hit'), ...(v.plain ? { sub: say('plain') } : {}) };
+    return { tone: 'show', icon: '✕', title: say(v.marks.some((m) => m.kind === 'star') ? 'miss' : 'none'), ...(v.marks.length ? { sub: banText(texts, rule, stone) } : {}) };
   }
-  if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: '选好了', sub: '等其他人' };
-  if (v.ask === 'star') return { tone: 'star', icon: '选', title: `给${us}选一个好点`, sub: '考验队友能不能默契选中' };
-  if (v.ask === 'fake') return { tone: 'fake', icon: '扰', title: `给${us}制造障碍`, sub: `放一个干扰点，引${us}点错` };
-  if (v.ask === 'free') return { tone: 'guess', icon: '?', title: `轮到你下${us}`, sub: '没有点可选，随便下' };
-  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: `队友给${us}选了哪个？`, sub: '点错不落子，超时判负' };
-  if (v.step === 'guess') return { tone: 'wait', icon: '…', title: mate ? '队友在猜你选的点' : `${us}在猜队友选的点` };
-  if (mate) return { tone: 'wait', icon: '…', title: `队友在给${us}选好点`, sub: '马上轮到你来猜' };
-  return { tone: 'wait', icon: '…', title: mode === 'stir' ? `${us}在选好点，${foes}在制造障碍` : `${us}在选好点` };
+  if (v.passed) return { tone: 'wait', icon: '—', title: say('pass'), sub: say('doneSub') };
+  if (v.ask && !v.waiting.includes(me)) return { tone: 'wait', icon: '✓', title: say('done'), sub: say('doneSub') };
+  if (v.ask === 'star') return { tone: 'star', icon: '选', title: say('star'), sub: say('starSub') };
+  if (v.ask === 'fake') return { tone: 'fake', icon: '扰', title: say('fake'), sub: say('fakeSub') };
+  if (v.ask === 'guess') return { tone: 'guess', icon: '?', title: say('guess'), sub: say('guessSub') };
+  if (v.step === 'guess') return { tone: 'wait', icon: '…', title: say(mate ? 'mateGuess' : 'watchGuess') };
+  if (mate) return { tone: 'wait', icon: '…', title: say('mateStar'), sub: say('mateStarSub') };
+  return { tone: 'wait', icon: '…', title: say(mode === 'stir' ? 'watchPick' : 'watchPickBot') };
 }
 
 /** 棋盘上方的横幅：我现在要做什么、还剩几秒。换任务时弹一下 */
@@ -51,6 +47,24 @@ export function DuoTaskBar({ task, left }: { task: DuoTask; left: number | null 
         {task.sub ? <small>{task.sub}</small> : null}
       </span>
       {left === null ? null : <em class={left <= 10 ? 'low' : ''}>{left}</em>}
+    </div>
+  );
+}
+
+/** 轮到选点、放干扰点时盖在棋盘上：说清这回合干什么，点了「放置」才看得到棋盘；到时间没点就当放弃 */
+export function DuoCover({ texts, task, fake, stone, left, onReady }: { texts: DuoTexts; task: DuoTask; fake: boolean; stone: Stone; left: number; onReady: (place: boolean) => void }) {
+  const say = (key: DuoTextKey) => duoText(texts, key, stone, { 秒: left });
+  const no = say(fake ? 'coverFakeNo' : 'coverStarNo');
+  return (
+    <div class={`duo-cover ${task.tone}`} role="dialog" aria-label={task.title}>
+      <i aria-hidden="true">{task.icon}</i>
+      <b>{task.title}</b>
+      {task.sub ? <p>{task.sub}</p> : null}
+      <div>
+        <button class="main" onClick={() => onReady(true)}>{say(fake ? 'coverFakeYes' : 'coverStarYes')}</button>
+        {no ? <button onClick={() => onReady(false)}>{no}</button> : null}
+      </div>
+      <small>{say(fake ? 'coverFakeLeft' : 'coverStarLeft')}</small>
     </div>
   );
 }
@@ -73,8 +87,8 @@ function Hearts({ stats, team, showPower, need, black }: { stats: DuoStats; team
   );
 }
 
-/** 棋盘下面一条：两队的 ♥，中间是自己队的 🛡️（对面有只亮图标）。picking：正在挑要消除的禁点。机器人那队没有 ♥ */
-export function DuoBar({ game, view, need, myTeam, picking, onPower }: { game: GameView; view?: DuoView; need: number; myTeam: TeamId | null; picking: boolean; onPower: () => void }) {
+/** 棋盘下面一条：两队的 ♥，中间是自己队的 🛡️（对面有只亮图标），按现在这一步能干的事写字。picking：正在挑要消除的禁点。机器人那队没有 ♥ */
+export function DuoBar({ game, view, need, texts, power, myTeam, picking, onPower }: { game: GameView; view?: DuoView; need: number; texts: DuoTexts; power: DuoPower; myTeam: TeamId | null; picking: boolean; onPower: () => void }) {
   const stats = game.duo!;
   const left: TeamId = myTeam ?? 0;
   const right: TeamId = left === 0 ? 1 : 0;
@@ -83,8 +97,8 @@ export function DuoBar({ game, view, need, myTeam, picking, onPower }: { game: G
     <div class="duo-bar">
       {hearts(left)}
       {myTeam !== null && stats.teams[myTeam].power ? (
-        <button class="duo-power" disabled={!view?.canPower} aria-pressed={picking} onClick={onPower}>
-          {picking ? '取消' : '🛡️ 消除禁点'}
+        <button class="duo-power" disabled={!view?.power || !!view.cover} aria-pressed={picking} onClick={onPower}>
+          {picking ? '取消' : `🛡️ ${duoText(texts, power === 'fake' || (power === 'both' && view?.step === 'guess') ? 'powerFake' : 'powerBan')}`}
         </button>
       ) : null}
       {hearts(right)}

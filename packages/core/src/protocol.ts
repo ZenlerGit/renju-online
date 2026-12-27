@@ -33,10 +33,12 @@ export type ClientMessage =
   | { t: 'move'; x: number; y: number }
   /** 搅局：点一个位置（选好点、放干扰点、猜点，由现在的步骤决定）。key 是 DuoView.key */
   | { t: 'duoPoint'; key: string; x: number; y: number }
+  /** 搅局：棋盘遮着时点了「放置」（开始想），或「不放置」（放弃这一步） */
+  | { t: 'duoReady'; key: string; place: boolean }
   /** 搅局：放干扰点时先点了哪里（还没确定），只给队友看 */
   | { t: 'duoAim'; key: string; x: number; y: number }
   /** 搅局：用 🛡️ 消除 (x, y) 的禁点 */
-  | { t: 'duoPower'; key: string; x: number; y: number }
+  | { t: 'duoPower'; key: string; x?: number; y?: number }
   /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
   | { t: 'resign' }
   /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */

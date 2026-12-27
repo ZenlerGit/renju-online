@@ -1,6 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { ensureAccount, setAvatar, setNickname, syncProfile } from '../identity.ts';
+import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
 export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
@@ -15,17 +15,34 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
   );
 }
 
-/** 保存改好的昵称和头像（本机，再同步到账号）；返回清理后的值 */
-export function saveProfile(n: string, a: string): { name: string | null; avatar: string } {
+/** 改了名字或头像时发出的事件 */
+export const PROFILE_EVENT = 'renju:profile';
+
+/** 我的名字和头像，别处改了跟着变 */
+export function useProfile(): { name: string; avatar: string } {
+  const read = () => ({ name: getNickname(), avatar: getAvatar() });
+  const [me, setMe] = useState(read);
+  useEffect(() => {
+    const on = () => setMe(read());
+    addEventListener(PROFILE_EVENT, on);
+    return () => removeEventListener(PROFILE_EVENT, on);
+  }, []);
+  return me;
+}
+
+/** 保存改好的昵称和头像（本机，再同步到账号） */
+function saveProfile(n: string, a: string): void {
   const name = setNickname(n);
   const avatar = setAvatar(a);
+  dispatchEvent(new Event(PROFILE_EVENT));
   void ensureAccount().then((key) => {
     if (key) void syncProfile(name ?? undefined, avatar);
   });
-  return { name, avatar };
 }
 
-export function ProfileDialog({ name, avatar, onSave, onClose }: { name: string; avatar: string; onSave: (name: string, avatar: string) => void; onClose: () => void }) {
+/** 改名和换头像 */
+export function ProfileDialog({ onClose }: { onClose: () => void }) {
+  const { name, avatar } = useProfile();
   const [v, setV] = useState(name);
   const [a, setA] = useState(avatar);
   const [up, setUp] = useState<'idle' | 'busy' | string>('idle');
@@ -47,7 +64,9 @@ export function ProfileDialog({ name, avatar, onSave, onClose }: { name: string;
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ok) onSave(v, a);
+          if (!ok) return;
+          saveProfile(v, a);
+          onClose();
         }}
         role="dialog"
         aria-label="我的资料"

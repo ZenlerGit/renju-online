@@ -86,8 +86,8 @@ for (const [i, page] of windows.entries()) {
   const { windowId } = await call(page, 'Browser.getWindowForTarget', {});
   const [w, h] = await run(page, '[screen.availWidth, screen.availHeight]');
   await call(page, 'Browser.setWindowBounds', { windowId, bounds: { left: Math.round((i * w) / 4), top: 0, width: Math.round(w / 4), height: h } });
-  // 起好名字、跳过新手引导；一个个进，按顺序入座：甲乙一方，丙丁一方
-  await run(page, `for (const [k, v] of Object.entries({ nickname: '${NAMES[i]}', named: '1', pick: '1', 'guide.home.v1': '1', 'guide.room.v1': '1' })) localStorage.setItem('renju.' + k, v);
+  // 设好名字、跳过新手引导；一个个进，按顺序入座：甲乙一方，丙丁一方
+  await run(page, `for (const [k, v] of Object.entries({ nickname: '${NAMES[i]}', pick: '1', 'guide.home.v1': '1', 'guide.room.v1': '1' })) localStorage.setItem('renju.' + k, v);
     location.href = '/r/${room}'; 0`);
   await sleep(1500);
 }

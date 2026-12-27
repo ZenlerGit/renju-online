@@ -118,3 +118,40 @@ export function emptyPuzzleProgress(now = Date.now()): PuzzleProgress {
     updatedAt: now,
   };
 }
+
+const union = (a: string[] = [], b: string[] = []): string[] => [...new Set([...a, ...b])];
+const maxEach = (a: Record<string, number> = {}, b: Record<string, number> = {}): Record<string, number> => {
+  const out = { ...a };
+  for (const [k, n] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, n);
+  return out;
+};
+
+/** 两台设备的残局进度合成一份：做对的、看过的取并集，次数和等级取大的，错题同一道留晚的 */
+export function mergePuzzleProgress(a: PuzzleProgress, b: PuzzleProgress, now = Date.now()): PuzzleProgress {
+  const [late, early] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a];
+  const wrong = new Map(early.wrong.map((w) => [w.id, w]));
+  for (const w of late.wrong) {
+    const o = wrong.get(w.id);
+    if (!o || w.at >= o.at) wrong.set(w.id, w);
+  }
+  const sameDay = a.day === b.day;
+  const newer = a.day >= b.day ? a : b;
+  const max = (k: 'bestLevel' | 'bestScore' | 'totalTried' | 'totalCorrect') => Math.max(a[k], b[k]);
+  return {
+    ...late,
+    bestLevel: max('bestLevel'),
+    bestScore: max('bestScore'),
+    totalTried: max('totalTried'),
+    totalCorrect: max('totalCorrect'),
+    day: newer.day,
+    todayTried: sameDay ? Math.max(a.todayTried, b.todayTried) : newer.todayTried,
+    todayCorrect: sameDay ? Math.max(a.todayCorrect, b.todayCorrect) : newer.todayCorrect,
+    sanshouSeenToday: sameDay ? union(a.sanshouSeenToday, b.sanshouSeenToday) : (newer.sanshouSeenToday ?? []),
+    solved: union(early.solved, late.solved),
+    wrong: [...wrong.values()].sort((x, y) => y.at - x.at).slice(0, WRONG_PUZZLES_LIMIT),
+    answerQuota: maxEach(a.answerQuota, b.answerQuota),
+    answerCorrect: maxEach(a.answerCorrect, b.answerCorrect),
+    answerSeen: union(early.answerSeen, late.answerSeen),
+    updatedAt: Math.max(now, a.updatedAt + 1, b.updatedAt + 1),
+  };
+}

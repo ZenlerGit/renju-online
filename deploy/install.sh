@@ -22,9 +22,15 @@ id renju >/dev/null 2>&1 || useradd --system --home /var/lib/renju --shell /usr/
 install -d -o renju -g renju /var/lib/renju
 
 # 3. 代码
+# 仓库是私有的，用服务器上的只读 Deploy key 走 SSH 拉。钥匙要先放到 $KEY（只放服务器上，不进仓库）
+KEY=/var/lib/renju/.ssh/deploy_key
+SSH_OPTS="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 if [[ ! -d $APP/.git ]]; then
+  [[ -f $KEY ]] || { echo "缺少只读 Deploy key：$KEY" >&2; exit 1; }
   install -d -o renju -g renju "$APP"
-  runuser -u renju -- git clone -q https://github.com/ZenlerGit/renju-online.git "$APP"
+  runuser -u renju -- env HOME=/var/lib/renju GIT_SSH_COMMAND="$SSH_OPTS" \
+    git clone -q git@github.com:ZenlerGit/renju-online.git "$APP"
+  runuser -u renju -- git -C "$APP" config core.sshCommand "$SSH_OPTS"
 fi
 
 # 4. 服务与自动更新

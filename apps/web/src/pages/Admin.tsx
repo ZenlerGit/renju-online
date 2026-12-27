@@ -37,8 +37,10 @@ import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms
 import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
 import { EdgePointsCard } from './admin/EdgeForm.tsx';
-import { DuoCard } from './admin/DuoForm.tsx';
+import { DuoCard, DuoTextCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
+import { SiteTransfer } from './admin/SiteTransfer.tsx';
+import { SpeechForm } from './admin/SpeechForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
@@ -241,7 +243,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'away': return <AwayForm {...form} />;
       case 'ai': return <AiForm {...form} tab={t as AiTab} />;
       case 'puzzles': return <PuzzleLimitsCard {...form} />;
-      case 'chat': return <PhrasesForm {...form} onError={notices.onError} onOut={onOut} />;
+      case 'chat': return <><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
       case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
@@ -320,7 +322,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
           {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
           {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
-          {page.id === 'rules' && !editingRule ? <DuoCard {...form} /> : null}
+          {page.id === 'rules' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}
@@ -356,6 +358,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.id === 'feedback' ? <FeedbackList /> : null}
           {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
+          {page.id === 'transfer' ? <SiteTransfer /> : null}
         </div>
       </main>
     </div>

@@ -7,3 +7,5 @@ app/build/
 app/src/main/jniLibs/
 *.iml
 .idea/
+# sherpa-onnx 安卓包打包时现下
+app/libs/

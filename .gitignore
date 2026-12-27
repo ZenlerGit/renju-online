@@ -21,3 +21,6 @@ ship.ps1
 # 图片识谱的 onnxruntime 运行库，dev / build 时从 node_modules 拷过来（apps/web/scripts/copy-ort.mjs）
 apps/web/public/recognize/ort-*/
 
+# 打包时现生成的语音模型（见 .github/workflows/build-apk.yml）
+apps/web/public/tts/
+android-shell/app/src/main/assets/tts/

@@ -35,20 +35,27 @@ export function parseCoord(coord: string, size = BOARD_SIZE): Point | null {
 /** 可变棋盘。规则判定、对局状态、AI 和残局都基于它。 */
 export class Board {
   readonly size: number;
-  private readonly cells: (Stone | null)[];
+  private readonly cells: (Stone | 'wall' | null)[];
 
-  constructor(size = BOARD_SIZE, cells?: (Stone | null)[]) {
+  constructor(size = BOARD_SIZE, cells?: (Stone | 'wall' | null)[]) {
     this.size = size;
-    this.cells = cells ? cells.slice() : new Array<Stone | null>(size * size).fill(null);
+    this.cells = cells ? cells.slice() : new Array<Stone | 'wall' | null>(size * size).fill(null);
   }
 
   at(x: number, y: number): Stone | null {
     if (!inBoard(x, y, this.size)) return null;
-    return this.cells[y * this.size + x] ?? null;
+    const c = this.cells[y * this.size + x];
+    return c && c !== 'wall' ? c : null;
   }
 
+  /** 能不能落子：在棋盘里、没有子、不是墙 */
   isEmpty(x: number, y: number): boolean {
-    return inBoard(x, y, this.size) && this.at(x, y) === null;
+    return inBoard(x, y, this.size) && this.cells[y * this.size + x] === null;
+  }
+
+  /** 放一堵墙：谁都不能下，和棋盘边缘一样隔断经过它的线 */
+  wall(x: number, y: number): void {
+    if (this.isEmpty(x, y)) this.cells[y * this.size + x] = 'wall';
   }
 
   place(x: number, y: number, stone: Stone): void {
@@ -61,7 +68,7 @@ export class Board {
   }
 
   count(): number {
-    return this.cells.reduce((n, c) => (c ? n + 1 : n), 0);
+    return this.cells.reduce((n, c) => (c && c !== 'wall' ? n + 1 : n), 0);
   }
 
   isFull(): boolean {

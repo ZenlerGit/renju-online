@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { checkFunPosition, FUN_MAX, FUN_MIN, funCode, parseFunCode, type BoardSize, type FunPosition, type Point } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { Board, type BoardStone } from '../components/Board.tsx';
-import { NickDialog } from '../components/NicknameGate.tsx';
-import { hasChosenNickname } from '../identity.ts';
 import { go } from '../nav.ts';
 import { publishPuzzle, PuzzleError } from './api.ts';
 import { CodeButton } from './CodeButton.tsx';
@@ -40,7 +38,6 @@ export function FunMake() {
   const [best, setBest] = useState<FunBest | null>(null);
   const [msg, setMsg] = useState<{ text: string; sameId?: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [naming, setNaming] = useState(false);
   const job = useRef<{ workers: Worker[]; timer: ReturnType<typeof setTimeout>; best: FunBest | null } | null>(null);
 
   const kill = () => {
@@ -118,7 +115,6 @@ export function FunMake() {
   };
   const codeButton = <CodeButton code={made ? funCode(made) : ''} hint="开头是棋盘大小，比如 24x13;b:h8i9;w:j10。" placeholder="24x13;b:h8i9;w:j10" onOk={load} />;
   const publish = async () => {
-    if (!hasChosenNickname()) return setNaming(true);
     setBusy(true);
     setMsg(null);
     try {
@@ -174,14 +170,6 @@ export function FunMake() {
           )}
         </>
       )}
-      {naming ? (
-        <NickDialog
-          onDone={() => {
-            setNaming(false);
-            void publish();
-          }}
-        />
-      ) : null}
     </>
   );
 }

@@ -10,6 +10,9 @@ export const ENGINE_DIR = `/rapfi/${ENGINE_VERSION}/`;
 export const ENGINE_REV = 2;
 const CACHE_NAME = `rapfi-${ENGINE_VERSION}-${ENGINE_REV}`;
 
+/** 认得墙的 Rapfi（见 scripts/rapfi-walls/build.sh），局面里有墙（搅局的禁点）时用。不用神经网络，只有引擎和经典模型 */
+export const WALLS_DIR = '/rapfi/walls-1/';
+
 export const ENGINE_SCRIPT = 'rapfi.js';
 export const ENGINE_WASM = 'rapfi.wasm';
 export const MULTI_SCRIPT = 'rapfi-multi.js';
@@ -60,11 +63,18 @@ export const FILE_BYTES: Record<string, number> = {
   'mix9svqfreestyle_bsmix.bin.lz4': 10_030_398,
 };
 
-export function engineFiles(rule: RuleId, multi = false): string[] | null {
+export function engineFiles(rule: RuleId, multi = false, walls = false): string[] | null {
   const w = RULE_WEIGHTS[rule];
   if (!w) return null;
   const base = multi ? [MULTI_SCRIPT, MULTI_WASM, 'model210901.bin'] : COMMON;
-  return [...base, ...w];
+  return walls ? base : [...base, ...w];
+}
+
+/** 进了有禁点的机器人房：先把认得墙的引擎下好，第一次出现禁点时不用等 */
+export async function preloadWalls(): Promise<void> {
+  if (!simdSupported()) return;
+  const multi = await hasMultiEngine();
+  for (const n of [multi ? MULTI_WASM : ENGINE_WASM, ...(multi ? [] : [ENGINE_SCRIPT]), 'model210901.bin']) await fetchEngineFile(n, undefined, 'low', WALLS_DIR).catch(() => undefined);
 }
 
 /** 浏览器支不支持 WebAssembly SIMD（引擎要用；iOS 16.4、安卓 Chrome 91 起都有） */
@@ -91,8 +101,8 @@ const badWasm = (name: string, buf: ArrayBuffer): boolean => name.endsWith('.was
 const headHex = (buf: ArrayBuffer): string => [...new Uint8Array(buf.slice(0, 4))].map((b) => b.toString(16).padStart(2, '0')).join(' ');
 
 /** 有缓存用缓存，没有就下载并存进缓存；onBytes 报告这个文件已下了多少字节 */
-export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto'): Promise<ArrayBuffer> {
-  const url = ENGINE_DIR + name;
+export async function fetchEngineFile(name: string, onBytes?: (loaded: number) => void, priority: 'high' | 'low' | 'auto' = 'auto', dir = ENGINE_DIR): Promise<ArrayBuffer> {
+  const url = dir + name;
   const cache = await openCache();
   let hit = await cache?.match(url).catch(() => undefined);
   // 缓存里存过网页（文件当时不在，服务器回了首页）就丢掉重下

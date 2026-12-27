@@ -1,6 +1,5 @@
-import { DUO_NAMES, stepLabel, type DuoMode, type TeamId } from '@renju/core';
+import { duoDesc, DUO_NAMES, stepLabel, type DuoMode, type TeamId } from '@renju/core';
 import { useSite } from '../../site.ts';
-import { DUO_TEXT } from '@renju/core';
 import './simple.css';
 
 /** 简易模式建房和换规则共用的几行：局时、步时、我方执黑执白（规则一律无禁手） */
@@ -62,7 +61,7 @@ export function SimpleKind({ size, duo, onSize, onDuo }: { size: number; duo: Du
       <div class="s-tabs" role="tablist" aria-label={duo ? '趣味玩法' : '人数'}>
         {duo ? fun.modes.map((m) => tab(m, m === duo, DUO_NAMES[m], () => onDuo(m))) : simple.tabs.map((t) => tab(t.teamSize, t.teamSize === size, t.name, () => onSize(t.teamSize)))}
       </div>
-      {duo ? <span class="s-note">{DUO_TEXT[duo]}</span> : null}
+      {duo ? <span class="s-note">{duoDesc(fun.texts, duo)}</span> : null}
     </>
   );
 }
