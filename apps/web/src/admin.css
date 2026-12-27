@@ -321,6 +321,13 @@ button.adm-branch-name { cursor: pointer; }
 .adm-branch .adm-seg button { padding: 4px 12px; }
 @media (max-width: 800px) { .adm-branch-body { grid-template-columns: minmax(0, 1fr); } }
 
+/* 新手必学勾选 */
+.adm-pick { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 16px 22px; }
+.adm-pick fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; margin: 0; padding: 10px 14px 12px; border: 1px solid var(--adm-line); border-radius: 10px; }
+.adm-pick legend { padding: 0 6px; font-weight: 700; }
+.adm-pick label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.adm-pick .adm-input { width: 80px; }
+
 /* 边角开局点位 */
 .edge-edit { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
 .edge-grid { display: grid; grid-template-columns: 18px repeat(15, 28px); grid-auto-rows: 28px; background: #e6c08a; border-radius: 6px; padding: 4px 8px 8px 4px; }

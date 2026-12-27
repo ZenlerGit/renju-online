@@ -12,7 +12,7 @@ import { LockAsk, lockNamed, useShelf, VERDICT_TONE, type LockAt } from './Shelf
 import '../pages/kifu.css';
 
 /** 有一方连成五了 */
-function finished(tree: KifuTree, n: number): boolean {
+export function finished(tree: KifuTree, n: number): boolean {
   const moves = tree.moves(n).filter((m) => !m.virtual);
   const last = moves.at(-1);
   if (!last) return false;

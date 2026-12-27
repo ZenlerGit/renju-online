@@ -1,0 +1,138 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { decodeAnswer, encodeAnswer, hexToCells, cellsToHex, NO_REPLY, packStep, StepFlag, stepKey, type ShelfOpening, type ShelfState, type StepMove } from '@renju/core';
+import { StepBooks } from '../src/learn/stepBooks.ts';
+
+/** 一步一问：两个白 4，一个开放一个锁着，看各种问法 */
+const at = (s: string) => (15 - Number(s.slice(1))) * 15 + s.charCodeAt(0) - 65;
+const cells = (s: string) => s.split(' ').map(at);
+const pt = (s: string) => ({ x: at(s) % 15, y: Math.floor(at(s) / 15) });
+const STONES = 'H8 H9 I9';
+const move = (w: string, b: string, flags = 0, left = 3): StepMove => ({ at: at(w), reply: b ? at(b) : NO_REPLY, flags, left });
+const turned = (c: number[]) => c.map((v) => (v % 15) * 15 + Math.floor(v / 15));
+
+let dir = '';
+let books: StepBooks;
+
+const shelf = (a: ShelfState, b: ShelfState): ShelfOpening => ({
+  key: 'd4',
+  title: '花月',
+  stones: STONES.split(' ').map(pt),
+  state: 'open',
+  fours: [['甲', 'G7', 'F8', a], ['乙', 'J8', 'G8', b]].map(([name, w, p, s]) => ({
+    key: `d4/${name}`, name: name!, at: pt(w!), state: s as ShelfState,
+    points: [{ key: `d4/${name}/1,1`, at: pt(p!), rank: 1, prime: false, verdict: 'win', state: s as ShelfState }],
+  })),
+});
+
+function make(file: string, note = '黑占住要点') {
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT); CREATE TABLE mask(id INTEGER PRIMARY KEY, v TEXT); CREATE TABLE pos(k INTEGER PRIMARY KEY, m INTEGER, v BLOB); CREATE TABLE note(k INTEGER PRIMARY KEY, t TEXT)');
+  const entries = [`${STONES} G7 F8`, `${STONES} J8 G8`].map((s, i) => ({ w4: '甲乙'[i], rank: 1, cells: cells(s), state: 'ok', left: 9 }));
+  db.prepare("INSERT INTO meta VALUES('book',?)").run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries }));
+  for (const [id, v] of [[0, '1'], [1, '2'], [2, '3']] as const) db.prepare('INSERT INTO mask VALUES(?,?)').run(id, v);
+  const put = (s: string, mask: number, moves: StepMove[]) => {
+    const { key, turns } = stepKey(cells(s));
+    db.prepare('INSERT INTO pos VALUES(?,?,?)').run(key, mask, packStep(moves, turns));
+  };
+  put(`${STONES} G7 F8`, 0, [move('E5', 'D4', StepFlag.Strong), move('E6', '')]);
+  put(`${STONES} J8 G8`, 1, [move('K5', 'L4', StepFlag.End, 1)]);
+  put(`${STONES} G7 F8 J8 G8`, 2, [move('A1', 'B1')]);
+  db.prepare('INSERT INTO note VALUES(?,?)').run(stepKey(cells(`${STONES} G7 F8`)).key, note);
+  db.close();
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'renju-step-'));
+  mkdirSync(join(dir, 'step'));
+  make(join(dir, 'step', '花月.db'));
+  books = new StepBooks(join(dir, 'step'));
+});
+afterEach(() => {
+  books.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const ask = (o: ShelfOpening, s: string, keys: string[] = []) => books.ask(o, cells(s), () => keys);
+
+describe('一步一问', () => {
+  it('前三手回各个白 4；锁着的只回锁，隐藏的不回，敬请期待的带黑 5', () => {
+    expect(ask(shelf('open', 'lock'), STONES)).toEqual({ moves: [move('G7', 'F8', 0, 10), { at: at('J8'), reply: NO_REPLY, flags: StepFlag.Locked, left: 0 }], note: '' });
+    expect(ask(shelf('open', 'hide'), STONES)).toMatchObject({ moves: [{ at: at('G7') }] });
+    expect(ask(shelf('soon', 'hide'), STONES)).toMatchObject({ moves: [{ reply: at('F8'), flags: StepFlag.Soon }] });
+  });
+
+  it('只回这一步的防点、黑应手和注释', () => {
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toEqual({ moves: [move('E5', 'D4', StepFlag.Strong), move('E6', '')], note: '黑占住要点' });
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F9`)).toBeNull();
+    expect(ask(shelf('open', 'lock'), `${STONES} G7`)).toBeNull();
+  });
+
+  it('锁着的、隐藏的、敬请期待的问不出来，换次序也不行；解锁了才给', () => {
+    for (const s of ['lock', 'hide', 'soon'] as const) {
+      expect(ask(shelf('open', s), `${STONES} J8 G8`)).toBe('lock');
+      expect(ask(shelf('open', s), 'G8 J8 I9 H9 H8')).toBe('lock');
+    }
+    expect(ask(shelf('open', 'lock'), `${STONES} J8 G8`, ['d4/乙'])).toMatchObject({ moves: [{ at: at('K5') }] });
+    expect(ask(shelf('open', 'hide'), `${STONES} J8 G8`, ['d4/乙'])).toBe('lock');
+  });
+
+  it('两边都走得到的局面，有一边开放就给', () => {
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 J8 G8`)).toMatchObject({ moves: [{ at: at('A1') }] });
+    expect(ask(shelf('lock', 'lock'), `${STONES} G7 F8 J8 G8`)).toBe('lock');
+  });
+
+  it('转过的棋盘，防点跟着转', () => {
+    const got = books.ask(shelf('open', 'lock'), turned(cells(`${STONES} G7 F8`)), () => []);
+    expect(got).toMatchObject({ moves: [{ at: turned([at('E5')])[0], reply: turned([at('D4')])[0] }, { reply: NO_REPLY }] });
+  });
+
+  it('网上的格式：写进去读出来一样，断在半截会报错', () => {
+    const moves = [move('E5', 'D4', StepFlag.Strong, 40), move('E6', '')];
+    const bytes = encodeAnswer(moves, '注释');
+    expect(decodeAnswer(bytes)).toEqual({ moves, note: '注释' });
+    expect(() => decodeAnswer(bytes.subarray(0, 6))).toThrow();
+    expect(hexToCells(cellsToHex(cells(STONES)))).toEqual(cells(STONES));
+    expect([hexToCells('7070'), hexToCells('707070'), hexToCells('ff0102'), hexToCells('xx')]).toEqual([null, null, null, null]);
+  });
+
+  it('新手必学只给挑了的打点，不看目录；没挑的问不出来', () => {
+    const picks = new Set(['花月/甲/F8']);
+    expect(books.rows()[0]!.entries.map((e) => e.id)).toEqual(['花月/甲/F8', '花月/乙/G8']);
+    expect(books.askStarter('花月', cells(STONES), picks)).toMatchObject({ moves: [{ at: at('G7'), reply: at('F8') }] });
+    expect(books.askStarter('花月', cells(`${STONES} G7 F8`), picks)).toMatchObject({ moves: [{ at: at('E5') }, { at: at('E6') }] });
+    expect(books.askStarter('花月', cells(`${STONES} J8 G8`), picks)).toBeNull();
+    expect(books.askStarter('花月', cells(`${STONES} G7 F8`), new Set())).toBeNull();
+  });
+
+  it('目录里哪些打点有谱库：隐藏的、敬请期待的不算', () => {
+    expect(books.points(shelf('open', 'lock'))).toEqual(['d4/甲/1,1', 'd4/乙/1,1']);
+    expect(books.points(shelf('soon', 'hide'))).toEqual([]);
+  });
+
+  it('谱库分块传，断了接着传，传全了换上，旧的删掉', async () => {
+    make(join(dir, 'new.db'), '新的注释');
+    const bytes = readFileSync(join(dir, 'new.db'));
+    const id = '00000000000000aa';
+    expect(await books.receive(id, 0, bytes.subarray(0, 5000))).toBe(5000);
+    expect(await books.receive(id, 0, bytes.subarray(0, 5000))).toBe(5000);
+    await expect(books.finish(id, bytes.length)).rejects.toThrow('没有传全');
+    expect(await books.received(id)).toBe(5000);
+    await books.receive(id, 5000, bytes.subarray(5000));
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toMatchObject({ note: '黑占住要点' });
+    expect(await books.finish(id, bytes.length)).toBe('花月');
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toMatchObject({ note: '新的注释' });
+    expect(readdirSync(join(dir, 'step')).filter((f) => f.endsWith('.db'))).toHaveLength(1);
+  });
+
+  it('坏文件不收，线上那份照用', async () => {
+    const bad = readFileSync(join(dir, 'step', '花月.db')).fill(7, 4096, 9000);
+    await books.receive('00000000000000bb', 0, bad);
+    await expect(books.finish('00000000000000bb', bad.length)).rejects.toThrow('谱库文件读不出来');
+    expect(await books.received('00000000000000bb')).toBe(0);
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toMatchObject({ note: '黑占住要点' });
+  });
+});

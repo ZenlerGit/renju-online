@@ -228,8 +228,8 @@ export function shelfBranches(o: ShelfOpening): BranchStates {
 export const canEnter = (p: Pick<ShelfPoint, 'state' | 'more'>): boolean => !!p.more && (p.state === 'open' || p.state === 'lock');
 
 /** 后台排的开局顺序：排过的在前，按排的；没排过的跟在后面，按原来的顺序 */
-export function sortShelf(shelf: readonly ShelfOpening[], order: readonly string[]): ShelfOpening[] {
-  const at = (o: ShelfOpening) => {
+export function sortShelf<T extends Pick<ShelfOpening, 'key'>>(shelf: readonly T[], order: readonly string[]): T[] {
+  const at = (o: T) => {
     const i = order.indexOf(o.key);
     return i < 0 ? order.length : i;
   };

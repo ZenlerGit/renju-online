@@ -235,7 +235,7 @@ const server = createServer(async (req, res) => {
     }
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
-    if (await learn.handle(req, res, url, json)) return;
+    if (await learn.handle(req, res, url, clientIp(req), json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {

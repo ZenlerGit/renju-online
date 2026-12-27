@@ -36,7 +36,7 @@ beforeEach(async () => {
       return s ? JSON.parse(s) : {};
     };
     const url = new URL(req.url!, 'http://x');
-    void (async () => (await learn.handle(req, res, url, json)) || (await learn.manage(req, res, url, json, body)) || json(res, 404, {}))();
+    void (async () => (await learn.handle(req, res, url, '1.1.1.1', json)) || (await learn.manage(req, res, url, json, body)) || json(res, 404, {}))();
   });
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;

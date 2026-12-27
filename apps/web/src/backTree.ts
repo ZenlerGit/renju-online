@@ -8,6 +8,7 @@ const OVERRIDES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^\/p\/(\d{8})\/.+$/, (m) => `/p/${m[1]}`],
   [/^\/news\/n-[0-9a-f]{12}\/?$/, () => '/news'],
   [/^\/learn\/c\/.+$/, () => '/learn/basics'],
+  [/^\/learn\/starter$/, () => '/learn/book'],
   [/^\/learn\/[^/]+$/, () => '/learn'],
   [/^\/vcf\/?$/, () => '/endgame'],
 ];

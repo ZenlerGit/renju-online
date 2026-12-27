@@ -55,8 +55,41 @@ export interface UploadResult {
   warns: string[];
 }
 
-export async function uploadLearn(list: readonly File[], onStep: (done: number, all: number) => void): Promise<UploadResult> {
+/** 谱库一块多大 */
+const PART = 512 * 1024;
+const RETRY_MS = 2000;
+
+/** 谱库（.db）：一块一块传，断了自动重试，下次选同一个文件接着传；传全了服务器查过才换上 */
+async function uploadStep(file: File, onText: (text: string) => void): Promise<string> {
+  const id = voiceKey(`${file.name}/${file.size}/${file.lastModified}`);
+  const fail = (e?: string): never => {
+    throw new Error(`${file.name}：${e ?? '网断了，再选一次这个文件会接着传'}`);
+  };
+  const start = await call<{ at: number }>('GET', `/api/manage/learn/step-part?id=${id}`);
+  if (!start.ok) return fail(start.data.error);
+  let at = start.data.at;
+  for (let bad = 0; at < file.size; ) {
+    onText(`${file.name} ${Math.floor((at / file.size) * 100)}%`);
+    const r = await fetch(`/api/manage/learn/step-part?id=${id}&at=${at}`, { method: 'POST', credentials: 'same-origin', body: file.slice(at, at + PART) }).catch(() => null);
+    const got = (await r?.json().catch(() => null)) as { at?: number; error?: string } | null;
+    if (r?.ok && got?.at !== undefined) {
+      at = got.at;
+      bad = 0;
+    } else if (++bad > 5 || r?.status === 401) return fail(got?.error);
+    else await new Promise((ok) => setTimeout(ok, RETRY_MS));
+  }
+  onText(`${file.name} 在检查…`);
+  const done = await call<{ title: string }>('POST', '/api/manage/learn/step-done', { id, size: file.size });
+  return done.ok ? done.data.title : fail(done.data.error);
+}
+
+export async function uploadLearn(files0: readonly File[], onText: (text: string) => void): Promise<UploadResult> {
   const out: UploadResult = { saved: 0, errors: [], warns: [] };
+  const isStep = (f: File) => /\.db$/i.test(f.name);
+  for (const f of files0.filter(isStep)) {
+    await uploadStep(f, onText).then((title) => (out.saved++, out.warns.push(`${title}的谱库换上了`)), (e: Error) => out.errors.push(e.message));
+  }
+  const list = files0.filter((f) => !isStep(f));
   const got = await Promise.all(list.map(bundleOf));
   for (const b of got) {
     if (!b.skeleton) continue;
@@ -73,7 +106,7 @@ export async function uploadLearn(list: readonly File[], onStep: (done: number, 
     for (let f = queue.shift(); f; f = queue.shift()) {
       const r = await fetch(`/api/manage/learn/file?name=${f.name}`, { method: 'POST', credentials: 'same-origin', body: f.bytes }).catch(() => null);
       if (!r?.ok) throw new Error(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? `${f.name} 没传上去，再传一次`);
-      onStep(++done, files.length);
+      onText(`${++done} / ${files.length}`);
     }
   };
   await Promise.all([work(), work(), work(), work()]);

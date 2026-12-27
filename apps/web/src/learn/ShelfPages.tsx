@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { useSite } from '../site.ts';
 import { inkOn } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
@@ -153,12 +153,21 @@ function Shell({ title, back, children, onRefresh }: { title: string; back: stri
 /** 第一级：开局 */
 export function ShelfPage() {
   const { shelf, error, refresh } = useShelf();
+  const starter = useLearnIndex().index?.starterSteps;
   const { guard, ask } = useLock(refresh);
   const last = recent();
   const list = shelf ? [...shelf].sort((a, b) => Number(b.key === last) - Number(a.key === last)) : null;
   return (
     <Shell title="棋谱学习" back="/learn" onRefresh={refresh}>
-      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
+      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length && !starter ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
+      {starter ? (
+        <Link class="ln-now" href="/learn/starter">
+          <span class="ln-thumb"><BoardThumb stones={thumb(starter[0]!.stones)} size={SMALL} /></span>
+          <span class="grow"><b>新手必学</b><small>{starter.length} 个开局，跟着黑棋走到赢</small></span>
+          <span class="ln-play" aria-hidden="true">▶</span>
+        </Link>
+      ) : null}
+      {starter && shelf?.length ? <h2>全部棋谱</h2> : null}
       <div class="ln-grid">
         {list?.map((o) => (
           <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`} onClick={guard(openingLocked(o), lockAt(o))}>
@@ -214,18 +223,24 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
   const { shelf, error, refresh } = useShelf();
   const o = shelf?.find((x) => x.key === code);
   const f = o?.fours.find((x) => x.name === name);
+  const step = useLearnIndex().index?.steps?.find((s) => s.key === code);
   const grades = useSite().openingGrades;
   const [soon, setSoon] = useState(false);
   const [lock, setLock] = useState<LockAt | null>(null);
   if (!o || !f) return <Shell title={name} back={`/learn/book/${code}`}>{error || (shelf ? <p class="ln-empty">这里没有内容</p> : null)}</Shell>;
 
+  const stepUrl = (moves: Point[]) => `/learn/book/${code}/${encodeURIComponent(name)}/${movesToString(moves)}`;
+  /** 谱库里有的点进去一步一问，没有的看传上来的整份谱 */
+  const ready = (p: ShelfPoint) => !!step?.points?.includes(p.key) || (canEnter(p) && !!o.id);
   const open = (p: ShelfPoint) => {
     if (p.state === 'lock') return setLock(lockAt(o, f, p));
+    if (step?.points?.includes(p.key)) return go(stepUrl([...o.stones, f.at, p.at]));
     if (canEnter(p) && o.id) return go(`/learn/o/${o.id}?at=${p.move}`);
     setSoon(true);
   };
   const points = [...f.points].sort((a, b) => rankOrder(a) - rankOrder(b) || Number(a.prime) - Number(b.prime));
-  const whole = !!o.id && !!f.move && f.points.some(canEnter);
+  const stepped = f.points.some((p) => step?.points?.includes(p.key));
+  const whole = stepped ? stepUrl([...o.stones, f.at]) : o.id && f.move && f.points.some(canEnter) ? `/learn/o/${o.id}?at=${f.move}` : null;
   return (
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`} onRefresh={refresh}>
       {soon ? <div class="ln-status" aria-live="polite"><span>后面的变化敬请期待</span></div> : null}
@@ -239,12 +254,12 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
               <b>{p.rank ? `${RANK_NAME[p.rank] ?? p.rank}打${p.prime ? '′' : ''}` : '谱里的'}</b>
               <span>{toCoord(p.at)} <i class="ln-verdict" style={{ background: g.color, color: inkOn(g.color) }}>{g.name}</i></span>
             </span>
-            {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !canEnter(p) || !o.id ? <small class="ln-tag">敬请期待</small> : null}
+            {p.state === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : !ready(p) ? <small class="ln-tag">敬请期待</small> : null}
           </button>
           );
         })}
       </div>
-      {whole ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/o/${o.id}?at=${f.move}`)}>整体练这个四</button> : null}
+      {whole ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(whole)}>整体练这个四</button> : null}
       <LockAsk at={lock} onClose={() => setLock(null)} onRefresh={refresh} />
     </Shell>
   );

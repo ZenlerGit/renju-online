@@ -123,3 +123,5 @@ button.ln-row { width: 100%; text-align: left; font: inherit; color: inherit; bo
 .ln-pt b { font-size: 16px; }
 .ln-verdict { font-style: normal; font-size: 12px; font-weight: 700; margin-left: 4px; padding: 2px 7px; border-radius: 999px; }
 .ln-tag { color: var(--muted, #888); white-space: nowrap; }
+
+.ln-ask { gap: 8px; padding: 0 16px 8px; }

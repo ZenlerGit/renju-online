@@ -23,6 +23,7 @@ import { playStone } from '../sound.ts';
 
 /**
  * 跟谱练：玩家下 side 一方，机器人应另一方。
+ * 谱外先问 sure（不用引擎就能定的一手）；engine 为假时引擎不算，停在那里等页面问玩家要不要下载。
  * 局面在谱里就按谱应，不在谱里用本机 Rapfi 算着应（按后台「困难」的计算量走最好的点，让谱外的错着吃到苦头）。
  */
 
@@ -44,7 +45,7 @@ export interface DrillState {
   miss: number;
 }
 
-export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }, ready = true) {
+export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }, ready = true, engine = true, sure?: (moves: ReturnType<KifuTree['moves']>) => Point | null) {
   const [drill, setDrill] = useState<DrillState | null>(null);
   /** 重算同一个节点（引擎出错后重试） */
   const [retry, setRetry] = useState(0);
@@ -142,7 +143,9 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
     const pace: HumanProfile = { ...DEFAULT_HUMAN_PROFILE, ...strength, nbest: 1, looseness: 0, paceSeconds: 2, paceMaxSeconds: 5 };
     void (async () => {
       const reply = bookReply(tree, cur, seen.current);
-      const d = reply >= 0 ? { move: tree.point(reply)!, ease: BOOK_EASE } : await decideHuman({ rule: RULE, moves: tree.moves(cur), profile: pace }, engineUsable(RULE) ? deviceAnalyze('跟谱练', ctrl.signal) : null);
+      const near = reply < 0 ? (sure?.(tree.moves(cur)) ?? null) : null;
+      if (reply < 0 && !near && !engine) return;
+      const d = reply >= 0 ? { move: tree.point(reply)!, ease: BOOK_EASE } : near ? { move: near, ease: BOOK_EASE } : await decideHuman({ rule: RULE, moves: tree.moves(cur), profile: pace }, engineUsable(RULE) ? deviceAnalyze('跟谱练', ctrl.signal) : null);
       if (ctrl.signal.aborted || !d) return;
       const wait = Math.max(500, humanThinkMs(d.ease, pace)) - (Date.now() - started);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -151,7 +154,7 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
       arrive(reply >= 0 ? landOn(tree, reply) : place(cur, d.move), () => ({}));
     })().catch(() => !ctrl.signal.aborted && setFailed(true));
     return () => ctrl.abort();
-  }, [tree, cur, drill?.side, drill?.over, !!drill, yours, retry, ready]);
+  }, [tree, cur, drill?.side, drill?.over, !!drill, yours, retry, ready, engine]);
 
   return {
     drill,
