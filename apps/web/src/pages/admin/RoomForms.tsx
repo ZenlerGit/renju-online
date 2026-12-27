@@ -7,6 +7,7 @@ import {
   fullPrefValues,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
+  PICK_PRESET_KEYS,
   PREF_ITEMS,
   ruleGroupName,
   shortDuration,
@@ -114,6 +115,35 @@ export function FullModeForm({ c, set }: FormProps) {
         <button type="button" class="adm-btn adm-btn-danger" onClick={reset}>恢复出厂值</button>
       </div>
     </>
+  );
+}
+
+/** 新玩家起好名字后选的两套开关：勾了就是开 */
+export function PickPresetForm({ c, set }: FormProps) {
+  return (
+    <Card title="新玩家选的游玩方式" note="新玩家起好名字后问一次，选了哪种就按那一列设好，之后按玩家自己改的。弹窗里的说明文字是固定的，改开关时留意别和它对不上。">
+      <table class="adm-table adm-table-form">
+        <thead>
+          <tr>
+            <th>设置</th>
+            <th>安静下棋</th>
+            <th>热闹娱乐</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PREF_ITEMS.flatMap(({ key, name }) => {
+            const k = PICK_PRESET_KEYS.find((x) => x === key);
+            return k ? [
+              <tr key={k}>
+                <td>{name}</td>
+                <td><Toggle on={c.pickPresets.quiet[k]} label={`安静下棋：${name}`} onChange={(v) => set((x) => (x.pickPresets.quiet[k] = v))} /></td>
+                <td><Toggle on={c.pickPresets.lively[k]} label={`热闹娱乐：${name}`} onChange={(v) => set((x) => (x.pickPresets.lively[k] = v))} /></td>
+              </tr>,
+            ] : [];
+          })}
+        </tbody>
+      </table>
+    </Card>
   );
 }
 

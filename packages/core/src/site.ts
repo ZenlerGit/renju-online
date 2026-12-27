@@ -207,6 +207,8 @@ export interface SiteConfig {
   roomLayout: { layout: unknown; opening: unknown } | null;
   /** 简易模式：首页建房、房间页显示什么（见 docs/规划-简易模式.md） */
   simple: SimpleConfig;
+  /** 新玩家起好名字后选的两套开关（安静下棋 / 热闹娱乐） */
+  pickPresets: PickPresets;
   /** 完整模式首页：轮播大图、快捷入口、资讯的设置（见 docs/规划-首页推广位.md） */
   home: HomeConfig;
   /** 安卓 App 的开屏 */
@@ -323,6 +325,32 @@ export const DEFAULT_SIMPLE_CONFIG: SimpleConfig = {
   },
   roomLayout: null,
 };
+
+/** 新玩家选的游玩方式管哪些个人设置 */
+export const PICK_PRESET_KEYS = ['fxMove', 'fxEmote', 'fxProp', 'voice', 'danmaku', 'result', 'bubble', 'hideSpecChat'] as const satisfies readonly PrefSwitch[];
+export type PickPresetKey = (typeof PICK_PRESET_KEYS)[number];
+export type PickPreset = Record<PickPresetKey, boolean>;
+export interface PickPresets {
+  quiet: PickPreset;
+  lively: PickPreset;
+}
+
+export const DEFAULT_PICK_PRESETS: PickPresets = {
+  quiet: { fxMove: false, fxEmote: false, fxProp: false, voice: false, danmaku: false, result: false, bubble: false, hideSpecChat: true },
+  lively: { fxMove: true, fxEmote: true, fxProp: true, voice: true, danmaku: true, result: true, bubble: true, hideSpecChat: false },
+};
+
+/** 补齐两套开关：没写的、写错的用出厂值 */
+export function fixPickPresets(raw: unknown): PickPresets {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const one = (which: keyof PickPresets): PickPreset => {
+    const src = (r[which] && typeof r[which] === 'object' ? r[which] : {}) as Record<string, unknown>;
+    const out = { ...DEFAULT_PICK_PRESETS[which] };
+    for (const k of PICK_PRESET_KEYS) if (typeof src[k] === 'boolean') out[k] = src[k];
+    return out;
+  };
+  return { quiet: one('quiet'), lively: one('lively') };
+}
 
 /** 补齐简易模式配置：缺的字段用出厂值 */
 export function fixSimpleConfig(raw: unknown): SimpleConfig {
@@ -698,6 +726,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
   simple: DEFAULT_SIMPLE_CONFIG,
+  pickPresets: DEFAULT_PICK_PRESETS,
   edgePoints: DEFAULT_EDGE_POINTS,
   home: DEFAULT_HOME_CONFIG,
   splash: normalizeSplash(undefined),
@@ -763,6 +792,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     roomBar: fixRoomBar(r.roomBar),
     roomLayout: r.roomLayout && typeof r.roomLayout === 'object' ? { layout: r.roomLayout.layout ?? null, opening: r.roomLayout.opening ?? null } : null,
     simple: fixSimpleConfig(r.simple),
+    pickPresets: fixPickPresets(r.pickPresets),
     edgePoints: fixEdgePoints(r.edgePoints),
     home: normalizeHome(r.home),
     splash: normalizeSplash(r.splash),

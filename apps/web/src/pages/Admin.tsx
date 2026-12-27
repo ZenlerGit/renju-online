@@ -47,7 +47,7 @@ import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
-import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
+import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
 import '../admin.css';
 
@@ -249,7 +249,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'away': return <AwayForm {...form} />;
       case 'ai': return <AiForm {...form} tab={t as AiTab} />;
       case 'puzzles': return <PuzzleLimitsCard {...form} />;
-      case 'chat': return <><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
+      case 'chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
       case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
