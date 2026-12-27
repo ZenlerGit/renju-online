@@ -399,7 +399,7 @@ export class LearnService {
     const releases = this.db.releases();
     const live = releases[0]?.at ?? 0;
     const have = await this.voices();
-    const newest = await stat(join(this.dir, 'voice')).then((s) => s.mtimeMs, () => 0);
+    const newest = Math.max(...(await Promise.all(['voice', 'step'].map((d) => stat(join(this.dir, d)).then((s) => s.mtimeMs, () => 0)))));
     const items = rows
       .filter((r) => r.kind === 'lesson' || r.kind === 'theory' || r.kind === 'opening')
       .map((r): LearnRow => {
@@ -475,7 +475,7 @@ export class LearnService {
   /** 棋谱学习的目录：开局知识库加上后台传的骨架，对上传上来的谱 */
   private async shelf(): Promise<ShelfOpening[]> {
     const kb = openingBook();
-    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books()), this.shelfOrder()) : [];
+    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books(), this.steps.extras()), this.shelfOrder()) : [];
   }
 
   // ---------- 自检 ----------

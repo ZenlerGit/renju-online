@@ -96,7 +96,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
           <button type="button" class="adm-btn" disabled={!!busy} onClick={() => file.current!.click()}>{busy || '选文件'}</button>
           <button type="button" class="adm-btn adm-btn-primary" disabled={!!busy || !data.dirty} onClick={() => void send('POST', '/publish', {}, '已发布')}>发布</button>
         </span>
-      } note="学习包 .zip / .json，或者棋谱 .lib / .sgf，发布以后玩家才看得到。谱库 .db 一个开局一份，传完就换上，同一个开局再传就是更新，新手必学勾的还在；中间断了再选一次同一个文件接着传。">
+      } note="学习包 .zip / .json，或者棋谱 .lib / .sgf，发布以后玩家才看得到。谱库 .db 一个开局一份，传完就换上，同一个开局再传就是更新，新手必学勾的还在，有新的白 4 要发布一次才进目录；中间断了再选一次同一个文件接着传。">
         <input ref={file} type="file" multiple hidden accept=".zip,.json,.lib,.sgf,.db" onChange={(e) => {
           const input = e.currentTarget as HTMLInputElement;
           const list = [...(input.files ?? [])];

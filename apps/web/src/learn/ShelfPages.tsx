@@ -196,6 +196,7 @@ function Counts({ f }: { f: ShelfFour }) {
 export function ShelfOpeningPage({ code }: { code: string }) {
   const { shelf, error, refresh } = useShelf();
   const o = shelf?.find((x) => x.key === code);
+  const step = useLearnIndex().index?.steps?.some((s) => s.key === code);
   const { guard, ask } = useLock(refresh);
   useEffect(() => {
     if (o) remember(o.key);
@@ -203,11 +204,12 @@ export function ShelfOpeningPage({ code }: { code: string }) {
   return (
     <Shell title={o?.title ?? ''} back="/learn/book" onRefresh={refresh}>
       {error ? <p class="ln-empty">{error}</p> : shelf && !o ? <p class="ln-empty">这里没有内容</p> : null}
+      {o?.state === 'open' && step ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/book/${o.key}/-/${movesToString(o.stones)}`)}>从白 4 开始走</button> : null}
       <div class="ln-rows">
         {o?.fours.map((f) => (
           <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`} onClick={guard(fourLocked(f), lockAt(o, f))}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} /></span>
-            <b class="grow">{f.name}{f.extra ? <small class="ln-tag"> 谱里的</small> : null}</b>
+            <b class="grow">{f.name}</b>
             <Counts f={f} />
             <Mark s={fourLocked(f)} />
           </Link>

@@ -43,6 +43,10 @@ function make(file: string, note = '黑占住要点') {
   put(`${STONES} G7 F8`, 1, [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', None)]);
   put(`${STONES} G7 F8 E9`, 1, []);
   put(`${STONES} G7 F8 E5`, 1, [move('D4'), move('D5', Lose)], 'D6');
+  put(`${STONES} G7`, 0, [move('F8'), move('F3', Lose)]);
+  put(`${STONES} G7 F3`, 2, [move('E4')]);
+  put(`${STONES} C3`, 0, [move('D3')]);
+  put(`${STONES} C3 D3`, 1, [move('E3', Lose)]);
   put(`${STONES} J8 G8`, 1, [move('K5', Lose)]);
   put(`${STONES} G7 F8 J8 G8`, 0, [move('A1', None)]);
   db.prepare('INSERT INTO note VALUES(?,?)').run(stepKey(cells(`${STONES} G7 F8`)).key, note);
@@ -66,7 +70,7 @@ describe('一步一问', () => {
   it('白 4 和打点按目录列：锁着的标锁，隐藏的不回，敬请期待的到打点才说', () => {
     expect(ask(shelf('open', 'lock'), STONES)).toEqual({ moves: [move('G7', None), move('J8', Locked)], note: '' });
     expect(ask(shelf('open', 'hide'), STONES)).toMatchObject({ moves: [{ at: at('G7') }] });
-    expect(ask(shelf('open', 'lock'), `${STONES} G7`)).toEqual({ moves: [move('F8', Rank + 1)], note: '' });
+    expect(ask(shelf('open', 'lock'), `${STONES} G7`)).toEqual({ moves: [move('F8', Rank + 1), move('F3', Lose)], note: '' });
     expect(ask(shelf('open', 'lock'), `${STONES} J8`)).toEqual({ moves: [move('G8', Locked)], note: '' });
     expect(ask(shelf('soon', 'hide'), `${STONES} G7`)).toEqual({ moves: [move('F8', Soon)], note: '' });
     expect(ask(shelf('open', 'open'), `${STONES} A1`)).toBeNull();
@@ -77,6 +81,18 @@ describe('一步一问', () => {
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 E5`)).toEqual({ moves: [move('D4'), move('D5', Lose), move('D6')], note: '' });
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 A5`)).toBeNull();
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F9`)).toBeNull();
+  });
+
+  it('目录里没列的打点跟白 4 走，没列的白 4 跟开局走；新手必学不给', () => {
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F3`)).toMatchObject({ moves: [move('E4')] });
+    expect(ask(shelf('lock', 'open'), `${STONES} G7 F3`)).toBe('lock');
+    expect(ask(shelf('lock', 'open'), `${STONES} G7 F3`, ['d4/甲'])).toMatchObject({ moves: [move('E4')] });
+    expect(ask(shelf('open', 'lock'), `${STONES} C3`)).toMatchObject({ moves: [move('D3')] });
+    expect(ask(shelf('open', 'lock'), `${STONES} C3 D3`)).toMatchObject({ moves: [move('E3', Lose)] });
+    expect(ask({ ...shelf('open', 'lock'), state: 'soon' }, `${STONES} C3 D3`)).toBeNull();
+    const picks = new Set(['花月/甲/F8']);
+    for (const p of ['C3', 'C3 D3', 'G7 F3']) expect(books.askStarter('花月', cells(`${STONES} ${p}`), picks)).toBeNull();
+    expect(books.extras()[0]!.fours.map((x) => x.at)).toEqual([pt('G7'), pt('J8')]);
   });
 
   it('锁着的、隐藏的、敬请期待的问不出来，换次序也不行；解锁了才给', () => {

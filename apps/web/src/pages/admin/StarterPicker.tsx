@@ -52,7 +52,7 @@ export function StarterPicker({ books, saved, onSave }: { books: StepBookRow[]; 
                 {batch([b], b.entries)}
                 {fours(b).map((w4) => (
                   <fieldset key={w4}>
-                    <legend>{w4}　{toCoord(b.entries.find((e) => e.w4 === w4)!.at4)}</legend>
+                    <legend>{[...new Set([w4, toCoord(b.entries.find((e) => e.w4 === w4)!.at4)])].join('　')}</legend>
                     {b.entries.filter((e) => e.w4 === w4).map((e) => (
                       <label key={e.id}>
                         <input type="checkbox" checked={picks.has(e.id) && e.state !== 'none'} disabled={e.state === 'none'} onChange={(ev) => change([e], (ev.currentTarget as HTMLInputElement).checked)} />
