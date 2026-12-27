@@ -25,8 +25,8 @@ function formatDate(ts: number): string {
 
 function analysisSummary(g: MyGame, cfg: Parameters<typeof gradeGame>[3]): string | null {
   if (!g.analysis) return null;
-  const moves = movesFromString(g.moves);
-  const unpacked = unpackAnalysis(g.rule, moves, g.analysis);
+  const moves = movesFromString(g.moves, g.size);
+  const unpacked = unpackAnalysis(g.rule, moves, g.analysis, g.size);
   if (!unpacked) return '已分析';
   const report = gradeGame(moves, unpacked.scan, Math.min(3, moves.length), cfg);
   let blackM = 0;
@@ -99,7 +99,7 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
         {(items ?? []).map((g) => {
           const moves = (() => {
             try {
-              return movesFromString(g.moves);
+              return movesFromString(g.moves, g.size);
             } catch {
               return [];
             }
@@ -114,13 +114,13 @@ export function MyGamesPage({ onBack }: { onBack: () => void }) {
                 style={{ gap: '12px', minWidth: 0, textDecoration: 'none', color: 'inherit' }}
               >
                 <div style={{ width: '56px', height: '56px', flex: 'none', pointerEvents: 'none', borderRadius: '4px', overflow: 'hidden' }}>
-                  <Board stones={stones} showNumbers={false} />
+                  <Board size={g.size ? { w: g.size, h: g.size } : undefined} stones={stones} bans={movesFromString(g.walls ?? '', g.size).map((w) => ({ ...w, stone: 'both' }))} showNumbers={false} />
                 </div>
                 <div class="stack grow" style={{ gap: '3px', minWidth: 0 }}>
                   <span class="bold" style={{ fontSize: '15px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {g.title}
                   </span>
-                  <span class="tiny muted">{formatDate(g.savedAt)} · {moves.length} 手 · {g.rule === 'renju' ? '有禁手' : '无禁手'}</span>
+                  <span class="tiny muted">{formatDate(g.savedAt)} · {moves.length} 手 · {g.rule === 'renju' ? '有禁手' : '无禁手'}{g.size ? ` · ${g.size} 路` : ''}{g.walls ? ' · 有禁点' : ''}</span>
                   {summary ? <span class="tiny" style={{ color: 'var(--ok)' }}>{summary}</span> : null}
                 </div>
               </Link>

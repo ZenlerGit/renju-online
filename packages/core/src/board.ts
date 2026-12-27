@@ -1,6 +1,9 @@
 /** 棋盘与坐标。坐标系：x 为列（0 = A），y 为行（0 = 最上方，记谱时为 15）。 */
 
 export const BOARD_SIZE = 15;
+/** 复盘推演能选的路数，上限是引擎能算的最大棋盘 */
+export const MIN_BOARD = 5;
+export const MAX_BOARD = 22;
 export const COLUMN_LETTERS = 'ABCDEFGHIJKLMNO';
 
 export type Stone = 'black' | 'white';
@@ -20,16 +23,32 @@ export function inBoard(x: number, y: number, size = BOARD_SIZE): boolean {
 
 /** 点 → 记谱坐标，如 (7,7) → "H8"。 */
 export function toCoord(p: Point, size = BOARD_SIZE): string {
-  return `${COLUMN_LETTERS[p.x]}${size - p.y}`;
+  return `${String.fromCharCode(65 + p.x)}${size - p.y}`;
 }
 
 /** 记谱坐标 → 点，如 "h8" → (7,7)。不合法返回 null。 */
 export function parseCoord(coord: string, size = BOARD_SIZE): Point | null {
-  const m = /^([a-oA-O])(\d{1,2})$/.exec(coord.trim());
+  const m = /^([a-vA-V])(\d{1,2})$/.exec(coord.trim());
   if (!m) return null;
-  const x = COLUMN_LETTERS.indexOf(m[1]!.toUpperCase());
+  const x = m[1]!.toUpperCase().charCodeAt(0) - 65;
   const y = size - Number(m[2]);
   return inBoard(x, y, size) ? { x, y } : null;
+}
+
+const centerOf = (size: number): number => Math.floor((size - 1) / 2);
+
+/** 换棋盘大小时棋子怎么挪：中心对中心，出界就往回推；怎么挪都放不下返回 null */
+export function resizeShift(points: readonly Point[], from: number, to: number): Point | null {
+  const along = (vs: number[]): number | null => {
+    const d = centerOf(to) - centerOf(from);
+    if (!vs.length) return d;
+    const lo = Math.min(...vs);
+    const hi = Math.max(...vs);
+    return hi - lo >= to ? null : Math.min(Math.max(d, 0 - lo), to - 1 - hi);
+  };
+  const x = along(points.map((p) => p.x));
+  const y = along(points.map((p) => p.y));
+  return x === null || y === null ? null : { x, y };
 }
 
 /** 可变棋盘。规则判定、对局状态、AI 和残局都基于它。 */
