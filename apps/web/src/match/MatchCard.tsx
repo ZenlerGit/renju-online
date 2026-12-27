@@ -1,9 +1,7 @@
-import { MATCH_STYLES, matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
+import { MATCH_MODES, matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
 import { go } from '../nav.ts';
 import { lastWant, useMatchInfo } from './api.ts';
 import { RankBadge } from './parts.tsx';
-
-const HINT = { quick: '点一下就开', rank: '找水平相近的人', pick: '规则、快慢、人数自己挑', board: '看看谁在等' };
 
 /** 对战页上的匹配入口；没下完的匹配局在这里回去 */
 export function MatchCard({ site }: { site: SiteConfig }) {
@@ -20,14 +18,14 @@ export function MatchCard({ site }: { site: SiteConfig }) {
       </a>
     );
   }
-  const rule = rules.find((r) => r.key === lastWant().rules?.[0]) ?? rules[0]!;
+  const { mode = 'casual', size = 1 } = lastWant();
   return (
     <button class="mt-card" onClick={() => go('/match')}>
       <span>
-        <b>{cfg.style === 'quick' ? '快速匹配' : MATCH_STYLES[cfg.style].name}</b>
-        <small>{info?.waiting ? `${info.waiting} 人在等` : HINT[cfg.style]}</small>
+        <b>{Object.values(MATCH_MODES).join(' / ')}</b>
+        <small>{info?.waiting ? `${info.waiting} 人在等` : '找个人下一局'}</small>
       </span>
-      {cfg.style === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(rule.key, lastWant().sizes?.[0] ?? 1)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
+      {mode === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(size)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
       <span class="mt-go" aria-hidden="true">›</span>
     </button>
   );

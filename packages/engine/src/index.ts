@@ -8,3 +8,4 @@ export * from './local.ts';
 export * from './vcf.ts';
 export * from './check.ts';
 export * from './human.ts';
+export * from './persona/play.ts';

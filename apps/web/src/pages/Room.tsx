@@ -67,6 +67,7 @@ import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
+import { PlayerRecord } from '../match/parts.tsx';
 import { RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
@@ -2070,6 +2071,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>
           <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
             <span class="pop-title">{memberTarget.nickname}</span>
+            {targetSeat?.bot ? null : <PlayerRecord id={memberTarget.userId} cfg={site.match.rating} />}
             {memberTarget.userId !== me && propsOn ? (
               <>
                 <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>

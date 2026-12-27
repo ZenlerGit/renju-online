@@ -430,16 +430,14 @@ export class Room {
   // ---------- 匹配 ----------
 
   /**
-   * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局；null 的座位放拟人机器人。
+   * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局。
    * 到 joinMs 还没到齐就算有人没来。下完一局 done 记结果，之后就是普通房间。
    */
-  seatMatch(teams: [(MatchPerson | null)[], (MatchPerson | null)[]], opt: { joinMs: number; done: MatchDone }): void {
+  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { joinMs: number; done: MatchDone }): void {
     const now = Date.now();
     const seats = ([0, 1] as const).flatMap((t) => teams[t].map((p, i) => ({ t, i, p })));
-    for (const { t, i, p } of seats) if (!p) this.addBot(this.hostId, t, i, HUMAN_BOT_LEVEL);
     const ranks: Record<string, string> = {};
     for (const { t, i, p } of seats) {
-      if (!p) continue;
       this.members.set(p.userId, { userId: p.userId, nickname: p.nickname, avatar: p.avatar ?? '', conn: null, joinedAt: now, offlineSince: now, rapfi: false, multi: false });
       this.seats[t][i] = p.userId;
       this.ready.add(p.userId);
@@ -462,6 +460,12 @@ export class Room {
   /** 这个人有没下完的匹配局在这里 */
   matchHolds(userId: string): boolean {
     return this.matchLocked && !!this.seatOf(userId);
+  }
+
+  /** 分身在开局阶段走一步：和机器人一样按开局库 */
+  openingStep(userId: string): Result {
+    const g = this.game;
+    return g?.opening ? this.openingAction(userId, botOpeningAction(g.opening, g.config.rule, 3)) : 'bad-request';
   }
 
   /** 有人没来：没来的让出座位，来了的留在普通房间里 */

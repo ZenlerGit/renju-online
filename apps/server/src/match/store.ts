@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { MatchStyle, Rating } from '@renju/core';
+import type { MatchMode, Rating } from '@renju/core';
 
-/** 后台对比四种做法用的数 */
+/** 后台看两种玩法用的数 */
 export interface MatchStats {
-  style: MatchStyle;
-  /** 配上几局、其中几局有机器人、几局下完了 */
+  mode: MatchMode;
+  /** 配上几局、其中几局有分身、几局下完了 */
   matched: number;
   withBot: number;
   done: number;
@@ -33,7 +33,7 @@ export class MatchStore {
       );
       CREATE TABLE IF NOT EXISTS matches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        style TEXT NOT NULL,
+        mode TEXT NOT NULL,
         rule TEXT NOT NULL,
         size INTEGER NOT NULL,
         players TEXT NOT NULL,
@@ -47,7 +47,7 @@ export class MatchStore {
     `);
   }
 
-  /** 这个人各规则的分，键是规则 key */
+  /** 这个人的分，键见 ratingMode */
   ratings(accountId: string): Record<string, Rating> {
     const rows = this.db.prepare('SELECT mode, score, rd, vol, games FROM ratings WHERE account_id = ?').all(accountId) as unknown as (Rating & { mode: string })[];
     return Object.fromEntries(rows.map(({ mode, ...r }) => [mode, { ...r }]));
@@ -60,10 +60,10 @@ export class MatchStore {
   }
 
   /** 记一次匹配；没配上就走了的 roomId 是 null。返回记录编号 */
-  add(m: { style: MatchStyle; rule: string; size: number; players: string[]; bots: number; waitedMs: number; roomId: string | null }): number {
+  add(m: { mode: MatchMode; rule: string; size: number; players: string[]; bots: number; waitedMs: number; roomId: string | null }): number {
     const r = this.db
-      .prepare('INSERT INTO matches (style, rule, size, players, bots, waited_ms, room_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(m.style, m.rule, m.size, JSON.stringify(m.players), m.bots, Math.round(m.waitedMs), m.roomId, Date.now());
+      .prepare('INSERT INTO matches (mode, rule, size, players, bots, waited_ms, room_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(m.mode, m.rule, m.size, JSON.stringify(m.players), m.bots, Math.round(m.waitedMs), m.roomId, Date.now());
     return Number(r.lastInsertRowid);
   }
 
@@ -74,9 +74,9 @@ export class MatchStore {
   stats(from: number): MatchStats[] {
     return this.db
       .prepare(
-        `SELECT style, COUNT(room_id) AS matched, COALESCE(SUM(room_id IS NOT NULL AND bots > 0), 0) AS withBot, COUNT(game_id) AS done,
+        `SELECT mode, COUNT(room_id) AS matched, COALESCE(SUM(room_id IS NOT NULL AND bots > 0), 0) AS withBot, COUNT(game_id) AS done,
                 COALESCE(SUM(room_id IS NULL), 0) AS quit, ROUND(COALESCE(AVG(CASE WHEN room_id IS NOT NULL THEN waited_ms END), 0) / 1000, 1) AS waitSeconds
-         FROM matches WHERE created_at >= ? GROUP BY style`,
+         FROM matches WHERE created_at >= ? GROUP BY mode`,
       )
       .all(from) as unknown as MatchStats[];
   }

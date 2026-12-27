@@ -25,7 +25,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '房间',
     pages: [
-      { id: 'match', name: '匹配', desc: '开不开匹配，四种做法用哪一种', saves: true },
+      { id: 'match', name: '匹配', desc: '开关、规则、时间、分身、段位', saves: true },
       { id: 'full', name: '完整模式', desc: '建房能选什么、默认选什么，设置菜单的默认值', saves: true },
       { id: 'simple', name: '简易模式', desc: '建房能选什么、默认选什么，设置菜单显示哪些', saves: true },
       { id: 'away', name: '掉线与托管', desc: '掉线多久算离开、谁来托管，没人时多久解散', saves: true },

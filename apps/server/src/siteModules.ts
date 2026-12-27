@@ -29,7 +29,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'simple', name: '简易模式', desc: '简易模式首页建房、房间页显示什么', keys: ['simple'] },
   { id: 'speech', name: '语音朗读', desc: '讲解课和房间聊天用不用 App 里的离线语音念出来；房间聊天朗读默认关', keys: ['speech'] },
   { id: 'customPuzzle', name: '玩家出题', desc: '玩家出题的上限和定期清理', keys: ['customPuzzle'] },
-  { id: 'match', name: '匹配', desc: '匹配开关、用哪种做法、时间、补机器人、段位范围', keys: ['match'] },
+  { id: 'match', name: '匹配', desc: '匹配开关、规则、时间、分身、段位', keys: ['match'] },
   { id: 'away', name: '掉线与托管', desc: '掉线判定、托管、没人时多久解散', keys: ['away'] },
   { id: 'minigame', name: '微信小游戏', desc: '小游戏单独的配置', keys: ['minigame'] },
   { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报', keys: ['texts'] },

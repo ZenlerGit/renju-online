@@ -49,6 +49,7 @@ import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { LearnService } from './learn/service.ts';
+import { PersonaService } from './match/personas.ts';
 import { MatchService } from './match/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -78,7 +79,8 @@ const sanshouPool = new SanshouPool(
 );
 const account = new AccountService(store, mailFromEnv());
 const customPuzzles = new CustomPuzzleService(store, account);
-const match = new MatchService(store, rooms, account);
+const personas = new PersonaService(store, rooms);
+const match = new MatchService(store, rooms, account, personas);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
@@ -89,7 +91,7 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 /** 自带的开屏动画，跟着仓库走 */
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见

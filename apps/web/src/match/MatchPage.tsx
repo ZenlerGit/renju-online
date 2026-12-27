@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { MATCH_SPEED_NAMES, MATCH_STYLES, matchRules, newRating, ratingMode, ruleReady, type MatchConfig, type MatchReply, type MatchSize, type MatchSpeed, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
+import { MATCH_MODES, matchRules, newRating, ratingMode, ruleReady, type MatchConfig, type MatchMode, type MatchReply, type MatchSize, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
@@ -18,7 +18,7 @@ export function MatchPage() {
   if (!site) return null;
   const rules = matchRules(site.match, site.rules).filter((r) => ruleReady(site, r));
   if (!site.match.enabled || !rules.length) return <Notice title="匹配现在没开" />;
-  if (going || site.match.style === 'quick') return <Waiting cfg={site.match} />;
+  if (going) return <Waiting />;
   return <Setup cfg={site.match} rules={rules} />;
 }
 
@@ -39,90 +39,70 @@ function Notice({ title, text }: { title: string; text?: string }) {
 function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
   const keys = rules.map((r) => r.key);
   const [want, setWant] = useState<MatchWant>(() => {
-    const w = lastWant();
-    const old = keys.filter((k) => w.rules?.includes(k));
-    return { rules: cfg.style === 'pick' ? (old.length ? old : keys) : [old[0] ?? keys[0]!], speeds: w.speeds?.length ? w.speeds : ['fast'], sizes: w.sizes?.length ? (cfg.style === 'pick' ? w.sizes : w.sizes.slice(0, 1)) : [1] };
+    const { mode = 'casual', rules: old, size = 1 } = lastWant();
+    const known = keys.filter((k) => old?.includes(k));
+    return { mode, rules: known.length ? known : keys, size };
   });
   const [tip, setTip] = useState('');
-  const info = useMatchInfo(true, cfg.style === 'board' ? 2_000 : 5_000);
+  const info = useMatchInfo(true, 2_000);
+  const rank = want.mode === 'rank';
   const start = () => {
     saveWant(want);
     go('/match?go=1');
   };
-  const one = (key: string) => setWant({ ...want, rules: [key] });
-  const ruleName = (key: string) => rules.find((r) => r.key === key)?.name ?? key;
-  const ruleTabs = rules.length > 1 ? (
-    <div class="mt-tabs" role="tablist" aria-label="规则">
-      {rules.map((r) => (
-        <button key={r.key} role="tab" aria-selected={want.rules[0] === r.key} class={want.rules[0] === r.key ? 'on' : ''} onClick={() => one(r.key)}>{r.name}</button>
-      ))}
-    </div>
-  ) : null;
+  const names = (list: string[]) => rules.filter((r) => list.includes(r.key)).map((r) => r.name).join('、');
 
   return (
     <div class="mt-page">
       <header class="mt-head">
         <button class="mt-back" aria-label="返回" onClick={leave}>‹</button>
-        <h1>{MATCH_STYLES[cfg.style].name}</h1>
+        <Tabs<MatchMode> label="玩法" all={['casual', 'rank']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
       </header>
-      {cfg.style === 'rank' ? (
-        <>
-          {ruleTabs}
-          <div class="mt-tabs" role="tablist" aria-label="人数">
-            {([1, 2] as const).map((n) => (
-              <button key={n} role="tab" aria-selected={want.sizes[0] === n} class={want.sizes[0] === n ? 'on' : ''} onClick={() => setWant({ ...want, sizes: [n] })}>{n} 对 {n}</button>
-            ))}
-          </div>
-          <div class="mt-mine">
-            <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
-            <RankBadge rating={info?.ratings[ratingMode(want.rules[0]!, want.sizes[0]!)] ?? newRating(cfg.rating)} cfg={cfg.rating} />
-          </div>
-        </>
-      ) : null}
-      {cfg.style === 'pick' ? (
-        <>
-          <Picks label="规则" all={keys} on={want.rules} name={ruleName} onChange={(v) => setWant({ ...want, rules: v })} />
-          <Picks<MatchSpeed> label="快慢" all={['fast', 'slow']} on={want.speeds} name={(s) => `${MATCH_SPEED_NAMES[s]} ${cfg.clock[s].minutes} 分`} onChange={(v) => setWant({ ...want, speeds: v })} />
-          <Picks<MatchSize> label="人数" all={[1, 2]} on={want.sizes} name={(n) => `${n} 对 ${n}`} onChange={(v) => setWant({ ...want, sizes: v })} />
-        </>
-      ) : null}
-      {cfg.style === 'board' ? (
+      <Tabs<MatchSize> label="人数" all={[1, 2]} on={want.size} name={(n) => `${n} 对 ${n}`} onPick={(size) => setWant({ ...want, size })} />
+      {rules.length > 1 ? <Rules all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}
+      {rank ? (
+        <div class="mt-mine">
+          <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
+          <RankBadge rating={info?.ratings[ratingMode(want.size)] ?? newRating(cfg.rating)} cfg={cfg.rating} />
+        </div>
+      ) : (
         <div class="mt-offers">
-          {info && !info.offers.length ? <span class="mt-empty">现在没人在等，你来当第一个</span> : null}
           {info?.offers.map((o) => (
             <div key={o.userId} class="mt-offer">
               <AvatarCircle avatar={o.avatar} name={o.nickname} size={44} color="#5d7a6c" />
-              <span><b>{o.nickname}</b><small>{ruleName(o.rule)} · 等了 {Math.round(o.waitedMs / 1000)} 秒</small></span>
+              <span><b>{o.nickname}</b><small>{names(o.rules)}</small></span>
               <button onClick={() => void takeMatch(o.userId).then((r) => location.replace(`/r/${r.roomId}`), (e: Error) => setTip(e.message))}>应战</button>
             </div>
           ))}
         </div>
-      ) : null}
+      )}
       <div class="mt-foot">
-        {cfg.style === 'board' ? ruleTabs : null}
-        <button class="mt-main" onClick={start}>{cfg.style === 'board' ? '我来等人' : '开始匹配'}</button>
-        {info?.waiting && cfg.style !== 'board' ? <small>{info.waiting} 人在等</small> : null}
+        <button class="mt-main" onClick={start}>{rank ? '开始排位' : '开始匹配'}</button>
+        <small>每方 {cfg.clock.minutes} 分钟，每步 {cfg.clock.moveSeconds} 秒</small>
       </div>
       {tip ? <div class="mt-tip" role="alert" onClick={() => setTip('')}><b>换一个吧</b><span>{tip}</span></div> : null}
     </div>
   );
 }
 
-/** 一组可以多选的，至少留一个 */
-function Picks<T extends string | number>({ label, all, on, name, onChange }: { label: string; all: T[]; on: T[]; name: (v: T) => string; onChange: (v: T[]) => void }) {
+/** 几个里选一个 */
+function Tabs<T extends string | number>({ label, all, on, name, onPick }: { label: string; all: T[]; on: T; name: (v: T) => string; onPick: (v: T) => void }) {
   return (
-    <div class="mt-picks" role="group" aria-label={label}>
-      <span>{label}</span>
-      <div>
-        {all.map((v) => {
-          const has = on.includes(v);
-          return (
-            <button key={v} aria-pressed={has} class={has ? 'on' : ''} onClick={() => (has && on.length === 1 ? undefined : onChange(all.filter((x) => (x === v ? !has : on.includes(x)))))}>
-              {has ? '✓ ' : ''}{name(v)}
-            </button>
-          );
-        })}
-      </div>
+    <div class="mt-tabs" role="tablist" aria-label={label}>
+      {all.map((v) => <button key={v} role="tab" aria-selected={on === v} class={on === v ? 'on' : ''} onClick={() => onPick(v)}>{name(v)}</button>)}
+    </div>
+  );
+}
+
+/** 能接受哪些规则，至少留一个 */
+function Rules({ all, on, onChange }: { all: SiteRule[]; on: string[]; onChange: (v: string[]) => void }) {
+  const flip = (key: string) => all.map((r) => r.key).filter((k) => (k === key ? !on.includes(k) : on.includes(k)));
+  return (
+    <div class="mt-picks" role="group" aria-label="规则">
+      {all.map((r) => {
+        const has = on.includes(r.key);
+        return <button key={r.key} aria-pressed={has} class={has ? 'on' : ''} onClick={() => (has && on.length === 1 ? undefined : onChange(flip(r.key)))}>{has ? '✓ ' : ''}{r.name}</button>;
+      })}
     </div>
   );
 }
@@ -130,7 +110,7 @@ function Picks<T extends string | number>({ label, all, on, name, onChange }: { 
 const clockText = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** 每秒问一次服务器；配上了整页进房间，返回时不会又回到排队 */
-function Waiting({ cfg }: { cfg: MatchConfig }) {
+function Waiting() {
   const [reply, setReply] = useState<MatchReply | null>(null);
   const [error, setError] = useState<MatchError | null>(null);
   useEffect(() => {
@@ -170,15 +150,13 @@ function Waiting({ cfg }: { cfg: MatchConfig }) {
 
   if (error?.status) return <Notice title="没排上" text={error.message} />;
   const waited = reply?.state === 'waiting' ? reply.waitedMs : 0;
-  const left = Math.max(0, Math.ceil(cfg.botAfterSeconds - waited / 1000));
   const range = reply?.state === 'waiting' ? reply.range : undefined;
   return (
     <div class="mt-page mt-dark">
       <Versus left={[{ name: getNickname(), avatar: getAvatar() }]} right={[null]}>
         <div class="mt-state" role="status">
           <b>{reply?.state === 'found' ? '找到了' : clockText(waited)}</b>
-          <span>{error ? '网络不太好，正在重试' : range ? (range[0] === range[1] ? `正在找 ${range[0]}` : `正在找 ${range[0]} 到 ${range[1]}`) : cfg.style === 'board' ? '你在应战台上，等人来应战' : '正在找对手'}</span>
-          {cfg.bot && reply?.state === 'waiting' ? <small>{left ? `${left} 秒后没人，先和机器人下` : '这就安排机器人'}</small> : null}
+          <span>{error ? '网络不太好，正在重试' : range ? (range[0] === range[1] ? `正在找 ${range[0]}` : `正在找 ${range[0]} 到 ${range[1]}`) : '正在找对手'}</span>
         </div>
         <button class="mt-main ghost" onClick={leave}>取消</button>
       </Versus>

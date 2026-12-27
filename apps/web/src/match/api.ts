@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { MatchInfo, MatchReply, MatchWant } from '@renju/core';
+import type { MatchInfo, MatchReply, MatchWant, PlayerCard } from '@renju/core';
 import { authHeaders, ensureAccount, getAvatar, getNickname } from '../identity.ts';
 
 /** 匹配的接口，和记在本机的上次选择 */
@@ -32,9 +32,10 @@ async function call<T>(path: string, data?: object, fresh = false): Promise<T> {
 /** 排队；之后每秒再调一次，表示还在等 */
 export const pollMatch = (want: Partial<MatchWant>) => call<MatchReply>('/api/rooms/match', { want });
 export const takeMatch = (userId: string) => call<{ roomId: string }>('/api/rooms/match/take', { userId });
+export const playerCard = (id: string) => call<PlayerCard>(`/api/rooms/match/player?id=${encodeURIComponent(id)}`);
 export const cancelMatch = () => call('/api/rooms/match/cancel', {});
 
-/** 有几个人在等、我的段位、应战台；every 毫秒取一次，页面在后台时不取 */
+/** 有几个人在等、我的段位、谁在等；every 毫秒取一次，页面在后台时不取 */
 export function useMatchInfo(on: boolean, every: number): MatchInfo | null {
   const [info, setInfo] = useState<MatchInfo | null>(null);
   useEffect(() => {

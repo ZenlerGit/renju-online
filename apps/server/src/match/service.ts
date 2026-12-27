@@ -12,9 +12,10 @@ import {
   type BalancedCounts,
   type MatchInfo,
   type MatchReply,
-  type MatchSize,
-  type MatchSpeed,
+  type Persona,
+  type PlayerCard,
   type MatchWant,
+  type Rating,
   type RoomMatchView,
   type SiteRule,
 } from '@renju/core';
@@ -24,7 +25,8 @@ import type { Store } from '../db.ts';
 import type { MatchDone } from '../room.ts';
 import type { RoomManager } from '../rooms.ts';
 import { currentSite } from '../site.ts';
-import { pairUp, splitTeams, ticketRating, type Group, type Ticket } from './pair.ts';
+import { pairUp, ratingOf, splitTeams, type Group, type Ticket } from './pair.ts';
+import type { PersonaService } from './personas.ts';
 import { rateGame } from './rate.ts';
 
 /** 这么久没再来问就当作走了 */
@@ -32,10 +34,10 @@ const GONE_MS = 8_000;
 /** 开局库有几条，隔这么久重新数 */
 const COUNTS_MS = 10_000;
 
-/** 从收到的数组里挑出认识的，一个都没有就用 or */
-function picks<T>(raw: unknown, known: readonly T[], or: T[]): T[] {
-  const list = Array.isArray(raw) ? known.filter((x) => raw.includes(x)) : [];
-  return list.length ? list : or;
+/** 一个人的战绩和段位分 */
+export function playerCard(store: Store, id: string): PlayerCard {
+  const ratings = Object.fromEntries(Object.entries(store.match.ratings(id)).map(([k, r]) => [k, { score: r.score, games: r.games }]));
+  return { ...store.getPlayerStats(id), ratings };
 }
 
 /**
@@ -51,11 +53,15 @@ export class MatchService {
   private readonly store: Store;
   private readonly manager: RoomManager;
   private readonly account: AccountService;
+  private readonly personas: PersonaService;
+  /** 每个人上次遇到的分身 */
+  private readonly met = new Map<string, string>();
 
-  constructor(store: Store, manager: RoomManager, account: AccountService) {
+  constructor(store: Store, manager: RoomManager, account: AccountService, personas: PersonaService) {
     this.store = store;
     this.manager = manager;
     this.account = account;
+    this.personas = personas;
     this.timer = setInterval(() => this.tick(), 1_000);
     this.timer.unref();
   }
@@ -73,13 +79,12 @@ export class MatchService {
     return matchRules(site.match, site.rules).filter((r) => ruleReady(full, r));
   }
 
-  /** 按现在的做法收拾他想要的：一键全都行，段位选一个规则、一种人数，应战台选一个规则，这三种都是快棋；自己挑照他勾的 */
+  /** 收拾他想要的：不认识的规则去掉，一个都没有就全都行 */
   private want(raw: unknown): MatchWant {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof MatchWant, unknown>>;
     const all = this.rules().map((r) => r.key);
-    const { style } = currentSite().match;
-    if (style === 'pick') return { rules: picks(w.rules, all, all), speeds: picks<MatchSpeed>(w.speeds, ['fast', 'slow'], ['fast']), sizes: picks<MatchSize>(w.sizes, [1, 2], [1]) };
-    return { rules: style === 'quick' ? all : picks(w.rules, all, all).slice(0, 1), speeds: ['fast'], sizes: style === 'rank' ? picks<MatchSize>(w.sizes, [1, 2], [1]).slice(0, 1) : [1] };
+    const rules = Array.isArray(w.rules) ? all.filter((k) => (w.rules as unknown[]).includes(k)) : [];
+    return { mode: w.mode === 'rank' ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
   }
 
   /** 没下完的匹配局 */
@@ -91,12 +96,18 @@ export class MatchService {
   }
 
   private ticket(userId: string, body: { nickname?: unknown; avatar?: unknown; want?: unknown }, now: number): Ticket {
-    const want = this.want(body.want);
-    const ratings = this.store.match.ratings(userId);
     const avatar = sanitizeAvatar(body.avatar);
-    const { style, rating } = currentSite().match;
-    const rank = style === 'rank' ? rankLabel(ratings[ratingMode(want.rules[0]!, want.sizes[0]!)] ?? newRating(rating), rating) : undefined;
-    return { userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', ...(avatar ? { avatar } : {}), ...(rank ? { rank } : {}), want, ratings, since: this.queue.get(userId)?.since ?? now };
+    const old = this.queue.get(userId);
+    const wait = currentSite().match.botAfterSeconds * 1000 * (0.6 + Math.random() * 0.8);
+    return {
+      userId,
+      nickname: sanitizeNickname(body.nickname) ?? '棋手',
+      ...(avatar ? { avatar } : {}),
+      want: this.want(body.want),
+      ratings: this.store.match.ratings(userId),
+      since: old?.since ?? now,
+      helpAt: old?.helpAt ?? now + wait,
+    };
   }
 
   /** 排队，或者告诉服务器我还在等 */
@@ -111,17 +122,17 @@ export class MatchService {
     if (room) return { state: 'found', roomId: room };
     const cfg = currentSite().match;
     const waitedMs = now - mine.since;
-    const score = ticketRating(mine, { rule: mine.want.rules[0]!, size: mine.want.sizes[0]! }, cfg).score;
+    const { score } = ratingOf(mine, mine.want.size, cfg);
     const r = matchRange(cfg, waitedMs);
-    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(cfg.style === 'rank' ? { range: [rankOf(score - r, cfg.rating).name, rankOf(score + r, cfg.rating).name] as [string, string] } : {}) };
+    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(mine.want.mode === 'rank' ? { range: [rankOf(score - r, cfg.rating).name, rankOf(score + r, cfg.rating).name] as [string, string] } : {}) };
   }
 
-  /** 应战：直接和台上这个人开局。他已经走了或在下了返回 null */
+  /** 应战：直接和这个在等的人开局。他已经走了或在下了返回 null */
   take(userId: string, foeId: string, body: { nickname?: unknown; avatar?: unknown }): string | null {
     const foe = this.queue.get(foeId);
-    if (!foe || foeId === userId) return null;
+    if (!foe || foeId === userId || foe.want.mode !== 'casual' || foe.want.size !== 1) return null;
     const me = this.ticket(userId, body, Date.now());
-    return this.open({ rule: foe.want.rules[0]!, speed: 'fast', size: 1, players: [foe, me], bots: 0 });
+    return this.open({ mode: 'casual', rule: foe.want.rules[0]!, size: 1, players: [foe, me], bots: 0 });
   }
 
   /** 不等了 */
@@ -129,17 +140,16 @@ export class MatchService {
     const t = this.queue.get(userId);
     if (!t) return;
     this.queue.delete(userId);
-    this.store.match.add({ style: currentSite().match.style, rule: t.want.rules[0] ?? '', size: t.want.sizes[0]!, players: [userId], bots: 0, waitedMs: Date.now() - t.since, roomId: null });
+    this.store.match.add({ mode: t.want.mode, rule: t.want.rules[0] ?? '', size: t.want.size, players: [userId], bots: 0, waitedMs: Date.now() - t.since, roomId: null });
   }
 
   info(userId: string | null): MatchInfo {
-    const { style } = currentSite().match;
     const now = Date.now();
     const others = [...this.queue.values()].filter((t) => t.userId !== userId);
     return {
       waiting: others.length,
-      ratings: userId && style === 'rank' ? Object.fromEntries(Object.entries(this.store.match.ratings(userId)).map(([k, r]) => [k, { score: r.score, games: r.games }])) : {},
-      offers: style === 'board' ? others.map((t) => ({ userId: t.userId, nickname: t.nickname, ...(t.avatar ? { avatar: t.avatar } : {}), rule: t.want.rules[0]!, waitedMs: now - t.since })) : [],
+      ratings: userId ? playerCard(this.store, userId).ratings : {},
+      offers: others.flatMap((t) => (t.want.mode === 'casual' && t.want.size === 1 ? [{ userId: t.userId, nickname: t.nickname, ...(t.avatar ? { avatar: t.avatar } : {}), rules: t.want.rules, waitedMs: now - t.since }] : [])),
       roomId: userId ? this.held(userId) : null,
     };
   }
@@ -152,64 +162,80 @@ export class MatchService {
     for (const g of pairUp([...this.queue.values()], match, now)) this.open(g);
   }
 
-  /** 开房间，把人和机器人安排进去 */
+  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的，分差超过最宽范围的不要。不够返回 null */
+  private helpers(g: Group): (Persona & Pick<Ticket, 'ratings'>)[] | null {
+    const cfg = currentSite().match;
+    const want = g.players.reduce((sum, p) => sum + ratingOf(p, g.size, cfg).score, 0) / g.players.length;
+    const list = this.personas.spare().flatMap((p) => {
+      const one = { ...p, ratings: this.store.match.ratings(p.id) };
+      const far = g.mode === 'rank' ? Math.abs(ratingOf(one, g.size, cfg).score - want) : 0;
+      if (far > cfg.range.max) return [];
+      return [{ one, cost: far + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) }];
+    });
+    if (list.length < g.bots) return null;
+    return list.sort((a, b) => a.cost - b.cost).slice(0, g.bots).map((x) => x.one);
+  }
+
+  /** 开房间，把人安排进去；分身不够就先不开，接着等 */
   private open(g: Group): string | null {
     const site = currentSite();
     const cfg = site.match;
     const rule = site.rules.find((r) => r.key === g.rule);
-    const clock = cfg.clock[g.speed];
-    const room =
-      rule &&
-      this.manager.create(g.players[0]!.userId, {
-        name: '匹配对局',
-        rule: rule.rule,
-        opening: rule.opening,
-        teamSizes: [g.size, g.size],
-        firstTeam: Math.random() < 0.5 ? 0 : 1,
-        clock: { gameSeconds: clock.minutes * 60, moveSeconds: clock.moveSeconds, incrementSeconds: 0 },
-        undoLimit: 0,
-        autoStart: false,
-      });
+    const helpers = this.helpers(g);
+    if (!rule || !helpers) return null;
+    const room = this.manager.create(g.players[0]!.userId, {
+      name: '匹配对局',
+      rule: rule.rule,
+      opening: rule.opening,
+      teamSizes: [g.size, g.size],
+      firstTeam: Math.random() < 0.5 ? 0 : 1,
+      clock: { gameSeconds: cfg.clock.minutes * 60, moveSeconds: cfg.clock.moveSeconds, incrementSeconds: 0 },
+      undoLimit: 0,
+      autoStart: false,
+    });
     if (!room) return null;
     const now = Date.now();
     const waitedMs = g.players.reduce((sum, p) => sum + now - p.since, 0) / g.players.length;
-    const matchId = this.store.match.add({ style: cfg.style, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
-    const rated = g.bots === 0 || cfg.rating.botCounts;
-    room.seatMatch(splitTeams(g, cfg), {
+    const matchId = this.store.match.add({ mode: g.mode, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
+    const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), ratings: p.ratings }))].map((p) =>
+      g.mode === 'rank' ? { ...p, rank: rankLabel(ratingOf(p, g.size, cfg), cfg.rating) } : p,
+    );
+    room.seatMatch(splitTeams(everyone, g.size, cfg), {
       joinMs: cfg.joinSeconds * 1000,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return rated ? this.rate(g, game) : undefined;
+        return g.mode === 'rank' ? this.rate(g, game) : undefined;
       },
     });
     for (const p of g.players) {
       this.queue.delete(p.userId);
       this.rooms.set(p.userId, room.id);
+      if (helpers[0]) this.met.set(p.userId, helpers[0].id);
     }
+    for (const p of helpers) this.personas.send(p, room.id);
     return room.id;
   }
 
-  /** 记分，四种做法都记；只有段位匹配把变化告诉玩家 */
+  /** 排位记分，分身也一样涨跌；返回每人的段位变化 */
   private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const { style, rating: c } = currentSite().match;
-    const mode = ratingMode(g.rule, g.size);
-    const people = new Set(g.players.map((p) => p.userId));
-    const bot = { ...newRating(c), score: c.botScore, rd: c.minSpread };
-    const team = (ids: string[]) => ids.map((id) => (people.has(id) ? (this.store.match.ratings(id)[mode] ?? newRating(c)) : bot));
-    const before = [team(roster[0]), team(roster[1])].flat();
-    const after = rateGame([team(roster[0]), team(roster[1])], result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
-    const changes: NonNullable<RoomMatchView['changes']> = {};
-    roster.flat().forEach((id, i) => {
-      if (!people.has(id)) return;
-      const [was, now] = [before[i]!, after[i]!];
-      this.store.match.saveRating(id, mode, now);
-      changes[id] = { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) };
-    });
-    return style === 'rank' ? changes : undefined;
+    const c = currentSite().match.rating;
+    const mode = ratingMode(g.size);
+    const team = (ids: string[]) => ids.map((id) => this.store.match.ratings(id)[mode] ?? newRating(c));
+    const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
+    const before = teams.flat();
+    const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
+    return Object.fromEntries(
+      roster.flat().map((id, i) => {
+        const [was, now] = [before[i]!, after[i]!];
+        this.store.match.saveRating(id, mode, now);
+        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }];
+      }),
+    );
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: JsonFn, readBody: (limit?: number) => Promise<unknown>): Promise<boolean> {
-    if (!/^\/api\/rooms\/match(\/(take|cancel))?$/.test(url.pathname)) return false;
+    if (!/^\/api\/rooms\/match(\/(take|cancel|player))?$/.test(url.pathname)) return false;
+    if (url.pathname.endsWith('/player')) return json(res, 200, playerCard(this.store, url.searchParams.get('id') ?? '')), true;
     const userId = this.account.authUserId(req);
     if (req.method === 'GET') return json(res, 200, this.info(userId)), true;
     if (!userId) return json(res, 401, { error: '请刷新页面再试' }), true;
