@@ -21,7 +21,7 @@ const POINTS = 5;
 
 /**
  * 一步一问的谱：每走一步问服务器，标出这一步能走的点；黑白都由玩家点着走。
- * 谱里没有的局面由本机引擎算，标法和谱里的一样，页面上不提是算出来的。引擎打开页面就在后台下好。
+ * 谱里没有的、没标胜败的局面由本机引擎算，标法和谱里的一样，页面上不提是算出来的。引擎打开页面就在后台下好。
  * 从新手必学来（/learn/starter/<开局>）只走后台挑的分支；从棋谱学习来（/learn/book/<键>/<四>/<着法串>）从点的打点开始。
  */
 export function StepPage({ title, code, starter = false, at: start0 = '' }: { title?: string; code?: string; starter?: boolean; at?: string }) {
@@ -86,7 +86,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
 
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], here, true);
   const { drill } = practice;
-  const beyond = !!book && here && !over && !soon && !book.labels(cur).length;
+  const beyond = !!book && here && !over && !soon && book.blank(cur);
   const compute = beyond && (!drill || (drill.hint && practice.yours));
   useEffect(() => {
     if (!book || !compute) return;

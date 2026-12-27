@@ -15,6 +15,8 @@ export class StepBook {
   private readonly asked = new Map<number, string>();
   private readonly asking = new Map<number, Promise<void>>();
   private readonly marks = new Map<number, number>();
+  /** 本机算过的局面 */
+  private readonly computed = new Set<number>();
   private readonly url: string;
 
   /** starter：按新手必学挑的打点问，不然按棋谱学习的目录 */
@@ -54,8 +56,14 @@ export class StepBook {
     this.asked.set(node, got.note);
   }
 
-  /** 把点和标记接到 node 后面；user：不是谱里的 */
+  /** 谱里没有点，或者有点但一个都没标，要本机算 */
+  blank(node: number): boolean {
+    return !this.computed.has(node) && !this.tree.moveChildren(node).some((c) => this.marks.get(c));
+  }
+
+  /** 把点和标记接到 node 后面；user：不是谱里的，是本机算的 */
   put(node: number, moves: readonly StepMove[], user = false): void {
+    if (user) this.computed.add(node);
     for (const m of moves) {
       const p = cellToPoint(m.at);
       const had = this.tree.moveAt(node, p);
