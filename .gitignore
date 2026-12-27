@@ -27,3 +27,7 @@ apps/web/public/reverse/
 # 打包时现生成的语音模型（见 .github/workflows/build-apk.yml）
 apps/web/public/tts/
 android-shell/app/src/main/assets/tts/
+
+# Playwright 冒烟测试产物
+test-results/
+playwright-report/
