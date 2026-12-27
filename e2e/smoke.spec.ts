@@ -83,7 +83,7 @@ test('开局后轮到的一方落子，双方棋盘都多一手', async ({ brows
 test('认输后弹出结束页，有再来一局和复盘', async ({ browser }) => {
   const { a } = await startGame(browser);
   await a.getByRole('button', { name: '悔棋、认输、求和' }).click();
-  await a.getByRole('button', { name: '认输' }).click();
+  await a.getByRole('button', { name: '认输', exact: true }).click();
   await a.locator('.dialog').getByRole('button', { name: '认输' }).click();
   const end = a.locator('.ge');
   await expect(end).toBeVisible();

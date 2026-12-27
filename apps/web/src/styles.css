@@ -1026,6 +1026,7 @@ html, body { overflow-x: clip; }
 .seat-strip.one .tbox .sv-btn { gap: 1px; }
 .seat-strip.one .tbox .sv-circle { width: 28px; height: 28px; font-size: 12px; flex: none; }
 .seat-strip.one .tbox .sv-label { max-width: 100%; font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-strip.one .tbox .sv-badge { zoom: 0.75; }
 .seat-strip.one.dense .tbox { padding: 4px; }
 .seat-strip.one.dense .tbox .sv-label { font-size: 9.5px; line-height: 12px; }
 .seat-strip.one.dense .sv-step { font-size: 10px; min-height: 14px; line-height: 14px; font-variant-numeric: tabular-nums; }

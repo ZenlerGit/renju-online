@@ -63,9 +63,6 @@
 
 /* 气泡在头像旁边，不压棋盘 */
 .sc-corner.right .say.say-side { left: auto; right: calc(100% + 6px); text-align: left; }
-/* 水印那一行和下排座位叠一点，座位贴住棋盘 */
-.room-page.corner:not(:has(.sc-row.many)) .board-mark { margin-bottom: -8px; }
-
 /* 一队 3 人以上：头像缩小，名字和状态放到头像下面，局时在中间 */
 .sc-row.many { gap: 2px; padding: 3px 6px; height: 72px; }
 .sc-row.many .sc-corner, .sc-row.many .sc-corner.right { flex: 1 1 0; flex-direction: column; gap: 3px; text-align: center; }
