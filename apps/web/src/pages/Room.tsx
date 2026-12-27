@@ -856,10 +856,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
         flash('赛博斗蛐蛐模式下不能上座');
         return;
       }
-      if (mySeat && mySeat.team !== t) {
-        flash('你已经在座位上了，先离座再换边');
-        return;
-      }
       send({ t: 'sit', team: t, seat: i });
       return;
     }
@@ -1190,7 +1186,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     );
   };
   /** 简易模式：自己这队在下面；观战时先手队在下面 */
-  const bottomTeam: TeamId = mySeat ? mySeat.team : room.config.firstTeam;
+  /** 下面一排固定是先手队，不跟着「我」走：点上面的空位就能看到自己上去 */
+  const bottomTeam: TeamId = room.config.firstTeam;
   const topTeam: TeamId = bottomTeam === 0 ? 1 : 0;
   /** 四角头像布局（简易模式，完整模式普通对局也用）：双人搅局和赛博斗蛐蛐还用原来的队伍框 */
   const corner = simple || (!duo && !cyberMode);
