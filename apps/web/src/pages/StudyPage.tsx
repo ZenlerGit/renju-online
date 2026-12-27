@@ -22,6 +22,9 @@ import { Board } from '../components/Board.tsx';
 import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { useSite } from '../site.ts';
+import { ShareSheet } from '../components/ShareSheet.tsx';
+import { drawBoardCard } from '../components/room/gameImage.ts';
+import { encodeGameGif } from '../gameGif.ts';
 import '../gamepage.css';
 import { Presence } from '../components/Presence.tsx';
 import { HomeSettings } from '../components/Settings.tsx';
@@ -317,28 +320,13 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       }
     } catch {}
   }, []);
-  const share = async () => {
-    const path = studyUrl(cur.line, cur.at, rule);
-    const url = location.origin + path;
+  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
+  /** 复盘推演的分享页：棋盘 + 二维码（扫出来是这个局面的复盘链接），没有头像 */
+  const reviewShare = () => {
+    const url = location.origin + studyUrl(cur.line, cur.at, rule);
     const title = `五子棋 · 复盘推演（${cur.line.length} 手）`;
-    if (inWeChat()) {
-      if (path === firstUrl) return say('点右上角 ··· 发送给朋友');
-      try {
-        sessionStorage.setItem(WX_HINT_KEY, '1');
-      } catch {}
-      location.href = path;
-      return;
-    }
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text: title, url });
-        return;
-      } catch (e) {
-        if ((e as DOMException)?.name === 'AbortError') return;
-      }
-    }
-    const ok = await copyText(`${title}\n${url}`);
-    say(ok ? '局面链接已复制，去粘贴给朋友吧' : '复制失败，请稍后再试');
+    const moves = cur.line.map((m, i) => ({ x: m.x, y: m.y, stone: i % 2 === 0 ? ('black' as const) : ('white' as const) }));
+    return { url, title, moves, fileBase: `五子棋-复盘-${cur.line.length}手` };
   };
 
   const fullAnalysisDisabledReason = !loaded.numbers
@@ -502,12 +490,30 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <div class="gp-topbar-actions">
           <HomeSettings />
-          <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => void share()}>
-            <ShareIcon />
-          </button>
+          <span class="ge-share-group">
+            <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => setSheet('png')}>
+              <ShareIcon />
+            </button>
+            <button type="button" class="btn btn-sm" aria-label="做成动图分享" title="做成动图分享" onClick={() => setSheet('gif')}>动图</button>
+          </span>
         </div>
       </div>
       {note ? <div class="toast" role="status">{note}</div> : null}
+      {sheet ? (() => {
+        const r = reviewShare();
+        return (
+          <ShareSheet
+            title={r.title}
+            fileBase={r.fileBase}
+            url={r.url}
+            png={() => drawBoardCard({ title: r.title, info: `${rule} · ${r.moves.length} 手`, moves: r.moves, qrUrl: r.url })}
+            gif={() => encodeGameGif(r.moves, site.gif, { head: [r.title], qrUrl: r.url, foot: [`共 ${r.moves.length} 手`] })}
+            initial={sheet}
+            onClose={() => setSheet(null)}
+            flash={say}
+          />
+        );
+      })() : null}
 
       {!f.study ? (
         <div class="gp-empty stack">

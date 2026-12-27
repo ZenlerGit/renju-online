@@ -1,11 +1,13 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { encodeGameGif } from '../../gameGif.ts';
+import { useSite } from '../../site.ts';
 import { type GameView, type TeamId } from '@renju/core';
+import { ShareSheet } from '../ShareSheet.tsx';
 import { Board } from '../Board.tsx';
 import { AvatarCircle } from '../Profile.tsx';
-import { inWeChat } from '../Invite.tsx';
-import { shareGame, shareToast } from '../../shareGame.ts';
-import { drawGameCard, type CardPlayer } from './gameImage.ts';
+import { gamePath } from '../../shareGame.ts';
+import { drawBoardCard, gameBoardCard, gameGifLook, type CardPlayer } from './gameImage.ts';
 import './gameEnd.css';
 
 export interface GameEndProps {
@@ -50,7 +52,8 @@ function TeamBox({ game, t, players, win, lose }: { game: GameView; t: TeamId; p
 
 /** 对局结束页：胜负、两队、整盘棋（带手数，连五描出来）、再来一局 / 分享 / 复盘 */
 export function GameEnd(p: GameEndProps) {
-  const [image, setImage] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
+  const site = useSite();
   const r = p.game.result;
   const winner: TeamId | null = r && r.kind === 'win' ? r.winner : null;
   // 左边执黑、右边执白
@@ -76,51 +79,28 @@ export function GameEnd(p: GameEndProps) {
           {p.onAgain ? (
             <button class="ge-go" onClick={p.onAgain}>再来一局</button>
           ) : null}
-          <button class="ge-sub" onClick={() => void drawGameCard({ game: p.game, roomId: p.roomId, teams: p.teams, title: p.title, info: p.info, winLine: p.winLine }).then(setImage)}>
-            分享
-          </button>
+          <span class="ge-share-group">
+            <button class="ge-sub" onClick={() => setSheet('png')}>分享</button>
+            <button class="ge-sub" onClick={() => setSheet('gif')}>动图</button>
+          </span>
           {p.onReview ? (
             <button class="ge-sub" onClick={p.onReview}>复盘</button>
           ) : null}
         </div>
       </div>
-      {image ? <ShareImage image={image} game={p.game} roomId={p.roomId} title={p.title} onClose={() => setImage(null)} flash={p.flash} /> : null}
+      {sheet ? (
+        <ShareSheet
+          title={p.title}
+          fileBase={`五子棋-${p.roomId}-第${p.game.number}局`}
+          url={location.origin + gamePath(p.roomId, p.game.id)}
+          png={() => drawBoardCard(gameBoardCard(p.game, p.teams, p.roomId, p.title, p.info, p.winLine))}
+          gif={() => encodeGameGif(p.game.moves, site.gif, gameGifLook(p.game, p.teams, p.roomId, p.title, p.info))}
+          initial={sheet}
+          onClose={() => setSheet(null)}
+          flash={p.flash}
+        />
+      ) : null}
     </div>
   );
 }
 
-/** 生成好的对局图：保存到手机、分享给好友（发看这盘棋的链接） */
-function ShareImage({ image, game, roomId, title, onClose, flash }: { image: string; game: GameView; roomId: string; title: string; onClose: () => void; flash: (t: string) => void }) {
-  const wechat = inWeChat();
-  const [tip, setTip] = useState('');
-  useEffect(() => setTip(wechat ? '长按图片，选「保存图片」或「发送给朋友」' : ''), [wechat]);
-  const save = () => {
-    if (wechat) return setTip('微信里请长按上面的图片保存');
-    const a = document.createElement('a');
-    a.href = image;
-    a.download = `五子棋-${roomId}-第${game.number}局.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-  return (
-    <div class="overlay ge-share" onClick={(e) => (e.stopPropagation(), onClose())}>
-      <div class="ge-share-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="分享对局图">
-        <img src={image} alt={`对局图：${title}`} />
-        {tip ? <span class="ge-tip">{tip}</span> : null}
-        <div class="ge-btns">
-          <button class="ge-sub" onClick={save}>保存到手机</button>
-          <button
-            class="ge-go"
-            onClick={async () => {
-              const out = await shareGame(roomId, game.id, `五子棋对局 · ${title} · 共 ${game.moves.length} 手`);
-              if (shareToast[out]) flash(shareToast[out]);
-            }}
-          >
-            分享给好友
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}

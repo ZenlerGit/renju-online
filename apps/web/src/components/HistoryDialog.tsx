@@ -13,7 +13,10 @@ import {
 } from '@renju/core';
 import { AiIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from './Study.tsx';
 import { WeChatMenuArt } from './Guide.tsx';
-import { shareGame, shareToast, takeShareGuide } from '../shareGame.ts';
+import { gamePath, takeShareGuide } from '../shareGame.ts';
+import { encodeGameGif, type GifStone } from '../gameGif.ts';
+import { drawBoardCard, gameBoardCard, gameGifLook, type CardPlayer } from './room/gameImage.ts';
+import { ShareSheet } from './ShareSheet.tsx';
 import { useSite } from '../site.ts';
 import { getStore, StoreFullError } from '../store/index.ts';
 import { favoriteGameId } from '@renju/core';
@@ -38,6 +41,7 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const [game, setGame] = useState<SharedGame | null>(null);
   const [note, setNote] = useState('');
   const [guide, setGuide] = useState(false);
+  const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
   const [reviewOn, setReviewOn] = useState(false);
   const [skip, setSkip] = useState<number | null>(null);
   const [starred, setStarred] = useState(false);
@@ -101,11 +105,13 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const names = (g: GameSummary, t: 0 | 1) => g.roster[t].map((id) => g.nicknames[id] ?? '?').join('、');
   const resultOf = (g: GameSummary) => (g.result ? (g.result.kind === 'draw' ? '和棋' : `${teamLabel(g.roster[g.result.winner], (id) => g.nicknames[id] ?? '', '')}胜`) : '未结束');
 
-  const share = async () => {
-    if (!game) return;
-    const out = await shareGame(roomId, game.id, `五子棋 · 房间 ${roomId} 第 ${game.number} 局`);
-    if (out === 'guide') setGuide(true);
-    else flash(shareToast[out]);
+  /** 分享页要的样子：和对局结束页一样的一张图（两方人名、执子、胜负） */
+  const cardOf = (g: SharedGame) => {
+    const teams = g.teams.map((t) => t.names.map((name): CardPlayer => ({ name }))) as [CardPlayer[], CardPlayer[]];
+    const view = { id: g.id, colors: [g.teams[0].stone, g.teams[1].stone] as const, moves: g.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })), result: g.result };
+    const title = `五子棋 · 房间 ${roomId} 第 ${g.number} 局`;
+    const info = `${sharedRuleName(g)} · ${dateText(g.endedAt ?? g.startedAt)}`;
+    return { title, info, teams, view };
   };
 
   // ---------- 整盘分析 ----------
@@ -207,9 +213,12 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
             </button>
           ) : null}
           {game ? (
-            <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={share}>
-              <ShareIcon />
-            </button>
+            <span class="ge-share-group">
+              <button class="gp-share-btn" aria-label="分享这局" title="分享这局" onClick={() => setSheet('png')}>
+                <ShareIcon />
+              </button>
+              <button class="btn btn-sm" aria-label="做成动图分享" title="做成动图分享" onClick={() => setSheet('gif')}>动图</button>
+            </span>
           ) : null}
           {openId ? (
             <button class="btn btn-sm" onClick={() => setOpenId(null)}>
@@ -290,6 +299,21 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
         ) : null}
       </div>
 
+      {game && sheet ? (() => {
+        const c = cardOf(game);
+        return (
+          <ShareSheet
+            title={c.title}
+            fileBase={`五子棋-${roomId}-第${game.number}局`}
+            url={location.origin + gamePath(roomId, game.id)}
+            png={() => drawBoardCard(gameBoardCard(c.view, c.teams, roomId, c.title, c.info))}
+            gif={() => encodeGameGif(c.view.moves as GifStone[], site.gif, gameGifLook(c.view, c.teams, roomId, c.title, c.info))}
+            initial={sheet}
+            onClose={() => setSheet(null)}
+            flash={flash}
+          />
+        );
+      })() : null}
       {guide ? (
         <div class="overlay gp-guide" onClick={(e) => (e.stopPropagation(), setGuide(false))} role="dialog" aria-label="在微信里分享这局">
           <svg width="90" height="110" viewBox="0 0 90 110" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="gp-guide-arrow">

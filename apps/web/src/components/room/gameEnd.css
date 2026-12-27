@@ -27,3 +27,8 @@
 .ge-av { position: relative; }
 .ge-stone { position: absolute; right: -2px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #e9d9bb; }
 .ge-name { font-size: 13px; display: inline-flex; align-items: center; gap: 3px; max-width: 5.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* 分享页：图片 / 动图 切换，大图 */
+.ge-share-view { min-height: 120px; display: grid; place-items: center; }
+.ge-share-view img { max-width: 100%; max-height: 66vh; border-radius: 8px; }
+.ge-share-group { display: inline-flex; gap: 6px; align-items: center; }
