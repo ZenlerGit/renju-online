@@ -7,12 +7,6 @@
 .pz-kind { flex: none; margin-right: 8px; padding: 3px 10px; border-radius: 8px; color: #fff; font-size: 18px; font-weight: 800; letter-spacing: 0.04em; }
 .pz-kind.vcf { background: #c2410c; }
 .pz-kind.vct { background: #1d5fa8; }
-/* 屏幕正中的大字提示 */
-.pz-tip { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; background: rgba(10, 10, 10, 0.62); color: #fff; text-align: center; animation: pz-tip-in 0.15s ease-out; }
-.pz-tip b { font-size: 36px; font-weight: 800; line-height: 1.3; letter-spacing: 0.04em; }
-.pz-tip span { font-size: 18px; line-height: 1.5; }
-.pz-tip a { margin-top: 8px; padding: 10px 20px; border-radius: 999px; background: #fff; color: #1c1b19; font-size: 16px; font-weight: 700; text-decoration: none; }
-@keyframes pz-tip-in { from { opacity: 0; } }
 .pz-note { background: var(--chip); border-radius: 12px; padding: 9px 12px; font-size: 13px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
 .pz-note b { color: var(--ink); }
 .pz-row { display: flex; align-items: center; gap: 8px; }
