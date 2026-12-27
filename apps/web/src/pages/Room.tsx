@@ -57,6 +57,7 @@ import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { NicknameGate } from '../components/NicknameGate.tsx';
+import { PickMode, usePicking } from '../components/PickMode.tsx';
 import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
@@ -229,6 +230,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, []);
   // 起好名字才自动入座
   const named = useNamed();
+  const { picking, ask: askPick, done: donePick } = usePicking();
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
@@ -393,15 +395,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [roomName, !!room]);
 
   useEffect(() => {
-    // 先起名再引导；搅局先看搅局的教程，不叠通用引导
-    if (!named || guideAuto.current || room?.status !== 'waiting' || room.match || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    // 先起名、选游玩方式，再引导；搅局先看搅局的教程，不叠通用引导
+    if (!named || picking || guideAuto.current || room?.status !== 'waiting' || room.match || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
-  }, [room?.status, named]);
+  }, [room?.status, named, picking]);
   const [duoGuide, setDuoGuide] = useState(false);
   useEffect(() => {
-    if (named && room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
-  }, [room?.status, room?.config.duo, named]);
+    if (named && !picking && room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
+  }, [room?.status, room?.config.duo, named, picking]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -1896,7 +1898,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
 
       <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
-      {historyOpen ? null : <NicknameGate inRoom={roomId} />}
+      {historyOpen ? null : <NicknameGate inRoom={roomId} onNamed={askPick} />}
+      {picking ? <PickMode onDone={donePick} /> : null}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>
@@ -1917,6 +1920,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               playing={playing}
               me={me}
               muted={room.muted.includes(me)}
+              members={[...new Set([...room.seats.flat(), ...room.spectators].flatMap((p) => (p && !('bot' in p && p.bot) && p.userId !== me ? [p.nickname] : [])))]}
+              myName={getNickname()}
               silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}

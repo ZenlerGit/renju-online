@@ -28,6 +28,7 @@ import {
   defaultConfig,
   normalizeSiteConfig,
   normalizeHome,
+  fixPickPresets,
   fixRoomBar,
   fixViewDefaults,
   fixSimpleConfig,
@@ -588,7 +589,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, match: normalizeMatch(raw.match), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, match: normalizeMatch(raw.match), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), pickPresets: fixPickPresets(raw.pickPresets), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;

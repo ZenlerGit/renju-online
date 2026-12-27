@@ -23,7 +23,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
 }
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
-import { NicknameGate } from './components/NicknameGate.tsx';
+import { NewPlayerGate } from './components/PickMode.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -82,7 +82,7 @@ function App() {
       </Suspense>
     </Router>
     {/* 房间页自己弹，见 Room.tsx */}
-    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NicknameGate />}
+    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NewPlayerGate />}
     </AppUpdateGate>
   );
 }
