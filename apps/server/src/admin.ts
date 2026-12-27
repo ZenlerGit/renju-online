@@ -733,10 +733,12 @@ export class Admin {
     // 上传求解结果：浏览器把文件拆成小块发，先 check 预览，再 add 选中的组
     if (m === 'POST' && (p === '/api/manage/vcf/upload/check' || p === '/api/manage/vcf/upload/add')) {
       try {
-        const body = (await readBody(2 * 1024 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown; flush?: unknown };
+        const body = (await readBody(2 * 1024 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown; flush?: unknown; hard?: unknown };
         const items = Array.isArray(body?.items) ? body.items.slice(0, 2000) : [];
         const fileName = typeof body?.fileName === 'string' && body.fileName.trim() ? body.fileName.trim().slice(0, 60) : '上传';
-        if (p.endsWith('/check')) {
+        if (body?.hard === true) {
+          json(res, 200, p.endsWith('/check') ? { results: await this.vcf.checkHard(items, fileName) } : await this.vcf.addHard(items, fileName));
+        } else if (p.endsWith('/check')) {
           json(res, 200, { results: this.vcf.check(items, fileName) });
         } else {
           const levels = body?.levels && typeof body.levels === 'object' ? (body.levels as Record<string, unknown>) : {};
@@ -750,10 +752,10 @@ export class Admin {
     }
     if (m === 'POST' && p === '/api/manage/vcf/upload/clear') {
       try {
-        const body = (await readBody(16 * 1024)) as { source?: unknown; bucketKey?: unknown };
+        const body = (await readBody(16 * 1024)) as { source?: unknown; bucketKey?: unknown; hard?: unknown };
         const source = typeof body?.source === 'string' && body.source.trim() ? body.source.trim() : undefined;
         const bucketKey = typeof body?.bucketKey === 'string' && body.bucketKey.trim() ? body.bucketKey.trim() : undefined;
-        const result = await this.vcf.removeUploads({ source, bucketKey });
+        const result = body?.hard === true ? await this.vcf.clearHard() : await this.vcf.removeUploads({ source, bucketKey });
         json(res, 200, { ...result, ...this.vcf.stats(), pkCountOptions: this.readVcfPkCounts() });
       } catch (e) {
         json(res, 400, { error: e instanceof Error ? e.message : '清理失败' });

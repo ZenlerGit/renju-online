@@ -1916,7 +1916,7 @@ interface VcfPoolResponse {
   uploadCount?: number;
   levelDefs?: VcfLevelDef[];
   maxLevel?: number;
-  manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
+  manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number; hardCount: number };
   baseDropped: { id: string; reason: string }[];
   pkCountOptions: number[];
 }
@@ -1988,6 +1988,8 @@ function buildFallbackLevelDefs(labels: Record<string, string>): VcfLevelDef[] {
 
 /** 拆成小块发，单次请求不超过服务器的大小限制 */
 const UPLOAD_CHUNK = 150;
+/** 困难模式每道要检测约 0.3 秒 */
+const HARD_CHUNK = 10;
 
 interface UploadCheck {
   id: string;
@@ -1999,9 +2001,14 @@ interface UploadCheck {
   ply?: number;
   bucket?: string;
   defaultLevel?: number;
+  side?: 'black' | 'white';
+  /** 普通题库里已有，会移到困难模式 */
+  move?: boolean;
 }
 
 interface UploadState {
+  /** 整份放进困难模式 */
+  hard: boolean;
   fileName: string;
   items: Record<string, unknown>[];
   results: UploadCheck[];
@@ -2029,6 +2036,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const [progress, setProgress] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [toHard, setToHard] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
   const [showDropped, setShowDropped] = useState(false);
 
@@ -2142,9 +2150,9 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     onOk(`${tip}：练习 ${r.data.manifest.practiceCount} 题，挑战 ${r.data.manifest.challengeCount} 题，玩家刷新后生效`);
   };
 
-  const clearUploads = async (target: { source?: string; bucketKey?: string }, label: string) => {
+  const clearUploads = async (target: { source?: string; bucketKey?: string; hard?: true }, label: string) => {
     if (busy || !stats) return;
-    if (!window.confirm(`确定要清理「${label}」吗？\n只会删除手动上传的题，不会影响内置基础题库（${stats.baseSource ?? '五子棋冒险'}）。`)) return;
+    if (!window.confirm(target.hard ? '确定要清空困难模式吗？\n直接传进困难模式的题会删掉，从普通题库移来的放回原来的等级。' : `确定要清理「${label}」吗？\n只会删除手动上传的题，不会影响内置基础题库（${stats.baseSource ?? '五子棋冒险'}）。`)) return;
     setBusy('clear');
     const r = await call<VcfPoolResponse & { removed: number; remaining: number }>('POST', '/api/manage/vcf/upload/clear', target);
     setBusy(null);
@@ -2194,9 +2202,10 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     const fileName = f.name.replace(/\.json$/i, '');
     setBusy('check');
     const results: UploadCheck[] = [];
-    for (let i = 0; i < items.length; i += UPLOAD_CHUNK) {
-      setProgress(`校验中 ${i} / ${items.length}`);
-      const r = await call<{ results: UploadCheck[] }>('POST', '/api/manage/vcf/upload/check', { fileName, items: items.slice(i, i + UPLOAD_CHUNK) });
+    const size = toHard ? HARD_CHUNK : UPLOAD_CHUNK;
+    for (let i = 0; i < items.length; i += size) {
+      setProgress(`${toHard ? '检测难度' : '校验中'} ${i} / ${items.length}`);
+      const r = await call<{ results: UploadCheck[] }>('POST', '/api/manage/vcf/upload/check', { fileName, items: items.slice(i, i + size), hard: toHard });
       if (r.status === 401) {
         setBusy(null);
         return onOut();
@@ -2221,7 +2230,40 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     for (const x of results) if (x.status === 'ok' && x.bucket && !pick[x.bucket]) pick[x.bucket] = { on: (x.defaultLevel ?? 0) > 0, level: x.defaultLevel ?? 0 };
     setBusy(null);
     setProgress('');
-    setUpload({ fileName, items, results, pick });
+    setUpload({ hard: toHard, fileName, items, results, pick });
+  };
+
+  const addHardUpload = async () => {
+    if (!upload || busy) return;
+    setUploadErr('');
+    const send = upload.items.filter((_, i) => upload.results[i]!.status === 'ok');
+    setBusy('add');
+    const sum = { added: 0, moved: 0, skipped: 0 };
+    let err = '';
+    for (let i = 0; i < send.length && !err; i += HARD_CHUNK) {
+      setProgress(`加入中 ${i} / ${send.length}`);
+      const r = await call<{ added: number; moved: number; skipped: number }>('POST', '/api/manage/vcf/upload/add', { fileName: upload.fileName, items: send.slice(i, i + HARD_CHUNK), hard: true });
+      if (r.status === 401) {
+        setBusy(null);
+        return onOut();
+      }
+      if (!r.ok) err = r.data.error ?? `加入失败（HTTP ${r.status}）`;
+      else {
+        sum.added += r.data.added;
+        sum.moved += r.data.moved;
+        sum.skipped += r.data.skipped;
+      }
+    }
+    setBusy(null);
+    setProgress('');
+    const tip = `困难模式新加 ${sum.added} 题，从普通题库移来 ${sum.moved} 题${sum.skipped ? `，跳过 ${sum.skipped} 题` : ''}`;
+    if (err) {
+      setUploadErr(`${err}（${tip}）`);
+      return onError(err);
+    }
+    setUpload(null);
+    await load();
+    onOk(tip);
   };
 
   const addUpload = async () => {
@@ -2333,12 +2375,17 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         <div class="adm-row-between" style={{ gap: '10px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
             <h2 class="adm-h2">题库总览</h2>
-            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
+            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题 · 困难模式 {stats.manifest.hardCount} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
           <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             {(stats.uploadCount ?? 0) > 0 ? (
               <button class="adm-btn" disabled={busy !== null} onClick={() => void clearUploads({}, `全部上传题（${stats.uploadCount} 题）`)}>
                 {busy === 'clear' ? '清理中…' : `清空上传题（${stats.uploadCount}）`}
+              </button>
+            ) : null}
+            {stats.manifest.hardCount > 0 ? (
+              <button class="adm-btn" disabled={busy !== null} onClick={() => void clearUploads({ hard: true }, '困难模式')}>
+                清空困难模式（{stats.manifest.hardCount}）
               </button>
             ) : null}
             <label class="adm-row" style={{ gap: '6px', alignItems: 'center', fontSize: '13px', whiteSpace: 'nowrap' }}>
@@ -2622,6 +2669,13 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">上传求解结果</h2>
         <p class="adm-hint">选求解器跑出来的结果文件（和 gomoku_quest_solved.json 同格式，有 problems 列表）。每道题会用游戏的判题把答案走一遍，再和题库按旋转 / 镜像去重；你选好哪些组加入、放进几级，加入后默认只进练习。</p>
+        <label class="adm-row" style={{ gap: '6px', marginTop: '10px', alignItems: 'center' }}>
+          <input type="checkbox" checked={toHard} disabled={busy !== null || !!upload} onChange={(e) => setToHard((e.target as HTMLInputElement).checked)} />
+          <span>整份放进困难模式</span>
+        </label>
+        {toHard ? (
+          <p class="adm-hint">先勾再选文件。每道自动检测，不合格的不收：15～29 手、每步只有一个赢点、答案最短、走错后最多还能冲 5 手以上、深错路 4 条以上、平均每步乱冲对率不超过 45%。普通题库里已有的会移过来。</p>
+        ) : null}
         <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
           <input type="file" accept=".json,application/json" disabled={busy !== null} onChange={(e) => void pickFile((e.target as HTMLInputElement).files?.[0])} />
           {progress ? <span class="adm-hint">{progress}</span> : null}
@@ -2629,8 +2683,13 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         {upload ? (
           <div style={{ marginTop: '12px' }}>
             <p class="adm-hint">
-              「{upload.fileName}」共 {upload.results.length} 题：可加入 {upOk.length}，重复 {upDup.length}（题库已有或文件里重复），没解出 / 判题不过 {upBad.length}
+              「{upload.fileName}」共 {upload.results.length} 题：可加入 {upOk.length}，重复 {upDup.length}（题库已有或文件里重复），{upload.hard ? '不合格' : '没解出 / 判题不过'} {upBad.length}
             </p>
+            {upload.hard && upOk.length > 0 ? (
+              <p class="adm-hint">
+                黑先 {upOk.filter((x) => x.side === 'black').length} 题，白先 {upOk.filter((x) => x.side === 'white').length} 题；其中 {upOk.filter((x) => x.move).length} 题从普通题库移过来
+              </p>
+            ) : null}
             {upGroups.length > 0 ? (
               <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
                 <table class="adm-table">
@@ -2661,15 +2720,15 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             ) : null}
             {upBad.length > 0 ? (
               <details style={{ marginTop: '8px' }}>
-                <summary class="adm-hint">没解出 / 判题不过的 {upBad.length} 题</summary>
+                <summary class="adm-hint">{upload.hard ? '不合格' : '没解出 / 判题不过'}的 {upBad.length} 题</summary>
                 <ul class="adm-hint" style={{ margin: '6px 0 0 18px', maxHeight: '240px', overflow: 'auto' }}>
                   {upBad.map((x, i) => <li key={`${x.id}-${i}`}>{x.id}：{x.reason}</li>)}
                 </ul>
               </details>
             ) : null}
             <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
-              <button class="adm-btn adm-btn-primary" disabled={busy !== null || upGroups.every((g) => !upload.pick[g.key]!.on)} onClick={() => void addUpload()}>
-                {busy === 'add' ? (progress || '加入中…') : '加入练习'}
+              <button class="adm-btn adm-btn-primary" disabled={busy !== null || (upload.hard ? upOk.length === 0 : upGroups.every((g) => !upload.pick[g.key]!.on))} onClick={() => void (upload.hard ? addHardUpload() : addUpload())}>
+                {busy === 'add' ? (progress || '加入中…') : upload.hard ? '放进困难模式' : '加入练习'}
               </button>
               <button class="adm-btn" disabled={busy !== null} onClick={() => { setUpload(null); setUploadErr(''); }}>取消</button>
               {busy === 'add' && progress ? <span class="adm-hint">{progress}</span> : null}
