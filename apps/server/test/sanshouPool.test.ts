@@ -163,4 +163,26 @@ describe('三手胜题库', () => {
     p.apply({ sets: { 棋谱控高级题: { on: true } } });
     expect(group('棋谱控高级题')).toBe('高难题');
   });
+
+  it('做棋题：收下判断、选点和变化，和同一局面的三手胜题分开算，内容不对的不收', async () => {
+    const p = pool();
+    const pos = { black: ['H8', 'I8'], white: ['H9', 'J8'] };
+    const quiz = { judge: 'build', options: [{ at: 'H7', score: 100 }, { at: 'G7', score: 40 }], lines: [{ title: '对方不理会', moves: ['h7', '-', 'H6'] }], bad: [{ at: 'G7', text: '慢了' }] };
+    const file = (q: unknown, answer = ['H7']) => ({ set: '做棋', goal: '做棋', puzzles: [{ ...pos, answer, explain: '成活二', quiz: q }] });
+    await p.add({ set: '普通', puzzles: [pos] }, 'a.json');
+    expect(await p.add(file(quiz), 'b.json')).toMatchObject({ added: 1, updated: 0 });
+    const old = pub(p).puzzles as { set: string; quiz?: unknown }[];
+    expect(old.find((x) => x.set === '普通')!.quiz).toBeUndefined();
+    expect(old.find((x) => x.set === '做棋')!.quiz).toMatchObject({ judge: 'build', lines: [{ moves: ['H7', '-', 'H6'] }] });
+    expect(p.stats().sets.find((x) => x.name === '做棋')!.group).toBe('做棋');
+    // 再传一次改过的，换成新的内容
+    expect(await p.add(file({ ...quiz, judge: 'guard' }), 'b.json')).toMatchObject({ added: 0, updated: 1 });
+    expect((pub(p).puzzles as { set: string; quiz?: unknown }[]).find((x) => x.set === '做棋')!.quiz).toMatchObject({ judge: 'guard' });
+    const status = (q: unknown, answer?: string[]) => (p.check(file(q, answer), 'c.json') as { items: { status: string }[] }).items[0]!.status;
+    expect(status({ ...quiz, judge: 'x' })).toBe('bad');
+    expect(status(quiz, [])).toBe('bad');
+    expect(status(quiz, ['H8'])).toBe('bad');
+    expect(status({ ...quiz, options: [{ at: 'G7', score: 100 }] })).toBe('bad');
+    expect(status({ ...quiz, lines: [{ title: '', moves: ['H7', 'H7'] }] })).toBe('bad');
+  });
 });
