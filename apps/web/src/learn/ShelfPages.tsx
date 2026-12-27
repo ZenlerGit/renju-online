@@ -74,8 +74,8 @@ const remember = (key: string) => {
 };
 
 /** 小图只画中间 9×9 */
-const thumb = (pts: readonly Point[]) => pts.map((p, i) => ({ x: p.x - 3, y: p.y - 3, stone: i % 2 ? ('white' as const) : ('black' as const) }));
-const SMALL = { w: 9, h: 9 };
+export const thumb = (pts: readonly Point[]) => pts.map((p, i) => ({ x: p.x - 3, y: p.y - 3, stone: i % 2 ? ('white' as const) : ('black' as const) }));
+export const SMALL = { w: 9, h: 9 };
 
 function Mark({ s }: { s: ShelfState }) {
   return s === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : null;

@@ -264,4 +264,18 @@ describe('学习模块', { timeout: 20_000 }, () => {
     await post('/items', { items: [{ ...lesson, title: '测试二' }] });
     expect((await wait()).items[0]!.check![0]).toEqual({ step: 1, level: 'bad', text: 'H11 写成对的，但是下了会输' });
   });
+
+  it('新手谱：单独一栏，不占开局目录，后台关掉就不给', async () => {
+    await upload();
+    const items = [{ kind: 'opening', id: 'o-new', title: '花月', starter: true, cover: 'h8h9i9', side: 'black', segs: [{ at: '', file: SEG, nodes: 4 }], source: [{ from: 'own', name: '测试', use: 'ok' }] }];
+    expect((await post('/items', { items })).status).toBe(200);
+    expect((await huayue()).id).toBe('o-huayue');
+    await post('/publish');
+    expect((await index()).openings.map((o) => o.id)).not.toContain('o-new');
+    expect((await index()).starters!.map((o) => o.id)).toEqual(['o-new']);
+    const { outline } = await get<LearnAdmin>('/api/manage/learn');
+    await post('/outline', { ...outline, off: ['o-new'] });
+    await post('/publish');
+    expect((await index()).starters).toBeUndefined();
+  });
 });
