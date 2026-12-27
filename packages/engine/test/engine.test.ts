@@ -136,6 +136,19 @@ describe('引擎服务', () => {
     expect((await s.analyze(positionFromMoves('reverse', [P(7, 7)]))).engine).toBe('simple');
     s.close();
   });
+  it('房间里在等的那一步排在复盘分析前面', async () => {
+    const done: number[] = [];
+    const analyze = async (p: Position) => {
+      await new Promise((ok) => setTimeout(ok, 5));
+      done.push(p.stones.length);
+      return { engine: 'rapfi', candidates: [{ move: P(0, 0), winrate: 0.5, eval: 0, depth: 1, pv: [] }] };
+    };
+    const s = new EngineService({ rapfi: { id: 'rapfi', suggest: () => Promise.reject(new Error('用不到')), analyze, close: () => undefined } as never });
+    const line = [P(7, 7), P(8, 8), P(6, 6)];
+    await Promise.all([s.analyze(pos(line.slice(0, 1))), s.analyze(pos(line.slice(0, 2))), s.analyze(pos(line), { urgent: true })]);
+    expect(done).toEqual([1, 3, 2]);
+    s.close();
+  });
   it('Rapfi 给出不合法的点就换简易 AI', async () => {
     const s = new EngineService({ rapfi: new RapfiEngineWith('illegal'), log: () => undefined });
     const m = await s.botMove(pos([P(7, 7)]), 5);

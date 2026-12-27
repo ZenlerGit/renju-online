@@ -1,0 +1,33 @@
+name: 检查
+
+# 推到任何分支都跑：类型检查、测试、打包。只改文档或安装包时不跑
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - 'docs/**'
+      - 'apps/web/public/download/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支又推了新的，旧的那次就不用跑完
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

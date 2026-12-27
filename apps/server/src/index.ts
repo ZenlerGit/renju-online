@@ -90,9 +90,14 @@ const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
+const visitLimiter = new RateLimiter(120, 60 * 60_000); // 进站上报：每个网络每小时最多 120 次
+const eventLimiter = new RateLimiter(600, 60 * 60_000); // 做题等操作上报：每个网络每小时最多 600 次
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
 const FEEDBACK_MAX = 500;
 const analysisLimiter = new RateLimiter(120, 60 * 60_000); // 存复盘分析结果：每个网络每小时最多 120 次
+const engineLimiter = new RateLimiter(600, 60 * 60_000); // 服务器代算：每个网络每小时最多 600 步
+const ENGINE_JOBS_PER_IP = 3; // 同一个网络最多同时有几步在算或排队
+const engineJobs = new Map<string, number>();
 const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
@@ -143,11 +148,14 @@ function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
 }
 
 async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
+  // 一个汉字可能被切在两块之间，用流式解码接起来
+  const decoder = new TextDecoder();
   let raw = '';
   for await (const chunk of req) {
-    raw += chunk;
+    raw += decoder.decode(chunk as Buffer, { stream: true });
     if (raw.length > limit) throw new BadBody('too large');
   }
+  raw += decoder.decode();
   try {
     return raw ? JSON.parse(raw) : {};
   } catch {
@@ -174,7 +182,13 @@ function byteRange(header: string | undefined, size: number): [number, number] |
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
-  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return json(res, 400, { error: 'bad-request' });
+  }
+  const rel = normalize(path).replace(/^([/\\])+/, '');
   let file = join(WEB_DIST, rel);
   if (!file.startsWith(WEB_DIST)) return void json(res, 400, { error: 'bad path' });
   let route = false;
@@ -239,7 +253,7 @@ const server = createServer(async (req, res) => {
     }
     // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
     if (req.method === 'POST' && url.pathname === '/api/rooms/visit') {
-      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      if (!visitLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
       const path = typeof body.path === 'string' ? body.path.slice(0, 120) : '/';
@@ -260,7 +274,7 @@ const server = createServer(async (req, res) => {
     }
     // 残局等前端模式事件上报（后台「用户日志」报表统计）
     if (req.method === 'POST' && url.pathname === '/api/rooms/event') {
-      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      if (!eventLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };
       const ev = typeof body.event === 'string' && CLIENT_EVENTS.has(body.event) ? body.event : null;
       if (!ev) return json(res, 400, { error: 'bad-request' });
@@ -466,8 +480,22 @@ const server = createServer(async (req, res) => {
       const maxSeconds = Number(b.maxSeconds);
       const nbest = Number(b.nbest);
       if (!parsed || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000 || !(maxSeconds >= 1 && maxSeconds <= 120) || !Number.isInteger(nbest) || nbest < 1 || nbest > 5) return json(res, 400, { error: '参数不对' });
-      const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs: maxSeconds * 1000, nbest, maxNodes: nodes });
-      return json(res, 200, { engine: a.engine, candidates: a.candidates });
+      const ip = clientIp(req);
+      const running = engineJobs.get(ip) ?? 0;
+      if (running >= ENGINE_JOBS_PER_IP || !engineLimiter.hit(ip)) return json(res, 429, { error: 'rate-limit' });
+      // 算多深不超过后台给复盘定的
+      const { analysisNodes, analysisMaxSeconds, gameAnalysis: ga } = currentSite().bots;
+      const maxNodes = Math.min(nodes, Math.max(analysisNodes, ga.scanNodes, ga.deepNodes));
+      const timeMs = Math.min(maxSeconds, Math.max(analysisMaxSeconds, ga.scanMaxSeconds, ga.deepMaxSeconds)) * 1000;
+      engineJobs.set(ip, running + 1);
+      try {
+        const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs, nbest, maxNodes });
+        return json(res, 200, { engine: a.engine, candidates: a.candidates });
+      } finally {
+        const left = engineJobs.get(ip)! - 1;
+        if (left > 0) engineJobs.set(ip, left);
+        else engineJobs.delete(ip);
+      }
     }
     if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugModeOn()) {
       await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));
