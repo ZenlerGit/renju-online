@@ -19,6 +19,7 @@ import {
   type StepBoard,
   type OpeningLabel,
   type RuleGroupItem,
+  type OpeningMethodItem,
   ruleGroupName,
   COMMON_PHRASE_GROUP,
   parseCoord,
@@ -327,6 +328,7 @@ function Console({ onOut }: { onOut: () => void }) {
             <RuleEditor
               rule={editingRule}
               groups={draft.ruleGroups}
+              methods={draft.openingMethods}
               isDefault={draft.defaults.ruleKey === editingRule.key}
               onChange={(r) => set((c) => (c.rules = c.rules.map((x) => (x.key === r.key ? r : x))))}
               onBack={() => up(placeUrl('rules'))}
@@ -883,7 +885,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
     do key = `custom-${Math.random().toString(36).slice(2, 7)}`;
     while (c.rules.some((r) => r.key === key));
     set((c) =>
-      c.rules.push({ key, group: c.ruleGroups[0]?.key ?? '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', desc: '', enabled: false, steps: [], showForbidden: false }),
+      c.rules.push({ key, group: c.ruleGroups[0]?.key ?? '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', method: c.openingMethods[0]?.key ?? 'free', level: 3, desc: '', enabled: false, steps: [], showForbidden: false }),
     );
     onEdit(key);
   };
@@ -916,6 +918,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
                 <td>
                   <div class="adm-rname">
                     <span class={`adm-tag${r.group === '有禁手' ? ' renju' : ''}`}>{ruleGroupName(c, r.group)}</span>
+                    <span class="adm-tag">{c.openingMethods.find((m) => m.key === r.method)?.name ?? r.method}</span>
                     <b>{r.name}</b>
                     {c.defaults.ruleKey === r.key ? <span class="adm-tag def">默认</span> : null}
                   </div>
@@ -946,6 +949,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
         <span class="adm-hint">按住 ≡ 拖动排序。开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
       </div>
       <RuleGroupsEditor c={c} set={set} />
+      <OpeningMethodsEditor c={c} set={set} />
     </div>
   );
 }
@@ -984,9 +988,44 @@ function RuleGroupsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) 
   );
 }
 
+/** 开局方式：建房规则的第二个框。三层规则显示它的名字，两层规则显示规则自己的名称；可以改名、拖动排序、新增、删除（还有规则的不能删） */
+function OpeningMethodsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const add = () =>
+    set((c) => {
+      let n = c.openingMethods.length + 1;
+      while (c.openingMethods.some((m) => m.key === `方式${n}`)) n++;
+      c.openingMethods.push({ key: `方式${n}`, name: `新方式${n}`, sub: '' });
+    });
+  return (
+    <div class="adm-pad">
+      <h2 class="adm-h2">开局方式</h2>
+      <div class="adm-groups">
+        {c.openingMethods.map((m, i) => {
+          const used = c.rules.filter((r) => r.method === m.key).length;
+          return (
+            <div key={m.key} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((c) => moveItem(c.openingMethods, a, b))} label={m.name} />
+              <input class="adm-input" style={{ maxWidth: '180px' }} maxLength={10} value={m.name} aria-label="开局方式名" onInput={(e) => set((c) => (c.openingMethods[i]!.name = (e.target as HTMLInputElement).value))} />
+              <input class="adm-input" style={{ maxWidth: '110px' }} maxLength={6} value={m.sub} placeholder="第三个框标签" aria-label="第三个框标签" onInput={(e) => set((c) => (c.openingMethods[i]!.sub = (e.target as HTMLInputElement).value))} />
+              <span class="adm-hint">{used} 条规则</span>
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={used > 0 || c.openingMethods.length <= 1} title={used ? '先把这一类的规则改到别的开局方式' : undefined} onClick={() => set((c) => c.openingMethods.splice(i, 1))}>
+                删除
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+        <button class="adm-btn" onClick={add} disabled={c.openingMethods.length >= 20}>＋ 添加开局方式</button>
+        <span class="adm-hint">规则属于哪个开局方式、两层还是三层，在「编辑」里选。</span>
+      </div>
+    </div>
+  );
+}
+
 // ---------- 编辑规则 ----------
 
-function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
+function RuleEditor({ rule, groups, methods, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; methods: OpeningMethodItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
   const [sel, setSel] = useState(0);
   const [preview, setPreview] = useState(false);
   const steps = rule.steps;
@@ -1041,6 +1080,12 @@ function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteR
                   options={[...groups.map((g) => [g.key, g.name] as [string, string]), ...(groups.some((g) => g.key === rule.group) ? [] : [[rule.group, rule.group] as [string, string]])]}
                   onChange={(v) => up((r) => (r.group = v))}
                 />
+              </Field>
+              <Field label="开局方式" hint="建房第二个框；三层规则时显示它的名字">
+                <Select label="开局方式" value={rule.method} options={methods.map((m) => [m.key, m.name] as [string, string])} onChange={(v) => up((r) => (r.method = v))} />
+              </Field>
+              <Field label="层级" hint="二层：第二个框直接显示本规则的名称；三层：第二个框显示开局方式，第三个框显示本规则的名称。同一分类同一开局方式下有多条规则时都要三层">
+                <Select<string> label="层级" value={String(rule.level)} options={[['2', '二层'], ['3', '三层']]} onChange={(v) => up((r) => (r.level = v === '2' ? 2 : 3))} />
               </Field>
               <Field label="底层规则" hint="决定胜负判定和黑棋禁手">
                 <Select
