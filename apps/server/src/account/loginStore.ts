@@ -81,6 +81,11 @@ export class LoginStore {
     return this.db.prepare(`SELECT value, name, last_used AS lastUsed FROM identities WHERE account_id = ? AND kind = 'device' ORDER BY last_used DESC`).all(accountId) as unknown as DeviceRow[];
   }
 
+  /** 这把钥匙注册过（包括已经退出的） */
+  keyUsed(value: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM identities WHERE value = ? AND kind IN ('device', 'device-out')`).get(value);
+  }
+
   nameDevice(value: string, name: string): void {
     this.db.prepare(`UPDATE identities SET name = ? WHERE kind = 'device' AND value = ?`).run(name, value);
   }

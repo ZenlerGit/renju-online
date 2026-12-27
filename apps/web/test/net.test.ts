@@ -230,7 +230,7 @@ describe('本机账号服务器不认识（换过数据库）', () => {
   /** 注册接口返回什么：null 表示请求失败 */
   function setup(reply: (body: { userId?: string }) => { userId: string; key: string } | null) {
     const mem = new Map([['renju.userId', 'test-user-a'], ['renju.deviceKey', 'old-key-12345678']]);
-    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
     const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
       const data = reply(JSON.parse(init.body) as { userId?: string });
       return { ok: !!data, json: async () => data };

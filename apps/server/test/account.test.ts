@@ -23,6 +23,28 @@ describe('guest account provider & player games', () => {
     expect(provider.verify(second.userId, second.key)).toBe(true);
   });
 
+  it('注册的回信没收到，带着同一把钥匙再来还是原来的编号；别人的钥匙不行', () => {
+    const provider = createGuestAccountProvider(new Store(':memory:'));
+    const key = 'k'.repeat(64);
+    const first = provider.register('player-a-123456', key);
+    expect(first.key).toBe(key);
+    expect(provider.register('player-a-123456', key)).toMatchObject({ userId: 'player-a-123456', key });
+    expect(provider.register('player-a-123456', 'x'.repeat(64)).userId).not.toBe('player-a-123456');
+    const other = provider.register('player-b-123456', key);
+    expect(other.key).not.toBe(key);
+    expect(provider.verify('player-b-123456', other.key)).toBe(true);
+  });
+
+  it('默认名不盖掉自己写的名字，自己改名照常', () => {
+    const provider = createGuestAccountProvider(new Store(':memory:'));
+    const { userId } = provider.register('player-a-123456');
+    const set = (n: string) => provider.updateProfile(userId, n)?.nickname;
+    expect(set('淡定熊猫27')).toBe('淡定熊猫27');
+    expect(set('老张')).toBe('老张');
+    expect(set('快乐企鹅33')).toBe('老张');
+    expect(set('老张二')).toBe('老张二');
+  });
+
   it('updates profile and queries only own seated games and stats', () => {
     const store = new Store(':memory:');
     const provider = createGuestAccountProvider(store);

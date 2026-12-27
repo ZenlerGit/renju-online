@@ -45,7 +45,7 @@ import {
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
+import { PROFILE_EVENT, getAvatar, getBlocked, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
 import { track } from '../track.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
@@ -56,7 +56,7 @@ import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
-import { AvatarCircle, PROFILE_EVENT } from '../components/Profile.tsx';
+import { AvatarCircle } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';

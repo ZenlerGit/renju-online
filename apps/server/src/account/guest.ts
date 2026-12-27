@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { isDefaultNickname } from '@renju/core';
 import type { Store } from '../db.ts';
 import type { AccountProfile, AccountProvider, RegisterResult } from './provider.ts';
 
@@ -20,12 +21,15 @@ const IDLE_MS = 180 * 24 * 60 * 60_000;
  */
 export function createGuestAccountProvider(store: Store): AccountProvider {
   return {
-    register(requestedUserId?: string): RegisterResult {
+    register(requestedUserId?: string, newKey?: string): RegisterResult {
+      const known = requestedUserId && newKey && this.verify(requestedUserId, newKey) ? store.getAccount(requestedUserId) : null;
+      if (known) return { userId: known.id, key: newKey!, nickname: known.nickname, avatar: known.avatar };
       const now = Date.now();
       const validReq = typeof requestedUserId === 'string' && /^[\w-]{8,64}$/.test(requestedUserId) ? requestedUserId : null;
       const canReuse = validReq !== null && !store.hasAccount(validReq) && !store.accountHasIdentityKind(validReq, 'device');
       const userId = canReuse ? validReq! : randomUUID();
-      const key = generateKey();
+      const usable = typeof newKey === 'string' && /^[\w-]{32,128}$/.test(newKey) && !store.login.keyUsed(hashKey(newKey));
+      const key = usable ? newKey : generateKey();
       const keyHash = hashKey(key);
 
       store.createAccount({
@@ -67,7 +71,9 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
     updateProfile(userId: string, nickname?: string, avatar?: string): AccountProfile | null {
       const acc = store.getAccount(userId);
       if (!acc) return null;
-      const nextNick = nickname !== undefined ? nickname : acc.nickname;
+      // 默认名不盖掉自己写的名字
+      const keep = nickname === undefined || (isDefaultNickname(nickname) && !isDefaultNickname(acc.nickname));
+      const nextNick = keep ? acc.nickname : nickname;
       const nextAvatar = avatar !== undefined ? avatar : acc.avatar;
       store.updateAccountProfile(userId, nextNick, nextAvatar, Date.now());
       return { userId, nickname: nextNick, avatar: nextAvatar };

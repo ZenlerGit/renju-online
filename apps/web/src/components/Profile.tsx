@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
+import { PROFILE_EVENT, ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
 export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
@@ -14,9 +14,6 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
     </span>
   );
 }
-
-/** 改了名字或头像时发出的事件 */
-export const PROFILE_EVENT = 'renju:profile';
 
 /** 我的名字和头像，别处改了跟着变 */
 export function useProfile(): { name: string; avatar: string } {

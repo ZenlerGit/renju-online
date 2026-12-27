@@ -80,12 +80,12 @@ export class AccountService {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/account/register') {
-      const body = (await readBody(req)) as { userId?: unknown };
+      const body = (await readBody(req)) as { userId?: unknown; key?: unknown };
       const requested = typeof body?.userId === 'string' ? body.userId : undefined;
       const old = /(?:^|;\s*)renju_key=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
       const oldId = old ? this.store.findAccountByIdentity('device', hashKey(old)) : null;
       const known = oldId && this.provider.verify(oldId, old!) ? this.store.getAccount(oldId) : null;
-      const result = known ? { userId: known.id, key: old!, nickname: known.nickname, avatar: known.avatar } : this.provider.register(requested);
+      const result = known ? { userId: known.id, key: old!, nickname: known.nickname, avatar: known.avatar } : this.provider.register(requested, typeof body?.key === 'string' ? body.key : undefined);
       this.store.login.nameDevice(hashKey(result.key), deviceName(req.headers['user-agent']));
       json(res, 200, { ...result, email: this.store.login.emailOf(result.userId) }, keyCookie(req, result.key));
       return true;

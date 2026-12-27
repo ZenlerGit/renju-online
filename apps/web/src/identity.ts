@@ -1,9 +1,11 @@
-import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
+import { defaultNickname, isDefaultNickname, sanitizeAvatar, sanitizeNickname } from '@renju/core';
 import { checkLogin } from './account.ts';
 
 /** 身份只存在本机浏览器里，不放进网址（分享链接不会泄露身份）。 */
 
 const KEY_ID = 'renju.userId';
+/** 还没注册成的钥匙：注册的回信没收到时，带着同一把再来，编号不会变 */
+const KEY_NEW_KEY = 'renju.newKey';
 const KEY_NAME = 'renju.nickname';
 const KEY_RECENT = 'renju.recentRooms';
 
@@ -37,15 +39,6 @@ export function getUserId(): string {
   return id;
 }
 
-const NAME_HEAD = ['淡定', '沉稳', '机灵', '爱笑', '认真', '悠闲', '勇敢', '温和', '好奇', '神秘', '快乐', '低调', '专注', '灵巧', '豪爽', '清醒', '从容', '稳重', '活泼', '安静'];
-const NAME_TAIL = ['熊猫', '山雀', '白鹤', '松鼠', '海豚', '狐狸', '老虎', '企鹅', '棕熊', '刺猬', '猫头鹰', '小鹿', '水獭', '鲸鱼', '骆驼', '考拉', '雪豹', '乌龟', '大雁', '麻雀'];
-
-/** 默认名字，比如「淡定熊猫27」；开头的字不一样，没选头像时也分得清 */
-function defaultNickname(): string {
-  const pick = (n: number) => Math.floor(Math.random() * n);
-  return `${NAME_HEAD[pick(NAME_HEAD.length)]}${NAME_TAIL[pick(NAME_TAIL.length)]}${10 + pick(90)}`;
-}
-
 export function getNickname(): string {
   const saved = sanitizeNickname(safeGet(KEY_NAME));
   if (saved) return saved;
@@ -58,6 +51,24 @@ export function setNickname(name: string): string | null {
   const clean = sanitizeNickname(name);
   if (clean) safeSet(KEY_NAME, clean);
   return clean;
+}
+
+/** 改了名字或头像时发出的事件 */
+export const PROFILE_EVENT = 'renju:profile';
+
+/** 服务器上有玩家自己写的名字、本机只有默认名：换成自己写的 */
+function takeName(name: unknown): void {
+  const real = sanitizeNickname(name);
+  if (!real || isDefaultNickname(real) || !isDefaultNickname(getNickname())) return;
+  setNickname(real);
+  dispatchEvent(new Event(PROFILE_EVENT));
+}
+
+/** 打开网页时看一眼自己的账号：找回名字，服务器顺便续上认人的 Cookie */
+export async function checkAccount(): Promise<void> {
+  if (!getDeviceKey()) return;
+  const r = await fetch('/api/account/me', { headers: authHeaders() }).catch(() => null);
+  if (r?.ok) takeName(((await r.json().catch(() => ({}))) as { nickname?: unknown }).nickname);
 }
 
 export interface RecentRoom {
@@ -180,7 +191,8 @@ let inflightRegister: Promise<string | null> | null = null;
 /**
  * 静默注册游客账号：拿回设备钥匙存本机。
  * 已有钥匙且不强制刷新时直接返回；失败静默忽略，不打扰用户。
- * 带上本机的编号去注册：服务端不认识它就沿用，已被注册过就发新编号。
+ * 带上本机的编号和一把自己生成的钥匙去注册：服务端不认识这个编号就沿用；
+ * 已经用这把钥匙注册过（上次回信没收到、两个标签页同时打开）还是原来的编号；被别人注册过才发新编号。
  */
 export async function ensureAccount(force = false): Promise<string | null> {
   if (!force) {
@@ -195,21 +207,23 @@ export async function ensureAccount(force = false): Promise<string | null> {
         const key = getDeviceKey();
         if (key) return key;
       }
-      const currentId = safeGet(KEY_ID);
-      const validId = currentId && /^[\w-]{8,64}$/.test(currentId) ? currentId : undefined;
+      const newKey = safeGet(KEY_NEW_KEY) ?? newId() + newId();
+      safeSet(KEY_NEW_KEY, newKey);
       const r = await fetch('/api/account/register', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(validId ? { userId: validId } : {}),
+        body: JSON.stringify({ userId: getUserId(), key: newKey }),
       });
       if (!r.ok) return null;
       const data = (await r.json()) as { userId?: string; key?: string; nickname?: string; avatar?: string; email?: string | null };
       if (!data.userId || !data.key) return null;
       safeSet(KEY_ID, data.userId);
       setDeviceKey(data.key);
+      localStorage.removeItem(KEY_NEW_KEY);
       if (data.nickname && data.nickname !== '棋手') {
         // 浏览器清掉过本机存的，服务器凭 Cookie 认出了原来的账号：名字、头像、登录状态拿回来，整页重进
-        setIdentity(data.userId, data.key, data.nickname, data.avatar ?? '');
+        const mine = getNickname();
+        setIdentity(data.userId, data.key, isDefaultNickname(data.nickname) ? mine : data.nickname, data.avatar ?? '');
         if (data.email) safeSet(LOGIN_KEY, data.email);
         if (getDeviceKey() === data.key) location.reload();
       } else void syncProfile(getNickname(), getAvatar() || undefined);
@@ -228,7 +242,7 @@ export async function syncProfile(nickname?: string, avatar?: string): Promise<v
   const key = getDeviceKey();
   if (!key) return;
   try {
-    await fetch('/api/account/profile', {
+    const r = await fetch('/api/account/profile', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-user-id': getUserId(), 'x-device-key': key },
       body: JSON.stringify({
@@ -236,6 +250,8 @@ export async function syncProfile(nickname?: string, avatar?: string): Promise<v
         ...(avatar !== undefined ? { avatar } : {}),
       }),
     });
+    // 默认名盖不掉服务器上自己写的名字，回来的是原来那个
+    if (r.ok) takeName(((await r.json()) as { nickname?: unknown }).nickname);
   } catch {
     /* 离线时忽略 */
   }
