@@ -987,6 +987,8 @@ html, body { overflow-x: clip; }
 .rule-tip .rc-title { justify-content: flex-start; }
 .rp-list-btn { flex: none; min-height: 32px; padding: 0 12px; border: 1.5px solid #2f5d4a; border-radius: 16px; background: #fff; color: #2f5d4a; font: inherit; font-size: 13px; font-weight: 700; }
 .cs-adv { align-self: flex-start; border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); }
+.chat-at { color: var(--team-a); }
+.chat-to-me { background: var(--chip); border-radius: 6px; padding: 2px 4px; }
 .nick-overlay { z-index: 40; padding: 24px; }
 .home-links { justify-content: center; gap: 8px; }
 .home-link { border: none; background: none; color: var(--ok); text-decoration: underline; min-height: 32px; padding: 0 4px; font: inherit; font-size: 13px; }
