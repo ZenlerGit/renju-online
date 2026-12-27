@@ -60,7 +60,15 @@ export function OpenBar() {
       .catch(() => setKind('app'));
   }, []);
 
-  // 占满一屏的页面（房间）按 --open-bar-h 让出这一条的高度
+  // 占满一屏的页面（房间）用 --app-h：看得见的网页高度，手机浏览器的底栏不算在里面
+  useEffect(() => {
+    const fit = () => document.documentElement.style.setProperty('--app-h', `${window.innerHeight}px`);
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
+  // 房间按 --open-bar-h 让出这一条的高度
   useEffect(() => {
     const h = kind ? (ref.current?.offsetHeight ?? 0) : 0;
     document.documentElement.style.setProperty('--open-bar-h', `${h}px`);

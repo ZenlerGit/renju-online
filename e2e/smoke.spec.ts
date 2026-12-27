@@ -40,7 +40,7 @@ async function startGame(browser: Browser) {
   for (const p of [a, b]) await p.getByRole('button', { name: '准备', exact: true }).click();
   const board = (p: Page) => p.getByRole('img', { name: /^棋盘，已下/ });
   await expect(board(a)).toBeVisible({ timeout: 15_000 });
-  await expect(a.getByRole('button', { name: '认输' })).toBeVisible();
+  await expect(a.getByRole('button', { name: '悔棋、认输、求和' })).toBeVisible();
   return { a, b, board };
 }
 
@@ -61,7 +61,7 @@ test('建房后进入房间页，自己坐在座位上', async ({ browser }) => 
 
 test('两人先后进同一房间，入座准备后自动开局', async ({ browser }) => {
   const { a } = await startGame(browser);
-  await expect(a.getByRole('button', { name: '认输' })).toBeVisible();
+  await expect(a.getByRole('button', { name: '悔棋、认输、求和' })).toBeVisible();
 });
 
 test('开局后轮到的一方落子，双方棋盘都多一手', async ({ browser }) => {
@@ -82,6 +82,7 @@ test('开局后轮到的一方落子，双方棋盘都多一手', async ({ brows
 
 test('认输后弹出结束页，有再来一局和复盘', async ({ browser }) => {
   const { a } = await startGame(browser);
+  await a.getByRole('button', { name: '悔棋、认输、求和' }).click();
   await a.getByRole('button', { name: '认输' }).click();
   await a.locator('.dialog').getByRole('button', { name: '认输' }).click();
   const end = a.locator('.ge');

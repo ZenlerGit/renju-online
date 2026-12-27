@@ -1,5 +1,4 @@
 import type { ComponentChildren } from 'preact';
-import type { RefObject } from 'preact';
 import { avatarImage, type SeatView, type TeamId } from '@renju/core';
 import { AvatarCircle } from '../Profile.tsx';
 import { GearIcon } from '../Settings.tsx';
@@ -16,7 +15,7 @@ import {
 export const ROOM_ICONS = {
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  more: '<path d="M6 9h12l-6 7z"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
   bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14v.2M15 14v.2"/>',
@@ -129,17 +128,22 @@ export function RoomActionButton({
   );
 }
 
+export type BarPanel = 'none' | 'undo' | 'more';
+
+/** 收在悔棋圆箭头里的按钮 */
+const UNDO_IDS: readonly RoomActionId[] = ['undo', 'resign', 'draw'];
+
 /**
- * 底栏：几个悬浮按钮，最后是观战 N。
- * 完整模式的按钮按后台布局；简易模式固定是聊天、观战 N 和「⋯」（悔棋、求和、认输、历史对局）
+ * 棋盘下面的一行按钮。
+ * compact（四角布局）：聊天、观战在左；悔棋圆箭头在右，点开就地排出悔棋、认输、求和；其余收进小三角。
+ * 不是 compact（经典布局）：按后台布局平铺，悔棋这些在上面一行。
  */
 export function RoomBottomBar({
-  barRef,
-  simple,
+  compact,
   inGame,
   items,
-  moreOpen,
-  onMore,
+  panel,
+  onPanel,
   specOpen,
   onSpec,
   specCount,
@@ -147,42 +151,29 @@ export function RoomBottomBar({
   noUndo,
   dndIndexOf,
 }: {
-  barRef?: RefObject<HTMLDivElement>;
-  simple: boolean;
-  /** 正在下棋的人：「⋯」里才有悔棋、求和、认输 */
+  compact: boolean;
+  /** 正在下棋的人才有悔棋、认输、求和 */
   inGame: boolean;
-  /** 完整模式现在能出现的按钮 */
+  /** 现在能出现的按钮 */
   items: SlotItem[];
-  moreOpen: boolean;
-  onMore: (open: boolean) => void;
+  panel: BarPanel;
+  onPanel: (panel: BarPanel) => void;
   specOpen: boolean;
   onSpec: () => void;
   specCount: number;
   resolveRuntime: (id: RoomActionId) => ActionRuntime;
-  /** 「⋯」里不放悔棋（双人成棋不能悔棋） */
+  /** 不放悔棋（双人成棋不能悔棋） */
   noUndo?: boolean;
   /** 只在 /debug/room 里传：底栏按钮在布局列表里的位置，用来拖放 */
   dndIndexOf?: (item: SlotItem) => number;
 }) {
-  const pills: SlotItem[] = simple ? [{ id: 'chat' }] : items;
+  const pills: SlotItem[] = compact ? [{ id: 'chat' }] : items;
+  const more = compact ? items.filter((x) => x.id !== 'chat' && !UNDO_IDS.includes(x.id)) : [];
+  const toggle = (p: BarPanel) => onPanel(panel === p ? 'none' : p);
   return (
     <>
-      {moreOpen ? <div class="drawer-catch clear" onClick={() => onMore(false)} /> : null}
-      {moreOpen && simple ? (
-        <div class="s-fan" role="menu" aria-label="棋局操作">
-          {(['undo', 'resign', 'draw'] as const).filter((k) => k !== 'undo' || !noUndo).map((k) => {
-            const rt = resolveRuntime(k);
-            const left = k === 'undo' ? (rt.label ?? '').replace(/\D/g, '') : '';
-            return (
-              <button key={k} type="button" class={`s-fan-btn${k === 'resign' ? ' danger' : ''}`} role="menuitem" title={ROOM_ACTIONS[k].name} aria-label={k === 'undo' ? `悔棋，还剩 ${left} 次` : ROOM_ACTIONS[k].name} disabled={rt.disabled} onClick={rt.onClick}>
-                {k === 'undo' ? <span class="s-fan-word">悔</span> : actionIcon(k)}
-                {k === 'undo' && left ? <i class="s-fan-count num">{left}</i> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      <div class="room-bar s-bar" ref={barRef} data-dnd-drop={dndIndexOf ? 'bar' : undefined}>
+      {panel !== 'none' ? <div class="drawer-catch clear" onClick={() => onPanel('none')} /> : null}
+      <div class="room-bar" data-dnd-drop={dndIndexOf ? 'bar' : undefined}>
         {pills.map((item) => {
           const rt = resolveRuntime(item.id);
           return (
@@ -190,7 +181,7 @@ export function RoomBottomBar({
               {...(dndIndexOf ? { draggable: true, 'data-dnd-slot': 'bar', 'data-dnd-index': String(dndIndexOf(item)) } : {})}
               key={item.id}
               type="button"
-              class={`s-pill s-ic${rt.active ? ' on' : ''}`}
+              class={`s-pill${rt.active ? ' on' : ''}`}
               disabled={rt.disabled}
               aria-label={rt.label ?? itemLabelOf(item)}
               onClick={rt.onClick}
@@ -201,87 +192,97 @@ export function RoomBottomBar({
             </button>
           );
         })}
-        <button type="button" class={`s-pill s-ic${specOpen ? ' on' : ''}`} onClick={onSpec} aria-expanded={specOpen} aria-label={`观战 ${specCount} 人`}>
+        <button type="button" class={`s-pill${specOpen ? ' on' : ''}`} data-spec-btn onClick={onSpec} aria-expanded={specOpen} aria-label={`观战 ${specCount} 人`}>
           <RoomSvgIcon d={ROOM_ICONS.eye} />
           <span class="s-count num">{specCount}</span>
         </button>
-        {simple ? (
+        <span class="grow" />
+        {compact && inGame ? (
           <>
-            <span class="grow" />
-            <button type="button" class={`s-pill s-ic s-undo-circle${moreOpen ? ' on' : ''}`} aria-label="悔棋、认输、求和" aria-expanded={moreOpen} data-guide="more" disabled={!inGame} onClick={() => onMore(!moreOpen)}>
-              <span class="s-fan-word">悔</span>
+            {panel === 'undo'
+              ? UNDO_IDS.filter((k) => k !== 'undo' || !noUndo).map((k) => {
+                  const rt = resolveRuntime(k);
+                  return (
+                    <button key={k} type="button" class={`s-pill s-word${k === 'resign' ? ' danger' : ''}`} disabled={rt.disabled} onClick={rt.onClick}>
+                      {rt.label ?? ROOM_ACTIONS[k].name}
+                    </button>
+                  );
+                })
+              : null}
+            <button type="button" class={`s-pill${panel === 'undo' ? ' on' : ''}`} aria-label="悔棋、认输、求和" aria-expanded={panel === 'undo'} onClick={() => toggle('undo')}>
+              <RoomSvgIcon d={ROOM_ICONS.undo} />
             </button>
           </>
         ) : null}
+        {more.length ? (
+          <button type="button" class={`s-pill s-more${panel === 'more' ? ' on' : ''}`} aria-label="更多" aria-haspopup="menu" aria-expanded={panel === 'more'} data-guide="more" onClick={() => toggle('more')}>
+            <RoomSvgIcon d={ROOM_ICONS.more} />
+          </button>
+        ) : null}
       </div>
+      {panel === 'more' ? (
+        <div class="pop bar-more" role="menu" aria-label="更多">
+          {more.map((item) => {
+            const rt = resolveRuntime(item.id);
+            return (
+              <button key={item.id} type="button" class="pop-item" role="menuitem" disabled={rt.disabled} onClick={rt.onClick}>
+                {actionIcon(item.id)}
+                {rt.label ?? itemLabelOf(item)}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </>
   );
 }
 
+/** 观战席：底栏上方展开的一块 */
 export function RoomSpecFloat({
-  specRef,
   specOpen,
   onToggle,
   spectators,
   hostId,
-  me,
   mutedIds,
   isHost,
   onOpenMember,
 }: {
-  specRef?: RefObject<HTMLDivElement>;
   specOpen: boolean;
   onToggle: (open: boolean) => void;
-  spectators: readonly { userId: string; nickname: string; avatar: string; online: boolean }[];
+  spectators: readonly { userId: string; nickname: string; avatar?: string; online: boolean }[];
   hostId: string;
-  me: string;
   mutedIds: readonly string[];
   isHost: boolean;
   onOpenMember: (s: { userId: string; nickname: string }) => void;
 }) {
+  if (!specOpen) return null;
   return (
     <>
-      {specOpen ? <div class="drawer-catch clear" onClick={() => onToggle(false)} /> : null}
-      <div class={`spec-float glass${specOpen ? ' open' : ' s-hide'}`} ref={specRef}>
-        {specOpen ? (
-          <div class="spec-float-body" role="region" aria-label="观战席">
-            <div class="spec-grid">
-              {spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
-              {spectators.map((sp) => (
-                <button
-                  type="button"
-                  key={sp.userId}
-                  class={`spec-card${sp.online ? '' : ' offline'}`}
-                  aria-label={`${sp.nickname}${sp.userId === hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
-                  onClick={() => {
-                    onToggle(false);
-                    onOpenMember(sp);
-                  }}
-                >
-                  <span class="spec-avatar">
-                    <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
-                    {sp.userId === hostId ? <span class="spec-tag">主</span> : null}
-                  </span>
-                  <span class="spec-name">{sp.nickname}</span>
-                  {mutedIds.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
-                </button>
-              ))}
-            </div>
-            <span class="tiny muted">点观众可以扔道具、屏蔽{isHost ? '、转让房主、禁言、请出房间' : ''}</span>
-          </div>
-        ) : null}
-        <button type="button" data-spec-btn class="watch-pill" onClick={() => onToggle(!specOpen)} aria-expanded={specOpen} aria-label={`观战 ${spectators.length} 人，点开查看`}>
-          <RoomSvgIcon d={ROOM_ICONS.eye} />
-          观战 {spectators.length}
-          {spectators.length ? (
-            <span class="watch-avs" aria-hidden="true">
-              {spectators.slice(0, 5).map((sp) => (
-                <AvatarCircle key={sp.userId} avatar={sp.avatar} name={sp.nickname} size={18} color="#8a7f6c" />
-              ))}
-            </span>
-          ) : null}
-          {specOpen ? <span class="watch-x" aria-hidden="true">收起</span> : null}
-        </button>
+      <div class="drawer-catch clear" onClick={() => onToggle(false)} />
+      <div class="spec-float glass" role="region" aria-label="观战席">
+        <div class="spec-grid">
+          {spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
+          {spectators.map((sp) => (
+            <button
+              type="button"
+              key={sp.userId}
+              class={`spec-card${sp.online ? '' : ' offline'}`}
+              aria-label={`${sp.nickname}${sp.userId === hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
+              onClick={() => {
+                onToggle(false);
+                onOpenMember(sp);
+              }}
+            >
+              <span class="spec-avatar">
+                <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
+                {sp.userId === hostId ? <span class="spec-tag">主</span> : null}
+              </span>
+              <span class="spec-name">{sp.nickname}</span>
+              {mutedIds.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
+            </button>
+          ))}
+        </div>
+        <span class="tiny muted">点观众可以扔道具、屏蔽{isHost ? '、转让房主、禁言、请出房间' : ''}</span>
       </div>
     </>
   );

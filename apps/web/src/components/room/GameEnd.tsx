@@ -31,15 +31,15 @@ export interface GameEndProps {
   flash: (text: string) => void;
 }
 
-/** 一队：头像排一排，头像下写名字，右下角小棋子标执黑执白；赢的一队高一截、头顶奖杯 */
-function TeamBox({ game, t, players, win, lose }: { game: GameView; t: TeamId; players: CardPlayer[]; win: boolean; lose: boolean }) {
+/** 一队：头像排一排，头像下写名字，右下角小棋子标执黑执白；赢的一队左上角有奖杯 */
+function TeamBox({ game, t, players, win }: { game: GameView; t: TeamId; players: CardPlayer[]; win: boolean }) {
   return (
-    <div class={`ge-team${win ? ' win' : ''}${lose ? ' lose' : ''}`} aria-label={`${game.colors[t] === 'black' ? '黑方' : '白方'}${win ? '，获胜' : ''}`}>
+    <div class={`ge-team${win ? ' win' : ''}`} aria-label={`${game.colors[t] === 'black' ? '黑方' : '白方'}${win ? '，获胜' : ''}`}>
       {win ? <span class="ge-cup" aria-hidden="true">🏆</span> : null}
       {players.map((p, i) => (
         <span key={i} class="ge-p">
           <span class="ge-av">
-            <AvatarCircle avatar={p.bot ? undefined : p.avatar} name={p.bot ? '机' : p.name} size={46} color={p.bot ? '#6a6156' : '#8a6a3c'} />
+            <AvatarCircle avatar={p.bot ? undefined : p.avatar} name={p.bot ? '机' : p.name} size={34} color={p.bot ? '#6a6156' : '#8a6a3c'} />
             <i class={`ge-stone ${game.colors[t]}`} aria-hidden="true" />
           </span>
           <span class="ge-name">
@@ -69,7 +69,7 @@ export function GameEnd(p: GameEndProps) {
           <b class="ge-title">{p.title}</b>
           <div class="ge-teams">
             {order.map((t) => (
-              <TeamBox key={t} game={p.game} t={t} players={p.teams[t]} win={winner === t} lose={winner !== null && winner !== t} />
+              <TeamBox key={t} game={p.game} t={t} players={p.teams[t]} win={winner === t} />
             ))}
           </div>
           <span class="ge-info">{p.info}</span>

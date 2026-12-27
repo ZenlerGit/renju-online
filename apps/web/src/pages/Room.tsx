@@ -92,11 +92,10 @@ import {
 } from '../components/room/roomLayout.ts';
 import { useMode } from '../mode.ts';
 import { SimpleSeatRow, type CornerSeat } from '../components/room/SimpleSeats.tsx';
-import { roomSwitch } from '../components/room/switches.ts';
 import { SimpleRulesSheet } from '../components/room/SimpleRules.tsx';
 import { DuoBar, DuoCover, DuoResult, duoRole, duoTask, DuoTaskBar, type DuoTask } from '../components/room/Duo.tsx';
 import { DuoCoach, DuoSpot } from '../components/room/DuoCoach.tsx';
-import { RoomActionButton, RoomBottomBar, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime } from '../components/room/RoomChrome.tsx';
+import { RoomActionButton, RoomBottomBar, RoomSpecFloat, SeatAvatar, SwipeHint, countdownStyle, type ActionRuntime, type BarPanel } from '../components/room/RoomChrome.tsx';
 import { preloadWalls, preloadWhenIdle } from '../engine/files.ts';
 
 const TEAM_COLOR = ['var(--team-a)', 'var(--team-b)'] as const;
@@ -420,9 +419,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   const game = room?.game ?? null;
   const playing = room?.status === 'playing';
-  /** 执子：开关开时，对局结束到下一局开始前，仍按刚下完那局的颜色 */
-  const stoneIsBlack = (t: TeamId): boolean =>
-    game && (playing || roomSwitch('resultByFinishedGame')) ? game.colors[t] === 'black' : room?.config.firstTeam === t;
+  /** 执子：下完到下一局开始前，仍按刚下完那局的颜色 */
+  const stoneIsBlack = (t: TeamId): boolean => (game ? game.colors[t] === 'black' : room?.config.firstTeam === t);
   const turn = playing ? game?.turn ?? null : null;
   /** 搅局：正在走的这一手，和现在要我点什么 */
   const duo = playing ? room?.duo : undefined;
@@ -543,8 +541,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [playing]);
   /** 顶栏规则胶囊点开的详情 */
   const [ruleTip, setRuleTip] = useState(false);
-  /** 简易模式底栏「⋯」的菜单 */
-  const [barPanel, setBarPanel] = useState<'none' | 'more'>('none');
+  /** 底栏展开的：悔棋那几个、更多菜单 */
+  const [barPanel, setBarPanel] = useState<BarPanel>('none');
   /** 复盘“前进”用：退回去的那几手 */
   const trail = useRef<{ x: number; y: number }[]>([]);
   /** 房主不在座时的投票横幅：点过 × 的那次投票不再显示 */
@@ -591,65 +589,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
     ruleWhere.current = ruleWhereNow.current;
     ruleRect.current = el?.getBoundingClientRect() ?? null;
   });
-  // 底栏按钮：留下的平移到新位置，新出现的从右边弹进来
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const barRects = useRef(new Map<string, DOMRect>());
-  useLayoutEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    const old = barRects.current;
-    const next = new Map<string, DOMRect>();
-    bar.querySelectorAll<HTMLElement>('[data-k]').forEach((el, i) => {
-      const k = el.dataset.k!;
-      const was = old.get(k);
-      if (el.getAnimations().length) return void next.set(k, was ?? el.getBoundingClientRect());
-      const r = el.getBoundingClientRect();
-      if (was && (Math.abs(was.left - r.left) > 1 || Math.abs(was.width - r.width) > 1)) flipFrom(el, was);
-      else if (!was && old.size) popIn(el, { dx: 48, dy: 0, scale: 0.8, delay: i * 25 });
-      next.set(k, r);
-    });
-    barRects.current = next;
-  });
-  // 棋盘第一优先级：始终横向铺满可用宽度，不因竖向空间不足而缩小棋盘
   const pageRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const fitKey = useRef('');
-  const fitDone = useRef('');
-  const fitBoard = () => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.style.maxWidth = '';
-  };
-  useLayoutEffect(() => {
-    if (fitDone.current === fitKey.current) return;
-    fitDone.current = fitKey.current;
-    fitBoard();
-  });
-  // 页面宽度：算两队座位能不能放进一行
-  const [pageW, setPageW] = useState(() => Math.min(480, window.innerWidth));
-  useEffect(() => {
-    const f = () => {
-      setPageW(pageRef.current?.clientWidth || Math.min(480, window.innerWidth));
-      fitBoard();
-    };
-    window.addEventListener('resize', f);
-    setPageW(pageRef.current?.clientWidth || Math.min(480, window.innerWidth));
-    return () => window.removeEventListener('resize', f);
-  }, []);
-  // 观战条：点开从原地展开
+  // 观战席：点小眼睛从底栏上方展开
   const [specOpen, setSpecOpen] = useState(false);
-  const specRef = useRef<HTMLDivElement | null>(null);
-  const specRect = useRef<DOMRect | null>(null);
-  const toggleSpec = (open: boolean) => {
-    specRect.current = specRef.current?.getBoundingClientRect() ?? null;
-    setSpecOpen(open);
-  };
-  useLayoutEffect(() => {
-    // 观战条：平滑展开/收起，不回弹（阻尼 1）
-    if (specRect.current) flipFrom(specRef.current, specRect.current, 360, 1);
-    specRect.current = null;
-  }, [specOpen]);
   const [renameText, setRenameText] = useState('');
   // 投票、悔棋求和的回应框：在棋盘中间弹出来
   const voteBoxKey = room?.vote ? room.vote.by + room.vote.expiresAt : '';
@@ -701,9 +644,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const filled = allSeats.filter(Boolean).length;
   const allReady = filled === allSeats.length && allSeats.every((s) => s?.ready);
   const myReady = !!(mySeat && room.seats[mySeat.team][mySeat.seat]?.ready);
-  const myName = getNickname();
   const shownConfig = playing && game ? game.config : room.config;
-  const summary = `${versusLabel(shownConfig)} · ${configSummary(shownConfig)}`;
   const nameOf = (id: string) => game?.nicknames[id] ?? allSeats.find((s) => s?.userId === id)?.nickname ?? room.spectators.find((m) => m.userId === id)?.nickname ?? '?';
   // 刚说的话：座位上的人显示成头上的气泡，其他人（观众）飘弹幕
   const seatedIds = new Set<string>(playing && game ? [...game.roster[0], ...game.roster[1]] : allSeats.flatMap((st) => (st ? [st.userId] : [])));
@@ -713,8 +654,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   hideRef.current = hideUser;
   const visibleChat = chat.filter((m) => !hideUser(m.userId));
   const showBubble = fx.bubble && site.fx.bubble;
-  /** 开关 chatOnlyWhenRoom：人多时（座位超过 2 人）不挂气泡，省出位置 */
-  const crowded = room.seats[0].length + room.seats[1].length > 2 && roomSwitch('chatOnlyWhenRoom');
+  /** 座位超过 2 个时放不下气泡 */
+  const crowded = room.seats[0].length + room.seats[1].length > 2;
   const sayOf = (id: string) => (showBubble && !crowded && !hideUser(id) ? [...recent].reverse().find((m) => m.userId === id)?.text : undefined);
   const danmaku = fx.danmaku && site.fx.danmaku ? recent.filter((m) => m.userId && !seatedIds.has(m.userId) && !hideUser(m.userId)) : [];
   const propsOn = site.fx.prop && !room.config.noProps;
@@ -960,7 +901,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 两队座位永远保持一行（1v1～4v4 同高不跳动棋盘）；单队 >= 3 人时切紧凑模式，保证 8 人同排且倒计时不重叠
   const seatNeed = (n: number) => Math.max(58, n * 42 + Math.max(0, n - 1) * 2 + 10);
-  const oneRow = true;
   const denseTeam = room.seats[0].length >= 3 || room.seats[1].length >= 3;
   /** 加入某一方：坐这一队第一个空位 */
   const sitIn = (t: TeamId) => {
@@ -996,8 +936,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     { target: ['ready', 'status'], chapter: '座位', title: '准备，自动开局', body: <>坐下后点棋盘中间的<b>「准备」</b>。全员准备后三秒开局，倒计时里点「取消准备」可以叫停。</> },
     { target: 'status', chapter: '规则', title: '想玩别的规则', body: <>棋盘中间是本局规则。点底栏<b>「想换规则」</b>改规则：房主改完直接生效；其他人提交后座位上的人投票，有人反对就不改。改完所有人重新准备。</> },
     { target: 'free', chapter: '复盘', title: '查看棋盘', body: <>点底栏<b>「查看棋盘」</b>，上一局的终局留在棋盘上，<b>座位上的人</b>可以接着摆、后退、前进（第一局前也能空盘摆），观众只能看。点「显示规则」回来。看棋盘会自动取消准备。</> },
-    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>在底栏<b>「历史对局」</b>（底栏放不下时在「更多」里）看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以接着摆、让 AI 分析。</> },
-    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新几条消息显示在棋盘下方，观战的人在底栏上方。昵称和头像在首页右上角修改。</> },
+    { target: ['history', 'more'], chapter: '复盘', title: '历史对局', body: <>点棋盘下面的小三角，<b>「历史对局」</b>里能看这个房间下过的每一局。点<b>「去复盘」</b>打开复盘推演，可以接着摆、让 AI 分析。</> },
+    { target: 'chat', chapter: '聊天', title: '打开聊天', body: <>点这里打开聊天，有新消息会显示红点。最新几条消息显示在棋盘下方，点旁边的小眼睛看谁在观战。昵称和头像在首页右上角修改。</> },
     { target: 'teams', chapter: '聊天', title: '气泡和弹幕', onEnter: demoChat, body: <><b>座位上的人</b>说话，会冒在他的头像旁边，6 秒后消失。<br /><b>观众</b>说的话变成弹幕，从屏幕上方飘过，不挡落子。</> },
     { target: 'settings', chapter: '聊天', title: '觉得乱？可以关掉', onEnter: () => setSheet('none'), body: <>右上角<b>齿轮</b>：换主题，还有<b>「特效与聊天」</b>：落子、表情、道具特效，语音、弹幕、气泡、结算动画都能关；下棋时还能屏蔽观众聊天。点别人头像可以<b>屏蔽 TA</b>。{isHost ? <>你是房主，也可以在这里关掉整个房间的道具、表情和语音。</> : null}</> },
   ];
@@ -1017,18 +957,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           : !allReady
             ? `还差 ${allSeats.filter((st) => st && !st.ready).length} 人准备，都准备好就自动开局`
             : '都准备好了，马上开局';
-  // 棋盘大小只在这些时候重算：进房、人数变、开局/结束（对局中什么都不能让棋盘变大小或挪位置）、窗口大小变。
-  // 开局前状态变化（入座、复盘、提示文字）也会重算；聊天行数不算，下面固定留了 4 行的位置。
-  fitKey.current = playing
-    ? ['play', game?.id, oneRow, room.seats[0].length, room.seats[1].length].join()
-    : [!!mySeat, review, where, tip, oneRow, room.seats[0].length, room.seats[1].length, startLeft !== null].join();
-
   const icon = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />;
   const IC = {
-    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>',
-    hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-    more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
     bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14v.2M15 14v.2"/>',
   };
@@ -1151,8 +1081,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const cardActions = slotActions(slots.card);
   const underActions = slotActions(slots.under);
 
-  /** 简易模式的一排座位：t 队，bottom 是下面一排 */
-  const simpleRow = (t: TeamId, bottom: boolean) => {
+  /** 四角布局的一排座位：t 队，bottom 是下面一排 */
+  const cornerRow = (t: TeamId, bottom: boolean) => {
     const dark = stoneIsBlack(t);
     const active = playing && turn?.team === t;
     const stepOn = playing && !!stepSeconds;
@@ -1160,7 +1090,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <SimpleSeatRow
         team={t}
         stone={dark ? 'black' : 'white'}
-        marks={roomSwitch('teamColorMarks')}
         side={sideOf(t)}
         clock={fmt(playing && game ? bankLeft(t) : room.config.clock.gameSeconds * 1000)}
         clockActive={!!active}
@@ -1178,7 +1107,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : stepOn
                   ? { text: `步时 ${fmt(seatActive ? stepLeft : stepSeconds * 1000)}`, tone: seatActive ? (stepLeft <= 10_000 ? 'last10' : 'on') : 'step' }
                   : null;
-          return { seat: st, index: i, mine: st?.userId === me, host: !!st && st.userId === room.hostId, chip, active: seatActive, say: st ? sayOf(st.userId) : undefined, canRemove: !playing && !!st?.bot && canManage(t), canBot: !st && canBotIn(t), role: roleOf(t, i) };
+          return { seat: st, index: i, mine: st?.userId === me, host: !!st && st.userId === room.hostId, chip, active: seatActive, say: st ? sayOf(st.userId) : undefined, canRemove: !playing && !!st?.bot && canManage(t), canBot: !st && canBotIn(t), auto: !!st?.auto, role: roleOf(t, i) };
         })}
         onTap={(i) => tapSeat(t, i)}
         onRemove={(i) => send({ t: 'removeBot', team: t, seat: i })}
@@ -1192,15 +1121,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
       />
     );
   };
-  /** 简易模式：自己这队在下面；观战时先手队在下面 */
-  /** 下面一排固定是先手队，不跟着「我」走：点上面的空位就能看到自己上去 */
-  const bottomTeam: TeamId = room.config.firstTeam;
+  /** 下过这局的人，自己这队在下面；第一局前和观战时先手队在下面，换座位不翻转整页 */
+  const bottomTeam: TeamId = mySeat && game?.roster[mySeat.team].includes(me) ? mySeat.team : room.config.firstTeam;
   const topTeam: TeamId = bottomTeam === 0 ? 1 : 0;
-  /** 四角头像布局（简易模式，完整模式普通对局也用）：双人搅局和赛博斗蛐蛐还用原来的队伍框 */
-  const corner = simple || (!duo && !cyberMode && !prefs.get('classicLayout'));
+  /** 四角头像布局；个人设置开了经典布局、双人搅局和赛博斗蛐蛐用队伍框 */
+  const corner = simple || (!room.config.duo && !cyberMode && !prefs.get('classicLayout'));
+  const barItems = slots.bar.filter((item) => item.id !== 'gap' && actionAvail(item.id));
 
   return (
-    <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}`} ref={pageRef}>
+    <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}${corner ? ' corner' : ''}`} ref={pageRef}>
       {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
       <header class="room-island glass">
         <a
@@ -1331,7 +1260,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {dropped ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示。简易模式是上下两排四角 */}
-      {corner ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
+      {corner ? cornerRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
         {([0, 1] as const).map((t) => {
           const active = playing && turn?.team === t;
           const black = playing && game ? game.colors[t] === 'black' : null;
@@ -1344,7 +1273,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <div
               key={`team${t}`}
               class={`tbox glass t${t} ${dark ? 'fr-dark' : 'fr-light'}${active ? ' active' : ''}${active && myTurn && !turnAck && (game?.roster[t].length ?? 0) > 1 ? ' turn-pulse' : ''}`}
-              style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', ...(oneRow ? { flex: `${seatNeed(room.seats[t].length)} 1 0` } : null) }}
+              style={{ ['--pulse' as string]: dark ? '#3a4049' : '#c9b58c', flex: `${seatNeed(room.seats[t].length)} 1 0` }}
               onClick={active ? () => setTurnAck(true) : undefined}
             >
               <div class="tb-top">
@@ -1414,7 +1343,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
       {/* 棋盘：规则卡、倒计时、投票、悔棋求和请求都叠在棋盘上 */}
       <div
-        class={`board-stage${spot ? ' duo-spot' : ''}`}
+        class={`board-stage${spot ? ' duo-spot' : ''}${duo ? '' : ' fit'}`}
         ref={stageRef}
         onPointerDown={(e) => {
           if (playing || where === 'top' || simple) return;
@@ -1470,7 +1399,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {spot ? <DuoSpot ask={spot} /> : null}
           {task ? <DuoTaskBar task={saidOnCover ? { ...task, sub: undefined } : task} left={duo!.step === 'reveal' || duo!.cover ? null : duoLeft} /> : null}
           <div class={`board-wrap${task ? ` duo-frame ${task.tone}` : ''}`} onPointerDown={() => setTurnAck(true)}>
-            {game && !task ? (
+            {game && !task && (!corner || opening) ? (
               <span class="board-state live">
                 <i />
                 {opening
@@ -1802,7 +1731,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
             </button>
           </div>
-        ) : underActions.length ? (
+        ) : !corner && underActions.length ? (
           <div class="under-actions">
             {underActions.map((item, i) => (
               <RoomActionButton key={`${item.id}${i}`} item={item} slot="under" rt={resolveRuntime(item.id)} />
@@ -1814,7 +1743,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {myTurn ? FORCED_TEXT[forced.reason] : `强制着法：${turn!.stone === 'black' ? '黑' : '白'}方${FORCED_TEXT_OTHER[forced.reason]}`}（绿圈是能下的点）
           </div>
         ) : null}
-        {null}
         {myAuto ? (
           <div class="card row auto-bar" role="status">
             <span class="grow">
@@ -1843,7 +1771,32 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : null}
       </div>
 
-      {corner ? simpleRow(bottomTeam, true) : null}
+      {corner ? cornerRow(bottomTeam, true) : null}
+
+      {/* 按钮一行，紧跟在棋盘和座位下面；观战席从它上方展开 */}
+      <div class="room-foot">
+        <RoomSpecFloat
+          specOpen={specOpen}
+          onToggle={setSpecOpen}
+          spectators={room.spectators}
+          hostId={room.hostId}
+          mutedIds={room.muted}
+          isHost={isHost}
+          onOpenMember={openMember}
+        />
+        <RoomBottomBar
+          compact={corner}
+          inGame={playing && !!mySeat}
+          items={corner ? [...slots.under.filter((x) => x.id !== 'gap' && actionAvail(x.id)), ...barItems] : barItems}
+          panel={barPanel}
+          onPanel={setBarPanel}
+          specOpen={specOpen}
+          onSpec={() => (closePanels(), setSpecOpen(!specOpen))}
+          specCount={room.spectators.length}
+          resolveRuntime={resolveRuntime}
+          noUndo={!!game?.config.duo}
+        />
+      </div>
       {tip && (where === 'top' || playing) && !simple ? <p class="room-tip small muted">{tip}</p> : null}
 
       {/* 最新几条消息（系统消息最多一行，最新的在上面）；点开聊天 */}
@@ -1863,65 +1816,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
           )}
         </button>
       </div>
-      <div ref={endRef} />
-
-
-      {/* 观战条：悬浮在底栏上方，点开原地展开成观战席 */}
-      {specOpen ? <div class="drawer-catch clear" onClick={() => toggleSpec(false)} /> : null}
-      <div class={`spec-float glass${specOpen ? ' open' : ''}${specOpen ? '' : ' s-hide'}`} ref={specRef}>
-        {specOpen ? (
-          <div class="spec-float-body" role="region" aria-label="观战席">
-            <div class="spec-grid">
-              {room.spectators.length === 0 ? <span class="small muted">暂时没有观众</span> : null}
-              {room.spectators.map((sp) => (
-                <button
-                  key={sp.userId}
-                  class={`spec-card${sp.online ? '' : ' offline'}`}
-                  aria-label={`${sp.nickname}${sp.userId === room.hostId ? '，房主' : ''}${sp.online ? '' : '，离线'}`}
-                  onClick={() => {
-                    toggleSpec(false);
-                    openMember(sp);
-                  }}
-                >
-                  <span class="spec-avatar">
-                    <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
-                    {sp.userId === room.hostId ? <span class="spec-tag">主</span> : null}
-                  </span>
-                  <span class="spec-name">{sp.nickname}</span>
-                  {room.muted.includes(sp.userId) || !sp.online ? <span class="spec-state">{!sp.online ? '离线' : '禁言'}</span> : null}
-                </button>
-              ))}
-            </div>
-            <span class="tiny muted">点观众可以扔道具、屏蔽{isHost ? '、转让房主、禁言、请出房间' : ''}</span>
-          </div>
-        ) : null}
-        <button data-spec-btn class="watch-pill" onClick={() => toggleSpec(!specOpen)} aria-expanded={specOpen} aria-label={`观战 ${room.spectators.length} 人，点开查看`}>
-          {icon(IC.eye)}观战 {room.spectators.length}
-          {room.spectators.length ? (
-            <span class="watch-avs" aria-hidden="true">
-              {room.spectators.slice(0, 5).map((sp) => (
-                <AvatarCircle key={sp.userId} avatar={sp.avatar} name={sp.nickname} size={18} color="#8a7f6c" />
-              ))}
-            </span>
-          ) : null}
-          {specOpen ? <span class="watch-x" aria-hidden="true">收起</span> : null}
-        </button>
-      </div>
-
-      <RoomBottomBar
-        barRef={barRef}
-        simple={simple}
-        inGame={playing && !!mySeat}
-        items={slots.bar.filter((item) => item.id !== 'gap' && actionAvail(item.id))}
-        moreOpen={barPanel === 'more'}
-        onMore={(open) => setBarPanel(open ? 'more' : 'none')}
-        specOpen={specOpen}
-        onSpec={() => (closePanels(), toggleSpec(!specOpen))}
-        specCount={room.spectators.length}
-        resolveRuntime={resolveRuntime}
-        noUndo={!!game?.config.duo}
-      />
-
       {/* 弹幕：不在座位上的人（观众）说的话从右往左飘过 */}
       {danmaku.length ? (
         <div class="danmaku-layer" aria-hidden="true" style={guideOn ? { zIndex: 210 } : undefined}>

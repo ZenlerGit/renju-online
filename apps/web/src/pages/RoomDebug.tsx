@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ROOM_SWITCHES, roomSwitch, setRoomSwitch, type RoomSwitch } from '../components/room/switches.ts';
 import {
   matchOpeningLabel,
   type SiteConfig,
@@ -51,6 +50,7 @@ import {
   RoomActionButton,
   countdownStyle,
   RoomBottomBar,
+  type BarPanel,
   RoomSpecFloat,
   RoomSvgIcon,
   SeatAvatar,
@@ -77,7 +77,7 @@ interface SimFlags {
   reqOverlay: boolean;
   autoBar: boolean;
   specOpen: boolean;
-  barPanel: 'none' | 'more';
+  barPanel: BarPanel;
   showAllActions: boolean;
   reviewMoveCount: number;
 }
@@ -308,7 +308,6 @@ function RoomPreviewFrame({
       <SimpleSeatRow
         team={t}
         stone={t === 0 ? 'black' : 'white'}
-        marks={roomSwitch('teamColorMarks')}
         side={t === 0 ? '黑方' : '白方'}
         clock={playing ? '08:26' : '10:00'}
         clockActive={active}
@@ -613,6 +612,31 @@ function RoomPreviewFrame({
 
         {simple ? simpleRow(0, true) : null}
 
+        <div class="room-foot">
+          <RoomSpecFloat
+            specOpen={sim.specOpen}
+            onToggle={(open) => interactive && setSim({ specOpen: open })}
+            spectators={spectators}
+            hostId="me"
+            mutedIds={[]}
+            isHost={true}
+            onOpenMember={(s) => onToast(`点击观众：${s.nickname}`)}
+          />
+
+          <RoomBottomBar
+            compact={simple}
+            inGame={state === 'play'}
+            items={slots.bar.filter((x) => x.id !== 'gap' && avail(x.id))}
+            panel={sim.barPanel}
+            onPanel={(barPanel) => interactive && setSim({ barPanel })}
+            specOpen={sim.specOpen}
+            onSpec={() => interactive && setSim({ specOpen: !sim.specOpen })}
+            specCount={spectators.length}
+            resolveRuntime={resolveRuntime}
+            dndIndexOf={canDnd && !simple ? (item) => slots.bar.indexOf(item) : undefined}
+          />
+        </div>
+
         <div class="room-feed">
           <button type="button" class="feed-lines" onClick={() => onToast('点击：打开聊天')}>
             <span class="feed-line sys">第 1 局开始 · {simple ? '无禁手' : '索索夫-8'}</span>
@@ -620,30 +644,6 @@ function RoomPreviewFrame({
             <span class="feed-line"><b style={{ color: 'var(--team-b)' }}>林七：</b>好的，来！</span>
           </button>
         </div>
-
-        <RoomSpecFloat
-          specOpen={sim.specOpen}
-          onToggle={(open) => interactive && setSim({ specOpen: open })}
-          spectators={spectators}
-          hostId="me"
-          me="me"
-          mutedIds={[]}
-          isHost={true}
-          onOpenMember={(s) => onToast(`点击观众：${s.nickname}`)}
-        />
-
-        <RoomBottomBar
-          simple={simple}
-          inGame={state === 'play'}
-          items={slots.bar.filter((x) => x.id !== 'gap' && avail(x.id))}
-          moreOpen={sim.barPanel === 'more'}
-          onMore={(open) => interactive && setSim({ barPanel: open ? 'more' : 'none' })}
-          specOpen={sim.specOpen}
-          onSpec={() => interactive && setSim({ specOpen: !sim.specOpen })}
-          specCount={spectators.length}
-          resolveRuntime={resolveRuntime}
-          dndIndexOf={canDnd && !simple ? (item) => slots.bar.indexOf(item) : undefined}
-        />
       </div>
     </div>
   );
@@ -693,7 +693,6 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   const [vp, setVp] = useState<(typeof VIEWPORTS)[number]['key']>('390');
   const [skin, setSkin] = useState<SkinId>(() => (document.documentElement.dataset.skin as SkinId) || 'pine');
   const [applyToRoom, setApplyToRoom] = useState<boolean>(isApplyDebugLayoutEnabled);
-  const [switches, setSwitches] = useState<Record<RoomSwitch, boolean>>(() => ({ resultByFinishedGame: roomSwitch('resultByFinishedGame'), teamColorMarks: roomSwitch('teamColorMarks'), chatOnlyWhenRoom: roomSwitch('chatOnlyWhenRoom') }));
   const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [sim, setSimState] = useState<SimFlags>({
@@ -911,16 +910,6 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
           <option value="sunset">主题：夕阳</option>
           <option value="midnight">主题：子夜</option>
         </select>
-        {(Object.keys(ROOM_SWITCHES) as RoomSwitch[]).map((k) => (
-          <label key={k} class="row small" style={{ gap: '4px', cursor: 'pointer' }}>
-            <input type="checkbox" checked={switches[k]} onChange={(e) => {
-              const on = (e.currentTarget as HTMLInputElement).checked;
-              setRoomSwitch(k, on);
-              setSwitches((old) => ({ ...old, [k]: on }));
-            }} />
-            <span>{ROOM_SWITCHES[k].label}</span>
-          </label>
-        ))}
         {simple ? (
           <span class="small muted" style={{ marginLeft: 'auto' }}>简易布局发布后才生效</span>
         ) : (
@@ -993,7 +982,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                 ))}
                 <button type="button" class={`dbg-chip${sim.specOpen ? ' on' : ''}`} onClick={() => setSim({ specOpen: !sim.specOpen })}>观战展开</button>
                 <button type="button" class={`dbg-chip${sim.voteOverlay ? ' on' : ''}`} onClick={() => setSim({ voteOverlay: !sim.voteOverlay })}>改规则投票</button>
-                {simple ? <button type="button" class={`dbg-chip${sim.barPanel === 'more' ? ' on' : ''}`} onClick={() => setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}>底栏「⋯」展开</button> : null}
+                {simple ? <button type="button" class={`dbg-chip${sim.barPanel === 'more' ? ' on' : ''}`} onClick={() => setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}>「更多」展开</button> : null}
                 {curState === 'seat' || curState === 'seatReview' ? (
                   <>
                     <button type="button" class={`dbg-chip${sim.myReady ? ' on' : ''}`} onClick={() => setSim({ myReady: !sim.myReady })}>我已准备</button>
