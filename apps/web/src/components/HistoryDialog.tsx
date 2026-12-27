@@ -13,9 +13,10 @@ import {
 } from '@renju/core';
 import { AiIcon, IconAction, ShareIcon, StudyBoard, type ReviewMode } from './Study.tsx';
 import { WeChatMenuArt } from './Guide.tsx';
+import { AvatarCircle } from './Profile.tsx';
 import { gamePath, takeShareGuide } from '../shareGame.ts';
-import { encodeGameGif, type GifStone } from '../gameGif.ts';
-import { drawBoardCard, gameBoardCard, gameGifLook, type CardPlayer } from './room/gameImage.ts';
+import { encodeGameGif } from '../gameGif.ts';
+import { drawBoardCard, gameBoardCard, type CardPlayer } from './room/gameImage.ts';
 import { ShareSheet } from './ShareSheet.tsx';
 import { useSite } from '../site.ts';
 import { getStore, StoreFullError } from '../store/index.ts';
@@ -109,9 +110,9 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
   const cardOf = (g: SharedGame) => {
     const teams = g.teams.map((t) => t.names.map((name): CardPlayer => ({ name }))) as [CardPlayer[], CardPlayer[]];
     const view = { id: g.id, colors: [g.teams[0].stone, g.teams[1].stone] as const, moves: g.moves.map((m) => ({ x: m.x, y: m.y, stone: m.stone })), result: g.result };
-    const title = `五子棋 · 房间 ${roomId} 第 ${g.number} 局`;
-    const info = `${sharedRuleName(g)} · ${dateText(g.endedAt ?? g.startedAt)}`;
-    return { title, info, teams, view };
+    const title = sharedResultShort(g);
+    const footer = [`房间 ${roomId} · 第 ${g.number} 局`, `${sharedRuleName(g)} · ${dateText(g.endedAt ?? g.startedAt)}`];
+    return { title, footer, teams, view, card: () => gameBoardCard(view, teams, roomId, title, footer) };
   };
 
   // ---------- 整盘分析 ----------
@@ -240,9 +241,18 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
                     第 {g.number} 局 · {resultOf(g)} · {g.moves} 手
                     {g.analyzed ? <span class="hd-tag">已分析</span> : null}
                   </span>
-                  <span class="tiny muted">
-                    {names(g, 0)} 对 {names(g, 1)}
-                    {g.openingName ? ` · ${g.openingName}` : ''}
+                  <span class="hd-ppl">
+                    {([0, 1] as const).map((t) => (
+                      <span class="hd-ppl-team" key={t}>
+                        {g.roster[t].map((id) => (
+                          <AvatarCircle key={id} name={g.nicknames[id] ?? '?'} size={24} />
+                        ))}
+                      </span>
+                    ))}
+                    <span class="tiny muted">
+                      {names(g, 0)} 对 {names(g, 1)}
+                      {g.openingName ? ` · ${g.openingName}` : ''}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -303,11 +313,11 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
         const c = cardOf(game);
         return (
           <ShareSheet
-            title={c.title}
+            title={`五子棋 · 房间 ${roomId} 第 ${game.number} 局`}
             fileBase={`五子棋-${roomId}-第${game.number}局`}
             url={location.origin + gamePath(roomId, game.id)}
-            png={() => drawBoardCard(gameBoardCard(c.view, c.teams, roomId, c.title, c.info))}
-            gif={() => encodeGameGif(c.view.moves as GifStone[], site.gif, gameGifLook(c.view, c.teams, roomId, c.title, c.info))}
+            png={() => drawBoardCard(c.card())}
+            gif={() => encodeGameGif(c.card(), site.gif)}
             initial={sheet}
             onClose={() => setSheet(null)}
             flash={flash}
@@ -363,6 +373,9 @@ function TeamLine({ team, win }: { team: SharedTeam; win: boolean }) {
   return (
     <span class={`gp-team${win ? ' win' : ''}`}>
       <span class={`gp-stone ${team.stone}`} aria-label={team.stone === 'black' ? '执黑' : '执白'} />
+      {team.names.map((n, i) => (
+        <AvatarCircle key={i} name={n} size={26} />
+      ))}
       <span class="gp-names">{team.names.join('、') || '?'}</span>
       {win ? <span class="gp-win">胜</span> : null}
     </span>

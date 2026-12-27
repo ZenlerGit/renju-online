@@ -23,7 +23,7 @@ import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { useSite } from '../site.ts';
 import { ShareSheet } from '../components/ShareSheet.tsx';
-import { drawBoardCard } from '../components/room/gameImage.ts';
+import { drawBoardCard, type BoardCard } from '../components/room/gameImage.ts';
 import { encodeGameGif } from '../gameGif.ts';
 import '../gamepage.css';
 import { Presence } from '../components/Presence.tsx';
@@ -324,9 +324,11 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   /** 复盘推演的分享页：棋盘 + 二维码（扫出来是这个局面的复盘链接），没有头像 */
   const reviewShare = () => {
     const url = location.origin + studyUrl(cur.line, cur.at, rule);
-    const title = `五子棋 · 复盘推演（${cur.line.length} 手）`;
+    const title = '五子棋复盘推演';
     const moves = cur.line.map((m, i) => ({ x: m.x, y: m.y, stone: i % 2 === 0 ? ('black' as const) : ('white' as const) }));
-    return { url, title, moves, fileBase: `五子棋-复盘-${cur.line.length}手` };
+    const subtitle = `${rule === 'renju' ? '有禁手' : '无禁手'} · 共 ${cur.line.length} 手`;
+    const card: BoardCard = { title, subtitle, moves, footer: [], qrUrl: url };
+    return { url, title: `五子棋 · 复盘推演（${cur.line.length} 手）`, card, fileBase: `五子棋-复盘-${cur.line.length}手` };
   };
 
   const fullAnalysisDisabledReason = !loaded.numbers
@@ -506,8 +508,8 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             title={r.title}
             fileBase={r.fileBase}
             url={r.url}
-            png={() => drawBoardCard({ title: r.title, info: `${rule} · ${r.moves.length} 手`, moves: r.moves, qrUrl: r.url })}
-            gif={() => encodeGameGif(r.moves, site.gif, { head: [r.title], qrUrl: r.url, foot: [`共 ${r.moves.length} 手`] })}
+            png={() => drawBoardCard(r.card)}
+            gif={() => encodeGameGif(r.card, site.gif)}
             initial={sheet}
             onClose={() => setSheet(null)}
             flash={say}

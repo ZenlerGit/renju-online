@@ -132,7 +132,7 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const makeGif = async () => {
     setGifBusy(true);
     try {
-      const blob = await encodeGameGif(stones.map((x) => ({ x: x.x, y: x.y, stone: x.stone })), site.gif);
+      const blob = await encodeGameGif({ title: '', footer: [], moves: stones.map((x) => ({ x: x.x, y: x.y, stone: x.stone })) }, site.gif);
       if (blob) setGif(blob);
     } catch {
       setErr({ text: '动图生成失败，请稍后再试' });

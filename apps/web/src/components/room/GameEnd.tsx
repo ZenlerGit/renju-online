@@ -7,7 +7,7 @@ import { ShareSheet } from '../ShareSheet.tsx';
 import { Board } from '../Board.tsx';
 import { AvatarCircle } from '../Profile.tsx';
 import { gamePath } from '../../shareGame.ts';
-import { drawBoardCard, gameBoardCard, gameGifLook, type CardPlayer } from './gameImage.ts';
+import { drawBoardCard, gameBoardCard, type CardPlayer } from './gameImage.ts';
 import './gameEnd.css';
 
 export interface GameEndProps {
@@ -54,6 +54,7 @@ function TeamBox({ game, t, players, win, lose }: { game: GameView; t: TeamId; p
 export function GameEnd(p: GameEndProps) {
   const [sheet, setSheet] = useState<'png' | 'gif' | null>(null);
   const site = useSite();
+  const card = () => gameBoardCard(p.game, p.teams, p.roomId, p.title, [`房间 ${p.roomId} · 第 ${p.game.number} 局`, p.info], p.winLine);
   const r = p.game.result;
   const winner: TeamId | null = r && r.kind === 'win' ? r.winner : null;
   // 左边执黑、右边执白
@@ -93,8 +94,8 @@ export function GameEnd(p: GameEndProps) {
           title={p.title}
           fileBase={`五子棋-${p.roomId}-第${p.game.number}局`}
           url={location.origin + gamePath(p.roomId, p.game.id)}
-          png={() => drawBoardCard(gameBoardCard(p.game, p.teams, p.roomId, p.title, p.info, p.winLine))}
-          gif={() => encodeGameGif(p.game.moves, site.gif, gameGifLook(p.game, p.teams, p.roomId, p.title, p.info))}
+          png={() => drawBoardCard(card())}
+          gif={() => encodeGameGif(card(), site.gif)}
           initial={sheet}
           onClose={() => setSheet(null)}
           flash={p.flash}
