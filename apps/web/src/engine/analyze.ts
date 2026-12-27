@@ -1,4 +1,4 @@
-import { getRule, isAlternating, movesToString, positionFromMoves, type AnalysisPoint, type MovePoint, type Point, type Position, type RuleId } from '@renju/core';
+import { BOARD_SIZE, getRule, isAlternating, movesToString, positionFromMoves, type AnalysisPoint, type MovePoint, type Point, type Position, type RuleId } from '@renju/core';
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
 import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, WALLS_DIR, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
@@ -445,7 +445,7 @@ export function engineCandidates(
         if (!settled) nativeFails++;
         finishErr(new Error(ev.message ? `引擎出错了：${ev.message}` : '引擎出错了'));
       };
-      const msg: ToWorker = { type: 'analyze', id, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, banned: opts.banned?.filter((b) => !pos.walls?.some((w) => w.x === b.x && w.y === b.y)).map((b) => `${b.x},${b.y}`) };
+      const msg: ToWorker = { type: 'analyze', id, size: pos.size ?? BOARD_SIZE, board: boardLines(pos), nbest: opts.nbest, nodes: opts.nodes, maxMs: opts.maxSeconds * 1000, match: opts.match, skill: opts.skill, banned: opts.banned?.filter((b) => !pos.walls?.some((w) => w.x === b.x && w.y === b.y)).map((b) => `${b.x},${b.y}`) };
       eng.worker.postMessage(msg);
     }).then(
       (cs) => {
@@ -472,9 +472,12 @@ export async function analyzeHere(
   signal?: AbortSignal,
   nbest = NBEST,
   walls: Point[] = [],
+  size = BOARD_SIZE,
 ): Promise<LocalAnalysis> {
   const safeNbest = Math.max(1, Math.min(5, Math.round(nbest)));
-  const pos = { ...positionFromMoves(rule, moves), walls };
+  const pos = { ...positionFromMoves(rule, moves), walls, size };
+  /** 15 路、没有禁点：服务器也能算 */
+  const plain = !walls.length && size === BOARD_SIZE;
   const simple = (): LocalAnalysis => ({ points: toPoints(localAnalyze(pos, safeNbest).candidates), strong: false });
   if (!engineUsable(rule)) return simple();
   const win = vcfWin(pos);
@@ -496,8 +499,8 @@ export async function analyzeHere(
       note: '对方冲四，只能挡这里',
     };
   }
-  if (!walls.length) debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
-  const good = await engineCandidates(rule, isAlternating(moves) && !walls.length ? moves : pos, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopWhen: 'sure', signal }, onProgress);
+  if (plain) debugServerRun(rule, moves, budget.nodes, budget.maxSeconds, '复盘单步分析');
+  const good = await engineCandidates(rule, isAlternating(moves) && plain ? moves : pos, { ...budget, tag: '复盘单步分析', nbest: safeNbest, stopWhen: 'sure', signal }, onProgress);
   const engineMode = getEngineModeLabel();
   if (signal?.aborted) {
     return { points: toPoints(good), strong: true, stopped: true, engineMode };

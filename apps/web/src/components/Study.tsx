@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SINGLE_TIP } from './SingleTip.tsx';
 import type { ComponentChildren } from 'preact';
 import {
+  BOARD_SIZE,
   Board as BoardModel,
   createReview,
   favoritePositionId,
@@ -62,11 +63,11 @@ const ANALYSIS_TIPS = [
   '全程在你自己设备上计算，不占服务器也不用排队。',
 ];
 
-/** 黑棋禁手点：复盘时照常标出，但不强制。walls 是禁点 */
-export function forbiddenOf(moves: Point[], walls: readonly Point[] = []): Point[] {
+/** 黑棋禁手点：复盘时照常标出，但不强制。walls 是禁点，size 是几路棋盘 */
+export function forbiddenOf(moves: Point[], walls: readonly Point[] = [], size?: number): Point[] {
   if (moves.length % 2 === 1) return [];
-  const board = new BoardModel();
-  moves.forEach((m, i) => board.place(m.x, m.y, i % 2 === 0 ? 'black' : 'white'));
+  const board = new BoardModel(size);
+  moves.forEach((m, i) => board.isEmpty(m.x, m.y) && board.place(m.x, m.y, i % 2 === 0 ? 'black' : 'white'));
   for (const w of walls) board.wall(w.x, w.y);
   const rule = getRule('renju');
   const out: Point[] = [];
@@ -86,6 +87,8 @@ interface Props {
   rule: RuleId;
   /** 禁点：双方都不能下，AI 和禁手判断都当棋盘边缘 */
   walls?: Point[];
+  /** 几路棋盘，默认 15 */
+  size?: number;
   /** 正在摆禁点：点棋盘交给它，不落子 */
   onWall?: (p: Point) => void;
   /** 有原局时叫“实战”，空棋盘摆谱叫“主线” */
@@ -163,6 +166,7 @@ export function StudyBoard({
   initial,
   rule,
   walls = NO_WALLS,
+  size = BOARD_SIZE,
   onWall,
   hasGame,
   extra,
@@ -205,7 +209,7 @@ export function StudyBoard({
   const onMain = reviewIsMain(tree);
   const branchAt = onMain ? depth : reviewDepth(tree, reviewBranchPoint(tree));
   const leaves = reviewLeaves(tree);
-  const marks = useMemo(() => (rule === 'renju' ? forbiddenOf(moves, walls) : []), [moves, rule, walls]);
+  const marks = useMemo(() => (rule === 'renju' ? forbiddenOf(moves, walls, size) : []), [moves, rule, walls, size]);
   const placed = useMemo(() => stonesOf(moves), [moves]);
   const line = useMemo(() => reviewMoves(reviewEnd(tree)), [tree]);
   useEffect(() => onLine?.(line, depth), [line, depth]);
@@ -219,7 +223,7 @@ export function StudyBoard({
   const [results, setResults] = useState<Record<string, Result>>({});
   const [collapsedNodes, setCollapsedNodes] = useState<Set<number>>(() => new Set());
   // 换了一局：节点编号会重复，分析结果一起清掉
-  useEffect(() => {
+  useLayoutEffect(() => {
     setTree(initial);
     setResults({});
     setCollapsedNodes(new Set());
@@ -264,8 +268,8 @@ export function StudyBoard({
     act(t!);
   };
   const node = tree.cursor;
-  // 分析结果按「规则 + 节点 + 这一手的局面和禁点」存：局面变了（回到实战、改局面代码、动了禁点）就不会把旧局面的点显示在新局面上
-  const resultKey = `${rule}|${node}|${movesToString(moves)}|${wallsToString(walls)}`;
+  // 分析结果按「规则 + 棋盘大小 + 节点 + 这一手的局面和禁点」存：局面变了（回到实战、改局面代码、动了禁点）就不会把旧局面的点显示在新局面上
+  const resultKey = `${rule}|${size}|${node}|${movesToString(moves, size)}|${wallsToString(walls, size)}`;
   const res = results[resultKey];
   const abortRef = useRef<AbortController | null>(null);
   const stopAnalyze = () => {
@@ -283,12 +287,12 @@ export function StudyBoard({
       return next;
     });
     const put = (r: Result) => setResults((m) => ({ ...m, [resultKey]: r }));
-    const ck = canonicalPositionKey(rule, moves, walls);
+    const ck = canonicalPositionKey(rule, moves, walls, size);
     put({ status: 'running', progress: null });
     if (!again) {
       const hit = canonStepCache.get(ck.key);
       if (hit) {
-        put({ status: 'done', ...hit, points: transformAnalysisPoints(hit.points, ck.transform, true), saved: true });
+        put({ status: 'done', ...hit, points: transformAnalysisPoints(hit.points, ck.transform, true, size), saved: true });
         return;
       }
     }
@@ -301,6 +305,7 @@ export function StudyBoard({
         ctrl.signal,
         site.bots.analysisNbest ?? 3,
         walls,
+        size,
       );
       if (a.stopped && a.points.length === 0) {
         put({ status: 'failed', message: '已停止，还没算完第一层，可以点「单步分析」继续' });
@@ -309,7 +314,7 @@ export function StudyBoard({
       put({ status: 'done', ...a, saved: false });
       if (a.strong && a.points.length > 0 && !a.stopped) {
         canonStepCache.set(ck.key, {
-          points: transformAnalysisPoints(a.points, ck.transform),
+          points: transformAnalysisPoints(a.points, ck.transform, false, size),
           strong: a.strong,
           early: a.early,
           stopped: a.stopped,
@@ -406,6 +411,7 @@ export function StudyBoard({
     : undefined;
   const ring = curKey ? moves[curKey.i] : null;
   const canAnalyzeHere = site.bots.analysis && moves.length > 0;
+  const dims = useMemo(() => ({ w: size, h: size }), [size]);
   const bans = useMemo(() => walls.map((w) => ({ ...w, stone: 'both' as const })), [walls]);
   const back = pvBranch ? (
     <button class="btn btn-sm btn-primary study-back" onClick={() => setPvBranch(null)}>
@@ -431,7 +437,7 @@ export function StudyBoard({
           : res?.status === 'failed'
             ? res.message
             : done && done.points[0]
-              ? `AI 最佳 ${toCoord(done.points[0])} · ${verdict(done.points[0])}`
+              ? `AI 最佳 ${toCoord(done.points[0], size)} · ${verdict(done.points[0])}`
               : '点棋盘接着摆；想看这个局面怎么下，点“AI 分析”'}
       </span>
     </div>
@@ -456,6 +462,7 @@ export function StudyBoard({
     </div>
   ) : (
     <KeyMoveBox
+      size={size}
       km={curKey}
       curve={review.report.curve}
       depth={depth}
@@ -489,7 +496,7 @@ export function StudyBoard({
         </div>
       ) : null}
       <div class="study-board">
-      <Board stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} bans={bans} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <Board size={dims} stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} bans={bans} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
         if (showLine) return;
         if (pvBranch) setPvBranch(null);
         if (onWall) {
@@ -500,7 +507,7 @@ export function StudyBoard({
           return onWall(p);
         }
         if (walls.some((w) => w.x === p.x && w.y === p.y)) return;
-        const next = reviewPlay(tree, p);
+        const next = reviewPlay(tree, p, size);
         if (!next) return;
         // 没有原局：后面的棋直接改写（不留分支）
         act(hasGame ? next : createReview(tree.gameId, reviewMoves(next)));
@@ -509,7 +516,7 @@ export function StudyBoard({
       {/* 棋盘底栏：左开局名 · 中手数/AI变化 · 右水印 */}
       <div class="study-meta">
         <div class="row" style={{ minWidth: 0 }}>
-          <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} />
+          {size === BOARD_SIZE ? <OpeningBadge label={openingLabel ?? matchOpeningLabel(placed, site.openingLabels)} moves={placed} rule={rule} /> : null}
         </div>
         <span class="small num study-meta-mid">
           {showLine ? (
@@ -688,7 +695,7 @@ export function StudyBoard({
               {livePoints?.length ? (
                 livePoints.map((p, i) => (
                   <div key={i} class="row small" style={{ gap: '8px', padding: '4px 6px', border: '1px solid transparent' }}>
-                    <PointName p={p} i={i} />
+                    <PointName p={p} i={i} size={size} />
                     <span class="grow">{verdict(p)}</span>
                   </div>
                 ))
@@ -722,12 +729,12 @@ export function StudyBoard({
                     onClick={() => {
                       setSelIdx(i);
                       if (pvBranch) {
-                        if (p.pv.length > 1) setPvBranch({ pv: p.pv, step: 1, label: `${label} ${toCoord(p)}` });
+                        if (p.pv.length > 1) setPvBranch({ pv: p.pv, step: 1, label: `${label} ${toCoord(p, size)}` });
                         else setPvBranch(null);
                       }
                     }}
                   >
-                    <PointName p={p} i={i} active={active} />
+                    <PointName p={p} i={i} size={size} active={active} />
                     <span class="grow">
                       {done.note ?? verdict(p)}
                       {done.early ? <span class="muted">（已确定）</span> : null}
@@ -750,7 +757,7 @@ export function StudyBoard({
                     onClick={() => {
                       if (pvBranch) setPvBranch(null);
                       else {
-                        const label = `${pointLabel(selIdx)} ${toCoord(activePoint)}`;
+                        const label = `${pointLabel(selIdx)} ${toCoord(activePoint, size)}`;
                         setPvBranch({ pv: activePoint.pv, step: 1, label });
                       }
                     }}
@@ -775,7 +782,7 @@ export function StudyBoard({
       ) : null}
 
       {!review ? <span class="tiny muted">{hasGame ? '在任意一手点棋盘就能推演，点“回实战”回来。' : '在任意一手点棋盘就能接着摆，后面的棋会改掉。'}</span> : null}
-      <Presence show={codeOpen}>{() => <CodeDialog code={boardCode(moves, walls)} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
+      <Presence show={codeOpen}>{() => <CodeDialog code={boardCode(moves, walls, size)} hint={onCode ? '按落子顺序写的坐标，比如 h8i9j10；不是 15 路就在开头写大小，比如 6x6;c3d4。' : undefined} onClose={() => setCodeOpen(false)} onOk={onCode ?? applyCode} />}</Presence>
       <Presence show={aiMenuOpen}>
         {() => {
           const estMinLow = Math.max(1, Math.round((line.length + 1) * 0.06));
@@ -901,11 +908,11 @@ export function CodeDialog({ code, hint = '按落子顺序写的坐标，比如 
 const pointLabel = (i: number) => (i === 0 ? '最佳' : `候选 ${i}`);
 
 /** 分析结果一行开头的「最佳 K8」「候选 1 J11」 */
-function PointName({ p, i, active }: { p: Point; i: number; active?: boolean }) {
+function PointName({ p, i, size, active }: { p: Point; i: number; size: number; active?: boolean }) {
   return (
     <>
       <span class="bold" style={{ width: '40px', color: i === 0 ? 'var(--ok)' : active ? '#1d4ed8' : 'var(--muted)' }}>{pointLabel(i)}</span>
-      <span class="bold num" style={{ width: '36px' }}>{toCoord(p)}</span>
+      <span class="bold num" style={{ width: '36px' }}>{toCoord(p, size)}</span>
     </>
   );
 }
@@ -965,5 +972,6 @@ export const ShareIcon = () => svg(<><circle cx="18" cy="5" r="2.5" /><circle cx
 export const ReviewIcon = () => svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><path d="M9 8h6M9 12h4" /></>);
 export const TrashIcon = () => svg(<><path d="M4 7h16M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></>);
 export const EraserIcon = () => svg(<><path d="M4 14L14 4l6 6-10 10H8z" /><path d="M9 9l6 6M12 20h8" /></>);
+export const SizeIcon = () => svg(<><rect x="3" y="3" width="18" height="18" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" /></>);
 export const BanIcon = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M5.8 5.8l12.4 12.4" /></>);
 export const CameraIcon = () => svg(<><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></>);

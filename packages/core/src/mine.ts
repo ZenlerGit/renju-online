@@ -1,5 +1,5 @@
 import type { PackedAnalysis } from './gameAnalysis.ts';
-import type { Stone } from './board.ts';
+import { BOARD_SIZE, type Stone } from './board.ts';
 import type { RuleId } from './rules/index.ts';
 
 export const MY_GAMES_LIMIT = 200;
@@ -16,6 +16,8 @@ export interface MyGame {
   moves: string;
   /** 禁点（双方都不能下的点），坐标串；没有就不写 */
   walls?: string;
+  /** 几路棋盘，不写就是 15 */
+  size?: number;
   source: 'image' | 'code' | 'manual' | 'share';
   analysis?: PackedAnalysis;
   savedAt: number;
@@ -75,8 +77,8 @@ export function shortHash(input: string): string {
 }
 
 /** 复盘推演整盘分析与「我的棋谱」共用的唯一键 */
-export function studyKey(rule: RuleId, moves: string, walls = ''): string {
-  return `study:${shortHash(`${rule}|${moves}${walls ? `|${walls}` : ''}`)}`;
+export function studyKey(rule: RuleId, moves: string, walls = '', size = BOARD_SIZE): string {
+  return `study:${shortHash(`${rule}|${moves}${walls ? `|${walls}` : ''}${size === BOARD_SIZE ? '' : `@${size}`}`)}`;
 }
 
 export function favoriteGameId(gameId: string): string {

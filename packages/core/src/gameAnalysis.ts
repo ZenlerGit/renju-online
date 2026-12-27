@@ -139,12 +139,12 @@ export interface PackedAnalysis {
 export const MAX_LINE = 40;
 const MAX_LINES = 10;
 
-export function packAnalysis(a: GameAnalysis): PackedAnalysis {
+export function packAnalysis(a: GameAnalysis, size = BOARD_SIZE): PackedAnalysis {
   return {
     v: 1,
     n: a.nodes,
     s: a.scan.map((e) => (e ? [e.x, e.y, Math.round(e.w * 1000), e.mate ?? 0, e.w2 === undefined ? -1 : Math.round(e.w2 * 1000)] : 0)),
-    l: Object.entries(a.lines).map(([i, line]) => [Number(i), movesToString(line.slice(0, MAX_LINE))]),
+    l: Object.entries(a.lines).map(([i, line]) => [Number(i), movesToString(line.slice(0, MAX_LINE), size)]),
   };
 }
 
@@ -154,7 +154,7 @@ const isInt = (v: unknown, lo: number, hi: number): v is number => Number.isInte
  * 读存储格式，并对着这盘棋检查：局面数对得上、每个最佳点在那个局面能下（空位、不是禁手）、变化的第一手能下。
  * 不检查结果算得对不对（不对可以重新分析覆盖）。格式不对返回 null。
  */
-export function unpackAnalysis(rule: RuleId, moves: readonly MovePoint[], raw: unknown): GameAnalysis | null {
+export function unpackAnalysis(rule: RuleId, moves: readonly MovePoint[], raw: unknown, size = BOARD_SIZE): GameAnalysis | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Partial<PackedAnalysis>;
   if (p.v !== 1 || !isInt(p.n, 1, 1_000_000_000) || !Array.isArray(p.s) || !Array.isArray(p.l)) return null;
@@ -170,9 +170,9 @@ export function unpackAnalysis(rule: RuleId, moves: readonly MovePoint[], raw: u
     }
     if (!Array.isArray(e) || e.length !== 5) return null;
     const [x, y, w, mate, w2] = e;
-    if (!isInt(x, 0, BOARD_SIZE - 1) || !isInt(y, 0, BOARD_SIZE - 1) || !isInt(w, 0, 1000) || !isInt(mate, -BOARD_SIZE * BOARD_SIZE, BOARD_SIZE * BOARD_SIZE) || !isInt(w2, -1, 1000)) return null;
+    if (!isInt(x, 0, size - 1) || !isInt(y, 0, size - 1) || !isInt(w, 0, 1000) || !isInt(mate, -size * size, size * size) || !isInt(w2, -1, 1000)) return null;
     const pos = positionBefore(rule, moves, k);
-    const board = positionToBoard(pos);
+    const board = positionToBoard({ ...pos, size });
     if (!board.isEmpty(x, y) || r.forbidden(board, x, y, pos.toMove)) return null;
     scan.push({ x, y, w: w / 1000, ...(mate ? { mate } : {}), ...(w2 >= 0 ? { w2: w2 / 1000 } : {}) });
   }
@@ -183,12 +183,12 @@ export function unpackAnalysis(rule: RuleId, moves: readonly MovePoint[], raw: u
     if (!isInt(i, 0, moves.length - 1) || typeof code !== 'string' || code.length > MAX_LINE * 3) return null;
     let line: Point[];
     try {
-      line = movesFromString(code);
+      line = movesFromString(code, size);
     } catch {
       return null;
     }
-    if (line.length === 0 || !line.every((q) => inBoard(q.x, q.y))) return null;
-    const board = positionToBoard(positionBefore(rule, moves, i));
+    if (line.length === 0 || !line.every((q) => inBoard(q.x, q.y, size))) return null;
+    const board = positionToBoard({ ...positionBefore(rule, moves, i), size });
     if (!board.isEmpty(line[0]!.x, line[0]!.y)) return null;
     lines[i] = line;
   }
