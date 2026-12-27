@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Board as Grid, getRule, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
+import { Board as Grid, getRule, gradeOf, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, type LocalAnalysis } from '../engine/analyze.ts';
@@ -53,6 +53,7 @@ export function OpeningPage({ id }: { id: string }) {
     here.current = '';
     used.current = null;
   }, [id]);
+  const grades = useSite().openingGrades;
   const ranks = new Map<string, ShelfPoint>((shelf?.find((o) => o.id === id)?.fours ?? []).flatMap((f) => f.points.flatMap((p) => (p.move ? [[p.move, p] as const] : []))));
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
@@ -152,7 +153,7 @@ export function OpeningPage({ id }: { id: string }) {
     const verdict = verdictOf(tree, c);
     const rank = ranks.get(tree.moveKey(c));
     if (drill && !rank && !(drill.hint && practice.yours)) return [];
-    if (rank) return [{ ...p, text: rankText(rank), tone: drill ? ('plain' as const) : VERDICT_TONE[rank.verdict] }];
+    if (rank) return [{ ...p, text: rankText(rank), tone: 'plain' as const, ...(drill ? {} : { fill: gradeOf(rank, grades).color }) }];
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
     return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });

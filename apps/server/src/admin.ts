@@ -10,6 +10,7 @@ import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, par
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import { animError, videoToAnim } from './splashAnim.ts';
+import { changeBookPoint, openingBookFile, replaceOpeningBook } from './openingBook.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
@@ -260,6 +261,19 @@ export class Admin {
     if (await this.learn.manage(req, res, url, json, readBody)) return true;
     if (m === 'GET' && p === '/api/manage/site') {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
+      return true;
+    }
+    // 开局库：看现在用的、整份换、改一个打点，都是马上生效
+    if (p === '/api/manage/opening-book' && (m === 'GET' || m === 'PUT')) {
+      const errors = m === 'PUT' ? replaceOpeningBook(await readBody(512 * 1024)) : [];
+      const now = openingBookFile();
+      if (errors.length) json(res, 400, { error: `${errors.slice(0, 5).join('；')}${errors.length > 5 ? `；还有 ${errors.length - 5} 处` : ''}` });
+      else json(res, 200, { file: now?.file ?? null, custom: !!now?.custom });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/opening-book/point') {
+      const error = changeBookPoint(await readBody(4096));
+      json(res, error ? 400 : 200, error ? { error } : { file: openingBookFile()!.file, custom: true });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/site/modules') {

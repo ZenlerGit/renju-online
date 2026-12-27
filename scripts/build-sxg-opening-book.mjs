@@ -12,7 +12,7 @@
 //
 // 用法: node scripts/build-sxg-opening-book.mjs [--in raw.json] [--out out.json] [--runtime runtime.json]
 //   默认读 data/sxg/sxg-raw-1.2.3.json，写完整知识库 data/sxg/sxg-opening-book.json，
-//   再写一份网页懒加载 / 机器人用的精简版 apps/web/public/opening-book/sxg-v1.json（格式见 packages/core/src/opening-book.ts）。
+//   再写一份网页和机器人用的开局库文件（格式见 packages/core/src/opening-book.ts），--runtime 写到别处就是后台「开局 → 打点和结论」能传的文件。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -466,12 +466,16 @@ console.log("写入:", OUT_FILE);
 
 // ---------- 精简版（网页懒加载、服务端机器人用）----------
 // 坐标都相对黑 1：x = 列差，y = 行差（和棋盘 Point 的 x/y 一致）。
-// 打点 [x, y, 序号, 结论, 标记]：结论 0 黑胜 1 平衡 2 黑败 3 未定；标记 1 = 原书存疑，2 = 补充打点（带 '）。
+// 打点 [x, y, 序号, 大类, 标记, 原词]：结论 0 黑胜 1 平衡 2 黑败 3 未定；标记 1 = 原书存疑，2 = 补充打点（带 '）。
 const rel = (r, c) => [c - CENTER, r - CENTER];
 const VERDICT_CODE = { win: 0, balance: 1, lose: 2, unknown: 3 };
+// 打点最后一格是原词在 grades 里的第几个。「有望胜」「近胜」没写哪边，按上面判出来的归属补上；空的不写。
+const wordOf = (p) => (AMBIGUOUS.has(p.rawOutcome) && p.verdict !== "unknown" ? (p.verdict === "win" ? "黑" : "白") + p.rawOutcome : (p.rawOutcome ?? "未定"));
+const grades = [...new Set(openings.flatMap((o) => o.variants.flatMap((v) => v.points.map(wordOf))))];
 const runtime = {
-  v: 1,
+  v: 2,
   source: output.meta.source,
+  grades,
   openings: openings.map((o) => ({
     code: o.code,
     name: o.name,
@@ -480,7 +484,7 @@ const runtime = {
       name: v.name,
       page: v.page,
       w4: rel(v.move4.r, v.move4.c),
-      pts: v.points.map((p) => [...rel(p.r, p.c), p.rank, VERDICT_CODE[p.verdict], (p.uncertain ? 1 : 0) | (p.layer === "prime" ? 2 : 0)]),
+      pts: v.points.map((p) => [...rel(p.r, p.c), p.rank, VERDICT_CODE[p.verdict], (p.uncertain ? 1 : 0) | (p.layer === "prime" ? 2 : 0), grades.indexOf(wordOf(p))]),
     })),
   })),
 };

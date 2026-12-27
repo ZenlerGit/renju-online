@@ -19,7 +19,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
     name: '玩法',
     pages: [
       { id: 'rules', name: '规则', desc: '建房时能选的规则、分类、顺序和图解', saves: true },
-      { id: 'openings', name: '开局', desc: '开局的名称、棋形和介绍，平衡开局库', saves: true },
+      { id: 'openings', name: '开局', desc: '开局的名称、棋形和介绍，打点的结论，平衡开局库', saves: true, tabs: [{ id: 'names', name: '开局名称' }, { id: 'book', name: '打点和结论' }] },
     ],
   },
   {

@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyOpening, autoOpeningAction, createOpening, hasSymmetricPair, openingDone, openingStep, type OpeningState } from '../src/opening.ts';
-import { bookCodeOf, bookOpeningAction, countPoints, countsText, lookupOpeningBook, parseOpeningBook, pointText, type BookOpening, type BookVariant } from '../src/opening-book.ts';
+import { bookCodeOf, bookOpeningAction, checkOpeningBook, countGrades, DEFAULT_OPENING_GRADES, editBookPoint, gradeOf, hardestFour, lookupOpeningBook, parseOpeningBook, pointText, ranksText, type BookOpening, type BookVariant, type OpeningBookFile } from '../src/opening-book.ts';
 import { matchOpeningLabel, STANDARD_OPENING_LABELS } from '../src/openings-label.ts';
 import { normalizeSiteConfig } from '../src/site.ts';
 import type { Point, Stone } from '../src/board.ts';
 import type { TeamId } from '../src/config.ts';
 
-const book = parseOpeningBook(JSON.parse(readFileSync(new URL('../../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
+const raw = JSON.parse(readFileSync(new URL('../../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')) as OpeningBookFile;
+const book = parseOpeningBook(raw);
 
 const T8: ((x: number, y: number) => [number, number])[] = [
   (x, y) => [x, y], (x, y) => [-y, x], (x, y) => [-x, -y], (x, y) => [y, -x],
@@ -71,12 +72,73 @@ describe('开局知识库', () => {
     expect(hit?.offBook).toBe(true);
   });
 
-  it('统计和文字', () => {
+  const G = DEFAULT_OPENING_GRADES;
+  const texts = (pts: Parameters<typeof countGrades>[0]) => countGrades(pts, G).map((x) => `${x.grade.name} ${x.n}`);
+
+  it('没有原词的按大类写', () => {
     const v = book.openings.find((o) => o.name === '寒星')!.variants.find((x) => x.name === '寒期')!;
-    const c = countPoints(v.points);
-    expect([c.total, c.win, c.balance, c.lose]).toEqual([16, 7, 1, 8]);
-    expect(countsText(c)).toBe('黑胜 7 · 平衡 1 · 黑败 8');
-    expect(pointText({ x: 0, y: 0, rank: 3, verdict: 'lose', uncertain: true, prime: true })).toBe('第 3′ 打 · 黑败（存疑）');
+    expect(texts(v.points)).toEqual(['黑胜 7', '平衡 1', '黑败 8']);
+    expect(ranksText(v.points, G)).toBe('1–7 打黑胜，8 打平衡，9–16 打黑败');
+    expect(pointText({ x: 0, y: 0, rank: 3, verdict: 'lose', uncertain: true, prime: true }, G)).toBe('第 3′ 打 · 黑败（存疑）');
+  });
+
+  it('有原词的照原词写，改名、改归类跟着变，没设置的词照样显示', () => {
+    const file = structuredClone(raw);
+    file.grades = ['黑小优', '怪词'];
+    const v = file.openings[0]!.vars[0]!;
+    v.pts[0] = [...v.pts[0]!.slice(0, 5), 0];
+    v.pts[1] = [...v.pts[1]!.slice(0, 5), 1];
+    const p = parseOpeningBook(file).openings[0]!.variants[0]!.points;
+    expect([p[0]!.verdict, p[0]!.grade, gradeOf(p[0]!, G).name]).toEqual(['balance', '黑小优', '黑小优']);
+    expect([p[1]!.verdict, gradeOf(p[1]!, G).name]).toEqual(['win', '怪词']);
+    const mine = G.map((g) => (g.key === '黑小优' ? { ...g, name: '黑稍好', side: 'win' as const } : g));
+    const q = parseOpeningBook(file, mine).openings[0]!.variants[0]!.points[0]!;
+    expect([q.verdict, gradeOf(q, mine).name]).toEqual(['win', '黑稍好']);
+  });
+
+  it('对黑最不利的白 4：先比最好的打点，一样再比下一个', () => {
+    const pt = (rank: number, grade: string) => ({ x: rank, y: 5, rank, grade, verdict: 'win' as const, uncertain: false, prime: false });
+    const four = (name: string, words: string[]) => ({ name, page: 0, w4: [0, 1] as [number, number], points: words.map((w, k) => pt(k + 1, w)) });
+    const o = { code: 'd1', name: 'x', stones: [], variants: [four('甲', ['黑胜', '黑胜']), four('乙', ['黑胜', '黑小优', '平衡']), four('丙', ['黑胜', '偏黑'])] };
+    expect(hardestFour(o, G)!.name).toBe('丙');
+    expect(hardestFour({ ...o, variants: [...o.variants, four('丁', ['平衡'])] }, G)!.name).toBe('丁');
+  });
+
+  it('传上来的文件检查：自带的能过，缺开局、打点重复、词不存在都说出来', () => {
+    expect(checkOpeningBook(raw)).toEqual([]);
+    expect(checkOpeningBook({ a: 1 })).toHaveLength(1);
+    const bad = structuredClone(raw);
+    bad.openings.pop();
+    bad.openings[0]!.vars[0]!.pts.push([...bad.openings[0]!.vars[0]!.pts[0]!]);
+    bad.openings[1]!.vars[0]!.pts[0]![5] = 9;
+    const errors = checkOpeningBook(bad);
+    expect(errors).toHaveLength(3);
+    expect(errors[2]).toBe('缺开局：i13');
+  });
+
+  it('改、加、删一个打点，不动原来那份', () => {
+    const o = raw.openings[0]!, v = o.vars[0]!, [x, y] = v.pts[1]!;
+    const set = { rank: 2, grade: '偏黑', uncertain: true, prime: false };
+    const pts = (f: OpeningBookFile | null) => parseOpeningBook(f).openings[0]!.variants[0]!.points;
+    const changed = editBookPoint(raw, o.code, v.name, x!, y!, set, G);
+    expect(pts(changed).find((p) => p.x === x && p.y === y)).toMatchObject({ grade: '偏黑', verdict: 'balance', uncertain: true, rank: 2 });
+    expect(checkOpeningBook(changed)).toEqual([]);
+    expect(pts(editBookPoint(raw, o.code, v.name, 6, 6, set, G))).toHaveLength(v.pts.length + 1);
+    expect(pts(editBookPoint(raw, o.code, v.name, x!, y!, null, G))).toHaveLength(v.pts.length - 1);
+    expect(editBookPoint(raw, o.code, v.name, 0, 0, set, G)).toBeNull();
+    expect(raw.grades).toBeUndefined();
+  });
+});
+
+describe('开局介绍', () => {
+  it('没改过的旧默认介绍去掉胜负评价，自己改过的不动', () => {
+    const note = '（胜负评价指有禁手连珠的理论结论；实战多用交换、打点规则平衡，无禁手时黑方更强。）';
+    const now = STANDARD_OPENING_LABELS.find((x) => x.name === '丘月')!;
+    const load = (intro: string) => normalizeSiteConfig({ openingLabels: [{ ...now, intro }], openingLabelsVersion: 4 }).openingLabels[0]!.intro;
+    expect(load(`${now.intro}黑方稍优。${note}`)).toBe(now.intro);
+    expect(load(`${now.intro}我写的。${note}`)).toBe(`${now.intro}我写的。${note}`);
+    expect(load('我写的介绍')).toBe('我写的介绍');
+    expect(STANDARD_OPENING_LABELS.every((x) => !/必胜|优势|稍优|均衡/.test(x.intro))).toBe(true);
   });
 });
 

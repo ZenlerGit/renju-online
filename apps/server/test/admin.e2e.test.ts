@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
+import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type OpeningBookFile, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
 import { hashPassword } from '../src/admin.ts';
 
 /**
@@ -345,5 +345,43 @@ describe('开屏', () => {
     expect(Buffer.from(await tail.arrayBuffer()).equals(gif.subarray(-4))).toBe(true);
     expect((await fetch(`${BASE}/api/home/splash/${file}`, { headers: { range: `bytes=${gif.length}-` } })).status).toBe(416);
     expect((await fetch(`${BASE}/api/home/splash/0000000000000000.gif`)).status).toBe(404);
+  });
+});
+
+describe('开局库', () => {
+  it('不登录能读，带 etag 没变就 304；改要登录', async () => {
+    const res = await fetch(`${BASE}/api/opening-book`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as OpeningBookFile).openings).toHaveLength(26);
+    expect((await fetch(`${BASE}/api/opening-book`, { headers: { 'if-none-match': res.headers.get('etag')! } })).status).toBe(304);
+    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: {} })).status).toBe(401);
+  });
+
+  it('整份换、改一个打点，马上生效；坏文件不收', async () => {
+    const cookie = await login();
+    const file = (await api(BASE, 'GET', '/api/opening-book')).body as OpeningBookFile;
+    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, openings: file.openings.slice(1) }, cookie })).body.error).toContain('缺开局：d1');
+    const up = await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, source: '测试版' }, cookie });
+    expect([up.status, up.body.custom, up.body.file.source]).toEqual([200, true, '测试版']);
+    const o = file.openings[0]!, v = o.vars[0]!, [x, y] = v.pts[0]!;
+    const point = (grade: string | null) => api(BASE, 'POST', '/api/manage/opening-book/point', { body: { code: o.code, name: v.name, x, y, rank: 1, grade }, cookie });
+    expect((await point('没有这种')).status).toBe(400);
+    expect((await point('黑小优')).status).toBe(200);
+    const now = (await api(BASE, 'GET', '/api/opening-book')).body as OpeningBookFile;
+    expect(now.grades![now.openings[0]!.vars[0]!.pts.find((p) => p[0] === x && p[1] === y)![5]!]).toBe('黑小优');
+  });
+
+  it('结论类型和第 4 手的显示名能存住，重复的原词不收', async () => {
+    const cookie = await login();
+    const c = clone(await getSite());
+    c.openingGrades.push({ key: '黑稍优', name: '黑稍好', color: '#123456', side: 'balance' });
+    c.openingLabels[0]!.variantNames = { 寒预: '寒预改名' };
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(200);
+    const s = await getSite();
+    expect(s.openingGrades.at(-1)!.name).toBe('黑稍好');
+    expect(s.openingLabels[0]!.variantNames).toEqual({ 寒预: '寒预改名' });
+    c.openingGrades.push({ ...c.openingGrades[0]! });
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(400);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });

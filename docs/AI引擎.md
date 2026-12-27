@@ -12,7 +12,7 @@
 | 反向五子棋机器人（简单、中等、困难） | 自己写的小引擎，在玩家设备的后台线程里算 | `packages/engine/src/reverse.ts`、`apps/web/src/engine/reverse.ts` |
 | 入门、简单、中等机器人，引擎不会的规则（六子等） | 自研简易算法（TypeScript） | `packages/engine/src/local.ts`、`simple.ts` |
 | 连续冲四必胜 | 自研 VCF 搜索 | `packages/engine/src/vcf.ts`、`check.ts` 的 `vcfWin` |
-| 开局阶段机器人（交换、打点、选点） | 漱星阁开局知识库 + 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
+| 开局阶段机器人（交换、打点、选点） | 开局库（后台可传，自带漱星阁）+ 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
 
 和 Rapfi 通信用 Piskvork 文本协议（`START 15` / `YXBOARD … DONE` / `YXNBEST n`），解析在 `packages/engine/src/protocol.ts`。
 

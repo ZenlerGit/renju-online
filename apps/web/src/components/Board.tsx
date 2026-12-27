@@ -47,13 +47,19 @@ interface Props {
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
   /** 打谱：空点上的字（谱里的棋盘文字），没有字就画一个小圆点（下一步可走的点）；tone 决定颜色 */
-  labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain' })[];
+  labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain'; /** 写在这种颜色的圆底上 */ fill?: string })[];
   /** 搅局：? 待猜、好点、干扰点、♥ 猜中 */
   duoMarks?: readonly DuoMark[];
   /** 搅局的禁点：红色禁止圈，中间是不能下的颜色（双方都不能下就没有），角上是还剩几回合 */
   bans?: readonly DuoBanView[];
   /** 正在挑一个禁点消除：禁点闪动 */
   bansPick?: boolean;
+}
+
+/** 这种底色上用黑字还是白字看得清 */
+export function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? '#1c1b19' : '#fff';
 }
 
 const LABEL_COLOR = { good: '#15803d', bad: '#c2272d', plain: '#1d4ed8' } as const;
@@ -150,8 +156,8 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
         const color = LABEL_COLOR[l.tone ?? 'plain'];
         return l.text ? (
           <g key={`l${l.x}-${l.y}`} style={{ pointerEvents: 'none' }}>
-            <circle cx={at(l.x)} cy={at(l.y)} r={9} fill="url(#g-board)" />
-            <text x={at(l.x)} y={at(l.y) + 4} font-size={l.text.length > 2 ? 8 : 11} font-weight="800" text-anchor="middle" fill={color}>
+            <circle cx={at(l.x)} cy={at(l.y)} r={9} fill={l.fill ?? 'url(#g-board)'} stroke={l.fill ? '#1c1b19' : 'none'} stroke-width={0.7} />
+            <text x={at(l.x)} y={at(l.y) + 4} font-size={l.text.length > 2 ? 8 : 11} font-weight="800" text-anchor="middle" fill={l.fill ? inkOn(l.fill) : color}>
               {l.text.slice(0, 4)}
             </text>
           </g>

@@ -1,4 +1,6 @@
 import {
+  OPENING_GRADE_MAX,
+  type OpeningGrade,
   BOT_LEVELS,
   DEFAULT_SITE_CONFIG,
   fixDuoConfig,
@@ -269,8 +271,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(new Set(pattern.map((p) => `${p[0]},${p[1]}`)).size === pattern.length, `${at}有两颗子摆在了同一个点`);
       need(item.anywhere === undefined || typeof item.anywhere === 'boolean', `${at}位置设置不对`);
       need(item.book === undefined || typeof item.book === 'boolean', `${at}知识库开关不对`);
-      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(item.anywhere ? { anywhere: true } : {}), ...(item.book && item.kind === 'standard' ? { book: true } : {}) };
+      const names = item.variantNames;
+      need(names === undefined || (isObj(names) && Object.keys(names).length <= 100 && Object.entries(names).every(([k, v]) => k.length <= 12 && isStr(v, 24))), `${at}第 4 手的显示名不对，最多 24 字`);
+      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(names && Object.keys(names).length ? { variantNames: names as Record<string, string> } : {}), ...(item.anywhere ? { anywhere: true } : {}), ...(item.book && item.kind === 'standard' ? { book: true } : {}) };
     });
+    const rawGrades = raw.openingGrades ?? DEFAULT_SITE_CONFIG.openingGrades;
+    need(Array.isArray(rawGrades) && rawGrades.length >= 1 && rawGrades.length <= OPENING_GRADE_MAX, `结论类型要有 1～${OPENING_GRADE_MAX} 种`);
+    const openingGrades: OpeningGrade[] = rawGrades.map((g, i) => {
+      const at = `第 ${i + 1} 种结论`;
+      need(isObj(g) && isStr(g.key, 10) && g.key.trim(), `${at}的原词不能为空，最多 10 字`);
+      need(isStr(g.name, 10) && g.name.trim(), `${at}的名字不能为空，最多 10 字`);
+      need(typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color), `${at}的颜色不对`);
+      need(g.side === 'win' || g.side === 'balance' || g.side === 'lose' || g.side === 'unknown', `${at}归哪一边不对`);
+      return { key: g.key.trim(), name: g.name.trim(), color: g.color, side: g.side };
+    });
+    need(new Set(openingGrades.map((g) => g.key)).size === openingGrades.length, '结论的原词有重复');
     const bw = raw.balancedWinrate ?? DEFAULT_SITE_CONFIG.balancedWinrate;
     need(isObj(bw) && typeof bw.min === 'number' && Number.isFinite(bw.min) && bw.min >= 0 && bw.min < 1 && typeof bw.max === 'number' && Number.isFinite(bw.max) && bw.max > 0 && bw.max <= 1 && bw.min < bw.max, '平衡开局胜率范围不正确');
     const balancedWinrate: SiteConfig['balancedWinrate'] = { min: bw.min, max: bw.max };
@@ -572,7 +587,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -599,6 +614,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.ruleGroups, after.ruleGroups)) parts.push('规则分类');
   if (!same(before.openingMethods, after.openingMethods)) parts.push('开局方式');
   if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
+  if (!same(before.openingGrades, after.openingGrades)) parts.push('开局结论类型');
   if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
   const { roomIdleMinutes: idle0, posterThemes: poster0, ...options0 } = before.options;
   const { roomIdleMinutes: idle1, posterThemes: poster1, ...options1 } = after.options;

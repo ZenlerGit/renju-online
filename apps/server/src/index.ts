@@ -48,6 +48,7 @@ import { AccountService } from './account/routes.ts';
 import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
+import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -60,6 +61,7 @@ const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
 const store = new Store(DB_FILE);
 setDebugLogFile(join(dirname(DB_FILE), 'debug.log'));
+setOpeningBookFile(join(dirname(DB_FILE), 'opening-book.json'));
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
@@ -217,6 +219,16 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
+    if (req.method === 'GET' && url.pathname === '/api/opening-book') {
+      const book = openingBookFile();
+      if (!book) return json(res, 404, { error: '没有开局库' });
+      const headers = { etag: book.etag, 'cache-control': 'no-cache' };
+      if (req.headers['if-none-match'] === book.etag) {
+        res.writeHead(304, headers);
+        return void res.end();
+      }
+      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', ...headers }, book.body, 'opening-book');
+    }
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;

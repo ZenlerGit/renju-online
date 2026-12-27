@@ -15,7 +15,8 @@ import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig,
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
 import { normalizeSplash, type SplashConfig } from './splash.ts';
-import { PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
+import { DEFAULT_OPENING_GRADES, type OpeningGrade } from './opening-book.ts';
+import { dropOldVerdict, PLACEHOLDER_OPENING_INTRO, STANDARD_OPENING_LABELS, YAODAO_OPENING_LABELS, type OpeningLabel } from './openings-label.ts';
 
 /**
  * 图解小棋盘：只画中心 n×n（默认 9×9），坐标以天元为 (0,0)，x 向右、y 向下，范围 -4..4。
@@ -85,6 +86,8 @@ export interface SiteConfig {
   openingLabels: OpeningLabel[];
   /** 开局标注的数据版本：2 起默认带四种妖刀；3 起标准开局默认平移也认；旧配置读入时各补一次 */
   openingLabelsVersion?: number;
+  /** 开局库里结论的类型：名字、颜色、归哪一边，从对黑最好排到最差 */
+  openingGrades: OpeningGrade[];
   /** 规则列表的数据版本：2 起是三层规则（开局方式）；更旧的配置读入时规则换成出厂的，保留同 key 的名字、说明、启用和图解 */
   rulesVersion?: number;
   balancedWinrate: { min: number; max: number };
@@ -627,7 +630,8 @@ const DEFAULT_FILLED = fillMethods(BASE_RULES as SiteRule[], DEFAULT_OPENING_MET
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   openingLabels: [...STANDARD_OPENING_LABELS, ...YAODAO_OPENING_LABELS],
-  openingLabelsVersion: 4,
+  openingLabelsVersion: 5,
+  openingGrades: DEFAULT_OPENING_GRADES,
   rulesVersion: RULES_VERSION,
   balancedWinrate: { min: 0.46, max: 0.54 },
   rules: DEFAULT_FILLED.rules,
@@ -712,11 +716,12 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
 function upgradeOpeningLabels(list: OpeningLabel[], version: number): OpeningLabel[] {
   const out = list.map((x) => {
     const def = STANDARD_OPENING_LABELS.find((y) => y.id === x.id);
-    return def && (!x.intro || PLACEHOLDER_OPENING_INTRO.test(x.intro)) ? { ...x, intro: def.intro } : x;
+    return def && (!x.intro || PLACEHOLDER_OPENING_INTRO.test(x.intro)) ? { ...x, intro: def.intro } : def && version < 5 ? { ...x, intro: dropOldVerdict(x.intro, def.intro) } : x;
   });
   if (version < 2) for (const y of YAODAO_OPENING_LABELS) if (!out.some((x) => x.id === y.id)) out.push(structuredClone(y));
   // 版本 3：标准开局黑 1 不在天元也识别（后台“标准开局”的总开关，可以再关掉）
   // 版本 4：标准开局默认显示开局知识库（后台每个开局可关）
+  // 版本 5：没改过的默认介绍去掉胜负评价（上面）
   return out.map((x) => (x.kind !== 'standard' ? x : { ...x, ...(version < 3 ? { anywhere: true } : {}), ...(version < 4 ? { book: true } : {}) }));
 }
 
@@ -726,7 +731,8 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SiteConfig>;
   const out: SiteConfig = {
     openingLabels: Array.isArray(r.openingLabels) ? upgradeOpeningLabels(r.openingLabels, r.openingLabelsVersion ?? 1) : d.openingLabels,
-    openingLabelsVersion: 4,
+    openingLabelsVersion: 5,
+    openingGrades: Array.isArray(r.openingGrades) && r.openingGrades.length ? r.openingGrades : d.openingGrades,
     balancedWinrate: { ...d.balancedWinrate, ...r.balancedWinrate },
     rulesVersion: RULES_VERSION,
     rules: fixRules(r.rules, r.rulesVersion),

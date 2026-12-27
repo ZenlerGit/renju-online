@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
+import { OpeningBookCards } from './admin/OpeningBookForm.tsx';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
 import {
@@ -157,6 +158,8 @@ function Console({ onOut }: { onOut: () => void }) {
       const box = label?.closest<HTMLElement>('.adm-field, tr') ?? card;
       setTarget(null);
       if (!box) return;
+      const fold = box.closest('details');
+      if (fold) fold.open = true;
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
       box.classList.add('adm-flash');
       window.setTimeout(() => box.classList.remove('adm-flash'), 1800);
@@ -334,7 +337,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onBack={() => up(placeUrl('rules'))}
             />
           ) : null}
-          {page.id === 'openings' ? <OpeningLabelsForm {...form} /> : null}
+          {page.id === 'openings' ? (tab === 'book' ? <OpeningBookCards {...form} {...notices} /> : <OpeningLabelsForm {...form} />) : null}
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
           {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
@@ -1458,11 +1461,11 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   const remove = (id: string) => set((site) => (site.openingLabels = site.openingLabels.filter((x) => x.id !== id)));
   return (
     <div class="adm-stack">
-      <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></div>
+      <details class="adm-card adm-pad adm-fold">
+        <summary><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></summary>
         <div class="adm-form"><Field label="黑 1 不在天元也识别" hint={standardsAnywhere ? '打开：黑 1 下在棋盘任何位置都认（平移也认）' : '关着：黑 1 必须下在天元才认'}><Toggle on={standardsAnywhere} label="黑 1 不在天元也识别" onChange={(v) => set((site) => site.openingLabels.forEach((x) => { if (x.kind !== 'standard') return; if (v) x.anywhere = true; else delete x.anywhere; }))} /></Field></div>
         <p class="adm-hint">对局第 3 手落下时，棋盘中间浮出开局名，之后停在棋盘左下角，点开能看介绍。复盘、复盘推演、历史对局、分享页也显示。</p>
-        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示《漱星阁开局指南》的胜负统计；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、黑胜还是黑败，角标上也跟着写。知识库不能在后台改，机器人开局（交换、打点、选点）也按它走。</p>
+        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示开局库里的结论：对黑最不利的白 4、每种结论几个；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、什么结论，角标上也跟着写。胜负不用写进介绍，开局库在「打点和结论」里改。</p>
         {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
@@ -1522,9 +1525,10 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
             })}
           </div>
         ))}
-      </section>
-      <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">自定义开局（{customs.length}）</h2><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
+      </details>
+      <details class="adm-card adm-pad adm-fold">
+        <summary><h2 class="adm-h2">自定义开局（{customs.length}）</h2></summary>
+        <div class="adm-row-between"><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
         <p class="adm-hint">中间那颗是黑 1。在小棋盘上按顺序点出白 2、黑 3……最多 8 手，点已有的子可以拿掉。旋转、镜像后的同一形状都会认出来，你只要摆其中一种。</p>
         {customs.length === 0 ? <p class="adm-muted">还没有自定义开局。</p> : null}
         {customs.map((label) => (
@@ -1539,7 +1543,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
             <button class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => remove(label.id)}>删除</button>
           </div>
         ))}
-      </section>
+      </details>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">平衡开局库</h2>
         <p class="adm-hint">用服务器上的 Rapfi 试下前 3 手或 5 手（全盘 15×15 不限落子范围），按胜率范围筛出平衡局面，给「AI 随机」用。每次生成 5 条（单次最长 25 秒），可多次点击叠加。建房时从对应规则、手数的库里随机抽，执黑方随机；库里没有的那种不出现在建房里。先保存胜率范围，再点生成。</p>
