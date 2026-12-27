@@ -59,6 +59,7 @@ import { AnalysisHistoryModal } from '../components/AnalysisHistoryModal.tsx';
 import { myGames, StoreFullError } from '../store/index.ts';
 import { Link } from 'wouter-preact';
 import { up } from '../nav.ts';
+import { deviceBansOn } from '../studyBans.ts';
 import { studyUrl } from '../studyUrl.ts';
 import { track } from '../track.ts';
 
@@ -186,6 +187,8 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   });
   const { rule, walls, size } = loaded;
   const setWalls = (next: Point[]) => setLoaded((l) => ({ ...l, walls: next }));
+  /** 这台设备有没有禁点按钮；别人发来的局面带禁点，没有按钮也照样显示和计算 */
+  const bansOn = f.studyBans && deviceBansOn();
   /** 正在摆禁点 */
   const [banning, setBanning] = useState(false);
   const [image, setImage] = useState<File | null>(null);
@@ -705,17 +708,19 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             }
             extra={
               <>
-                  <IconAction
-                    label={walls.length ? `禁点 ${walls.length}` : '禁点'}
-                    title="加、去掉双方都不能下的点"
-                    on={banning}
-                    onClick={() => {
-                      if (!banning) void preloadWalls();
-                      setTransformMenu(null);
-                      setBanning(!banning);
-                    }}
-                    icon={<BanIcon />}
-                  />
+                  {bansOn ? (
+                    <IconAction
+                      label={walls.length ? `禁点 ${walls.length}` : '禁点'}
+                      title="加、去掉双方都不能下的点"
+                      on={banning}
+                      onClick={() => {
+                        if (!banning) void preloadWalls();
+                        setTransformMenu(null);
+                        setBanning(!banning);
+                      }}
+                      icon={<BanIcon />}
+                    />
+                  ) : null}
                   <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
                   <input
                     ref={fileInput}
