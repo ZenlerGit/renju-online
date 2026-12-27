@@ -25,9 +25,11 @@ const ALIAS: [string, string][] = [
 
 const EXTRA: Omit<Hit, 'hint'>[] = [
   { page: 'rules', tab: '', heading: '规则分类', label: '' },
-  { page: 'openings', tab: '', heading: '标准开局', label: '' },
-  { page: 'openings', tab: '', heading: '自定义开局', label: '' },
-  { page: 'openings', tab: '', heading: '平衡开局库', label: '' },
+  { page: 'openings', tab: 'names', heading: '标准开局', label: '' },
+  { page: 'openings', tab: 'names', heading: '自定义开局', label: '' },
+  { page: 'openings', tab: 'names', heading: '平衡开局库', label: '' },
+  { page: 'openings', tab: 'book', heading: '开局库', label: '' },
+  { page: 'openings', tab: 'book', heading: '结论类型', label: '' },
   { page: 'pools', tab: 'vcf', heading: '题库总览', label: '' },
   { page: 'pools', tab: 'vcf', heading: '上传求解结果', label: '' },
   { page: 'pools', tab: 'vcf', heading: 'PK 房间可选题数', label: '' },
