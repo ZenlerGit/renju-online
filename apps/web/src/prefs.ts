@@ -8,7 +8,7 @@ import { getMode, useMode, type Mode } from './mode.ts';
  * 个人设置（齿轮菜单里的项）：存在本机。
  * 完整模式全部显示，没改过的用 site.defaults；简易模式只显示后台 simple.menu.show 里的，
  * 显示的玩家改过按玩家的、没改过用 simple.menu.values，不显示的一律用 simple.menu.values。
- * 新玩家选的游玩方式（PICK_PRESET_KEYS 那几项）例外：存过就用，简易模式不显示也算。
+ * 新玩家选的游玩方式（PICK_PRESET_KEYS 那几项）存过以后，简易模式也显示，玩家能改回来。
  */
 type ValueKey = keyof PrefValues;
 const EVENT = 'renju:prefs-change';
@@ -29,12 +29,12 @@ function stored(k: ValueKey): PrefValues[ValueKey] | null {
 }
 
 export function prefShown(site: SiteConfig, mode: Mode, k: PrefKey): boolean {
-  return mode === 'full' || site.simple.menu.show.includes(k);
+  return mode === 'full' || site.simple.menu.show.includes(k) || PICK_PRESET_KEYS.some((x) => x === k && stored(x) !== null);
 }
 
 export function prefValue<K extends ValueKey>(site: SiteConfig, mode: Mode, k: K): PrefValues[K] {
   const def = mode === 'full' ? fullPrefValues(site) : site.simple.menu.values;
-  if (!prefShown(site, mode, k) && !(PICK_PRESET_KEYS as readonly string[]).includes(k)) return def[k];
+  if (!prefShown(site, mode, k)) return def[k];
   return (stored(k) as PrefValues[K] | null) ?? def[k];
 }
 
