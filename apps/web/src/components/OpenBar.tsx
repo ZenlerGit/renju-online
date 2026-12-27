@@ -3,7 +3,6 @@ import { inAndroidApp, inWeChat } from './Invite.tsx';
 
 /**
  * 页面最上面的一条（可关）：
- * - 微信里打开：提示点右上角 ··· 在浏览器打开（微信不让网页直接拉起 App，网页版照常能玩）。
  * - 安卓手机的浏览器里、装了 App：「在 App 中打开」，拉起 App 并打开同一页。
  * 关掉以后这次打开不再出现（sessionStorage）。
  *
@@ -47,7 +46,7 @@ export function OpenBar() {
 
   useEffect(() => {
     if (closed() || inAndroidApp() || standalone()) return;
-    if (inWeChat()) return setKind('wechat');
+    if (inWeChat()) return;
     if (!isAndroid()) return;
     const nav = navigator as RelatedNav;
     if (TEST || !nav.getInstalledRelatedApps) return setKind('app');
