@@ -38,9 +38,9 @@ describe('趣味规则', () => {
     expect(c.opening).toBe('none');
   });
 
-  it('反向五子棋五档机器人都有，别的趣味规则只有前三档', () => {
+  it('反向五子棋是简单、中等、困难三档，别的趣味规则是前三档', () => {
     expect(botLevelsForRule('six')).toEqual([1, 2, 3]);
-    expect(botLevelsForRule('reverse')).toEqual([1, 2, 3, 4, 5]);
+    expect(botLevelsForRule('reverse')).toEqual([2, 3, 4]);
     expect(botLevelsForRule('renju')).toEqual([1, 2, 3, 4, 5]);
   });
 });

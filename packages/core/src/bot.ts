@@ -14,15 +14,17 @@ export const BOT_LEVEL_NAMES: Record<BotLevel, string> = { 1: '入门', 2: '简�
 
 /**
  * 1–3 用简易算法（任何规则都能用，计算量很小）；4–5 和拟人（human.ts）用强引擎（只会标准五子棋），
- * 反向五子棋的 4–5 用自己写的小引擎。别的趣味规则只能选 1–3。
+ * 反向五子棋只有简单、中等、困难三档，都用自己写的小引擎。别的趣味规则只能选 1–3。
  */
 export const LOCAL_BOT_LEVELS: readonly BotLevel[] = [1, 2, 3];
+const REVERSE_BOT_LEVELS: readonly BotLevel[] = [2, 3, 4];
 /** 困难、大师：按后台的计算量走 Rapfi 最好的点 */
 export type StrongBotLevel = 4 | 5;
 
 /** 这套规则下能选的难度 */
 export function botLevelsForRule(rule: RuleId): BotLevel[] {
-  return getRule(rule).strongEngine || rule === 'reverse' ? [...BOT_LEVELS] : [...LOCAL_BOT_LEVELS];
+  if (rule === 'reverse') return [...REVERSE_BOT_LEVELS];
+  return getRule(rule).strongEngine ? [...BOT_LEVELS] : [...LOCAL_BOT_LEVELS];
 }
 
 /** 是不是能选的难度（玩家发来的） */

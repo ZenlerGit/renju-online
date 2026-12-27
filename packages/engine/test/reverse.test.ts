@@ -77,4 +77,22 @@ describe('反向五子棋引擎', () => {
     expect(res.mate).toBe(-3);
     expect(res.score).toBe(-MATE + 3);
   });
+
+  it('让着下：只在合法点里挑，不走看得出会输的点，棋盘原样还回来', () => {
+    const e = new ReverseEngine(new Float32Array(WEIGHT_SIZE));
+    for (const c of ['H8', 'I8', 'J9', 'J10']) e.board.place(cellOf(c), 0);
+    for (const c of ['C5', 'O9', 'C12', 'D2']) e.board.place(cellOf(c), 1);
+    const before = [e.board.h1, e.board.h2, e.board.count];
+    // 走这点同时做出两个活三，对方只能挡一个，另一个逼着自己连五
+    const losing = cellOf('J8');
+    expect(e.legal(0)).toContain(losing);
+    for (let i = 0; i < 200; i++) {
+      const c = e.casual(0, 1e6, () => i / 200);
+      expect(e.legal(0)).toContain(c);
+      expect(c).not.toBe(losing);
+      const stones = [...e.board.cells.keys()].filter((q) => e.board.cells[q]);
+      expect(stones.some((q) => Math.abs((q % 15) - (c % 15)) <= 2 && Math.abs(Math.floor(q / 15) - Math.floor(c / 15)) <= 2)).toBe(true);
+    }
+    expect([e.board.h1, e.board.h2, e.board.count]).toEqual(before);
+  });
 });

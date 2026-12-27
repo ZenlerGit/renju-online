@@ -551,6 +551,24 @@ export class ReverseEngine {
     return best;
   }
 
+  /**
+   * 让着下的一手：只看棋子旁边两格内的点，每个点看一层，在比最好的差不到 margin 分的里面随便挑一个；看得出会输的不选（除非全都会输）。
+   * 棋盘满了返回 -1
+   */
+  casual(me: Side, margin: number, random: () => number = Math.random): number {
+    this.nodes = 0;
+    this.maxNodes = Infinity;
+    this.deadline = Infinity;
+    this.killers.fill(-1);
+    const legal = this.legal(me);
+    const near = legal.filter((c) => NEAR(this.board.cells, c) > 0);
+    const scored = (near.length ? near : legal).map((move) => ({ move, score: this.child(move, me, 1, -MATE, MATE, 0) }));
+    if (!scored.length) return -1;
+    const best = Math.max(...scored.map((m) => m.score));
+    const pool = scored.filter((m) => m.score >= best - margin && (m.score > -MATE_NEAR || best <= -MATE_NEAR));
+    return pool[Math.floor(random() * pool.length)]!.move;
+  }
+
   /** 合法点；自由时是全部空点，会自己连五的已经被强制着法管住 */
   legal(me: Side): number[] {
     const buf = this.moves[MAX_PLY - 1]!;

@@ -18,7 +18,7 @@ class InlineWorker {
   terminate(): void {}
 }
 
-describe('反向五子棋的困难、大师', () => {
+describe('反向五子棋机器人', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -38,6 +38,20 @@ describe('反向五子棋的困难、大师', () => {
       expect(r!.winrate).toBeLessThan(1);
       expect(moves).not.toContainEqual(r!.move);
     }
+  });
+
+  it('简单、中等让着下，也守强制着法', async () => {
+    const reverseMove = await start(WEIGHT_SIZE * 4);
+    // 黑在 H8–K8 有四颗、左边被堵：白只能挡 L8
+    const four = [[7, 7], [6, 7], [8, 7], [0, 0], [9, 7], [14, 0], [10, 7]].map(([x, y]) => ({ x: x!, y: y! }));
+    for (const level of [2, 3] as const) expect((await reverseMove(four, level, 1000))!.move).toEqual({ x: 11, y: 7 });
+  });
+
+  it('开头两手：天元，再贴着它', async () => {
+    const reverseMove = await start(100);
+    expect((await reverseMove([], 3, 1000))!.move).toEqual({ x: 7, y: 7 });
+    const { x, y } = (await reverseMove([{ x: 0, y: 0 }], 3, 1000))!.move;
+    expect([[1, 0], [0, 1], [1, 1]]).toContainEqual([x, y]);
   });
 
   it('没有分数文件：返回 null，换简易算法', async () => {
