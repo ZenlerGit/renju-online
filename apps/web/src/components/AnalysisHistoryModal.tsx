@@ -1,18 +1,18 @@
 import { useMemo } from 'preact/hooks';
-import { movesFromString, type Point } from '@renju/core';
+import { BOARD_SIZE, movesFromString, type Point } from '@renju/core';
 import type { SavedAnalysisEntry } from '../engine/analysisHistory.ts';
 
-function MiniBoard({ code }: { code: string }) {
+function MiniBoard({ code, walls, lines = BOARD_SIZE }: { code: string; walls?: string; lines?: number }) {
   const moves = useMemo<Point[]>(() => {
     try {
-      return movesFromString(code);
+      return movesFromString(code, lines);
     } catch {
       return [];
     }
-  }, [code]);
+  }, [code, lines]);
   const size = 76;
   const pad = 5;
-  const step = (size - pad * 2) / 14;
+  const step = (size - pad * 2) / (lines - 1);
   const at = (i: number) => pad + i * step;
   const last = moves[moves.length - 1];
   return (
@@ -23,11 +23,14 @@ function MiniBoard({ code }: { code: string }) {
       style={{ display: 'block', flexShrink: 0, borderRadius: '6px', background: '#e8c488', boxShadow: 'inset 0 0 0 1px rgba(102, 68, 22, 0.25)' }}
       aria-hidden="true"
     >
-      {Array.from({ length: 15 }, (_, i) => (
+      {Array.from({ length: lines }, (_, i) => (
         <g key={i}>
-          <line x1={at(0)} y1={at(i)} x2={at(14)} y2={at(i)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
-          <line x1={at(i)} y1={at(0)} x2={at(i)} y2={at(14)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
+          <line x1={at(0)} y1={at(i)} x2={at(lines - 1)} y2={at(i)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
+          <line x1={at(i)} y1={at(0)} x2={at(i)} y2={at(lines - 1)} stroke="rgba(78, 52, 20, 0.35)" stroke-width="0.55" />
         </g>
+      ))}
+      {movesFromString(walls ?? '', lines).map((w) => (
+        <circle key={`w${w.x}-${w.y}`} cx={at(w.x)} cy={at(w.y)} r={step * 0.36} fill="#fff" stroke="#d92d20" stroke-width="1.2" />
       ))}
       {moves.map((m, i) => {
         const isBlack = i % 2 === 0;
@@ -123,10 +126,10 @@ export function AnalysisHistoryModal({
                   }}
                   onClick={() => onSelect(entry, matched)}
                 >
-                  <MiniBoard code={entry.code} />
+                  <MiniBoard code={entry.code} walls={entry.walls} lines={entry.size} />
                   <div class="stack grow" style={{ gap: '3px', minWidth: 0 }}>
                     <div class="row" style={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span class="bold small">{entry.rule === 'renju' ? '有禁手' : '无禁手'} · {entry.count} 手</span>
+                      <span class="bold small">{entry.rule === 'renju' ? '有禁手' : '无禁手'} · {entry.count} 手{entry.size ? ` · ${entry.size} 路` : ''}{entry.walls ? ' · 有禁点' : ''}</span>
                       {matched ? (
                         <span
                           class="tiny bold"

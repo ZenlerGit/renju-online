@@ -1,7 +1,7 @@
 /**
  * 开局知识库（漱星阁开局指南）：查表 + 机器人按书走开局。
  *
- * 数据是 scripts/build-sxg-opening-book.mjs 生成的精简版 apps/web/public/opening-book/sxg-v1.json：
+ * 数据用后台「开局」页传的开局库，没传过就用自带的 apps/web/public/opening-book/sxg-v1.json：
  * 26 个开局 → 249 个白 4 变例 → 2418 个第 5 手打点（序号 + 结论）。坐标都相对黑 1（x 列差、y 行差）。
  * 结论是有禁手规则下的，所以只在有禁手对局里用。
  *
@@ -13,12 +13,42 @@ import { hasSymmetricPair, inCenterSquare, openingStep, type OpeningAction, type
 import type { RuleId } from './rules/index.ts';
 
 export type BookVerdict = 'win' | 'balance' | 'lose' | 'unknown';
+
+/** 一种结论。key 是指南里的原词，打点按它对上；name、color 是显示的字和颜色；side 是给机器人和学习目录用的大类（对黑说） */
+export interface OpeningGrade {
+  key: string;
+  name: string;
+  color: string;
+  side: BookVerdict;
+}
+
+/** 出厂的结论类型，从对黑最好排到最差（顺序也用来比哪个白 4 对黑最不利）。后台能改名、改色、改归类、加新的 */
+export const DEFAULT_OPENING_GRADES: OpeningGrade[] = [
+  { key: '黑必胜', name: '黑必胜', color: '#1e7d3c', side: 'win' },
+  { key: '黑胜', name: '黑胜', color: '#1e7d3c', side: 'win' },
+  { key: '黑近胜', name: '黑近胜', color: '#2563eb', side: 'win' },
+  { key: '黑有望胜', name: '黑有望胜', color: '#4fae6b', side: 'win' },
+  { key: '黑大优', name: '黑大优', color: '#4fae6b', side: 'win' },
+  { key: '黑小优', name: '黑小优', color: '#a5d9a8', side: 'balance' },
+  { key: '偏黑', name: '偏黑', color: '#a5d9a8', side: 'balance' },
+  { key: '平衡', name: '平衡', color: '#8a8578', side: 'balance' },
+  { key: '偏白', name: '偏白', color: '#f6c89a', side: 'balance' },
+  { key: '白小优', name: '白小优', color: '#f6c89a', side: 'balance' },
+  { key: '白大优', name: '白大优', color: '#ee8a3a', side: 'lose' },
+  { key: '白有望胜', name: '白有望胜', color: '#ee8a3a', side: 'lose' },
+  { key: '白近胜', name: '白近胜', color: '#e0a100', side: 'lose' },
+  { key: '黑败', name: '黑败', color: '#c0362c', side: 'lose' },
+  { key: '未定', name: '未定', color: '#c9c9c9', side: 'unknown' },
+];
+export const OPENING_GRADE_MAX = 40;
 export interface BookPoint {
   x: number;
   y: number;
   /** 第几打（原书序号，越小对黑越好） */
   rank: number;
   verdict: BookVerdict;
+  /** 指南里的原词（OpeningGrade.key）；没有就只知道 verdict */
+  grade?: string;
   /** 原书标了存疑 */
   uncertain: boolean;
   /** 补充打点（原书带 ′） */
@@ -46,9 +76,21 @@ export interface OpeningBook {
 
 const VERDICTS: BookVerdict[] = ['win', 'balance', 'lose', 'unknown'];
 
-/** 读精简版 JSON */
-export function parseOpeningBook(raw: unknown): OpeningBook {
-  const r = raw as { source: string; openings: { code: string; name: string; stones: [number, number][]; vars: { name: string; page: number; w4: [number, number]; pts: number[][] }[] }[] };
+/**
+ * 开局库文件：坐标都相对黑 1。打点是 [x, y, 第几打, 大类, 标记, 原词]：
+ * 大类 0 黑胜 1 平衡 2 黑败 3 未定；标记 1 = 存疑，2 = 补充打点（带 ′）；原词是 grades 里的第几个，可以没有。
+ */
+export interface OpeningBookFile {
+  v: number;
+  source: string;
+  grades?: string[];
+  openings: { code: string; name: string; stones: [number, number][]; vars: { name: string; page: number; w4: [number, number]; pts: number[][] }[] }[];
+}
+
+/** 读开局库文件；大类按 grades（后台的结论类型）归，原词不在里面的用文件里写的大类 */
+export function parseOpeningBook(raw: unknown, grades: readonly OpeningGrade[] = DEFAULT_OPENING_GRADES): OpeningBook {
+  const r = raw as OpeningBookFile;
+  const side = new Map(grades.map((g) => [g.key, g.side]));
   return {
     source: r.source,
     openings: r.openings.map((o) => ({
@@ -59,10 +101,95 @@ export function parseOpeningBook(raw: unknown): OpeningBook {
         name: v.name,
         page: v.page,
         w4: v.w4,
-        points: v.pts.map(([x, y, rank, verdict, flags]) => ({ x: x!, y: y!, rank: rank!, verdict: VERDICTS[verdict!] ?? 'unknown', uncertain: (flags! & 1) !== 0, prime: (flags! & 2) !== 0 })),
+        points: v.pts.map(([x, y, rank, verdict, flags, word]) => {
+          const grade = word === undefined ? undefined : r.grades?.[word];
+          return {
+            x: x!, y: y!, rank: rank!,
+            verdict: (grade !== undefined ? side.get(grade) : undefined) ?? VERDICTS[verdict!] ?? 'unknown',
+            ...(grade !== undefined ? { grade } : {}),
+            uncertain: (flags! & 1) !== 0,
+            prime: (flags! & 2) !== 0,
+          };
+        }),
       })),
     })),
   };
+}
+
+const CODES = ['d', 'i'].flatMap((t) => Array.from({ length: 13 }, (_, i) => `${t}${i + 1}`));
+const isPair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && Math.abs(n as number) <= 14);
+const spot = (p: readonly number[]) => `${p[0]},${p[1]}`;
+
+/** 后台传上来的开局库文件哪里不对；空的就是能用 */
+export function checkOpeningBook(raw: unknown): string[] {
+  const errors: string[] = [];
+  const r = raw as Partial<OpeningBookFile> | null;
+  if (!r || typeof r !== 'object' || !Array.isArray(r.openings)) return ['不是开局库文件：要有 openings'];
+  if (typeof r.source !== 'string' || !r.source.trim() || r.source.length > 60) errors.push('source 要写出处和版本，最多 60 字');
+  const words = r.grades ?? [];
+  if (!Array.isArray(words) || words.length > OPENING_GRADE_MAX * 2 || !words.every((w) => typeof w === 'string' && w.trim() && w.length <= 10)) return [...errors, 'grades 要是结论原词的列表，每个最多 10 字'];
+  const seen = new Set<string>();
+  for (const o of r.openings) {
+    if (!o || !CODES.includes(o.code) || seen.has(o.code)) {
+      errors.push(`开局编号不对或重复：${String(o?.code)}`);
+      continue;
+    }
+    seen.add(o.code);
+    if (typeof o.name !== 'string' || !o.name || o.name.length > 12) errors.push(`${o.code}：开局名不对`);
+    if (!Array.isArray(o.stones) || o.stones.length !== 3 || !o.stones.every(isPair) || !Array.isArray(o.vars) || !o.vars.length) {
+      errors.push(`${o.name}：要有前三手和白 4`);
+      continue;
+    }
+    const names = new Set<string>();
+    const fours = new Set<string>();
+    for (const v of o.vars) {
+      const where = `${o.name} ${String(v?.name)}`;
+      if (!v || typeof v.name !== 'string' || !v.name.trim() || v.name.length > 12 || v.name.includes('/') || names.has(v.name)) {
+        errors.push(`${where}：白 4 的名字不对或重复`);
+        continue;
+      }
+      names.add(v.name);
+      const taken = new Set(o.stones.map(spot));
+      if (!isPair(v.w4) || taken.has(spot(v.w4)) || fours.has(spot(v.w4)) || !Number.isInteger(v.page) || !Array.isArray(v.pts)) {
+        errors.push(`${where}：白 4 的坐标、页码或打点不对`);
+        continue;
+      }
+      fours.add(spot(v.w4));
+      taken.add(spot(v.w4));
+      for (const p of v.pts) {
+        const ok = Array.isArray(p) && isPair(p.slice(0, 2)) && !taken.has(spot(p)) && Number.isInteger(p[2]) && p[2]! >= 0 && p[2]! < 100 && [0, 1, 2, 3].includes(p[3]!) && [0, 1, 2, 3].includes(p[4]!) && (p[5] === undefined || typeof words[p[5]] === 'string');
+        if (!ok) {
+          errors.push(`${where}：打点 ${JSON.stringify(p)} 不对或重复`);
+          continue;
+        }
+        taken.add(spot(p));
+      }
+    }
+  }
+  const lack = CODES.filter((c) => !seen.has(c));
+  if (lack.length) errors.push(`缺开局：${lack.join('、')}`);
+  return errors;
+}
+
+/** 在一份开局库里改一个打点（按坐标找，没有就加）；set 是 null 就删掉。找不到这个四、和棋子重了返回 null */
+export function editBookPoint(file: OpeningBookFile, code: string, name: string, x: number, y: number, set: { rank: number; grade: string; uncertain: boolean; prime: boolean } | null, grades: readonly OpeningGrade[]): OpeningBookFile | null {
+  const next = structuredClone(file);
+  const o = next.openings.find((v) => v.code === code);
+  const v = o?.vars.find((q) => q.name === name);
+  if (!o || !v || [...o.stones, v.w4].some((p) => p[0] === x && p[1] === y)) return null;
+  const old = v.pts.find((p) => p[0] === x && p[1] === y);
+  if (!set) {
+    v.pts = v.pts.filter((p) => p !== old);
+    return next;
+  }
+  const words = (next.grades ??= []);
+  if (!words.includes(set.grade)) words.push(set.grade);
+  const side = grades.find((g) => g.key === set.grade)?.side ?? 'unknown';
+  const pt = [x, y, set.rank, VERDICTS.indexOf(side), (set.uncertain ? 1 : 0) | (set.prime ? 2 : 0), words.indexOf(set.grade)];
+  if (old) old.splice(0, old.length, ...pt);
+  else v.pts.push(pt);
+  v.pts.sort((a, b) => a[2]! - b[2]! || (a[4]! & 2) - (b[4]! & 2));
+  return next;
 }
 
 /** 标准开局 ID（direct-3 / indirect-5）对应的书里编号（d3 / i5） */
@@ -167,38 +294,61 @@ function find(book: OpeningBook, moves: readonly Placed[], firstOnly: boolean): 
 
 // ---------- 统计和文字 ----------
 
-export interface BookCounts {
-  total: number;
-  win: number;
-  balance: number;
-  lose: number;
-  unknown: number;
-  uncertain: number;
+const PLAIN: Record<BookVerdict, string> = { win: '黑胜', balance: '平衡', lose: '黑败', unknown: '未定' };
+const PLAIN_COLOR: Record<BookVerdict, string> = { win: '#1e7d3c', balance: '#8a8578', lose: '#c0362c', unknown: '#c9c9c9' };
+
+/** 打点是哪种结论；后台没有这种的，照原词显示，颜色跟大类 */
+export function gradeOf(p: Pick<BookPoint, 'verdict' | 'grade'>, grades: readonly OpeningGrade[]): OpeningGrade {
+  const key = p.grade ?? PLAIN[p.verdict];
+  return grades.find((g) => g.key === key) ?? { key, name: key, color: PLAIN_COLOR[p.verdict], side: p.verdict };
 }
 
-export function countPoints(points: readonly BookPoint[]): BookCounts {
-  const c: BookCounts = { total: points.length, win: 0, balance: 0, lose: 0, unknown: 0, uncertain: 0 };
+/** 每种结论几个，按 grades 的顺序，没有的不列 */
+export function countGrades(points: readonly Pick<BookPoint, 'verdict' | 'grade'>[], grades: readonly OpeningGrade[]): { grade: OpeningGrade; n: number }[] {
+  const out = new Map<string, { grade: OpeningGrade; n: number }>();
   for (const p of points) {
-    c[p.verdict]++;
-    if (p.uncertain) c.uncertain++;
+    const grade = gradeOf(p, grades);
+    const e = out.get(grade.key);
+    if (e) e.n++;
+    else out.set(grade.key, { grade, n: 1 });
   }
-  return c;
+  const order = (g: OpeningGrade) => (grades.findIndex((x) => x.key === g.key) + 1 || grades.length + 1);
+  return [...out.values()].sort((a, b) => order(a.grade) - order(b.grade));
 }
 
-export function openingCounts(o: BookOpening): BookCounts {
-  return countPoints(o.variants.flatMap((v) => v.points));
+/** 「1–6 打黑胜，7 打偏黑，8 打偏白」；带 ′ 的补充打点不写 */
+export function ranksText(points: readonly BookPoint[], grades: readonly OpeningGrade[]): string {
+  const parts: { from: number; to: number; name: string }[] = [];
+  for (const p of points.filter((x) => !x.prime && x.rank > 0).sort((a, b) => a.rank - b.rank)) {
+    const name = gradeOf(p, grades).name;
+    const last = parts.at(-1);
+    if (last && last.name === name) last.to = p.rank;
+    else parts.push({ from: p.rank, to: p.rank, name });
+  }
+  return parts.map((x) => `${x.from === x.to ? x.from : `${x.from}–${x.to}`} 打${x.name}`).join('，');
 }
 
-export const VERDICT_TEXT: Record<BookVerdict, string> = { win: '黑胜', balance: '平衡', lose: '黑败', unknown: '未定' };
-
-/** 「黑胜 7 · 平衡 1 · 黑败 8」，有未定的再加「· 未定 N」 */
-export function countsText(c: BookCounts): string {
-  return `黑胜 ${c.win} · 平衡 ${c.balance} · 黑败 ${c.lose}${c.unknown ? ` · 未定 ${c.unknown}` : ''}`;
+/** 对黑最不利的白 4：打点从好到坏排，先比第一好的，一样再比第二好的 */
+export function hardestFour(o: BookOpening, grades: readonly OpeningGrade[]): BookVariant | null {
+  const middle = grades.findIndex((g) => g.side === 'balance');
+  const level = (p: BookPoint) => {
+    const g = gradeOf(p, grades);
+    return g.side === 'unknown' ? middle : grades.findIndex((x) => x.key === g.key);
+  };
+  const lists = o.variants.map((v) => ({ v, levels: v.points.filter((p) => !p.prime).map(level).sort((a, b) => a - b) }));
+  lists.sort((a, b) => {
+    for (let i = 0; i < Math.max(a.levels.length, b.levels.length); i++) {
+      const d = (b.levels[i] ?? 999) - (a.levels[i] ?? 999);
+      if (d) return d;
+    }
+    return 0;
+  });
+  return lists[0]?.v ?? null;
 }
 
-/** 「第 7 打 · 黑胜」，存疑的加「（存疑）」 */
-export function pointText(p: BookPoint): string {
-  return `第 ${p.rank}${p.prime ? '′' : ''} 打 · ${VERDICT_TEXT[p.verdict]}${p.uncertain ? '（存疑）' : ''}`;
+/** 「第 7 打 · 偏黑」，存疑的加「（存疑）」 */
+export function pointText(p: BookPoint, grades: readonly OpeningGrade[]): string {
+  return `第 ${p.rank}${p.prime ? '′' : ''} 打 · ${gradeOf(p, grades).name}${p.uncertain ? '（存疑）' : ''}`;
 }
 
 // ---------- 机器人：按书走开局 ----------

@@ -112,8 +112,8 @@ export class EngineService {
     return this.localBotMove(pos, 3);
   }
 
-  /** 复盘分析：前 nbest 个候选点。结果缓存（棋力低于 100% 时每次随机挑，不缓存）。Rapfi 不可用时用简易 AI 的排序。 */
-  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number; maxNodes?: number; match?: { totalMs: number; leftMs: number }; skill?: number } = {}): Promise<Analysis> {
+  /** 算一个局面：前 nbest 个候选点。urgent：有人在等这一步棋，排在复盘分析前面。结果缓存（棋力低于 100% 时每次随机挑，不缓存）。Rapfi 不可用时用简易 AI 的排序。 */
+  async analyze(pos: Position, opts: { timeMs?: number; nbest?: number; maxNodes?: number; match?: { totalMs: number; leftMs: number }; skill?: number; urgent?: boolean } = {}): Promise<Analysis> {
     const nbest = opts.nbest ?? 3;
     const skill = opts.skill ?? 100;
     const key = `${positionKey(pos)}|${nbest}|${opts.maxNodes ?? 0}`;
@@ -125,9 +125,9 @@ export class EngineService {
     }
     let result: Analysis | null = null;
     if (this.strongAvailable && getRule(pos.rule).strongEngine) {
-      if (this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
+      if (!opts.urgent && this.queue.length >= this.maxQueued) throw new EngineError('unavailable', '分析任务太多，稍后再试');
       try {
-        const a = await this.enqueue(1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest, maxNodes: opts.maxNodes, match: opts.match, skill }));
+        const a = await this.enqueue(opts.urgent ? 0 : 1, () => this.strong!.analyze(pos, { timeMs: opts.timeMs ?? 500, nbest, maxNodes: opts.maxNodes, match: opts.match, skill }));
         a.candidates = a.candidates.filter((c) => legalMove(pos, c.move)).map((c) => markWin(pos, c));
         if (a.candidates.length > 0) {
           this.ok();

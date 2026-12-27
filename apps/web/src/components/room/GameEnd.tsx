@@ -21,6 +21,8 @@ export interface GameEndProps {
   winLine?: readonly { x: number; y: number }[];
   /** 坐在座位上才有「再来一局」 */
   onAgain?: () => void;
+  /** 匹配的局：换个人再匹配 */
+  onMatch?: () => void;
   /** 搅局的成绩 */
   extra?: ComponentChildren;
   /** 完整模式才有「复盘」 */
@@ -77,8 +79,9 @@ export function GameEnd(p: GameEndProps) {
           <Board stones={p.game.moves} showNumbers showCoords={false} winLine={p.winLine} hideLastMark />
         </div>
         <div class="ge-btns">
+          {p.onMatch ? <button class="ge-go" onClick={p.onMatch}>再匹配</button> : null}
           {p.onAgain ? (
-            <button class="ge-go" onClick={p.onAgain}>再来一局</button>
+            <button class={p.onMatch ? 'ge-sub' : 'ge-go'} onClick={p.onAgain}>再来一局</button>
           ) : null}
           <span class="ge-share-group">
             <button class="ge-sub" onClick={() => setSheet(true)}>分享</button>

@@ -30,7 +30,7 @@ class FakeBridge {
 }
 
 const init: ToWorker = { type: 'init', files: {}, config: '[general]\ndefault_thread_num = 8\n', ruleCode: 0, memoryMb: 256, threads: 8 };
-const analyze: ToWorker = { type: 'analyze', id: 5, board: ['7,7,2'], nbest: 3, nodes: 0, maxMs: 1000 };
+const analyze: ToWorker = { type: 'analyze', id: 5, size: 15, board: ['7,7,2'], nbest: 3, nodes: 0, maxMs: 1000 };
 
 let bridge: FakeBridge;
 beforeEach(() => {

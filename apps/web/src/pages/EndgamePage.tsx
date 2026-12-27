@@ -10,6 +10,8 @@ import {
   coordText,
   ENDGAME_LEVELS,
   findPuzzleById,
+  HARD_LEVEL,
+  loadHardPuzzles,
   loadVcfManifest,
   loadVcfShard,
   MOCK_PK_PLAYERS,
@@ -28,6 +30,7 @@ import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, u
 import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { track } from '../track.ts';
 import './endgame.css';
 
 type Screen =
@@ -38,6 +41,7 @@ type Screen =
   | 'result'
   | 'select'
   | 'practice'
+  | 'hard'
   | 'pk_lobby'
   | 'pk_room'
   | 'pk_play'
@@ -119,6 +123,7 @@ const PARENT: Record<Screen, Screen | null> = {
   sanshou: 'home',
   select: 'vcf_practice',
   practice: 'select',
+  hard: 'home',
   challenge: 'home',
   result: 'home',
   pk_lobby: 'home',
@@ -127,7 +132,18 @@ const PARENT: Record<Screen, Screen | null> = {
   pk_result: 'pk_lobby',
 };
 /** 要内存里的状态才能显示的屏，刷新或直接打开时回到上一层 */
-const NEEDS_STATE: Screen[] = ['select', 'practice', 'challenge', 'result', 'pk_play', 'pk_result'];
+const NEEDS_STATE: Screen[] = ['select', 'practice', 'hard', 'challenge', 'result', 'pk_play', 'pk_result'];
+
+/** 做题用哪一屏：困难题没有选题页，返回直接回残局主页 */
+const drillScreen = (p: EndgamePuzzle): Screen => (p.level === HARD_LEVEL ? 'hard' : 'practice');
+
+/** 打乱，没做过的排前面 */
+function shuffleUnsolved(list: EndgamePuzzle[], solved: ReadonlySet<string>): EndgamePuzzle[] {
+  return list
+    .map((p) => ({ p, k: Math.random() + (solved.has(p.id) ? 1 : 0) }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.p);
+}
 
 function screenOf(search: string): Screen {
   const q = new URLSearchParams(search);
@@ -178,7 +194,7 @@ export function EndgamePage() {
     const ev =
       screen === 'challenge'
         ? 'endgame_challenge'
-        : screen === 'practice'
+        : screen === 'practice' || screen === 'hard'
           ? 'endgame_practice'
           : screen === 'pk_room' || screen === 'pk_lobby'
             ? 'endgame_pk'
@@ -194,7 +210,7 @@ export function EndgamePage() {
           event: ev,
           userId: userId && /^[\w-]{8,64}$/.test(userId) ? userId : undefined,
           nickname: nickname ?? undefined,
-          mode: ev === 'endgame_practice' ? `L${selectedLevel}` : screen,
+          mode: ev !== 'endgame_practice' ? screen : screen === 'hard' ? '困难' : `L${selectedLevel}`,
         }),
         keepalive: true,
       }).catch(() => {});
@@ -242,10 +258,12 @@ export function EndgamePage() {
   const markSolved = (id: string) => {
     setSolvedIds((prev) => new Set(prev).add(id));
     persistProgress((cur) => applyPuzzleSolved(cur, id));
+    track('endgame_right', { kind: 'vcf' });
   };
 
   const markWrong = (p: EndgamePuzzle) => {
     persistProgress((cur) => applyPuzzleWrong(cur, bookInfo(p)));
+    track('endgame_wrong', { kind: 'vcf' });
   };
 
   const toggleBook = (p: EndgamePuzzle) => {
@@ -456,14 +474,15 @@ export function EndgamePage() {
       void findPuzzleById(q).then((hit) => {
         if (hit) {
           setSelectedLevel(hit.level);
-          void loadVcfShard('practice', hit.level).then((list) => {
+          const hard = hit.level === HARD_LEVEL;
+          void (hard ? loadHardPuzzles().then((l) => shuffleUnsolved(l, new Set(progressRef.current.solved))) : loadVcfShard('practice', hit.level)).then((list) => {
             const i = list.findIndex((x) => x.id === hit.id);
             if (i >= 0) {
               setPracticePool(list);
               setPuzzleIdx(i);
             }
           });
-          loadBoardForPuzzle(hit, 'practice', 0);
+          loadBoardForPuzzle(hit, drillScreen(hit), 0);
         }
       });
     }
@@ -501,7 +520,7 @@ export function EndgamePage() {
     const prev = prevScreenRef.current;
     prevScreenRef.current = screen;
     if (prev === screen) return;
-    if (prev === 'challenge' || prev === 'practice' || prev === 'pk_play') {
+    if (prev === 'challenge' || prev === 'practice' || prev === 'hard' || prev === 'pk_play') {
       runRef.current++;
       clearTimer();
       clearReplyTimer();
@@ -517,7 +536,7 @@ export function EndgamePage() {
 
   const getAnswerRule = (lvl: number): { answerQuota: number; answerEarnEvery: number } => {
     const m = manifest?.levels[String(lvl)];
-    const fallbackQuota = lvl <= 3 ? 5 : lvl <= 6 ? 3 : lvl <= 11 ? 2 : 0;
+    const fallbackQuota = lvl === HARD_LEVEL ? 2 : lvl <= 3 ? 5 : lvl <= 6 ? 3 : lvl <= 11 ? 2 : 0;
     const fallbackEarn = lvl >= 12 ? 0 : 3;
     return {
       answerQuota: typeof m?.answerQuota === 'number' && Number.isFinite(m.answerQuota) ? Math.max(0, Math.floor(m.answerQuota)) : fallbackQuota,
@@ -653,7 +672,7 @@ export function EndgamePage() {
     setTimeTotal(limitSec);
     setFlash({
       kind: 'info',
-      text: `${p.side === 'black' ? '黑先' : '白先'}，找出连续冲四取胜（VCF）`,
+      text: p.level === HARD_LEVEL ? (p.side === 'black' ? '黑先' : '白先') : `${p.side === 'black' ? '黑先' : '白先'}，找出连续冲四取胜（VCF）`,
     });
     setScreen(nextScreen);
   };
@@ -817,11 +836,23 @@ export function EndgamePage() {
     setPoolLoading(false);
   };
 
+  const openHard = async () => {
+    const reqId = ++practiceReqRef.current;
+    setPoolLoading(true);
+    const list = shuffleUnsolved(await loadHardPuzzles(), solvedIds);
+    setPoolLoading(false);
+    if (reqId !== practiceReqRef.current || list.length === 0) return;
+    setFilter('all');
+    setPracticePool(list);
+    setPuzzleIdx(0);
+    loadBoardForPuzzle(list[0]!, 'hard', 0);
+  };
+
   const openPracticePuzzle = (idx: number) => {
     if (activePracticeList.length === 0) return;
     const safeIdx = idx % activePracticeList.length;
     setPuzzleIdx(safeIdx);
-    loadBoardForPuzzle(activePracticeList[safeIdx]!, 'practice', 0);
+    loadBoardForPuzzle(activePracticeList[safeIdx]!, drillScreen(activePracticeList[safeIdx]!), 0);
   };
 
   const openNextPracticePuzzle = () => {
@@ -842,7 +873,7 @@ export function EndgamePage() {
     if (stones.some((s) => s.x === pt.x && s.y === pt.y)) return;
 
     // 第 2 / 6 / 9 屏：VCF 判题（非冲四不落子、不扣心，棋盘居中闪「请形成四」）
-    if (screen !== 'challenge' && screen !== 'practice' && screen !== 'pk_play') return;
+    if (screen !== 'challenge' && screen !== 'practice' && screen !== 'hard' && screen !== 'pk_play') return;
     if (solvedCurrent || boardResult === 'lose') return;
 
     const vcf = new VcfJudge(curPuzzle.rule, stones);
@@ -900,8 +931,8 @@ export function EndgamePage() {
         replyTimerRef.current = window.setTimeout(() => {
           void advanceChallengeNext(runLog.length + 1, nextCorrect);
         }, 1250);
-      } else if (screen === 'practice') {
-        setFlash({ kind: 'ok', text: `解开了！${reply.reason ?? '连续冲四胜'}` });
+      } else if (screen === 'practice' || screen === 'hard') {
+        setFlash({ kind: 'ok', text: `解开了！${reply.reason ?? '连续冲四胜'}${screen === 'hard' ? `，最短 ${curPuzzle.line!.length} 手` : ''}` });
       } else {
         setFlash({ kind: 'ok', text: `完成本题！用时 ${timeTotal - timeLeft}s` });
         advancePkQuestion(true, `✓ ${timeTotal - timeLeft}s`);
@@ -1039,11 +1070,12 @@ export function EndgamePage() {
   const titles: Record<Screen, string> = {
     home: '残局',
     vcf_practice: 'VCF 练习',
-    sanshou: '三手胜练习',
+    sanshou: 'VCT 残局',
     challenge: `残局闯关 · 等级${challengeLevel}`,
     result: '挑战结算',
     select: `${getLevelMeta(selectedLevel).badge} · ${getLevelMeta(selectedLevel).name}`,
     practice: `残局闯关 · 等级${curPuzzle.level}`,
+    hard: '困难模式',
     pk_lobby: 'VCF 多人PK',
     pk_room: pkActiveCode ? `PK 房间 · #${pkActiveCode}` : 'PK 房间',
     pk_play: `PK 做题 · 第 ${pkIdx + 1}/${pkCount} 题`,
@@ -1141,10 +1173,20 @@ export function EndgamePage() {
               </span>
               <span class="eg-row-count num">{manifest ? manifest.totalUnique : SAMPLE_PUZZLES.length}<small>题</small></span>
             </button>
+            {manifest?.hardCount ? (
+              <button class="eg-row eg-row-hard" type="button" disabled={poolLoading} onClick={() => void openHard()}>
+                <MiniBoard kind="vcf" />
+                <span class="grow">
+                  <span class="eg-row-name">困难模式</span>
+                  <span class="eg-row-sub">只告诉你谁先走 · 错路又深又多</span>
+                </span>
+                <span class="eg-row-count num">{manifest.hardCount}<small>题</small></span>
+              </button>
+            ) : null}
             <button class="eg-row eg-row-ss" type="button" onClick={() => setScreen('sanshou')}>
               <MiniBoard kind="sanshou" />
               <span class="grow">
-                <span class="eg-row-name">三手胜</span>
+                <span class="eg-row-name">VCT 残局</span>
                 <span class="eg-row-sub">活三、四三抢先手 · 按题集分类</span>
               </span>
               {sanshouTotal ? <span class="eg-row-count num">{sanshouTotal}<small>题</small></span> : null}
@@ -1249,7 +1291,7 @@ export function EndgamePage() {
                   class="btn btn-sm"
                   type="button"
                   onClick={() => {
-                    loadBoardForPuzzle(item.puzzle, 'practice', 0);
+                    loadBoardForPuzzle(item.puzzle, drillScreen(item.puzzle), 0);
                   }}
                 >
                   再练这题
@@ -1325,16 +1367,18 @@ export function EndgamePage() {
       )}
 
       {/* 第 6 屏：练习做题 */}
-      {screen === 'practice' && (
+      {(screen === 'practice' || screen === 'hard') && (
         <>
           <div class="eg-hud">
             <div class="grow">
-              <div class="bold small">残局闯关 · 等级{curPuzzle.level}</div>
+              <div class="bold small">{screen === 'hard' ? '困难模式' : `残局闯关 · 等级${curPuzzle.level}`}</div>
               <div class="tiny muted">
-                {curPuzzle.side === 'black' ? '黑先' : '白先'} ·{' '}
-                {curPuzzle.level >= 12
-                  ? '25手+'
-                  : `${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
+                {curPuzzle.side === 'black' ? '黑先' : '白先'}
+                {screen === 'hard'
+                  ? ''
+                  : curPuzzle.level >= 12
+                    ? ' · 25手+'
+                    : ` · ${curPuzzle.kind === 'white_forbidden' ? '抓禁' : '连五'} ${curPuzzle.ply ?? curPuzzle.maxDepth * 2 - 1} 手`}
                 {' · '}练习模式（不烧<span class="eg-heart-red">♥</span>）
               </div>
             </div>
@@ -1387,7 +1431,7 @@ export function EndgamePage() {
               );
             })()}
             <button class="btn" type="button" onClick={shareHelp}>求助</button>
-            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, 'practice', 0)}>重来</button>
+            <button class="btn" type="button" onClick={() => loadBoardForPuzzle(curPuzzle, drillScreen(curPuzzle), 0)}>重来</button>
             <button
               class="btn btn-primary"
               type="button"

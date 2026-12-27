@@ -17,7 +17,7 @@ export function RulePicker({ site, rules, value, picks: rawPicks, onPick, onPick
   const choice = rules.find((r) => r.key === value) ?? rules[0];
   if (!choice) return null;
   const group = groups.find((g) => g.key === choice.group) ?? groups[0]!;
-  const methods = ruleMethods(group.rules);
+  const methods = ruleMethods(group.rules, site.openingMethods);
   const method = methods.find((m) => m.key === ruleMethodKey(choice)) ?? methods[0]!;
   const pickRule = (r: SiteRule | undefined) => r && onPick(r);
   const picks = rawPicks?.length ? rawPicks : PICK_IDS;
@@ -30,7 +30,7 @@ export function RulePicker({ site, rules, value, picks: rawPicks, onPick, onPick
         <Pick label="开局方式" value={method.key} options={methods.map((m) => [m.key, m.name])} onChange={(k) => pickRule(methods.find((m) => m.key === k)?.rules[0])} wide />
         {choice.duo ? null : <RuleHelpButton ruleKey={choice.key} />}
       </div>
-      {method.rules.length > 1 ? (
+      {method.third ? (
         <div class="cs-row">
           <span class="cs-label">{method.sub}</span>
           <Pick label={method.sub} value={choice.key} options={method.rules.map((r) => [r.key, ruleOptionName(r)])} onChange={(k) => pickRule(method.rules.find((r) => r.key === k))} wide />

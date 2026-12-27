@@ -18,8 +18,8 @@ export interface SiteModule {
 }
 
 export const SITE_MODULES: SiteModule[] = [
-  { id: 'rules', name: '规则与开局', desc: '规则列表和分类、边角开局、开局标注、平衡开局胜率', keys: ['rules', 'ruleGroups', 'edgePoints', 'openingLabels', 'openingLabelsVersion', 'rulesVersion', 'balancedWinrate'] },
-  { id: 'defaults', name: '新房间默认值', desc: '建房默认选的规则、颜色、时间、悔棋、聊天，以及新用户的个人设置默认值', keys: ['defaults'] },
+  { id: 'rules', name: '规则与开局', desc: '规则列表和分类、开局方式、边角开局、开局标注、结论类型、平衡开局胜率', keys: ['rules', 'ruleGroups', 'openingMethods', 'edgePoints', 'openingLabels', 'openingLabelsVersion', 'openingGrades', 'rulesVersion', 'balancedWinrate'] },
+  { id: 'defaults', name: '新房间默认值', desc: '建房默认选的规则、颜色、时间、悔棋、聊天，新用户的个人设置默认值，新玩家选的游玩方式', keys: ['defaults', 'pickPresets'] },
   { id: 'options', name: '房间选项', desc: '局时、步时、加秒的可选列表，最大人数和悔棋数，闲置解散时间，海报样式', keys: ['options'] },
   { id: 'bots', name: '机器人', desc: '机器人等级、默认等级、复盘分析开关、最短落子间隔、调试模式', keys: ['bots'] },
   { id: 'duo', name: '双人成棋', desc: '开放的模式、默认局时步时、干扰点和 ♥ 个数、禁点方案', keys: ['duo'] },
@@ -30,6 +30,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'speech', name: '语音朗读', desc: '讲解课和房间聊天用不用 App 里的离线语音念出来；房间聊天朗读默认关', keys: ['speech'] },
   { id: 'customPuzzle', name: '玩家出题', desc: '玩家出题的上限和定期清理', keys: ['customPuzzle'] },
   { id: 'gif', name: '整盘动图', desc: '整盘动图每一帧的停留时间', keys: ['gif'] },
+  { id: 'match', name: '匹配', desc: '匹配开关、规则、时间、分身、段位', keys: ['match'] },
   { id: 'away', name: '掉线与托管', desc: '掉线判定、托管、没人时多久解散', keys: ['away'] },
   { id: 'minigame', name: '微信小游戏', desc: '小游戏单独的配置', keys: ['minigame'] },
   { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报', keys: ['texts'] },

@@ -3,6 +3,7 @@ import { otherStone, stripMarks, treeVerdict, type CustomPuzzle, type PuzzleAnsw
 import { Link } from 'wouter-preact';
 import { editAnswer, getLocal, PuzzleError, rememberDone, reviewTree, saveDraft, sendAnswer } from './api.ts';
 import { AiScan, type AiResult } from './AiScan.tsx';
+import { useTip } from './Tip.tsx';
 import { TreeBoard } from './TreeBoard.tsx';
 import { ruleName, sideName, stoneName, TagView, VERDICT_TAG } from './parts.tsx';
 
@@ -33,7 +34,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
     return d?.from === from ? d.tree : null;
   });
   const [editing, setEditing] = useState(false);
-  const [err, setErr] = useState('');
+  const [tip, showTip] = useTip();
   const [busy, setBusy] = useState(false);
   const me = stoneName(puzzle.side);
 
@@ -62,7 +63,6 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
 
   const submit = async () => {
     setBusy(true);
-    setErr('');
     try {
       if (editing && last) await editAnswer(last.id, shown);
       else await sendAnswer(puzzle.id, { tree: shown });
@@ -72,7 +72,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
       await onDone();
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr(e.message);
+      showTip({ title: e.message });
     }
     setBusy(false);
   };
@@ -80,13 +80,13 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
   return (
     <>
       <div class="pz-note">
-        出题人 <b>{puzzle.author}</b> · <b>VCT</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
+        出题人 <b>{puzzle.author}</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
         {puzzle.note ? <div>{puzzle.note}</div> : null}
         {working ? <div class="small muted">黑白轮流下，下到{me}连五是一个分支；{stoneName(otherStone(puzzle.side))}还能防别处，就加新防点再摆。</div> : null}
       </div>
       <TreeBoard key={working ? 'edit' : 'view'} puzzle={puzzle} tree={shown} mode={working ? 'answer' : 'view'} onChange={put} copy={puzzle.mine} />
       {closed && !editing ? <div class="pz-note"><b>{closed}</b>{last?.verdict ? <> · <TagView tag={VERDICT_TAG[last.verdict]} /></> : null}</div> : null}
-      {err ? <div class="pz-err" role="alert">{err}</div> : null}
+      {tip}
       <div class="pz-row">
         {last?.verdict === '' && !last.opened && !editing && !puzzle.mine ? (
           <button type="button" class="btn" onClick={() => (put(tree ?? readTree(last.moves)), setEditing(true))}>修改答案</button>
@@ -107,7 +107,7 @@ export function VctPlay({ puzzle, answers, tries, onDone }: { puzzle: CustomPuzz
 export function VctReview({ puzzle, answer, onSent }: { puzzle: CustomPuzzle; answer: PuzzleAnswer; onSent: () => void }) {
   const [tree, setTree] = useState<TreeNode[]>(() => readTree(answer.moves));
   const [ai, setAi] = useState<Map<string, AiResult>>(new Map());
-  const [err, setErr] = useState('');
+  const [tip, showTip] = useTip();
   const [busy, setBusy] = useState(false);
   const verdict = treeVerdict(tree);
   const send = async () => {
@@ -117,7 +117,7 @@ export function VctReview({ puzzle, answer, onSent }: { puzzle: CustomPuzzle; an
       onSent();
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr(e.message);
+      showTip({ title: e.message });
       setBusy(false);
     }
   };
@@ -131,7 +131,7 @@ export function VctReview({ puzzle, answer, onSent }: { puzzle: CustomPuzzle; an
       <div class="pz-note">
         结果：<TagView tag={VERDICT_TAG[verdict]} /> <span class="small muted">（按标记自动定：第一手错是错，别处有 ✗ 是有分支错，补了分支是缺分支）</span>
       </div>
-      {err ? <div class="pz-err" role="alert">{err}</div> : null}
+      {tip}
       <button type="button" class="btn btn-accent btn-block" disabled={busy} onClick={() => void send()}>
         {busy ? '正在发送…' : `发给${answer.nickname}`}
       </button>

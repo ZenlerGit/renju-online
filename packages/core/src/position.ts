@@ -11,10 +11,12 @@ export interface Position {
   toMove: Stone;
   /** 双方整局都不能下的点（搅局的禁点），推算时当棋盘边缘 */
   walls?: Point[];
+  /** 几路棋盘，不写就是 15 */
+  size?: number;
 }
 
 export function positionToBoard(pos: Position): Board {
-  const b = new Board();
+  const b = new Board(pos.size);
   for (const s of pos.stones) b.place(s.x, s.y, s.stone);
   for (const w of pos.walls ?? []) b.wall(w.x, w.y);
   return b;

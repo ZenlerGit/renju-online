@@ -48,7 +48,10 @@ import { AccountService } from './account/routes.ts';
 import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
+import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
+import { PersonaService } from './match/personas.ts';
+import { MatchService } from './match/service.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -60,6 +63,7 @@ const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
 const store = new Store(DB_FILE);
 setDebugLogFile(join(dirname(DB_FILE), 'debug.log'));
+setOpeningBookFile(join(dirname(DB_FILE), 'opening-book.json'));
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
@@ -77,6 +81,8 @@ const sanshouPool = new SanshouPool(
 );
 const account = new AccountService(store, mailFromEnv());
 const customPuzzles = new CustomPuzzleService(store, account);
+const personas = new PersonaService(store, rooms);
+const match = new MatchService(store, rooms, account, personas);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
@@ -87,12 +93,17 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 /** 自带的开屏动画，跟着仓库走 */
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
+const visitLimiter = new RateLimiter(120, 60 * 60_000); // 进站上报：每个网络每小时最多 120 次
+const eventLimiter = new RateLimiter(600, 60 * 60_000); // 做题等操作上报：每个网络每小时最多 600 次
 const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
 const FEEDBACK_MAX = 500;
 const analysisLimiter = new RateLimiter(120, 60 * 60_000); // 存复盘分析结果：每个网络每小时最多 120 次
+const engineLimiter = new RateLimiter(600, 60 * 60_000); // 服务器代算：每个网络每小时最多 600 步
+const ENGINE_JOBS_PER_IP = 3; // 同一个网络最多同时有几步在算或排队
+const engineJobs = new Map<string, number>();
 const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
@@ -143,11 +154,14 @@ function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
 }
 
 async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
+  // 一个汉字可能被切在两块之间，用流式解码接起来
+  const decoder = new TextDecoder();
   let raw = '';
   for await (const chunk of req) {
-    raw += chunk;
+    raw += decoder.decode(chunk as Buffer, { stream: true });
     if (raw.length > limit) throw new BadBody('too large');
   }
+  raw += decoder.decode();
   try {
     return raw ? JSON.parse(raw) : {};
   } catch {
@@ -174,7 +188,13 @@ function byteRange(header: string | undefined, size: number): [number, number] |
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
-  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return json(res, 400, { error: 'bad-request' });
+  }
+  const rel = normalize(path).replace(/^([/\\])+/, '');
   let file = join(WEB_DIST, rel);
   if (!file.startsWith(WEB_DIST)) return void json(res, 400, { error: 'bad path' });
   let route = false;
@@ -203,10 +223,21 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
+    if (req.method === 'GET' && url.pathname === '/api/opening-book') {
+      const book = openingBookFile();
+      if (!book) return json(res, 404, { error: '没有开局库' });
+      const headers = { etag: book.etag, 'cache-control': 'no-cache' };
+      if (req.headers['if-none-match'] === book.etag) {
+        res.writeHead(304, headers);
+        return void res.end();
+      }
+      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', ...headers }, book.body, 'opening-book');
+    }
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
+    if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
@@ -239,7 +270,7 @@ const server = createServer(async (req, res) => {
     }
     // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
     if (req.method === 'POST' && url.pathname === '/api/rooms/visit') {
-      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      if (!visitLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
       const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
       const path = typeof body.path === 'string' ? body.path.slice(0, 120) : '/';
@@ -260,7 +291,7 @@ const server = createServer(async (req, res) => {
     }
     // 残局等前端模式事件上报（后台「用户日志」报表统计）
     if (req.method === 'POST' && url.pathname === '/api/rooms/event') {
-      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
+      if (!eventLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
       const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };
       const ev = typeof body.event === 'string' && CLIENT_EVENTS.has(body.event) ? body.event : null;
       if (!ev) return json(res, 400, { error: 'bad-request' });
@@ -309,6 +340,9 @@ const server = createServer(async (req, res) => {
       }
       return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', etag: openCache.etag }, openCache.body, 'rooms-open');
     }
+    // 房间还开着没有（输房间号加入前先问）
+    const roomPath = /^\/api\/rooms\/(\d{6})$/.exec(url.pathname);
+    if (req.method === 'GET' && roomPath) return json(res, 200, { alive: !!rooms.get(roomPath[1]!) });
     // 本房间历史对局列表（复盘用）
     const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
     if (req.method === 'GET' && gamesPath) {
@@ -445,7 +479,7 @@ const server = createServer(async (req, res) => {
         return json(res, 404, { error: 'not-found' });
       }
     }
-    const vcfPath = /^\/vcf\/((?:challenge|practice)-[1-9][0-9]?|manifest)\.json$/.exec(url.pathname);
+    const vcfPath = /^\/vcf\/((?:challenge|practice)-[1-9][0-9]?|hard|manifest)\.json$/.exec(url.pathname);
     if (req.method === 'GET' && vcfPath) {
       const body = vcfPool.file(`${vcfPath[1]}.json`);
       if (body === null) return json(res, 404, { error: 'not-found' });
@@ -466,8 +500,22 @@ const server = createServer(async (req, res) => {
       const maxSeconds = Number(b.maxSeconds);
       const nbest = Number(b.nbest);
       if (!parsed || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000 || !(maxSeconds >= 1 && maxSeconds <= 120) || !Number.isInteger(nbest) || nbest < 1 || nbest > 5) return json(res, 400, { error: '参数不对' });
-      const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs: maxSeconds * 1000, nbest, maxNodes: nodes });
-      return json(res, 200, { engine: a.engine, candidates: a.candidates });
+      const ip = clientIp(req);
+      const running = engineJobs.get(ip) ?? 0;
+      if (running >= ENGINE_JOBS_PER_IP || !engineLimiter.hit(ip)) return json(res, 429, { error: 'rate-limit' });
+      // 算多深不超过后台给复盘定的
+      const { analysisNodes, analysisMaxSeconds, gameAnalysis: ga } = currentSite().bots;
+      const maxNodes = Math.min(nodes, Math.max(analysisNodes, ga.scanNodes, ga.deepNodes));
+      const timeMs = Math.min(maxSeconds, Math.max(analysisMaxSeconds, ga.scanMaxSeconds, ga.deepMaxSeconds)) * 1000;
+      engineJobs.set(ip, running + 1);
+      try {
+        const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs, nbest, maxNodes });
+        return json(res, 200, { engine: a.engine, candidates: a.candidates });
+      } finally {
+        const left = engineJobs.get(ip)! - 1;
+        if (left > 0) engineJobs.set(ip, left);
+        else engineJobs.delete(ip);
+      }
     }
     if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugModeOn()) {
       await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));
@@ -489,7 +537,10 @@ const server = createServer(async (req, res) => {
 
 // ---------- WebSocket：房间内的一切实时操作 ----------
 
+/** 匹配的对局里不能做的：换座位、改规则、加减机器人、请人出去 */
+const MATCH_LOCKED = new Set<ClientMessage['t']>(['sit', 'stand', 'ready', 'config', 'propose', 'start', 'addBot', 'removeBot', 'kick', 'unseat', 'substitute', 'transferHost', 'aiControl']);
 const ERROR_TEXT: Record<ErrorCode, string> = {
+  'match-locked': '匹配的对局不能改设置和座位',
   'bad-request': '请求无效',
   version: '页面版本过旧，请刷新',
   'no-room': '房间不存在',
@@ -632,6 +683,7 @@ wss.on('connection', (ws: WebSocket) => {
       return room.broadcast();
     }
     if (!room) return fail('bad-request');
+    if (room.matchLocked && MATCH_LOCKED.has(msg.t)) return fail('match-locked');
 
     let err: ErrorCode | undefined;
     switch (msg.t) {
@@ -812,6 +864,7 @@ if (process.platform !== 'win32') {
 
 const shutdown = () => {
   rooms.stop();
+  match.stop();
   closeEngine();
   wss.close();
   control.close();

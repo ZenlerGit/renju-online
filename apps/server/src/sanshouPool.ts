@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BOARD_SIZE, parseCoord, positionKey, toCoord, type Stone } from '@renju/core';
+import { BOARD_SIZE, parseCoord, parseQuiz, positionKey, toCoord, type SanshouQuiz, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 
 /**
@@ -51,6 +51,8 @@ export interface SanshouPuzzle {
   link: string;
   /** 同一局面在别的题集里也出现过：「题集 第 N 题」 */
   alsoIn: string[];
+  /** 做棋题才有：先判断该杀、该守还是该做棋，再下一手 */
+  quiz?: SanshouQuiz;
 }
 
 /** 一个题集共用的属性（上传时后台可改） */
@@ -130,7 +132,7 @@ export interface Recognized {
 }
 
 /** 校验棋子、定先手方，组装成标准格式 */
-function build(no: number, meta: SetMeta, black: string[], white: string[], side: Stone | null, extra: Partial<SanshouPuzzle>): Recognized {
+function build(no: number, meta: SetMeta, black: string[], white: string[], side: Stone | null, extra: Omit<Partial<SanshouPuzzle>, 'quiz'> & { quiz?: unknown }): Recognized {
   if (black.length + white.length === 0) return { no, error: '空题' };
   const cells = new Map<number, Stone>();
   const norm = (list: string[], stone: Stone): string[] | null => {
@@ -154,7 +156,10 @@ function build(no: number, meta: SetMeta, black: string[], white: string[], side
   if (b.length !== w.length && b.length !== w.length + 1) notes.push(`黑 ${b.length} 子白 ${w.length} 子，子数不是正常对局`);
   else if (side && side !== parity) notes.push('标的先手方和子数对不上');
   const s = side ?? parity;
-  const key = positionKey(s, b, w);
+  const quiz = extra.quiz === undefined ? undefined : parseQuiz(extra.quiz, extra.answer?.[0], [...b, ...w]);
+  if (typeof quiz === 'string') return { no, error: quiz };
+  // 做棋题和同一局面的三手胜题是两道题，各有各的答案
+  const key = `${quiz ? 'quiz:' : ''}${positionKey(s, b, w)}`;
   const puzzle: SanshouPuzzle = {
     id: `ss-${createHash('sha1').update(key).digest('hex').slice(0, 10)}`,
     set: meta.set,
@@ -176,6 +181,7 @@ function build(no: number, meta: SetMeta, black: string[], white: string[], side
     note: notes.filter(Boolean).join('；'),
     link: extra.link || meta.link,
     alsoIn: extra.alsoIn ?? [],
+    ...(quiz ? { quiz } : {}),
   };
   return { no, puzzle, key };
 }
@@ -264,6 +270,7 @@ export function recognize(data: unknown, fileName: string, metaIn?: Partial<SetM
         note: str(r.note, 500),
         link: str(r.link, 300),
         alsoIn: strList(r.alsoIn, 80).slice(0, 10),
+        quiz: r.quiz,
       });
       items.push(rec);
     }
@@ -278,10 +285,10 @@ export interface SetSetting {
   group?: string;
 }
 
-/** 没在后台填分类时：难度是超难的归「超难题」，整套都是三手胜 / 五手胜的按它分，其余「综合」 */
+/** 没在后台填分类时：难度是超难的归「超难题」，整套都是三手胜 / 五手胜 / 做棋的按它分，其余「综合」 */
 export function defaultGroup(goals: string[], difficulties: string[]): string {
   if (difficulties.includes('超难')) return '超难题';
-  return goals.length === 1 && ['三手胜', '五手胜'].includes(goals[0]!) ? goals[0]! : '综合';
+  return goals.length === 1 && ['三手胜', '五手胜', '做棋'].includes(goals[0]!) ? goals[0]! : '综合';
 }
 
 interface PoolConfig {
@@ -351,7 +358,7 @@ export class SanshouPool {
     this.all = [
       ...this.base.map((p) => {
         const u = patch.get(p.id);
-        return u ? { ...p, tags: u.tags, answer: u.answer, explain: u.explain } : p;
+        return u ? { ...p, tags: u.tags, answer: u.answer, explain: u.explain, ...(u.quiz ? { quiz: u.quiz } : {}) } : p;
       }),
       ...this.uploads.filter((p) => !baseIds.has(p.id)),
     ];
@@ -476,7 +483,7 @@ export class SanshouPool {
         added++;
       } else {
         const target = i >= 0 ? this.uploads[i]! : { ...this.all.find((x) => x.id === p.id)! };
-        const merged = { ...target, tags: p.tags.length ? p.tags : target.tags, answer: p.answer.length ? p.answer : target.answer, explain: p.explain || target.explain };
+        const merged = { ...target, tags: p.tags.length ? p.tags : target.tags, answer: p.answer.length ? p.answer : target.answer, explain: p.explain || target.explain, ...(p.quiz ? { quiz: p.quiz } : {}) };
         if (i >= 0) this.uploads[i] = merged;
         else this.uploads.push(merged);
         updated++;

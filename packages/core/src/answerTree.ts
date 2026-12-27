@@ -1,6 +1,7 @@
 import { Board, DIRECTIONS, lineLength, otherStone, parseCoord, toCoord, type Point, type Stone } from './board.ts';
 import type { PuzzlePosition, PuzzleRule, PuzzleVerdict } from './customPuzzle.ts';
-import { VcfJudge } from './vcfJudge.ts';
+import { vcfJudgeOf } from './funPuzzle.ts';
+import type { VcfJudge } from './vcfJudge.ts';
 
 /**
  * 自制题的答案。
@@ -184,25 +185,40 @@ export function addsAreLeaves(review: readonly TreeNode[], inAdd = false): boole
   return review.every((n) => (!inAdd || n.mark === 'add') && addsAreLeaves(n.kids ?? [], inAdd || n.mark === 'add'));
 }
 
+/** VCF 题能不能走这一手：能走返回 null，不能就返回原因 */
+function refuseFour(judge: VcfJudge, side: Stone, p: Point): string | null {
+  if (!judge.board.isEmpty(p.x, p.y)) return '这里已经有子了';
+  if (side === 'black' && judge.rule.forbidden(judge.board, p.x, p.y, side)) return '是禁手';
+  if (!judge.isFourMove(p, side)) return '不是冲四';
+  if (judge.reply(p, side).defenderWon) return '对方已经有四，要先挡';
+  return null;
+}
+
 /**
- * VCF 题自动判：做题人一方的手按顺序回放，每手都要冲四，对方挡唯一的挡点；
- * 成五、活四、四四、抓禁就算对。返回对错和原因。
+ * 把先手方的手按顺序回放：每手都要冲四，对方挡唯一的挡点；成五、活四、四四、抓禁就赢了。
+ * 赢了以后只能再补成五的那一手。bad 是走不通的那一手和原因；won 是赢法，还没赢是空的。judge 会停在最后的局面。
  */
-export function judgeVcf(pos: PuzzlePosition, rule: PuzzleRule, side: Stone, moves: readonly Point[]): { ok: boolean; reason: string } {
-  const stones = [...pos.black.map((p) => ({ ...p, stone: 'black' as const })), ...pos.white.map((p) => ({ ...p, stone: 'white' as const }))];
-  const judge = new VcfJudge(rule, stones, new Board());
-  const foe = otherStone(side);
-  for (let i = 0; i < moves.length; i++) {
-    const p = moves[i]!;
-    const n = `第 ${i + 1} 手 ${toCoord(p)}`;
-    if (!judge.board.isEmpty(p.x, p.y)) return { ok: false, reason: `${n}：这里已经有子了` };
-    if (side === 'black' && judge.rule.forbidden(judge.board, p.x, p.y, side)) return { ok: false, reason: `${n}：是禁手` };
-    if (!judge.isFourMove(p, side)) return { ok: false, reason: `${n}：不是冲四` };
+export function replayVcf(judge: VcfJudge, side: Stone, moves: readonly Point[]): { won: string; bad?: { index: number; why: string } } {
+  let won = '';
+  for (const [index, p] of moves.entries()) {
+    if (won) {
+      if (index === moves.length - 1 && judge.winsAt(p.x, p.y, side)) break;
+      return { won: '', bad: { index, why: '已经赢了，这一手多余' } };
+    }
+    const why = refuseFour(judge, side, p);
+    if (why) return { won: '', bad: { index, why } };
     const r = judge.reply(p, side);
-    if (r.defenderWon) return { ok: false, reason: `${n}：对方已经有四，要先挡` };
-    if (r.attackerWon) return { ok: true, reason: r.reason ?? '赢了' };
     judge.board.place(p.x, p.y, side);
-    judge.board.place(r.block!.x, r.block!.y, foe);
+    if (r.attackerWon) won = r.reason ?? '赢了';
+    else judge.board.place(r.block!.x, r.block!.y, otherStone(side));
   }
-  return { ok: false, reason: moves.length ? '冲完还没赢' : '没有落子' };
+  return { won };
+}
+
+/** VCF 题自动判：返回对错和原因 */
+export function judgeVcf(pos: PuzzlePosition, rule: PuzzleRule, side: Stone, moves: readonly Point[]): { ok: boolean; reason: string } {
+  if (!moves.length) return { ok: false, reason: '没有落子' };
+  const { won, bad } = replayVcf(vcfJudgeOf(pos, rule), side, moves);
+  if (bad) return { ok: false, reason: `第 ${bad.index + 1} 手 ${toCoord(moves[bad.index]!)}：${bad.why}` };
+  return won ? { ok: true, reason: won } : { ok: false, reason: '冲完还没赢' };
 }

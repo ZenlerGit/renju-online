@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，有的页里再分几块（tabs）。当前在哪一页、哪一块记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一块不跟着走的标 own。
  */
-export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy' | 'transfer';
+export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'match' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy' | 'transfer';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -19,12 +19,13 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
     name: '玩法',
     pages: [
       { id: 'rules', name: '规则', desc: '建房时能选的规则、分类、顺序和图解', saves: true },
-      { id: 'openings', name: '开局', desc: '开局的名称、棋形和介绍，平衡开局库', saves: true },
+      { id: 'openings', name: '开局', desc: '开局的名称、棋形和介绍，打点的结论，平衡开局库', saves: true, tabs: [{ id: 'names', name: '开局名称' }, { id: 'book', name: '打点和结论' }] },
     ],
   },
   {
     name: '房间',
     pages: [
+      { id: 'match', name: '匹配', desc: '开关、规则、时间、分身、段位', saves: true },
       { id: 'full', name: '完整模式', desc: '建房能选什么、默认选什么，设置菜单的默认值', saves: true },
       { id: 'simple', name: '简易模式', desc: '建房能选什么、默认选什么，设置菜单显示哪些', saves: true },
       { id: 'away', name: '掉线与托管', desc: '掉线多久算离开、谁来托管，没人时多久解散', saves: true },
@@ -34,7 +35,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '残局',
     pages: [
-      { id: 'pools', name: '残局题库', desc: 'VCF 和三手胜的题：分级、分类、排序、上传', tabs: [{ id: 'vcf', name: 'VCF' }, { id: 'sanshou', name: '三手胜' }] },
+      { id: 'pools', name: '残局题库', desc: 'VCF 和 VCT 的题：分级、分类、排序、上传', tabs: [{ id: 'vcf', name: 'VCF' }, { id: 'sanshou', name: 'VCT' }] },
       { id: 'puzzles', name: '自己出题', desc: '玩家出题的上限，看和屏蔽玩家出的题', saves: true },
     ],
   },
@@ -50,7 +51,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
     pages: [
       { id: 'home', name: '首页', desc: '轮播大图、快捷入口、资讯：排顺序、上下架、点了去哪', saves: true, tabs: [{ id: 'carousel', name: '轮播大图' }, { id: 'quick', name: '快捷入口' }, { id: 'news', name: '资讯' }] },
       { id: 'splash', name: '开屏', desc: 'App 和网页打开时放的动画、视频、图片', saves: true },
-      { id: 'chat', name: '聊天与特效', desc: '特效总开关，快捷短语和语音，讲解和房间聊天朗读', saves: true },
+      { id: 'chat', name: '聊天与特效', desc: '新玩家选的游玩方式，特效总开关，快捷短语和语音，讲解和房间聊天朗读', saves: true },
       { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报', saves: true },
       { id: 'features', name: '功能开关', desc: '网页版和小游戏显示哪些入口', saves: true },
     ],

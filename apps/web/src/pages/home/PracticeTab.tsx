@@ -19,7 +19,7 @@ function shortDate(ts: number): string {
 
 export function PracticeTab({ site }: { site: SiteConfig }) {
   const [recentGames, setRecentGames] = useState<MyGame[]>([]);
-  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · 三手胜');
+  const [puzzleSub, setPuzzleSub] = useState('VCF 闯关、练习、好友 PK · VCT 残局');
 
   /** 广场上最新的和点赞最多的各一道（是同一道就只剩一道） */
   const [plaza, setPlaza] = useState<CustomPuzzle[]>([]);
@@ -108,7 +108,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
             {recentGames.map((g) => {
               const moves = (() => {
                 try {
-                  return movesFromString(g.moves);
+                  return movesFromString(g.moves, g.size);
                 } catch {
                   return [];
                 }
@@ -122,7 +122,7 @@ export function PracticeTab({ site }: { site: SiteConfig }) {
                   style={{ padding: '6px', gap: '4px', textDecoration: 'none', color: 'inherit' }}
                 >
                   <div style={{ width: '100%', aspectRatio: '1', pointerEvents: 'none', borderRadius: '4px', overflow: 'hidden' }}>
-                    <Board stones={stones} showNumbers={false} />
+                    <Board size={g.size ? { w: g.size, h: g.size } : undefined} stones={stones} bans={movesFromString(g.walls ?? '', g.size).map((w) => ({ ...w, stone: 'both' }))} showNumbers={false} />
                   </div>
                   <span class="tiny bold" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {g.title}

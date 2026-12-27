@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { movesFromString, movesToString, type CustomPuzzle, type Point, type PuzzleAnswer } from '@renju/core';
+import { movesFromString, movesToString, parsePositionCode, replayVcf, vcfJudgeOf, type CustomPuzzle, type Point, type PuzzleAnswer } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { Board } from '../components/Board.tsx';
 import { dropFromWrongBook, loadPuzzleProgress, markPuzzleSolved, putInWrongBook, updatePuzzleProgress } from '../endgame/progress.ts';
@@ -9,8 +9,16 @@ import { useSite } from '../site.ts';
 import { getPuzzle, PuzzleError, rememberDone, sendAnswer } from './api.ts';
 import { CodeButton } from './CodeButton.tsx';
 import { FunPlay } from './FunPlay.tsx';
+import { useTip } from './Tip.tsx';
 import { VctPlay } from './VctPages.tsx';
 import { bookInfo, Empty, LikeButton, ownSteps, PageHead, puzzleCode, puzzleStones, ruleName, sideName, stoneName } from './parts.tsx';
+
+/** 点了不能走的手时的提示：大字和小字 */
+const WHY_TIP: Record<string, { title: string; text: string }> = {
+  不是冲四: { title: '请连成四', text: 'VCF 题每手都要冲四' },
+  '对方已经有四，要先挡': { title: '请先挡住', text: '对方已经有四了' },
+  '已经赢了，这一手多余': { title: '已经赢了', text: '点「提交答案」就行' },
+};
 
 /** 做题：VCF 题按顺序点自己一方的棋，交上去当场判；VCT 题摆整棵树，等出题人批改 */
 export function PlayPage({ id }: { id: string }) {
@@ -19,7 +27,8 @@ export function PlayPage({ id }: { id: string }) {
   const [data, setData] = useState<{ puzzle: CustomPuzzle; answers: PuzzleAnswer[] } | null>(null);
   const [moves, setMoves] = useState<Point[]>([]);
   const [inBook, setInBook] = useState(false);
-  const [err, setErr] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const [tip, showTip] = useTip();
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -31,13 +40,13 @@ export function PlayPage({ id }: { id: string }) {
       return d;
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr(e.message);
+      setLoadErr(e.message);
     }
   };
   useEffect(() => {
     setData(null);
     setMoves([]);
-    setErr('');
+    setLoadErr('');
     void load();
     void loadPuzzleProgress().then((p) => setInBook(p.wrong.some((x) => x.id === `p:${id}`)));
   }, [id]);
@@ -47,7 +56,7 @@ export function PlayPage({ id }: { id: string }) {
     return (
       <div class="page">
         <PageHead title="题目" onBack={back} />
-        <Empty text={err || '加载中…'} />
+        <Empty text={loadErr || '加载中…'} />
       </div>
     );
   }
@@ -62,7 +71,7 @@ export function PlayPage({ id }: { id: string }) {
   if (puzzle.kind === 'vct') {
     return (
       <div class="page">
-        <PageHead title={puzzle.title} onBack={back}>
+        <PageHead title={puzzle.title} kind={puzzle.kind} onBack={back}>
           <LikeButton p={puzzle} />
         </PageHead>
         <div class="pz-body">
@@ -91,32 +100,35 @@ export function PlayPage({ id }: { id: string }) {
 
   const pick = (p: Point) => {
     if (moves.length >= limits.maxMoves || [...base, ...moves].some((s) => s.x === p.x && s.y === p.y)) return;
-    setErr('');
+    // 不能走的手不落子
+    const { bad } = replayVcf(vcfJudgeOf(parsePositionCode(puzzleCode(puzzle))!, puzzle.rule), puzzle.side, [...moves, p]);
+    if (bad) return showTip(WHY_TIP[bad.why] ?? { title: bad.why });
     setMoves([...moves, p]);
   };
   const submit = async () => {
     setBusy(true);
-    setErr('');
     try {
       await sendAnswer(id, { moves: movesToString(moves) });
       setMoves([]);
       // VCF 当场判：错了进错题本，对了标「已解开」
-      const v = (await load())?.answers[0]?.verdict;
+      const sent = (await load())?.answers[0];
+      const v = sent?.verdict;
+      if (v) showTip(v === 'ok' ? { title: '答对了！' } : { title: '没答对', text: sent.note });
       if (v) await updatePuzzleProgress((p) => (v === 'ok' ? markPuzzleSolved(p, `p:${id}`) : putInWrongBook(p, bookInfo(puzzle), {})));
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr(e.message);
+      showTip({ title: e.message });
     }
     setBusy(false);
   };
   return (
     <div class="page">
-      <PageHead title={puzzle.title} onBack={back}>
+      <PageHead title={puzzle.title} kind={puzzle.kind} onBack={back}>
         <LikeButton p={puzzle} />
       </PageHead>
       <div class="pz-body">
         <div class="pz-note">
-          出题人 <b>{puzzle.author}</b> · <b>VCF</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
+          出题人 <b>{puzzle.author}</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
           {puzzle.note ? <div>{puzzle.note}</div> : null}
         </div>
         <Board stones={base} onPick={closed ? undefined : pick} aiLine={ownSteps(shown, puzzle.side)} hideLastMark />
@@ -130,7 +142,7 @@ export function PlayPage({ id }: { id: string }) {
             <button type="button" class="btn" disabled={!moves.length} onClick={() => setMoves([])}>清空</button>
           </div>
         )}
-        {err ? <div class="pz-err" role="alert">{err}</div> : null}
+        {tip}
         <div class="pz-row">
           {puzzle.mine ? <CodeButton code={puzzleCode(puzzle)} /> : null}
           {puzzle.mine ? (

@@ -10,6 +10,7 @@ import { SIMPLE_MODE_OPEN, type Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
 import { DEBUG_CODE, toggleDeviceDebug } from '../engine/debug.ts';
 import { syncEngineDebugPanel } from './EngineDebug.tsx';
+import { BANS_CODE, toggleDeviceBans } from '../studyBans.ts';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用，项和顺序见 core 的 PREF_ITEMS。
@@ -234,6 +235,11 @@ export function FeedbackDialog({ onClose, unlock }: { onClose: () => void; unloc
       const on = toggleDeviceDebug();
       syncEngineDebugPanel();
       return setMsg(on ? '这台设备已打开调试，再输一次关掉' : '这台设备已关掉调试');
+    }
+    if (text.trim() === BANS_CODE) {
+      setText('');
+      if (!site.web.features.studyBans) return setMsg('后台没有打开禁点模式');
+      return setMsg(toggleDeviceBans() ? '这台设备的复盘推演已有禁点，再输一次关掉' : '这台设备已关掉禁点');
     }
     setBusy(true);
     setMsg(null);

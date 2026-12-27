@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { BOARD_SKINS, fullPrefValues, type BoardSkinId, type PrefKey, type PrefSwitch, type PrefValues, type SiteConfig } from '@renju/core';
+import { BOARD_SKINS, fullPrefValues, PICK_PRESET_KEYS, type BoardSkinId, type PickPreset, type PrefKey, type PrefSwitch, type PrefValues, type SiteConfig } from '@renju/core';
 import { getForbiddenHints, getViewPref, hasForbiddenHintsPref, setForbiddenHints, setViewPref } from './identity.ts';
 import { applySound, hasMutePref, isMutedPref, setMuted } from './sound.ts';
 import { getMode, useMode, type Mode } from './mode.ts';
@@ -8,6 +8,7 @@ import { getMode, useMode, type Mode } from './mode.ts';
  * 个人设置（齿轮菜单里的项）：存在本机。
  * 完整模式全部显示，没改过的用 site.defaults；简易模式只显示后台 simple.menu.show 里的，
  * 显示的玩家改过按玩家的、没改过用 simple.menu.values，不显示的一律用 simple.menu.values。
+ * 新玩家选的游玩方式（PICK_PRESET_KEYS 那几项）例外：存过就用，简易模式不显示也算。
  */
 type ValueKey = keyof PrefValues;
 const EVENT = 'renju:prefs-change';
@@ -33,7 +34,7 @@ export function prefShown(site: SiteConfig, mode: Mode, k: PrefKey): boolean {
 
 export function prefValue<K extends ValueKey>(site: SiteConfig, mode: Mode, k: K): PrefValues[K] {
   const def = mode === 'full' ? fullPrefValues(site) : site.simple.menu.values;
-  if (!prefShown(site, mode, k)) return def[k];
+  if (!prefShown(site, mode, k) && !(PICK_PRESET_KEYS as readonly string[]).includes(k)) return def[k];
   return (stored(k) as PrefValues[K] | null) ?? def[k];
 }
 
@@ -46,6 +47,11 @@ export function setPref<K extends ValueKey>(k: K, v: PrefValues[K]): void {
   else if (k === 'sound') setMuted(!v);
   else setViewPref(k as Exclude<PrefSwitch, 'hints' | 'sound'>, v as boolean);
   dispatchEvent(new Event(EVENT));
+}
+
+/** 新玩家选了游玩方式：把这一套开关写到本机 */
+export function applyPickPreset(preset: PickPreset): void {
+  for (const k of PICK_PRESET_KEYS) setPref(k, preset[k]);
 }
 
 /** 把主题和声音按当前模式的设置用上（棋盘主题挂在 <html data-skin>，声音在 sound.ts） */

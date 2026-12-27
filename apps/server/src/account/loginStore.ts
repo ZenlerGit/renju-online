@@ -81,6 +81,11 @@ export class LoginStore {
     return this.db.prepare(`SELECT value, name, last_used AS lastUsed FROM identities WHERE account_id = ? AND kind = 'device' ORDER BY last_used DESC`).all(accountId) as unknown as DeviceRow[];
   }
 
+  /** 这把钥匙注册过（包括已经退出的） */
+  keyUsed(value: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM identities WHERE value = ? AND kind IN ('device', 'device-out')`).get(value);
+  }
+
   nameDevice(value: string, name: string): void {
     this.db.prepare(`UPDATE identities SET name = ? WHERE kind = 'device' AND value = ?`).run(name, value);
   }
@@ -94,7 +99,7 @@ export class LoginStore {
     this.db.prepare(`UPDATE identities SET kind = 'device-out' WHERE kind = 'device' AND account_id = ? AND value <> ?`).run(accountId, keep);
   }
 
-  /** 游客的对局、出的题、答案、解锁、反馈都归到登录的账号 */
+  /** 游客的对局、出的题、答案、解锁、反馈都归到登录的账号；段位分登录的账号没下过的规则才拿过去 */
   merge(from: string, to: string): void {
     this.tx(() => {
       const run = (sql: string, ...args: string[]) => void this.db.prepare(sql).run(...args);
@@ -105,6 +110,7 @@ export class LoginStore {
       run('UPDATE custom_puzzles SET author_id = ? WHERE author_id = ?', to, from);
       run('UPDATE puzzle_answers SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE grants SET user_id = ? WHERE user_id = ?', to, from);
+      run('UPDATE OR IGNORE ratings SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE feedback SET user_id = ? WHERE user_id = ?', to, from);
       run('UPDATE accounts SET merged_into = ? WHERE id = ?', to, from);
       run(`UPDATE identities SET kind = 'device-out' WHERE kind = 'device' AND account_id = ?`, from);

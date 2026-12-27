@@ -90,6 +90,12 @@ export function funJudge(pos: FunPosition, rule: PuzzleRule, side: Stone, moves:
   return new VcfJudge(rule, stones, new FunBoard(pos.size));
 }
 
+/** 题目局面的判题：带棋盘大小的按趣味题，其余 15 路 */
+export function vcfJudgeOf(pos: PuzzlePosition | FunPosition, rule: PuzzleRule): VcfJudge {
+  if ('size' in pos) return funJudge(pos, rule, 'black');
+  return new VcfJudge(rule, [...pos.black.map((p) => ({ ...p, stone: 'black' as const })), ...pos.white.map((p) => ({ ...p, stone: 'white' as const }))]);
+}
+
 /** 能不能当趣味题发布：返回中文原因，可以就返回 null */
 export function checkFunPosition(pos: FunPosition, rule: PuzzleRule, side: Stone): string | null {
   if (!pos.black.length && !pos.white.length) return '先在棋盘上摆好局面';

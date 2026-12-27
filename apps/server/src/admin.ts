@@ -2,14 +2,19 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
+import { balancedCounts, readBalanced } from './balancedPool.ts';
+import { readPersona, type PersonaService } from './match/personas.ts';
+import { rateSamples } from './match/rate.ts';
+import { playerCard } from './match/service.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import { animError, videoToAnim } from './splashAnim.ts';
+import { changeBookPoint, openingBookFile, replaceOpeningBook } from './openingBook.ts';
 import type { VcfPool } from './vcfPool.ts';
 import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
@@ -100,7 +105,12 @@ function parseCookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // 编码不完整的 Cookie 当作没有
+    }
   }
   return out;
 }
@@ -117,8 +127,9 @@ export class Admin {
   private readonly sanshou: SanshouPool;
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
+  private readonly personas: PersonaService;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.homeImageDir = homeImageDir;
     this.splashDir = splashDir;
@@ -126,6 +137,7 @@ export class Admin {
     this.sanshou = sanshou;
     this.customPuzzles = customPuzzles;
     this.learn = learn;
+    this.personas = personas;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -161,24 +173,6 @@ export class Admin {
     return this.checkToken(parseCookies(req)[COOKIE]);
   }
 
-  /** 平衡开局库各有几条：按规则、按手数（3 手 / 5 手） */
-  private balancedCounts(): BalancedCounts {
-    const by = (rule: RuleId) => {
-      const pool = this.readBalanced(rule);
-      return { 3: pool.filter((x) => x.stones.length === 3).length, 5: pool.filter((x) => x.stones.length === 5).length };
-    };
-    return { freestyle: by('freestyle'), renju: by('renju') };
-  }
-
-  private readBalanced(rule: RuleId): BalancedOpening[] {
-    try {
-      const raw = this.store.getMeta(`balanced:${rule}`);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed as BalancedOpening[] : [];
-    } catch {
-      return [];
-    }
-  }
 
   private cookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
@@ -204,8 +198,9 @@ export class Admin {
       const site = currentSite();
       json(res, 200, {
         ...site,
+        match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
         home: publicHome(site.home, Date.now()),
-        balancedCounts: this.balancedCounts(),
+        balancedCounts: balancedCounts(this.store),
         vcfPkCounts: this.readVcfPkCounts(),
       });
       return true;
@@ -257,6 +252,19 @@ export class Admin {
       json(res, 200, { config: currentSite(), version: currentSiteVersion() });
       return true;
     }
+    // 开局库：看现在用的、整份换、改一个打点，都是马上生效
+    if (p === '/api/manage/opening-book' && (m === 'GET' || m === 'PUT')) {
+      const errors = m === 'PUT' ? replaceOpeningBook(await readBody(512 * 1024)) : [];
+      const now = openingBookFile();
+      if (errors.length) json(res, 400, { error: `${errors.slice(0, 5).join('；')}${errors.length > 5 ? `；还有 ${errors.length - 5} 处` : ''}` });
+      else json(res, 200, { file: now?.file ?? null, custom: !!now?.custom });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/opening-book/point') {
+      const error = changeBookPoint(await readBody(4096));
+      json(res, error ? 400 : 200, error ? { error } : { file: openingBookFile()!.file, custom: true });
+      return true;
+    }
     if (m === 'GET' && p === '/api/manage/site/modules') {
       json(res, 200, { modules: SITE_MODULES.map((mod) => ({ id: mod.id, name: mod.name, desc: mod.desc })) });
       return true;
@@ -301,7 +309,7 @@ export class Admin {
     }
     if (m === 'GET' && p === '/api/manage/balanced') {
       json(res, 200, {
-        counts: this.balancedCounts(),
+        counts: balancedCounts(this.store),
         range: currentSite().balancedWinrate,
         engineReady: sharedEngine().strongAvailable,
       });
@@ -313,11 +321,11 @@ export class Admin {
         json(res, 400, { error: '请选择规则和手数' });
         return true;
       }
-      const pool = this.readBalanced(body.rule);
+      const pool = readBalanced(this.store, body.rule);
       const next = pool.filter((x) => x.stones.length !== body.moves);
       const removed = pool.length - next.length;
       this.store.setMeta(`balanced:${body.rule}`, JSON.stringify(next));
-      json(res, 200, { removed, counts: this.balancedCounts() });
+      json(res, 200, { removed, counts: balancedCounts(this.store) });
       return true;
     }
     if (m === 'POST' && p === '/api/manage/balanced/generate') {
@@ -335,7 +343,7 @@ export class Admin {
         return true;
       }
       const range = currentSite().balancedWinrate;
-      const pool = this.readBalanced(rule);
+      const pool = readBalanced(this.store, rule);
       let accepted = 0;
       let attempts = 0;
       let lastError = '';
@@ -365,7 +373,7 @@ export class Admin {
         accepted,
         attempts,
         timedOut: Date.now() >= deadline && accepted < count,
-        counts: this.balancedCounts(),
+        counts: balancedCounts(this.store),
         range,
         engineReady: engine.strongAvailable,
         ...(accepted === 0 && lastError ? { error: lastError } : {}),
@@ -583,10 +591,28 @@ export class Admin {
       json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
       return true;
     }
-    if (m === 'POST' && p === '/api/manage/feedback/hide') {
-      const body = (await readBody(1024)) as { id?: unknown; hidden?: unknown } | null;
-      const ok = Number.isInteger(body?.id) && this.store.setFeedbackHidden(body!.id as number, !!body?.hidden);
-      json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
+    if (m === 'POST' && p === '/api/manage/match/samples') {
+      json(res, 200, { samples: rateSamples(normalizeMatch({ rating: await readBody(16 * 1024) }).rating) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/match') {
+      json(res, 200, { stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/personas') {
+      json(res, 200, { model: this.personas.ready, list: this.store.personas.list().map((x) => ({ ...x, card: playerCard(this.store, x.id) })) });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/personas') {
+      const one = readPersona(await readBody(4096));
+      if (!one) json(res, 400, { error: '名字空着，或者有不能用的字' });
+      else if (!this.store.personas.save(one)) json(res, 404, { error: '没有这个分身' });
+      else json(res, 200, { ok: true });
+      return true;
+    }
+    if (m === 'POST' && p === '/api/manage/personas/model') {
+      const ok = this.personas.install(await readBody(600 * 1024));
+      json(res, ok ? 200 : 400, ok ? { ok: true } : { error: '这不是分身的模型文件' });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/events') {
@@ -734,10 +760,12 @@ export class Admin {
     // 上传求解结果：浏览器把文件拆成小块发，先 check 预览，再 add 选中的组
     if (m === 'POST' && (p === '/api/manage/vcf/upload/check' || p === '/api/manage/vcf/upload/add')) {
       try {
-        const body = (await readBody(2 * 1024 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown; flush?: unknown };
+        const body = (await readBody(2 * 1024 * 1024)) as { items?: unknown; fileName?: unknown; levels?: unknown; flush?: unknown; hard?: unknown };
         const items = Array.isArray(body?.items) ? body.items.slice(0, 2000) : [];
         const fileName = typeof body?.fileName === 'string' && body.fileName.trim() ? body.fileName.trim().slice(0, 60) : '上传';
-        if (p.endsWith('/check')) {
+        if (body?.hard === true) {
+          json(res, 200, p.endsWith('/check') ? { results: await this.vcf.checkHard(items, fileName) } : await this.vcf.addHard(items, fileName));
+        } else if (p.endsWith('/check')) {
           json(res, 200, { results: this.vcf.check(items, fileName) });
         } else {
           const levels = body?.levels && typeof body.levels === 'object' ? (body.levels as Record<string, unknown>) : {};
@@ -751,10 +779,10 @@ export class Admin {
     }
     if (m === 'POST' && p === '/api/manage/vcf/upload/clear') {
       try {
-        const body = (await readBody(16 * 1024)) as { source?: unknown; bucketKey?: unknown };
+        const body = (await readBody(16 * 1024)) as { source?: unknown; bucketKey?: unknown; hard?: unknown };
         const source = typeof body?.source === 'string' && body.source.trim() ? body.source.trim() : undefined;
         const bucketKey = typeof body?.bucketKey === 'string' && body.bucketKey.trim() ? body.bucketKey.trim() : undefined;
-        const result = await this.vcf.removeUploads({ source, bucketKey });
+        const result = body?.hard === true ? await this.vcf.clearHard() : await this.vcf.removeUploads({ source, bucketKey });
         json(res, 200, { ...result, ...this.vcf.stats(), pkCountOptions: this.readVcfPkCounts() });
       } catch (e) {
         json(res, 400, { error: e instanceof Error ? e.message : '清理失败' });

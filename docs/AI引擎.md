@@ -9,9 +9,10 @@
 | 用途 | 做法 | 代码 |
 |---|---|---|
 | 困难、大师机器人，复盘分析 | **Rapfi**（作者 dhbloo，GPL-3.0，tag `250615`）编译成 WebAssembly，在 Web Worker 里跑 | `apps/web/src/engine/`，文件在 `apps/web/public/rapfi/250615/` |
-| 入门、简单、中等机器人，引擎不会的规则（反向、六子等） | 自研简易算法（TypeScript） | `packages/engine/src/local.ts`、`simple.ts` |
+| 反向五子棋机器人（简单、中等、困难） | 自己写的小引擎，在玩家设备的后台线程里算 | `packages/engine/src/reverse.ts`、`apps/web/src/engine/reverse.ts` |
+| 入门、简单、中等机器人，引擎不会的规则（六子等） | 自研简易算法（TypeScript） | `packages/engine/src/local.ts`、`simple.ts` |
 | 连续冲四必胜 | 自研 VCF 搜索 | `packages/engine/src/vcf.ts`、`check.ts` 的 `vcfWin` |
-| 开局阶段机器人（交换、打点、选点） | 漱星阁开局知识库 + 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
+| 开局阶段机器人（交换、打点、选点） | 开局库（后台可传，自带漱星阁）+ 规则自动摆，不调引擎，在服务器上 | `packages/core` 的 `bookOpeningAction`、`autoOpeningAction` |
 
 和 Rapfi 通信用 Piskvork 文本协议（`START 15` / `YXBOARD … DONE` / `YXNBEST n`），解析在 `packages/engine/src/protocol.ts`。
 
@@ -70,7 +71,7 @@ wasm 比原生慢 3–4 倍（只有 128 位 SIMD、单核）。手机没实测�
 
 ### 拟人机器人（难度 6）
 
-不在「添加 AI」、托管和后台的可选难度里（用户 12-23 定）：它是以后匹配时当机器人玩家用的，由服务器调 `room.addBot(…, HUMAN_BOT_LEVEL)` 放进房间。参数在后台「机器人与分析 › 拟人」里。
+不在「添加 AI」、托管和后台的可选难度里（用户 12-23 定）：匹配用的是另一套不靠引擎的分身，见 [规划-匹配.md](规划-匹配.md)；这个难度留着、不给入口（herz 12-27 定）。参数在后台「机器人与分析 › 拟人」里。
 
 独立模块，不碰房间、棋钟和具体引擎：性格 `HumanProfile` 在 `packages/core/src/human.ts`（纯数据），算法在 `packages/engine/src/human.ts`。
 
@@ -78,7 +79,6 @@ wasm 比原生慢 3–4 倍（只有 128 位 SIMD、单核）。手机没实测�
 - `humanThinkMs(ease, profile, 棋钟允许的毫秒)` 给出该想多久。
 - 选点参照 KataGo 拟人模式（piKL）：机会 = 真人会不会想到这里（棋形分、离上一手远近）× exp(-亏的胜率 / 随意程度)。五子棋没有真人棋谱训练的模型，所以「会不会想到」是估的。
 - 思考时间参照 KataGo 的 `delayMove`：平均时间和 `ease` 成反比，再按 Gamma(2) 随机。房间里由服务器等，不短于后台「机器人与分析 › 房间机器人」的「每步至少等多久」。
-- 接账号和匹配：每个机器人账号存一份 `HumanProfile`，派活时放进 `BotJob.human` 就是另一个人；房间现在用后台「拟人」那一份。
 - 改了性格的默认值，用 `node scripts/bench-human.mjs` 量一遍棋力（约一分钟）。现在的默认：连珠规则对「中等」21 盘得分率 95%，对「困难」23 盘 26%；思考时间一半在 2.9 秒内，90% 在 10.6 秒内。
 
 ## 三、房间机器人由谁的设备算

@@ -48,7 +48,7 @@ export function voiceUrl(file: string): string {
   return `/api/rooms/voice/${file}`;
 }
 /** 后台上传的语音最大字节数 */
-export const VOICE_MAX_BYTES = 700 * 1024; // 转成 base64 后要在线上 nginx 默认的 1 MB 请求上限以内
+export const VOICE_MAX_BYTES = 700 * 1024;
 
 export function teamChannel(team: TeamId): ChatChannel {
   return team === 0 ? 'team0' : 'team1';

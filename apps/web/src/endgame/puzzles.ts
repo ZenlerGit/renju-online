@@ -28,6 +28,9 @@ export interface EndgameLevelMeta {
   totalCount: number;
 }
 
+/** 困难模式的题用这个等级号，不属于任何一级 */
+export const HARD_LEVEL = 0;
+
 export type VcfPoolKind = 'challenge' | 'practice';
 
 export interface VcfKindCounts {
@@ -57,6 +60,8 @@ export interface VcfManifest {
   totalUnique: number;
   challengeCount: number;
   practiceCount: number;
+  /** 困难模式题数 */
+  hardCount?: number;
   levels: Record<string, VcfManifestLevel>;
 }
 
@@ -159,7 +164,7 @@ function parseSingleCoord(raw: string, stone: Stone): (Point & { stone: Stone })
   return pt ? { ...pt, stone } : null;
 }
 
-function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
+function readStones(raw: { black: string[]; white: string[] }): EndgamePuzzle['stones'] {
   const stones: (Point & { stone: Stone })[] = [];
   for (const c of raw.black) {
     const pt = parseSingleCoord(c, 'black');
@@ -169,6 +174,10 @@ function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
     const pt = parseSingleCoord(c, 'white');
     if (pt) stones.push(pt);
   }
+  return stones;
+}
+
+function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
   return {
     id: raw.id,
     level: raw.level,
@@ -178,7 +187,7 @@ function hydrateShardPuzzle(raw: RawShardPuzzle): EndgamePuzzle {
     kind: raw.kind,
     maxDepth: raw.depth,
     ply: raw.ply ?? raw.depth * 2 - 1,
-    stones,
+    stones: readStones(raw),
     hint: raw.hint || '',
     source: raw.source,
     line: raw.line,
@@ -215,6 +224,34 @@ export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']
   return p;
 }
 
+/** 困难模式的全部题：只知道谁先走，手数和怎么赢做完才告诉玩家 */
+export function loadHardPuzzles(): Promise<EndgamePuzzle[]> {
+  const cached = shardCache.get('hard');
+  if (cached) return cached;
+  const p = fetch('/vcf/hard.json')
+    .then((res) => (res.ok ? (res.json() as Promise<Pick<RawShardPuzzle, 'id' | 'side' | 'black' | 'white' | 'line'>[]>) : []))
+    .then((list) =>
+      list.map(
+        (x): EndgamePuzzle => ({
+          id: x.id,
+          level: HARD_LEVEL,
+          title: '困难模式',
+          side: x.side,
+          rule: 'renju',
+          kind: x.side === 'black' ? 'black_five' : 'white_five',
+          maxDepth: 0,
+          stones: readStones(x),
+          hint: '',
+          source: '困难模式',
+          line: x.line,
+        }),
+      ),
+    )
+    .catch(() => []);
+  shardCache.set('hard', p);
+  return p;
+}
+
 export function preloadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']): void {
   if (level >= 1 && level <= ENDGAME_LEVELS.length) void loadVcfShard(pool, level);
 }
@@ -230,6 +267,9 @@ export async function findPuzzleById(id: string): Promise<EndgamePuzzle | null> 
     const hit = list.find((x) => x.id === id);
     if (hit) return hit;
   }
+
+  const hard = (await loadHardPuzzles()).find((x) => x.id === id);
+  if (hard) return hard;
 
   // 未命中则按顺序拉取分片检索（优先练习池，再挑战池）
   for (const pool of ['practice', 'challenge'] as const) {

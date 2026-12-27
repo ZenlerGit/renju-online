@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
-import { ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
+import { PROFILE_EVENT, ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
 export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
@@ -15,9 +15,6 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
   );
 }
 
-/** 改了名字或头像时发出的事件 */
-export const PROFILE_EVENT = 'renju:profile';
-
 /** 我的名字和头像，别处改了跟着变 */
 export function useProfile(): { name: string; avatar: string } {
   const read = () => ({ name: getNickname(), avatar: getAvatar() });
@@ -30,8 +27,11 @@ export function useProfile(): { name: string; avatar: string } {
   return me;
 }
 
+/** 起过名字没有，起好了跟着变 */
+export const useNamed = (): boolean => !!useProfile().name;
+
 /** 保存改好的昵称和头像（本机，再同步到账号） */
-function saveProfile(n: string, a: string): void {
+export function saveProfile(n: string, a: string): void {
   const name = setNickname(n);
   const avatar = setAvatar(a);
   dispatchEvent(new Event(PROFILE_EVENT));

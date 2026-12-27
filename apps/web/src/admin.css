@@ -369,3 +369,35 @@ button.adm-branch-name { cursor: pointer; }
 .duo-text-reset { border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: #2f5d4a; }
 .duo-text-reset { flex: none; }
 @media (max-width: 640px) { .duo-texts .adm-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* 开局库和结论类型 */
+.obk-grade { display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap; background: #fff; }
+.obk-grade .adm-input { width: 120px; }
+.obk-grade .obk-color { width: 52px; padding: 4px; }
+.obk-word { width: 72px; font-weight: 600; }
+.obk-chip { font-style: normal; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; min-width: 62px; text-align: center; }
+.obk-pick { display: flex; gap: 10px; margin-bottom: 12px; }
+.obk-pick .adm-input { width: auto; }
+.obk-four { display: grid; grid-template-columns: minmax(0, 420px) minmax(240px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .obk-four { grid-template-columns: minmax(0, 1fr); } }
+
+/* 太长的卡片：点标题展开、折起 */
+.adm-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; cursor: pointer; }
+.adm-fold > summary::before { content: '›'; width: 14px; font-size: 20px; line-height: 1; transition: transform 0.15s; }
+.adm-fold[open] > summary::before { transform: rotate(90deg); }
+.adm-fold[open] > summary { margin-bottom: 12px; }
+.adm-fold > summary .adm-h2 { margin: 0; }
+/* 匹配 */
+.adm-persona { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--adm-line); }
+.adm-persona > input { width: 9em; }
+.adm-persona > select { width: auto; }
+.adm-persona label { display: flex; align-items: center; gap: 6px; }
+.adm-persona .adm-num-in .adm-input { width: 4.5em; }
+.adm-persona > small { flex: 1; min-width: 9em; opacity: .7; }
+.adm-match-rules { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.adm-match-list { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.adm-match-rule { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--adm-line); border-radius: 10px; background: #fff; }
+.adm-match-rule span { flex: 1; }
+.adm-match-rule > button:last-child { border: 0; background: none; font: inherit; cursor: pointer; }
+.adm-match-stats { width: 100%; border-collapse: collapse; }
+.adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }

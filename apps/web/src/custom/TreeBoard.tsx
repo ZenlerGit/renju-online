@@ -5,6 +5,7 @@ import { Board } from '../components/Board.tsx';
 import { IconAction, TrashIcon } from '../components/Study.tsx';
 import { CodeButton } from './CodeButton.tsx';
 import { puzzleStones, stoneName } from './parts.tsx';
+import { useTip } from './Tip.tsx';
 
 /**
  * VCT 答案树的棋盘：一次只看一个分支（从第一手到最后一手），分支里的手是带序号的棋子，题目的子没有序号。
@@ -49,6 +50,7 @@ export function TreeBoard({
   });
   const [undo, setUndo] = useState<{ tree: TreeNode[]; at: At }[]>([]);
   const [msg, setMsg] = useState('');
+  const [refused, showRefused] = useTip();
   const side = puzzle.side;
   const foe = otherStone(side);
   const edit = mode !== 'view' && !!onChange;
@@ -88,7 +90,7 @@ export function TreeBoard({
     const at = toCoord(p).toLowerCase();
     const known = kidsAt(tree, here).some((k) => k.at === at);
     if (!known && (!edit || ended)) return;
-    if (!known && next && !mine(next)) return setMsg(n % 2 ? `要补防法，先点「＋ ${moveName(n)} 新防点」` : `${moveName(n)} 是答案里的，不能改`);
+    if (!known && next && !mine(next)) return showRefused(n % 2 ? { title: '这手不能改', text: `要补防法，先点「＋ ${moveName(n)} 新防点」` } : { title: '这手不能改', text: `${moveName(n)} 是答案里的` });
     if (known && fresh) return show({ line: [...here, kidsAt(tree, here).findIndex((k) => k.at === at)], n: n + 1, fresh });
     const r = playNode(tree, line, n, { at, ...(mode === 'review' ? { mark: 'add' as const } : {}) });
     if (known) return show({ line: r.line, n: n + 1 });
@@ -127,6 +129,7 @@ export function TreeBoard({
   return (
     <div class="stack" style={{ gap: '8px' }}>
       <Board stones={all} onPick={pick} showNumbers numberFrom={base.length} hints={hints} hideLastMark={!steps.length} />
+      {refused}
       <div class="pz-note" aria-live="polite">
         {msg || tip}
         {aiHere ? <div class="small">AI：{aiHere.text}</div> : null}

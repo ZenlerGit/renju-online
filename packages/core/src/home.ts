@@ -25,7 +25,7 @@ export const HOME_TARGETS = {
   join: { name: '加入房间（输房间号）', path: '/battle?join=1', params: [] },
   endgame: { name: '残局主页', path: '/endgame', params: [] },
   vcf: { name: '残局 · VCF 练习', path: '/endgame?s=vcf_practice', params: [] },
-  sanshou: { name: '残局 · 三手胜', path: '/endgame?s=sanshou', params: [] },
+  sanshou: { name: '残局 · VCT', path: '/endgame?s=sanshou', params: [] },
   plaza: { name: '题目广场', path: '/plaza', params: [] },
   customPuzzle: { name: '自己出题', path: '/p/new', params: [] },
   textPuzzle: { name: '自己出题 · 根据文字出题', path: '/p/new?kind=vcf&style=fun', params: [] },

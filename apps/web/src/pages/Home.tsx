@@ -16,6 +16,7 @@ import {
 import { getUserId } from '../identity.ts';
 import { trackedMode } from '../track.ts';
 import { Logo } from '../components/Logo.tsx';
+import { useNamed } from '../components/Profile.tsx';
 import { Guide, guideSeen, markGuideSeen, type GuideStep } from '../components/Guide.tsx';
 import { FeedbackDialog } from '../components/Settings.tsx';
 import { useSite } from '../site.ts';
@@ -127,6 +128,7 @@ export function Home() {
   const [guideOn, setGuideOn] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const named = useNamed();
   const [welcome, setWelcome] = useState(false);
   /** 第一次来：不弹公告，直接进首页 */
   const [firstVisit] = useState(() => !guideSeen('home') && !announceSeen());
@@ -261,7 +263,7 @@ export function Home() {
       </Presence>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {downloadOpen ? <DownloadAppDialog onClose={() => setDownloadOpen(false)} /> : null}
-      <Presence show={welcome}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
+      <Presence show={welcome && named}>{() => <Welcome site={site} isNew={!guideSeen('home')} onClose={closeWelcome} />}</Presence>
       {guideOn ? (
         <Guide
           name="home"

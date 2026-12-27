@@ -45,7 +45,7 @@ import {
 } from '@renju/core';
 import { flipFrom, popIn } from '../flip.ts';
 import { RoomClient, type ConnState } from '../net.ts';
-import { getAvatar, getBlocked, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
+import { PROFILE_EVENT, getAvatar, getBlocked, getNickname, getUserId, rememberRoom, setBlocked, type BlockedUser } from '../identity.ts';
 import { track } from '../track.ts';
 import { Board as BoardModel, FORBIDDEN_NAMES, FORCED_TEXT, FORCED_TEXT_OTHER, type ForbiddenKind, type ForcedMoves } from '@renju/core';
 import { Board } from '../components/Board.tsx';
@@ -56,7 +56,9 @@ import { HistoryDialog } from '../components/HistoryDialog.tsx';
 import { SimpleHistory } from '../components/room/SimpleHistory.tsx';
 import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
-import { AvatarCircle, PROFILE_EVENT } from '../components/Profile.tsx';
+import { NicknameGate } from '../components/NicknameGate.tsx';
+import { PickMode, usePicking } from '../components/PickMode.tsx';
+import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
@@ -66,6 +68,9 @@ import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio
 import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
+import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
+import { PlayerRecord } from '../match/parts.tsx';
+import { RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
 import { ChatPanel } from '../components/Chat.tsx';
@@ -226,6 +231,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
     history.replaceState(null, '', out.game ? `${location.pathname}?g=${out.game}` : location.pathname);
     return out;
   }, []);
+  // 起好名字才自动入座
+  const named = useNamed();
+  const { picking, ask: askPick, done: donePick } = usePicking();
   const [toast, setToast] = useState('');
   const [preview, setPreview] = useState<Point | null>(null);
   // 个人设置（手数、坐标、特效…）：本机记住；没改过的、简易模式没显示的用后台默认（prefs.ts）
@@ -304,7 +312,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
 
   useEffect(() => {
-    rememberRoom(roomId);
     const c = new RoomClient(roomId, () => ({ userId: me, nickname: getNickname(), avatar: getAvatar() }), {
       onRoom: (r) => {
         // 对局刚结束：弹出结果
@@ -380,7 +387,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const send = (msg: Parameters<RoomClient['send']>[0]) => client.current?.send(msg);
   // 在房间里改了名字、头像，马上告诉大家
   useEffect(() => {
-    const on = () => send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
+    const on = () => getNickname() && send({ t: 'rename', nickname: getNickname(), avatar: getAvatar() });
     addEventListener(PROFILE_EVENT, on);
     return () => removeEventListener(PROFILE_EVENT, on);
   }, []);
@@ -388,19 +395,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hostNick = room ? [...room.seats.flat(), ...room.spectators].find((p) => p?.userId === room.hostId)?.nickname : undefined;
   const roomName = room?.config.name || (hostNick ? `${hostNick}的房间` : '');
   useEffect(() => {
-    if (room) rememberRoom(roomId, roomName || undefined);
+    if (room && !room.match) rememberRoom(roomId, roomName || undefined);
   }, [roomName, !!room]);
 
   useEffect(() => {
-    // 搅局先看搅局的教程，不叠通用引导
-    if (guideAuto.current || room?.status !== 'waiting' || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
+    // 先起名、选游玩方式，再引导；搅局先看搅局的教程，不叠通用引导
+    if (!named || picking || guideAuto.current || room?.status !== 'waiting' || room.match || room.config.duo || guideSeen('room') || (simple && !simpleCfg.guide)) return;
     guideAuto.current = true;
     setGuideOn(true);
-  }, [room?.status]);
+  }, [room?.status, named, picking]);
   const [duoGuide, setDuoGuide] = useState(false);
   useEffect(() => {
-    if (room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
-  }, [room?.status, room?.config.duo]);
+    if (named && !picking && room?.status === 'waiting' && room.config.duo && !guideSeen(`ban-${room.config.duo}`)) setDuoGuide(true);
+  }, [room?.status, room?.config.duo, named, picking]);
   const openChat = () => {
     chatOpenRef.current = true;
     setChatOpen(true);
@@ -448,7 +455,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const autoSat = useRef(false);
   const seatFly = useRef(false);
   useEffect(() => {
-    if (!room || autoSat.current) return;
+    if (!room || !named || autoSat.current) return;
     autoSat.current = true;
     if (entry.game || room.status !== 'waiting' || mySeat) return;
     // 房主先坐 0 队（建房时按房主执色定了 0 队先手还是后手），其他人先坐黑方（先手）
@@ -461,7 +468,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       send({ t: 'sit', team: t, seat: i });
       return;
     }
-  }, [!!room]);
+  }, [!!room, named]);
   // 入座动效：头像从棋盘中间飞到座位上
   useLayoutEffect(() => {
     if (!seatFly.current || !mySeat) return;
@@ -546,9 +553,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // 后台预下载 AI 权重时，先下这个房间规则要用的（机器人和复盘分析在这台设备上算）
   const roomRule = room?.config.rule;
   useEffect(() => {
-    if (roomRule) preloadWhenIdle(roomRule);
+    if (roomRule) preloadWhenIdle(roomRule, site.web.features.enginePreloadMetered);
     if (room?.config.duo === 'pick3') void preloadWalls();
-  }, [roomRule, room?.config.duo]);
+  }, [roomRule, room?.config.duo, site.web.features.enginePreloadMetered]);
 
   // 规则变了（房主改了，或投票通过）：新规则在棋盘中间亮一下，再回到该在的位置
   const ruleKey = room ? JSON.stringify([room.config.duo, room.config.teamSizes, room.config.rule, room.config.opening, room.config.clock, room.config.undoLimit]) : '';
@@ -961,12 +968,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     if (i >= 0) send({ t: 'sit', team: t, seat: i });
   };
   /** 离开房间回首页 */
-  const leaveRoom = () => {
+  const leaveRoom = (to = '/battle') => {
     setLeaving(true);
     send({ t: 'leave' });
     window.setTimeout(() => {
       client.current?.stop();
-      location.href = '/battle';
+      location.href = to;
     }, 150);
   };
   /** 对局中我这队只有我一个人：退出就认输 */
@@ -1190,7 +1197,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const bottomTeam: TeamId = room.config.firstTeam;
   const topTeam: TeamId = bottomTeam === 0 ? 1 : 0;
   /** 四角头像布局（简易模式，完整模式普通对局也用）：双人搅局和赛博斗蛐蛐还用原来的队伍框 */
-  const corner = simple || (!duo && !cyberMode);
+  const corner = simple || (!duo && !cyberMode && !prefs.get('classicLayout'));
 
   return (
     <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}`} ref={pageRef}>
@@ -1927,6 +1934,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       ) : null}
 
       <Presence show={historyOpen}>{() => (simple ? <SimpleHistory roomId={roomId} gameId={historyGame} onClose={() => setHistoryOpen(false)} /> : <HistoryDialog roomId={roomId} gameId={historyGame} alive onClose={() => setHistoryOpen(false)} />)}</Presence>
+      {historyOpen ? null : <NicknameGate inRoom={roomId} onNamed={askPick} />}
+      {picking ? <PickMode onDone={donePick} /> : null}
 
       <Presence show={!!(chatOpen)}>{() => (
         <div class="overlay" onClick={closeChat}>
@@ -1947,6 +1956,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               playing={playing}
               me={me}
               muted={room.muted.includes(me)}
+              members={[...new Set([...room.seats.flat(), ...room.spectators].flatMap((p) => (p && !('bot' in p && p.bot) && p.userId !== me ? [p.nickname] : [])))]}
+              myName={getNickname()}
               silenced={playing && chatRole !== 'spectator' && !!room.config.silencePlayers}
               gameId={playing ? game?.id ?? null : null}
               onSend={(channel, text) => send({ t: 'chat', channel, text })}
@@ -2105,6 +2116,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>
           <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
             <span class="pop-title">{memberTarget.nickname}</span>
+            {targetSeat?.bot ? null : <PlayerRecord id={memberTarget.userId} cfg={site.match.rating} />}
             {memberTarget.userId !== me && propsOn ? (
               <>
                 <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>
@@ -2303,7 +2315,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   }
                 : undefined
             }
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : undefined}
+            onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备
@@ -2314,6 +2327,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           />
         );
       }}</Presence>
+
+      <MatchCover room={room} me={me} skew={skew.current} onLeave={() => leaveRoom()} onAgain={() => leaveRoom(AGAIN_URL)} />
 
       {toast ? <div class="toast">{toast}</div> : null}
     </div>

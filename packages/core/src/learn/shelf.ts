@@ -25,6 +25,8 @@ export interface ShelfPoint {
   /** 补充打点（书里带 ′） */
   prime: boolean;
   verdict: BookVerdict;
+  /** 开局库里的原词 */
+  grade?: string;
   state: ShelfState;
   /** 对上的谱里这一点的着法串 */
   move?: string;
@@ -136,7 +138,7 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
         const pk = `${key}/${p.x},${p.y}`;
         const at = map(p.x, p.y);
         const node = b && w4 >= 0 ? b.tree.moveAt(w4, at) : -1;
-        return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
+        return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, ...(p.grade !== undefined ? { grade: p.grade } : {}), state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
       });
       if (b && w4 >= 0) points.push(...extraPoints(b.tree, w4, key, map, points.map((x) => x.at), states));
       return { key, name: v.name, at: map(...v.w4), state: shelfState(states, key), ...(w4 >= 0 ? { move: b!.tree.moveKey(w4) } : {}), points };

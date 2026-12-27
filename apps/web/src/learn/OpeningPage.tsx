@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Board as Grid, getRule, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
+import { Board as Grid, getRule, gradeOf, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, type LocalAnalysis } from '../engine/analyze.ts';
@@ -29,6 +29,8 @@ export function OpeningPage({ id }: { id: string }) {
   const site = useSite();
   const notesOn = site.web.features.learnNotes;
   const [card, setCard] = useState<LearnCard | null>(null);
+  /** 从「新手必学」来的 */
+  const [starter, setStarter] = useState(false);
   const [side, setSide] = useState<Stone | null>(null);
   const [book, setBook] = useState<OpeningBook | null>(null);
   const [cur, setCur] = useState(KIFU_ROOT);
@@ -51,6 +53,7 @@ export function OpeningPage({ id }: { id: string }) {
     here.current = '';
     used.current = null;
   }, [id]);
+  const grades = useSite().openingGrades;
   const ranks = new Map<string, ShelfPoint>((shelf?.find((o) => o.id === id)?.fours ?? []).flatMap((f) => f.points.flatMap((p) => (p.move ? [[p.move, p] as const] : []))));
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
@@ -73,8 +76,10 @@ export function OpeningPage({ id }: { id: string }) {
     if (used.current === mine && card) return;
     let alive = true;
     void (async () => {
-      const c = (await loadIndex()).openings.find((o) => o.id === id);
+      const index = await loadIndex();
+      const c = [...index.openings, ...(index.starters ?? [])].find((o) => o.id === id);
       if (!c) throw new Error('没有这个开局');
+      setStarter(!index.openings.includes(c));
       const tag = opened(c, keys).join();
       if (used.current === tag) return setCard(c);
       used.current = tag;
@@ -130,7 +135,7 @@ export function OpeningPage({ id }: { id: string }) {
   }, [drill?.over]);
 
   const top = (
-    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{card?.title}</b></header>
+    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up(starter ? '/learn/starter' : '/learn/book')}>‹</button><b class="grow">{card?.title}</b></header>
   );
   if (!tree || error) return <div class="page ln">{top}<p class="ln-empty">{error}</p></div>;
 
@@ -148,7 +153,7 @@ export function OpeningPage({ id }: { id: string }) {
     const verdict = verdictOf(tree, c);
     const rank = ranks.get(tree.moveKey(c));
     if (drill && !rank && !(drill.hint && practice.yours)) return [];
-    if (rank) return [{ ...p, text: rankText(rank), tone: drill ? ('plain' as const) : VERDICT_TONE[rank.verdict] }];
+    if (rank) return [{ ...p, text: rankText(rank), tone: 'plain' as const, ...(drill ? {} : { fill: gradeOf(rank, grades).color }) }];
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
     return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });

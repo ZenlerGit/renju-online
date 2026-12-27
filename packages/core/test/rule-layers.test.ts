@@ -129,12 +129,24 @@ describe('三层规则', () => {
   });
   it('分组里按开局方式分第二层，AI 随机和比赛规则有第三层', () => {
     const renju = DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '有禁手');
-    const methods = ruleMethods(renju);
-    expect(methods.map((m) => m.name)).toEqual(['自由', 'AI 随机', '边角', '指定', '比赛规则']);
-    expect(methods[1]!.rules.map(ruleOptionName)).toEqual(['先下 5 手', '先下 3 手']);
+    const methods = ruleMethods(renju, DEFAULT_SITE_CONFIG.openingMethods);
+    expect(methods.map((m) => m.name)).toEqual(['有禁手', 'AI 随机', '有禁边角', '有禁指定', '比赛规则']);
+    expect(methods[1]!.rules.map(ruleOptionName)).toEqual(['有禁随机 5 手', '有禁随机 3 手']);
     expect(methods[4]!.rules.map((r) => r.key)).toEqual(['rif', 'sakata', 'taraguchi10', 'yamaguchi', 'soosorv8']);
-    const fun = ruleMethods(DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '趣味'));
+    const fun = ruleMethods(DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '趣味'), DEFAULT_SITE_CONFIG.openingMethods);
     expect(fun.map((m) => [m.name, m.rules.length])).toEqual([['反向五子棋', 1], ['连六', 1]]);
+  });
+  it('两层规则的第二个框显示规则自己的名称，改名跟着变；三层规则第二个框显示开局方式名', () => {
+    const rules = DEFAULT_SITE_CONFIG.rules.filter((r) => r.group === '无禁手').map((r) => (r.key === 'freestyle' ? { ...r, name: '无尽手' } : r));
+    const methods = ruleMethods(rules, DEFAULT_SITE_CONFIG.openingMethods);
+    expect(methods.map((m) => [m.name, m.third])).toEqual([['无尽手', false], ['AI 随机', true], ['无禁边角', false], ['无禁指定', false], ['比赛规则', true]]);
+    const renamed = DEFAULT_SITE_CONFIG.openingMethods.map((m) => (m.key === 'random' ? { ...m, name: '机选' } : m));
+    expect(ruleMethods(rules, renamed)[1]!.name).toBe('机选');
+  });
+  it('旧配置没有开局方式和层级时按开局流程补上', () => {
+    const old = DEFAULT_SITE_CONFIG.rules.map(({ method: _m, level: _l, ...r }) => r);
+    const site = normalizeSiteConfig({ rules: old, rulesVersion: 2 });
+    expect(site.rules.map((r) => [r.key, r.method, r.level]).slice(0, 4)).toEqual([['freestyle', 'free', 2], ['freeRandom5', 'random', 3], ['freeRandom3', 'random', 3], ['freeEdge', 'edge', 2]]);
   });
   it('库里没有对应手数的开局时不列 AI 随机；没标点不列边角', () => {
     const site = { ...DEFAULT_SITE_CONFIG, rules: DEFAULT_SITE_CONFIG.rules.map((r) => ({ ...r, enabled: true })), balancedCounts: { freestyle: { 3: 0, 5: 2 }, renju: { 3: 1, 5: 0 } }, edgePoints: { freestyle: [], renju: DEFAULT_EDGE_POINTS.renju } };
@@ -163,7 +175,7 @@ describe('三层规则', () => {
   it('双人成棋是趣味里的一种开局方式，第三层是对战、闯关', () => {
     const site = { ...DEFAULT_SITE_CONFIG, rules: DEFAULT_SITE_CONFIG.rules.map((r) => ({ ...r, enabled: true })) };
     const fun = [...duoRules({ modes: ['stir', 'pick3'], texts: {} }), ...selectableRules(site)].filter((r) => r.group === '趣味');
-    const methods = ruleMethods(fun);
+    const methods = ruleMethods(fun, DEFAULT_SITE_CONFIG.openingMethods);
     const duo = methods.find((m) => m.key === 'duo')!;
     expect(duo.name).toBe('双人成棋');
     expect(duo.rules.map(ruleOptionName)).toEqual(['对战（2 对 2）', '闯关（两人打机器人）']);
