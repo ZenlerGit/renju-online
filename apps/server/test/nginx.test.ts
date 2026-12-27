@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { AVATAR_MAX_BYTES, VOICE_MAX_BYTES } from '@renju/core';
 import { expect, it } from 'vitest';
 
 /**
@@ -20,4 +21,17 @@ it('网页用到的接口，nginx 都转给了五子棋', () => {
   const used = new Set(sources(join(root, 'apps/web/src')).flatMap((s) => [...s.matchAll(/['"`](\/api\/[\w/-]*)/g)].map((m) => m[1]!)));
   expect(used.size).toBeGreaterThan(30);
   expect([...used].filter((p) => !ours.some((r) => r.test(p)))).toEqual([]);
+});
+
+it('后台和头像能传的大小，nginx 都放行', () => {
+  const conf = readFileSync(join(root, 'deploy/nginx-renju.conf'), 'utf8');
+  const limit = (location: string) => {
+    const m = new RegExp(`location ${location} \\{\\s+client_max_body_size (\\d+)([km]);`).exec(conf)!;
+    return Number(m[1]) * (m[2] === 'm' ? 1024 * 1024 : 1024);
+  };
+  const admin = readFileSync(join(root, 'apps/server/src/admin.ts'), 'utf8');
+  const biggest = Math.max(...[...admin.matchAll(/readBody\((\d+) \* 1024 \* 1024\)/g)].map((m) => Number(m[1]) * 1024 * 1024), VOICE_MAX_BYTES * 1.4);
+  expect(biggest).toBeGreaterThanOrEqual(4 * 1024 * 1024);
+  expect(limit('/api/manage/')).toBeGreaterThan(biggest);
+  expect(limit('/api/rooms')).toBeGreaterThan(AVATAR_MAX_BYTES * 1.4 + 200);
 });
