@@ -1177,6 +1177,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** 简易模式：自己这队在下面；观战时先手队在下面 */
   const bottomTeam: TeamId = mySeat ? mySeat.team : room.config.firstTeam;
   const topTeam: TeamId = bottomTeam === 0 ? 1 : 0;
+  /** 四角头像布局（简易模式，完整模式普通对局也用）：双人搅局和赛博斗蛐蛐还用原来的队伍框 */
+  const corner = simple || (!duo && !cyberMode);
 
   return (
     <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}`} ref={pageRef}>
@@ -1288,7 +1290,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {dropped ? <div class="banner">连接中断，正在重连。你的座位会保留。</div> : null}
 
       {/* 座位永远单排固定高度（1v1～4v4 不跳动棋盘）；人多时紧凑显示。简易模式是上下两排四角 */}
-      {simple ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
+      {corner ? simpleRow(topTeam, false) : <div class={`seat-strip one${denseTeam ? ' dense' : ''}`} data-guide="teams">
         {([0, 1] as const).map((t) => {
           const active = playing && turn?.team === t;
           const black = playing && game ? game.colors[t] === 'black' : null;
@@ -1800,7 +1802,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : null}
       </div>
 
-      {simple ? simpleRow(bottomTeam, true) : null}
+      {corner ? simpleRow(bottomTeam, true) : null}
       {tip && (where === 'top' || playing) && !simple ? <p class="room-tip small muted">{tip}</p> : null}
 
       {/* 最新几条消息（系统消息最多一行，最新的在上面）；点开聊天 */}
