@@ -55,7 +55,7 @@ describe('掉线处理', () => {
 
   it('准备中掉线：马上取消准备；1 分钟回观战席；2 分钟移出房间', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1] })!;
     room.join('host-aaaa', '房主', conn());
     const b = conn();
@@ -74,8 +74,8 @@ describe('掉线处理', () => {
     rooms.stop();
   });
 
-  it('未准备掉线：立刻回到观战席', () => {
-    const rooms = new RoomManager(new Store(':memory:'));
+  it('未准备掉线：立刻回到观战席', async () => {
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1] })!;
     room.join('host-aaaa', '房主', conn());
     const b = conn();
@@ -88,8 +88,8 @@ describe('掉线处理', () => {
     rooms.stop();
   });
 
-  it('减少人数：先去空座位，再请最后坐下的人回观战席', () => {
-    const rooms = new RoomManager(new Store(':memory:'));
+  it('减少人数：先去空座位，再请最后坐下的人回观战席', async () => {
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [3, 1] })!;
     room.join('host-aaaa', '房主', conn());
     room.join('user-bbbb', '乙', conn());
@@ -105,7 +105,7 @@ describe('掉线处理', () => {
 
   it('多人局对局中掉线：到时间机器人托管，托管下的棋记上标记；回来点取消就自己下', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [2, 1], clock: { gameSeconds: 1800, moveSeconds: 120, incrementSeconds: 0 } })!;
     const b = conn();
     room.join('host-aaaa', '甲', conn({ room, userId: 'host-aaaa' }));
@@ -135,7 +135,7 @@ describe('掉线处理', () => {
 
   it('步时比托管时间短：轮到掉线的人、快超时就托管，不判负', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [2, 1], clock: { gameSeconds: 1800, moveSeconds: 15, incrementSeconds: 0 } })!;
     const b = conn();
     room.join('host-aaaa', '甲', conn({ room, userId: 'host-aaaa' }));
@@ -155,7 +155,7 @@ describe('掉线处理', () => {
 
   it('1 对 1 掉线不托管，超时判负', async () => {
     fake();
-    const rooms = new RoomManager(new Store(':memory:'));
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const room = rooms.create('host-aaaa', { teamSizes: [1, 1], clock: { gameSeconds: 1800, moveSeconds: 15, incrementSeconds: 0 } })!;
     const b = conn();
     room.join('host-aaaa', '甲', conn());

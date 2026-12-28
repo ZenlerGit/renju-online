@@ -12,9 +12,9 @@ function conn() {
 describe('房间闲置解散（默认 60 分钟）', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('57 分钟预告，有人操作就取消；60 分钟没人操作就解散，之后进不去', () => {
+  it('57 分钟预告，有人操作就取消；60 分钟没人操作就解散，之后进不去', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    const store = new Store(':memory:');
+    const store = await Store.open(':memory:');
     const rooms = new RoomManager(store);
     const room = rooms.create('host-1111')!;
     const c = conn();
@@ -35,9 +35,9 @@ describe('房间闲置解散（默认 60 分钟）', () => {
     rooms.stop();
   });
 
-  it('只有机器人、没有真人在线：到时间直接解散', () => {
+  it('只有机器人、没有真人在线：到时间直接解散', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    const store = new Store(':memory:');
+    const store = await Store.open(':memory:');
     const rooms = new RoomManager(store);
     const room = rooms.create('host-2222')!;
     vi.advanceTimersByTime(61 * 60_000);
@@ -45,9 +45,9 @@ describe('房间闲置解散（默认 60 分钟）', () => {
     rooms.stop();
   });
 
-  it('人全走了（或只剩机器人）：2 分钟内回来房间还在，满 2 分钟就解散', () => {
+  it('人全走了（或只剩机器人）：2 分钟内回来房间还在，满 2 分钟就解散', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    const store = new Store(':memory:');
+    const store = await Store.open(':memory:');
     const rooms = new RoomManager(store);
     const room = rooms.create('host-3333')!;
     room.join('host-3333', '房主', conn());
@@ -65,9 +65,9 @@ describe('房间闲置解散（默认 60 分钟）', () => {
     rooms.stop();
   });
 
-  it('对局中不解散：没有真人在线也不解散', () => {
+  it('对局中不解散：没有真人在线也不解散', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    const store = new Store(':memory:');
+    const store = await Store.open(':memory:');
     const rooms = new RoomManager(store);
     const room = rooms.create('host-4444', { clock: { gameSeconds: 999 * 60, moveSeconds: 999 } })!;
     room.join('host-4444', '房主', conn());
@@ -89,9 +89,9 @@ describe('房间闲置解散（默认 60 分钟）', () => {
     rooms.stop();
   });
 
-  it('服务重启后：空了超过 2 分钟的房间不能再进', () => {
+  it('服务重启后：空了超过 2 分钟的房间不能再进', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    const store = new Store(':memory:');
+    const store = await Store.open(':memory:');
     const a = new RoomManager(store);
     const room = a.create('host-5555')!;
     room.join('host-5555', '房主', conn());

@@ -61,7 +61,7 @@ const WEB_DIST = resolve(here, '../../web/dist');
 /** 用户上传的头像（已在浏览器里压成小图） */
 const AVATAR_DIR = process.env.AVATAR_DIR ?? join(dirname(DB_FILE), 'avatars');
 
-const store = new Store(DB_FILE);
+const store = await Store.open(DB_FILE);
 setDebugLogFile(join(dirname(DB_FILE), 'debug.log'));
 setOpeningBookFile(join(dirname(DB_FILE), 'opening-book.json'));
 loadSiteFromStore(store);

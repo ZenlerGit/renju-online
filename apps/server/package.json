@@ -14,6 +14,7 @@
     "glicko2-lite": "^6.0.0",
     "nodemailer": "^11.2.1",
     "openskill": "4.1.1",
+    "umzug": "^3.8.3",
     "ws": "^8.18.0"
   },
   "devDependencies": {

@@ -26,21 +26,8 @@ export class LoginStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS sync_items (
-        account_id TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        id TEXT NOT NULL,
-        rev INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        data TEXT,
-        PRIMARY KEY (account_id, kind, id)
-      );
-      CREATE INDEX IF NOT EXISTS sync_items_rev ON sync_items(account_id, rev);
-    `);
-    const cols = db.prepare('PRAGMA table_info(identities)').all() as { name: string }[];
-    if (!cols.some((c) => c.name === 'name')) db.exec(`ALTER TABLE identities ADD COLUMN name TEXT NOT NULL DEFAULT ''`);
   }
+
 
   private tx<T>(run: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');

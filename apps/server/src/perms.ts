@@ -18,21 +18,8 @@ export class Perms {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS grants (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id TEXT NOT NULL,
-        perm TEXT NOT NULL,
-        source TEXT NOT NULL,
-        ref TEXT NOT NULL,
-        at INTEGER NOT NULL,
-        until INTEGER,
-        revoked INTEGER,
-        UNIQUE (source, ref, perm)
-      );
-      CREATE INDEX IF NOT EXISTS grants_user ON grants (user_id);
-    `);
   }
+
 
   /** 同一件事只发一次；收回过的再发就恢复。until 是到期时间，空的是永久 */
   give(userId: string, perm: string, source: GrantSource, ref: string, until: number | null = null): void {

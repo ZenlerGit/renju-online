@@ -26,7 +26,7 @@ let dir = '';
 beforeEach(async () => {
   engine = null;
   dir = mkdtempSync(join(tmpdir(), 'renju-learn-'));
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   const learn = new LearnService(store, dir, (req) => (req.headers['x-user-id'] as string | undefined) ?? null, () => engine);
   http = createServer((req, res) => {
     const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));

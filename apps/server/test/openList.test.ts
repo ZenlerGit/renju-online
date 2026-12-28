@@ -16,8 +16,8 @@ describe('首页房间列表', () => {
     expect(decodeBoard(encodeBoard(moves))).toEqual(moves);
   });
 
-  it('带座位上的人和手数；前 boards 个房间才带棋盘', () => {
-    const rooms = new RoomManager(new Store(':memory:'));
+  it('带座位上的人和手数；前 boards 个房间才带棋盘', async () => {
+    const rooms = new RoomManager(await Store.open(':memory:'));
     const a = rooms.create('host-aaaa', { teamSizes: [1, 1] })!;
     a.join('host-aaaa', '甲', conn(), '🐱');
     a.sit('host-aaaa', 0, 0);

@@ -6,8 +6,8 @@ import { defaultConfig } from '@renju/core';
 const DEFAULT_GAME_CONFIG = defaultConfig();
 
 describe('guest account provider & player games', () => {
-  it('reuses unregistered userId on first register and issues new id on second register', () => {
-    const store = new Store(':memory:');
+  it('reuses unregistered userId on first register and issues new id on second register', async () => {
+    const store = await Store.open(':memory:');
     const provider = createGuestAccountProvider(store);
 
     const legacyId = 'legacy-user-1234';
@@ -23,8 +23,8 @@ describe('guest account provider & player games', () => {
     expect(provider.verify(second.userId, second.key)).toBe(true);
   });
 
-  it('注册的回信没收到，带着同一把钥匙再来还是原来的编号；别人的钥匙不行', () => {
-    const provider = createGuestAccountProvider(new Store(':memory:'));
+  it('注册的回信没收到，带着同一把钥匙再来还是原来的编号；别人的钥匙不行', async () => {
+    const provider = createGuestAccountProvider(await Store.open(':memory:'));
     const key = 'k'.repeat(64);
     const first = provider.register('player-a-123456', key);
     expect(first.key).toBe(key);
@@ -35,8 +35,8 @@ describe('guest account provider & player games', () => {
     expect(provider.verify('player-b-123456', other.key)).toBe(true);
   });
 
-  it('新账号没有名字，起了就是最后起的那个；只换头像不动名字', () => {
-    const provider = createGuestAccountProvider(new Store(':memory:'));
+  it('新账号没有名字，起了就是最后起的那个；只换头像不动名字', async () => {
+    const provider = createGuestAccountProvider(await Store.open(':memory:'));
     const { userId, nickname } = provider.register('player-a-123456');
     expect(nickname).toBe('');
     provider.updateProfile(userId, '老张');
@@ -44,8 +44,8 @@ describe('guest account provider & player games', () => {
     expect(provider.updateProfile(userId, undefined, '🐼')?.nickname).toBe('老张二');
   });
 
-  it('updates profile and queries only own seated games and stats', () => {
-    const store = new Store(':memory:');
+  it('updates profile and queries only own seated games and stats', async () => {
+    const store = await Store.open(':memory:');
     const provider = createGuestAccountProvider(store);
     const a = provider.register('player-a-123456');
     const b = provider.register('player-b-123456');

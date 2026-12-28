@@ -8,7 +8,7 @@ import { validateSiteConfig } from '../src/site.ts';
 async function setup() {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   const rnd = vi.spyOn(Math, 'random').mockReturnValue(0);
-  const rooms = new RoomManager(new Store(':memory:'));
+  const rooms = new RoomManager(await Store.open(':memory:'));
   const room = rooms.create('host-aaaa', { teamSizes: [1, 1], firstTeam: 0 })!;
   const jobs: BotJob[] = [];
   room.join('host-aaaa', '房主', { send: (m: ServerMessage) => void (m.t === 'botJob' && jobs.push(m.job)), close: () => {} });

@@ -7,9 +7,9 @@ import { createGuestAccountProvider } from '../src/account/guest.ts';
 import { tidyPlayers } from '../src/account/tidy.ts';
 import { Store } from '../src/db.ts';
 
-it('整理玩家：没起过名字又什么都没留下的删掉，其他不动', () => {
+it('整理玩家：没起过名字又什么都没留下的删掉，其他不动', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'renju-tidy-')), 'a.db');
-  const store = new Store(file);
+  const store = await Store.open(file);
   const p = createGuestAccountProvider(store);
   const id = (s: string) => `player-${s}`;
   for (const s of ['named', 'chatty', 'empty']) {

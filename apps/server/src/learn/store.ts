@@ -17,11 +17,8 @@ export class LearnStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS learn_item (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, id));
-      CREATE TABLE IF NOT EXISTS learn_release (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, note TEXT NOT NULL, json TEXT NOT NULL);
-    `);
   }
+
 
   items(): ItemRow[] {
     return this.db.prepare('SELECT kind, id, json, at FROM learn_item ORDER BY kind, id').all() as unknown as ItemRow[];

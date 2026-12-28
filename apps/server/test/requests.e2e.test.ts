@@ -16,7 +16,7 @@ let dir = '';
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'renju-requests-'));
-  const store = new Store(join(dir, 'test.db'));
+  const store = await Store.open(join(dir, 'test.db'));
   const site = structuredClone(DEFAULT_SITE_CONFIG);
   site.bots.serverAssist.review = true;
   store.saveSiteConfig(site, '测试', '打开服务器代算');

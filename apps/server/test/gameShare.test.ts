@@ -30,7 +30,7 @@ function record(id: string, roomId: string, number: number): GameRecord {
 }
 
 describe('分享对局 GET /api/games/:id', () => {
-  const store = new Store(':memory:');
+  let store: Store;
   let server: Server;
   let base = '';
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -39,6 +39,7 @@ describe('分享对局 GET /api/games/:id', () => {
   };
 
   beforeAll(async () => {
+    store = await Store.open(':memory:');
     store.insertRoom({ id: '123456', hostId: A, config: defaultConfig(), gamesPlayed: 60, createdAt: 1 });
     // 超过“最近 50 盘”也能按 id 取到
     for (let n = 1; n <= 60; n++) store.saveGame(record(`game-${String(n).padStart(4, '0')}-xyz`, '123456', n));

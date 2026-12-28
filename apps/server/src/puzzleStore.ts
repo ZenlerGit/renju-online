@@ -99,51 +99,8 @@ export class PuzzleStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS custom_puzzles (
-        id TEXT PRIMARY KEY,
-        author_id TEXT NOT NULL,
-        rule TEXT NOT NULL,
-        side TEXT NOT NULL,
-        black TEXT NOT NULL,
-        white TEXT NOT NULL,
-        pos_key TEXT NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        note TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL,
-        likes INTEGER NOT NULL DEFAULT 0,
-        answers INTEGER NOT NULL DEFAULT 0,
-        pending INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        published_at INTEGER NOT NULL,
-        board TEXT NOT NULL DEFAULT ''
-      );
-      CREATE INDEX IF NOT EXISTS custom_puzzles_author ON custom_puzzles(author_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS custom_puzzles_new ON custom_puzzles(status, published_at DESC);
-      CREATE INDEX IF NOT EXISTS custom_puzzles_hot ON custom_puzzles(status, likes DESC);
-      CREATE INDEX IF NOT EXISTS custom_puzzles_pos ON custom_puzzles(pos_key, rule, status);
-      CREATE TABLE IF NOT EXISTS puzzle_answers (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        puzzle_id TEXT NOT NULL,
-        account_id TEXT NOT NULL,
-        moves TEXT NOT NULL,
-        verdict TEXT NOT NULL DEFAULT '',
-        review_line TEXT NOT NULL DEFAULT '',
-        seen INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        reviewed_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS puzzle_answers_puzzle ON puzzle_answers(puzzle_id, verdict, created_at);
-      CREATE INDEX IF NOT EXISTS puzzle_answers_account ON puzzle_answers(account_id, created_at DESC);
-    `);
-    const cols = db.prepare('PRAGMA table_info(custom_puzzles)').all() as { name: string }[];
-    if (!cols.some((c) => c.name === 'board')) db.exec(`ALTER TABLE custom_puzzles ADD COLUMN board TEXT NOT NULL DEFAULT ''`);
-    // 题型：以前出的题都是只摆自己一方的，算 VCF
-    if (!cols.some((c) => c.name === 'kind')) db.exec(`ALTER TABLE custom_puzzles ADD COLUMN kind TEXT NOT NULL DEFAULT 'vcf'`);
-    const answerCols = db.prepare('PRAGMA table_info(puzzle_answers)').all() as { name: string }[];
-    if (!answerCols.some((c) => c.name === 'opened_at')) db.exec('ALTER TABLE puzzle_answers ADD COLUMN opened_at INTEGER');
-    if (!answerCols.some((c) => c.name === 'judge_note')) db.exec(`ALTER TABLE puzzle_answers ADD COLUMN judge_note TEXT NOT NULL DEFAULT ''`);
   }
+
 
   private tx(f: () => void): void {
     this.db.exec('BEGIN');

@@ -15,7 +15,7 @@ const mail = async (to: string, subject: string) => void inbox.set(to, subject.s
 let ip = 0;
 
 beforeAll(async () => {
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   const account = new AccountService(store, mail);
   const json: JsonFn = (res, status, body, headers) => void res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
   server = createServer(async (req, res) => {
@@ -82,7 +82,7 @@ describe('验证码', () => {
 
 describe('登录', () => {
   it('没配发信邮箱时不能登录', async () => {
-    const s = new AccountService(new Store(':memory:'));
+    const s = new AccountService(await Store.open(':memory:'));
     let got: unknown;
     await s.handle({ method: 'GET', headers: {} } as never, {} as never, new URL('http://x/api/account/config'), '1', (_r, _s, b) => (got = b), async () => ({}));
     expect(got).toEqual({ email: false });

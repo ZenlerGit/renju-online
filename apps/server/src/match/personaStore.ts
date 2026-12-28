@@ -10,17 +10,8 @@ export class PersonaStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS personas (
-        account_id TEXT PRIMARY KEY,
-        level INTEGER NOT NULL,
-        tricky INTEGER NOT NULL,
-        pace INTEGER NOT NULL,
-        active INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-    `);
   }
+
 
   list(): Persona[] {
     const rows = this.db
