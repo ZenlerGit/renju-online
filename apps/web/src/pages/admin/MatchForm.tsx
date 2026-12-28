@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, MATCH_LIMITS, MATCH_MODES, rankOf, rateGame, ruleReady, type BalancedCounts, type MatchMode } from '@renju/core';
+import { getRule, MATCH_LIMITS, MATCH_MODES, rankName, rankOf, rateGame, ruleReady, type BalancedCounts, type MatchMode } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { FairCards } from './FairCards.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
@@ -18,6 +18,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
   }, []);
   const g = m.rating;
   const [ranks, setRanks] = useState<string | null>(null);
+  const [titles, setTitles] = useState<string | null>(null);
   /** 赢或输给比自己高 gap 分的人，分变多少 */
   const move = (gap: number, games: number, score: 0 | 1) => {
     const me = 2000;
@@ -75,7 +76,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           </tbody>
         </table>
       </Card>
-      <Card title="段位" note={`新人是${rankOf(g.start, g).name}；最高的${g.ranks.at(-1)}要 ${g.base + (g.ranks.length - 1) * g.step} 分。`}>
+      <Card title="段位" note={`新人是${rankOf(g.start, g).name}；最高的${rankName(g.ranks.length - 1, g)}要 ${g.base + (g.ranks.length - 1) * g.step} 分。`}>
         <div class="adm-form">
           <Field label="下几局才显示段位"><Num label="下几局才显示段位" value={g.placement} {...lim('placement')} unit="局" onChange={(v) => set((x) => (x.match.rating.placement = v))} /></Field>
           <Field label="第一个段位从多少分起"><Num label="第一个段位从多少分起" value={g.base} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.base = v))} /></Field>
@@ -86,6 +87,13 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
               const list = text.split(/\s+/).filter(Boolean);
               setRanks(text);
               if (list.length) set((x) => (x.match.rating.ranks = list));
+            }} />
+          </Field>
+          <Field label="段位雅称" hint="和上面的段位一一对应，空格隔开；不要就清空" wide>
+            <textarea class="adm-input adm-textarea" rows={3} value={titles ?? g.titles.join(' ')} onBlur={() => setTitles(null)} onInput={(e) => {
+              const text = e.currentTarget.value;
+              setTitles(text);
+              set((x) => (x.match.rating.titles = text.split(/\s+/).filter(Boolean)));
             }} />
           </Field>
         </div>

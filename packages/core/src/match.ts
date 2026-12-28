@@ -43,9 +43,14 @@ export interface RatingConfig {
   placement: number;
   /** 段位名，从低到高；第一个从 base 分起，每 step 分升一个 */
   ranks: string[];
+  /** 每个段位的雅称，和 ranks 一一对应，显示成「六级 · 眠三」；空的只显示段位名 */
+  titles: string[];
   base: number;
   step: number;
 }
+
+/** 段位雅称的一套占位，从十级到九段；正式的几套在后台「房间 → 匹配」里换 */
+export const RANK_TITLES_DRAFT = ['落子', '星位', '连珠', '活二', '眠三', '活三', '冲四', '活四', '四三', '天元', '花月', '浦月', '云月', '雨月', '金星', '恒星', '名月', '彗星', '五连'];
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   enabled: false,
@@ -62,6 +67,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
     k: 32,
     placement: 5,
     ranks: [...Array.from('十九八七六五四三二一', (n) => `${n}级`), ...Array.from('初二三四五六七八九', (n) => `${n}段`)],
+    titles: RANK_TITLES_DRAFT,
     base: 900,
     step: 75,
   },
@@ -91,6 +97,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
   const start = int(r.range?.start, 'start', d.range.start);
   const g = r.rating;
   const ranks = Array.isArray(g?.ranks) ? g.ranks.flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().slice(0, 8)] : [])).slice(0, 60) : [];
+  const titles = Array.isArray(g?.titles) ? g.titles.slice(0, 60).map((n) => (typeof n === 'string' ? n.trim().slice(0, 8) : '')) : null;
   return {
     enabled: r.enabled === true,
     rank: r.rank === true,
@@ -106,6 +113,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
       k: int(g?.k, 'k', d.rating.k),
       placement: int(g?.placement, 'placement', d.rating.placement),
       ranks: ranks.length ? ranks : d.rating.ranks,
+      titles: titles ?? d.rating.titles,
       base: int(g?.base, 'score', d.rating.base),
       step: int(g?.step, 'rankStep', d.rating.step),
     },
@@ -171,11 +179,14 @@ export function rateGame(teams: [Rating[], Rating[]], score: 0 | 0.5 | 1, c: Rat
 /** 1 对 1 和 2 对 2 的分分开记，这是记分的键 */
 export const ratingMode = (size: MatchSize): string => String(size);
 
-/** 分数是哪个段位，离下一个段位走了多少（0–1） */
+/** 第 i 个段位显示的名字：段位名加雅称 */
+export const rankName = (i: number, c: RatingConfig): string => (c.titles[i] ? `${c.ranks[i]} · ${c.titles[i]}` : c.ranks[i]!);
+
+/** 分数是哪个段位（带雅称），离下一个段位走了多少（0–1） */
 export function rankOf(score: number, c: RatingConfig): { name: string; progress: number } {
   const at = (score - c.base) / c.step;
   const i = Math.max(0, Math.min(c.ranks.length - 1, Math.floor(at)));
-  return { name: c.ranks[i]!, progress: Math.max(0, Math.min(1, at - i)) };
+  return { name: rankName(i, c), progress: Math.max(0, Math.min(1, at - i)) };
 }
 
 /** 显示的段位：没下满定级局数是「定级 2/5」 */

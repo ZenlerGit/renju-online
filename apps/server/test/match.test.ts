@@ -68,14 +68,18 @@ describe('段位', () => {
 
   it('分身的分由强弱定死，直接有段位', () => {
     expect([1, 5, 9].map((n) => personaRating(n, RC).score)).toEqual([900, 1200, 1500]);
-    expect(rankLabel(personaRating(5, RC), RC)).toBe('六级');
+    expect(rankLabel(personaRating(5, RC), RC)).toBe('六级 · 眠三');
   });
 
   it('没定级只显示进度，之后按分换段位', () => {
     expect(rankLabel({ score: 1200, games: 2 }, RC)).toBe('定级 2/5');
-    expect(rankLabel({ score: 1200, games: 5 }, RC)).toBe('六级');
-    expect([0, 1575, 1650, 9999].map((s) => rankOf(s, RC).name)).toEqual(['十级', '一级', '初段', '九段']);
-    expect(rankOf(130, { ...RC, ranks: ['铜', '银'], base: 100, step: 20 }).name).toBe('银');
+    expect(rankLabel({ score: 1200, games: 5 }, RC)).toBe('六级 · 眠三');
+    expect([0, 1575, 1650, 9999].map((s) => rankOf(s, RC).name)).toEqual(['十级 · 落子', '一级 · 天元', '初段 · 花月', '九段 · 五连']);
+    expect(rankOf(130, { ...RC, ranks: ['铜', '银'], titles: [], base: 100, step: 20 }).name).toBe('银');
+    // 雅称从后台读，和段位一一对应，空的只显示段位名
+    const named = normalizeMatch({ rating: { ranks: ['铜', '银', '金'], titles: ['一', '', '三'], base: 0, step: 10 } }).rating;
+    expect([0, 10, 20].map((s) => rankOf(s, named).name)).toEqual(['铜 · 一', '银', '金 · 三']);
+    expect(normalizeMatch({}).rating.titles).toHaveLength(RC.ranks.length);
   });
 
   it('2 对 2：按两队平均分比，同队一起涨跌', () => {
@@ -275,7 +279,7 @@ describe('排队到开局', () => {
       expect(foe.bot).toBeUndefined();
       expect(JSON.stringify(a.view())).not.toMatch(/机器人|拟人|persona|bot:/);
       seen.push(foe.nickname);
-      expect(a.view()).toMatchObject({ status: 'playing', match: { unrated: true, ranks: { [foe.userId]: '六级' } } });
+      expect(a.view()).toMatchObject({ status: 'playing', match: { unrated: true, ranks: { [foe.userId]: '六级 · 眠三' } } });
       // 我在边上乱下，分身会连成五
       for (let n = 0; n < 80 && a.view().status === 'playing'; n++) {
         const g = a.view().game!;
