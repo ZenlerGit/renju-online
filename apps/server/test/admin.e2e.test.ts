@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type OpeningBookFile, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
+import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, ENGINE_DIR, SPEECH_DIR, type AppAssets, PROTOCOL_VERSION, type OpeningBookFile, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
 import { hashPassword } from '../src/admin.ts';
 
 /**
@@ -333,6 +333,11 @@ describe('开屏', () => {
     const saved = await api(BASE, 'PUT', '/api/manage/site', { cookie, body: { config: { ...site, splash } } });
     expect(saved.status).toBe(200);
     expect((await api(BASE, 'GET', '/api/home/splash')).body).toEqual({ items: [{ file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }], backExit: true });
+    // App 的资源清单：开屏列表一样，开屏文件带完整校验值排在最前（引擎和语音模型在网页打包后才有，见 assets.test.ts）
+    const manifest = (await api(BASE, 'GET', '/api/assets')).body as AppAssets;
+    expect(manifest.splash).toEqual((await api(BASE, 'GET', '/api/home/splash')).body);
+    expect(manifest.files[0]).toEqual({ path: `/api/home/splash/${file}`, sha256: createHash('sha256').update(gif).digest('hex'), size: gif.length });
+    expect(manifest.files.slice(1).every((x) => x.path.startsWith(ENGINE_DIR) || x.path.startsWith(SPEECH_DIR))).toBe(true);
     const got = await fetch(`${BASE}/api/home/splash/${file}`);
     expect(got.headers.get('content-type')).toBe('image/gif');
     expect(Buffer.from(await got.arrayBuffer()).equals(gif)).toBe(true);

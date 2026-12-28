@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { cutBook, KIFU_ROOT, KifuTree, movesFromString, movesToString, packBook,
 import { Store } from '../src/db.ts';
 import { learnPerm } from '../src/perms.ts';
 import type { Analyze } from '../src/learn/selfCheck.ts';
+import { onError, router } from '../src/http.ts';
 import { LearnService } from '../src/learn/service.ts';
 
 /** 学习模块：传 → 选目录 → 发布 → 玩家读到 → 退回 */
@@ -28,16 +30,11 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'renju-learn-'));
   store = await Store.open(':memory:');
   const learn = new LearnService(store, dir, (req) => (req.headers['x-user-id'] as string | undefined) ?? null, () => engine);
-  http = createServer((req, res) => {
-    const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
-    const body = async () => {
-      let s = '';
-      for await (const c of req) s += c;
-      return s ? JSON.parse(s) : {};
-    };
-    const url = new URL(req.url!, 'http://x');
-    void (async () => (await learn.handle(req, res, url, json)) || (await learn.manage(req, res, url, json, body)) || json(res, 404, {}))();
-  });
+  const app = router();
+  app.onError(onError);
+  app.route('/', learn.routes());
+  app.route('/', learn.manageRoutes());
+  http = createAdaptorServer({ fetch: app.fetch }) as Server;
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 });
