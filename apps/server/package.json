@@ -9,8 +9,10 @@
   },
   "dependencies": {
     "@casl/ability": "^7.1.4",
+    "@hono/node-server": "^2.2.0",
     "@renju/core": "*",
     "@renju/engine": "*",
+    "hono": "^5.0.6",
     "nodemailer": "^11.2.1",
     "umzug": "^3.8.3",
     "ws": "^8.18.0"
