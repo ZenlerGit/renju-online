@@ -112,6 +112,7 @@ export class LoginStore {
       run('UPDATE puzzle_answers SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE grants SET user_id = ? WHERE user_id = ?', to, from);
       run('UPDATE OR IGNORE ratings SET account_id = ? WHERE account_id = ?', to, from);
+      run('UPDATE OR IGNORE star_ranks SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE feedback SET user_id = ? WHERE user_id = ?', to, from);
       for (const col of ['nickname', 'avatar']) run(`UPDATE accounts SET ${col} = (SELECT ${col} FROM accounts WHERE id = ?) WHERE id = ? AND ${col} = ''`, from, to);
       run('UPDATE accounts SET merged_into = ? WHERE id = ?', to, from);

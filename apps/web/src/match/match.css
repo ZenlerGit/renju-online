@@ -9,8 +9,16 @@
 
 .mt-rank { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; min-width: 64px; }
 .mt-rank b { font-size: 16px; font-weight: 900; color: #f2b84b; }
-.mt-rank > i { width: 64px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .22); overflow: hidden; }
-.mt-rank > i > i { display: block; height: 100%; border-radius: 3px; background: #f2b84b; }
+.mt-stars { font-size: 15px; line-height: 1; letter-spacing: 1px; white-space: nowrap; color: #e0a22c; }
+.mt-stars i { font-style: normal; opacity: .28; }
+.mt-season { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.mt-season-top { display: flex; align-items: center; gap: 18px; }
+.mt-season .mt-rank b { font-size: 24px; color: var(--accent); }
+.mt-season .mt-stars { font-size: 20px; }
+.mt-season-info { flex: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: var(--muted); }
+.mt-season-info b { font-size: 15px; color: var(--ink); }
+.mt-titles { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-titles span { padding: 4px 10px; border-radius: 12px; background: var(--chip); font-size: 13px; }
 
 .mt-page { min-height: 100dvh; max-width: 520px; margin: 0 auto; box-sizing: border-box; padding: 14px 18px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; color: var(--ink); }
 .mt-dark { background: #23382f; color: #eef3ef; }
@@ -28,7 +36,7 @@ html:has(.mt-page.mt-dark) body { background: #23382f; }
 .mt-mine { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
 .mt-mine .mt-rank { min-width: 180px; gap: 12px; }
 .mt-mine .mt-rank b { font-size: 34px; color: var(--accent); }
-.mt-mine .mt-rank > i { width: 180px; height: 8px; border-radius: 4px; background: var(--line); }
+.mt-mine .mt-stars { font-size: 28px; }
 .mt-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .mt-picks button { min-height: 48px; padding: 0 18px; border-radius: 24px; border: 1.5px solid var(--line-strong); background: var(--card); color: inherit; font: inherit; font-size: 16px; font-weight: 700; }
 .mt-picks button.on { background: #2f5d4a; border-color: #2f5d4a; color: #fff; }
@@ -66,7 +74,9 @@ html:has(.mt-page.mt-dark) body { background: #23382f; }
 .mt-tip { position: fixed; inset: 0; z-index: 70; padding: 24px; background: rgba(10, 10, 10, .72); color: #fff; }
 .mt-notice b, .mt-tip b { font-size: 34px; font-weight: 800; }
 .mt-notice span, .mt-tip span { font-size: 18px; margin-bottom: 8px; }
-.mt-change { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 14px 0; font-size: 18px; font-weight: 800; color: #1c1b19; }
+.mt-change { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 12px 14px 0; font-size: 18px; font-weight: 800; color: #1c1b19; }
+.mt-change .mt-stars { font-size: 22px; }
+.mt-change small { flex-basis: 100%; text-align: center; font-size: 14px; }
 .mt-change b { color: #1a6440; }
 .mt-change b.down { color: #b3261e; }
 @media (prefers-reduced-motion: reduce) { .mt-face .mt-ring::after { animation: none !important; } }

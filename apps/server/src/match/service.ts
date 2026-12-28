@@ -2,21 +2,22 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   matchRange,
   matchRules,
-  newRating,
-  rankLabel,
-  rankOf,
-  ratingMode,
+  pairStars,
+  personaStars,
   ruleReady,
   sanitizeAvatar,
   sanitizeNickname,
+  settleStar,
+  starRank,
+  starText,
   type BalancedCounts,
   type MatchInfo,
   type MatchReply,
   type Persona,
   type PlayerCard,
   type MatchWant,
-  type Rating,
   type RoomMatchView,
+  type SeasonView,
   type SiteRule,
 } from '@renju/core';
 import { balancedCounts } from '../balancedPool.ts';
@@ -25,19 +26,29 @@ import type { Store } from '../db.ts';
 import type { MatchDone } from '../room.ts';
 import type { RoomManager } from '../rooms.ts';
 import { currentSite } from '../site.ts';
-import { pairUp, ratingOf, splitTeams, type Group, type Ticket } from './pair.ts';
+import { pairUp, splitTeams, type Group, type Ticket } from './pair.ts';
 import type { PersonaService } from './personas.ts';
-import { rateGame } from './rate.ts';
+
 
 /** 这么久没再来问就当作走了 */
 const GONE_MS = 8_000;
 /** 开局库有几条，隔这么久重新数 */
 const COUNTS_MS = 10_000;
 
-/** 一个人的战绩和段位分 */
+/** 一个人的战绩和这赛季的段位 */
 export function playerCard(store: Store, id: string): PlayerCard {
-  const ratings = Object.fromEntries(Object.entries(store.match.ratings(id)).map(([k, r]) => [k, { score: r.score, games: r.games }]));
-  return { ...store.getPlayerStats(id), ratings };
+  const { rank, star } = currentSite().match;
+  const persona = store.personas.list().find((p) => p.id === id);
+  const stars = !rank ? undefined : persona ? personaStars(persona.level, star) : store.stars.find(id, store.stars.season(star, Date.now()).n, star)?.stars;
+  return { ...store.getPlayerStats(id), ...(stars === undefined ? {} : { rank: starRank(stars, star) }) };
+}
+
+/** 这赛季的我和以前的称号 */
+function seasonOf(store: Store, id: string, now: number): SeasonView {
+  const { star } = currentSite().match;
+  const { n, endsAt } = store.stars.season(star, now);
+  const s = store.stars.get(id, n, star);
+  return { n, endsAt, rank: starRank(s.stars, star), best: starRank(s.best, star), games: s.games, history: store.stars.history(id, n) };
 }
 
 /**
@@ -84,7 +95,7 @@ export class MatchService {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof MatchWant, unknown>>;
     const all = this.rules().map((r) => r.key);
     const rules = Array.isArray(w.rules) ? all.filter((k) => (w.rules as unknown[]).includes(k)) : [];
-    return { mode: w.mode === 'rank' ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
+    return { mode: w.mode === 'rank' && currentSite().match.rank ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
   }
 
   /** 没下完的匹配局 */
@@ -104,17 +115,23 @@ export class MatchService {
       nickname: sanitizeNickname(body.nickname) ?? '棋手',
       ...(avatar ? { avatar } : {}),
       want: this.want(body.want),
-      ratings: this.store.match.ratings(userId),
+      stars: this.stars(userId, now),
       since: old?.since ?? now,
       helpAt: old?.helpAt ?? now + wait,
     };
   }
 
+  /** 这赛季几颗星；排位关着不看 */
+  private stars(userId: string, now: number): number {
+    const { rank, star } = currentSite().match;
+    return rank ? this.store.stars.get(userId, this.store.stars.season(star, now).n, star).stars : 0;
+  }
+
   /** 排队，或者告诉服务器我还在等 */
   poll(userId: string, body: { nickname?: unknown; avatar?: unknown; want?: unknown }): MatchReply {
     const now = Date.now();
-    const at = this.held(userId);
-    if (at) return { state: 'found', roomId: at };
+    const here = this.held(userId);
+    if (here) return { state: 'found', roomId: here };
     const mine = { ...this.ticket(userId, body, now), seen: now };
     this.queue.set(userId, mine);
     this.tick();
@@ -122,9 +139,10 @@ export class MatchService {
     if (room) return { state: 'found', roomId: room };
     const cfg = currentSite().match;
     const waitedMs = now - mine.since;
-    const { score } = ratingOf(mine, mine.want.size, cfg);
+    const at = pairStars(mine.stars, cfg);
     const r = matchRange(cfg, waitedMs);
-    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(mine.want.mode === 'rank' ? { range: [rankOf(score - r, cfg.rating).name, rankOf(score + r, cfg.rating).name] as [string, string] } : {}) };
+    const range: [string, string] = [starRank(Math.max(0, at - r), cfg.star).name, starRank(at + r, cfg.star).name];
+    return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(mine.want.mode === 'rank' ? { range } : {}) };
   }
 
   /** 应战：直接和这个在等的人开局。他已经走了或在下了返回 null */
@@ -148,7 +166,7 @@ export class MatchService {
     const others = [...this.queue.values()].filter((t) => t.userId !== userId);
     return {
       waiting: others.length,
-      ratings: userId ? playerCard(this.store, userId).ratings : {},
+      season: userId && currentSite().match.rank ? seasonOf(this.store, userId, now) : null,
       offers: others.flatMap((t) => (t.want.mode === 'casual' && t.want.size === 1 ? [{ userId: t.userId, nickname: t.nickname, ...(t.avatar ? { avatar: t.avatar } : {}), rules: t.want.rules, waitedMs: now - t.since }] : [])),
       roomId: userId ? this.held(userId) : null,
     };
@@ -162,15 +180,14 @@ export class MatchService {
     for (const g of pairUp([...this.queue.values()], match, now)) this.open(g);
   }
 
-  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的，分差超过最宽范围的不要。不够返回 null */
-  private helpers(g: Group): (Persona & Pick<Ticket, 'ratings'>)[] | null {
+  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑段位近的。不够返回 null */
+  private helpers(g: Group): (Persona & Pick<Ticket, 'stars'>)[] | null {
     const cfg = currentSite().match;
-    const want = g.players.reduce((sum, p) => sum + ratingOf(p, g.size, cfg).score, 0) / g.players.length;
-    const list = this.personas.spare().flatMap((p) => {
-      const one = { ...p, ratings: this.store.match.ratings(p.id) };
-      const far = g.mode === 'rank' ? Math.abs(ratingOf(one, g.size, cfg).score - want) : 0;
-      if (far > cfg.range.max) return [];
-      return [{ one, cost: far + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) }];
+    const want = g.players.reduce((sum, p) => sum + pairStars(p.stars, cfg), 0) / g.players.length;
+    const list = this.personas.spare().map((p) => {
+      const one = { ...p, stars: personaStars(p.level, cfg.star) };
+      const far = g.mode === 'rank' ? Math.abs(one.stars - want) : 0;
+      return { one, cost: far + Math.random() * 3 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) };
     });
     if (list.length < g.bots) return null;
     return list.sort((a, b) => a.cost - b.cost).slice(0, g.bots).map((x) => x.one);
@@ -197,14 +214,16 @@ export class MatchService {
     const now = Date.now();
     const waitedMs = g.players.reduce((sum, p) => sum + now - p.since, 0) / g.players.length;
     const matchId = this.store.match.add({ mode: g.mode, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
-    const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), ratings: p.ratings }))].map((p) =>
-      g.mode === 'rank' ? { ...p, rank: rankLabel(ratingOf(p, g.size, cfg), cfg.rating) } : p,
+    const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), stars: p.stars }))].map((p) =>
+      g.mode === 'rank' ? { ...p, rank: starText(starRank(p.stars, cfg.star)) } : p,
     );
-    room.seatMatch(splitTeams(everyone, g.size, cfg), {
+    const counted = g.mode === 'rank' && g.bots === 0;
+    room.seatMatch(splitTeams(everyone), {
       joinMs: cfg.joinSeconds * 1000,
+      noStars: g.mode === 'rank' && !counted,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return g.mode === 'rank' ? this.rate(g, game) : undefined;
+        return counted ? this.settle(game) : undefined;
       },
     });
     for (const p of g.players) {
@@ -216,20 +235,19 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分，分身也一样涨跌；返回每人的段位变化 */
-  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const c = currentSite().match.rating;
-    const mode = ratingMode(g.size);
-    const team = (ids: string[]) => ids.map((id) => this.store.match.ratings(id)[mode] ?? newRating(c));
-    const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
-    const before = teams.flat();
-    const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
+  /** 排位下完加星掉星，记在下完那一刻的赛季；返回每人的变化 */
+  private settle({ roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
+    const c = currentSite().match.star;
+    const { n } = this.store.stars.season(c, Date.now());
     return Object.fromEntries(
-      roster.flat().map((id, i) => {
-        const [was, now] = [before[i]!, after[i]!];
-        this.store.match.saveRating(id, mode, now);
-        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }];
-      }),
+      roster.flatMap((team, t) =>
+        team.map((id) => {
+          const was = this.store.stars.get(id, n, c);
+          const { next, why } = settleStar(was, result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0, c);
+          this.store.stars.save(id, n, next, c);
+          return [id, { from: starRank(was.stars, c), to: starRank(next.stars, c), delta: next.stars - was.stars, ...(why ? { why } : {}) }];
+        }),
+      ),
     );
   }
 

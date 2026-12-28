@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { MatchMode, Rating } from '@renju/core';
+import type { MatchMode } from '@renju/core';
 
 /** 后台看两种玩法用的数 */
 export interface MatchStats {
@@ -14,7 +14,7 @@ export interface MatchStats {
   waitSeconds: number;
 }
 
-/** 匹配记录和段位分 */
+/** 匹配记录 */
 export class MatchStore {
   private readonly db: DatabaseSync;
 
@@ -22,18 +22,6 @@ export class MatchStore {
     this.db = db;
   }
 
-
-  /** 这个人的分，键见 ratingMode */
-  ratings(accountId: string): Record<string, Rating> {
-    const rows = this.db.prepare('SELECT mode, score, rd, vol, games FROM ratings WHERE account_id = ?').all(accountId) as unknown as (Rating & { mode: string })[];
-    return Object.fromEntries(rows.map(({ mode, ...r }) => [mode, { ...r }]));
-  }
-
-  saveRating(accountId: string, mode: string, r: Rating): void {
-    this.db
-      .prepare('INSERT INTO ratings (account_id, mode, score, rd, vol, games, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET score = excluded.score, rd = excluded.rd, vol = excluded.vol, games = excluded.games, updated_at = excluded.updated_at')
-      .run(accountId, mode, r.score, r.rd, r.vol, r.games, Date.now());
-  }
 
   /** 记一次匹配；没配上就走了的 roomId 是 null。返回记录编号 */
   add(m: { mode: MatchMode; rule: string; size: number; players: string[]; bots: number; waitedMs: number; roomId: string | null }): number {

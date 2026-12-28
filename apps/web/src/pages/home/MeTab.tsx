@@ -10,14 +10,11 @@ import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profil
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { inAndroidApp } from '../../components/Invite.tsx';
+import { SeasonCard } from '../../match/Stars.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
 import { SIMPLE_MODE_OPEN } from '../../mode.ts';
 
-/** 段位显示组件（做匹配前固定显示未定级） */
-export function RankBadge({ label = '未定级' }: { label?: string }) {
-  return <span class="tiny muted">段位 {label}</span>;
-}
 
 export function MeTab({
   site,
@@ -104,9 +101,10 @@ export function MeTab({
               <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
             </svg>
           </button>
-          <RankBadge />
         </div>
       </div>
+
+      <SeasonCard site={site} />
 
       {canLogin ? (
         <div class="card me-list">

@@ -7,7 +7,7 @@ import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedC
 import type { Store } from './db.ts';
 import { balancedCounts, readBalanced } from './balancedPool.ts';
 import { readPersona, type PersonaService } from './match/personas.ts';
-import { rateSamples } from './match/rate.ts';
+
 import { playerCard } from './match/service.ts';
 import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, validateSiteConfig } from './site.ts';
 import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
@@ -591,12 +591,10 @@ export class Admin {
       json(res, ok ? 200 : 404, ok ? { ok: true } : { error: '没有这条反馈' });
       return true;
     }
-    if (m === 'POST' && p === '/api/manage/match/samples') {
-      json(res, 200, { samples: rateSamples(normalizeMatch({ rating: await readBody(16 * 1024) }).rating) });
-      return true;
-    }
+
     if (m === 'GET' && p === '/api/manage/match') {
-      json(res, 200, { stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
+      const { rank, star } = currentSite().match;
+      json(res, 200, { season: rank ? this.store.stars.season(star, Date.now()) : null, stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
       return true;
     }
     if (m === 'GET' && p === '/api/manage/personas') {

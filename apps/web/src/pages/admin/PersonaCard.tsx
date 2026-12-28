@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { AVATARS, PERSONA_LIMITS, rankLabel, ratingMode, type Persona, type PlayerCard, type RatingConfig } from '@renju/core';
+import { AVATARS, PERSONA_LIMITS, starText, type Persona, type PlayerCard } from '@renju/core';
 import { call, Card, Num, Select, Toggle } from './kit.tsx';
 
 type Row = Persona & { card?: PlayerCard };
@@ -7,7 +7,7 @@ const PATH = '/api/manage/personas';
 const FRESH: Row = { id: '', nickname: '', avatar: '', level: 5, tricky: 1, pace: 5, on: true };
 
 /** 后台「分身」：名单、强弱、战绩，和它们用的模型文件；改一个存一个，不跟页面底下的「保存」走 */
-export function PersonaCard({ rating, onOut }: { rating: RatingConfig; onOut: () => void }) {
+export function PersonaCard({ onOut }: { onOut: () => void }) {
   const [data, setData] = useState<{ model: boolean; list: Row[] } | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
@@ -27,8 +27,8 @@ export function PersonaCard({ rating, onOut }: { rating: RatingConfig; onOut: ()
   return (
     <Card title="分身" note={data?.model === false ? '还没有模型文件，分身上不了场。先上传「分身模型.json」。' : '强弱 1 最弱、9 最强；骗招 0 不走、3 很爱走。改完点那一行的「存」。'}>
       {error ? <p class="adm-note" role="alert">{error}</p> : null}
-      {data?.list.map((p) => <PersonaRow key={p.id} row={p} rating={rating} onSave={(v) => send(PATH, v)} />)}
-      {adding ? <PersonaRow row={FRESH} rating={rating} onSave={async (v) => ((await send(PATH, v)) ? (setAdding(false), true) : false)} /> : null}
+      {data?.list.map((p) => <PersonaRow key={p.id} row={p} onSave={(v) => send(PATH, v)} />)}
+      {adding ? <PersonaRow row={FRESH} onSave={async (v) => ((await send(PATH, v)) ? (setAdding(false), true) : false)} /> : null}
       <div class="adm-match-rules">
         {adding ? null : <button type="button" class="adm-btn" onClick={() => setAdding(true)}>+ 加一个</button>}
         <button type="button" class="adm-btn" onClick={() => file.current!.click()}>{data?.model ? '换模型文件' : '上传模型文件'}</button>
@@ -42,7 +42,7 @@ export function PersonaCard({ rating, onOut }: { rating: RatingConfig; onOut: ()
   );
 }
 
-function PersonaRow({ row, rating, onSave }: { row: Row; rating: RatingConfig; onSave: (p: Persona) => Promise<boolean> }) {
+function PersonaRow({ row, onSave }: { row: Row; onSave: (p: Persona) => Promise<boolean> }) {
   const [p, setP] = useState<Persona>(row);
   const [dirty, setDirty] = useState(!row.id);
   const edit = (more: Partial<Persona>) => (setP({ ...p, ...more }), setDirty(true));
@@ -50,7 +50,7 @@ function PersonaRow({ row, rating, onSave }: { row: Row; rating: RatingConfig; o
     <label>{name} <Num label={`${p.nickname}${name}`} value={p[k]} lo={PERSONA_LIMITS[k][0]} hi={PERSONA_LIMITS[k][1]} unit={unit} onChange={(v) => edit({ [k]: v })} /></label>
   );
   const c = row.card;
-  const r = c?.ratings[ratingMode(1)];
+
   return (
     <div class="adm-persona">
       <Toggle label={`${p.nickname}上场`} on={p.on} onChange={(on) => edit({ on })} />
@@ -59,7 +59,7 @@ function PersonaRow({ row, rating, onSave }: { row: Row; rating: RatingConfig; o
       {num('level', '强弱')}
       {num('tricky', '骗招')}
       {num('pace', '想', '秒')}
-      <small>{c?.total ? `${r ? `${rankLabel(r, rating)} · ` : ''}${c.wins} 胜 ${c.losses} 负` : '还没下过'}</small>
+      <small>{c?.rank ? `${starText(c.rank)} · ` : ''}{c?.total ? `${c.wins} 胜 ${c.losses} 负` : '还没下过'}</small>
       {dirty ? <button type="button" class="adm-btn" onClick={() => void onSave(p).then((ok) => ok && setDirty(false))}>存</button> : null}
     </div>
   );

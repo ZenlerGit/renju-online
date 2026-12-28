@@ -9,6 +9,7 @@ import { LoginStore } from './account/loginStore.ts';
 import { NewsStore } from './newsStore.ts';
 import { MatchStore } from './match/store.ts';
 import { PersonaStore } from './match/personaStore.ts';
+import { StarStore } from './match/starStore.ts';
 import { migrate } from './migrations/index.ts';
 
 /**
@@ -48,8 +49,10 @@ export class Store {
   readonly login: LoginStore;
   /** 首页资讯 */
   readonly news: NewsStore;
-  /** 匹配记录和段位分 */
+  /** 匹配记录 */
   readonly match: MatchStore;
+  /** 赛季星级段位 */
+  readonly stars: StarStore;
   readonly personas: PersonaStore;
 
   private constructor(db: DatabaseSync) {
@@ -60,6 +63,7 @@ export class Store {
     this.login = new LoginStore(db);
     this.news = new NewsStore(db);
     this.match = new MatchStore(db);
+    this.stars = new StarStore(db);
     this.personas = new PersonaStore(db);
   }
 

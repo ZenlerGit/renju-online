@@ -39,6 +39,7 @@ export function MatchCover({ room, me, skew, onLeave, onAgain }: { room: RoomVie
       <Versus left={side(mine)} right={side(mine === 0 ? 1 : 0)}>
         <div class="mt-state" role="status">
           {room.startAt ? <><b>{secs(room.startAt)}</b><span>马上开始</span></> : <><b>{secs(m.until)}</b><span>等对手进来</span></>}
+          {m.noStars ? <span>这局不算星</span> : null}
         </div>
         {room.startAt ? null : <button class="mt-main ghost" onClick={onLeave}>不下了</button>}
       </Versus>

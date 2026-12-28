@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { defaultConfig } from '@renju/core';
+import { DEFAULT_STAR_CONFIG, defaultConfig, newStar } from '@renju/core';
 import { EmailCodes, normalizeEmail } from '../src/account/codes.ts';
 import { AccountService, type JsonFn } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
@@ -152,15 +152,19 @@ describe('绑邮箱', () => {
     await call('/api/account/profile', { nickname: '临时', avatar: '🐼' }, g);
     store.saveGame(game('g-old', [[old.userId], [other.userId]], { [old.userId]: '老号', [other.userId]: '他' }));
     store.saveGame(game('g-new', [[g.userId], [other.userId]], { [g.userId]: '临时', [other.userId]: '他' }));
-    store.match.saveRating(old.userId, 'solo', { score: 1700, rd: 50, vol: 0.06, games: 9 });
-    store.match.saveRating(g.userId, 'solo', { score: 1200, rd: 50, vol: 0.06, games: 1 });
+    const star = (stars: number) => ({ ...newStar(DEFAULT_STAR_CONFIG, stars), games: 1 });
+    store.stars.save(old.userId, 2, star(9), DEFAULT_STAR_CONFIG);
+    store.stars.save(g.userId, 2, star(1), DEFAULT_STAR_CONFIG);
+    store.stars.save(g.userId, 1, star(4), DEFAULT_STAR_CONFIG);
     store.addFeedback({ userId: g.userId, nickname: '临时', text: '意见', at: 1 });
 
     const r = await later(() => bind(email, g));
     expect(r).toMatchObject({ userId: old.userId, nickname: '老号', merged: true });
     expect((await call('/api/me/stats', undefined, r)).d).toMatchObject({ total: 2, wins: 2 });
     expect((await call('/api/me/games', undefined, r)).d.games.map((x: { opponents: string[]; teammates: string[] }) => [x.opponents, x.teammates])).toEqual([[['他'], []], [['他'], []]]);
-    expect(store.match.ratings(old.userId)).toMatchObject({ solo: { score: 1700 } });
+    // 段位：两边都有的赛季以旧账号为准，旧账号没有的赛季带过去
+    expect(store.stars.get(old.userId, 2, DEFAULT_STAR_CONFIG).stars).toBe(9);
+    expect(store.stars.history(old.userId, 2)).toEqual([{ n: 1, title: '白银' }]);
     expect(store.listFeedback().find((f) => f.text === '意见')!.userId).toBe(old.userId);
     // 旧编号不能再用，原来那台设备照常
     expect((await call('/api/account/me', undefined, g)).status).toBe(401);

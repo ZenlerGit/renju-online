@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { MATCH_MODES, matchRules, newRating, ratingMode, ruleReady, type MatchConfig, type MatchMode, type MatchReply, type MatchSize, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
+import { MATCH_MODES, matchRules, ruleReady, type MatchConfig, type MatchMode, type MatchReply, type MatchSize, type MatchWant, type SiteConfig, type SiteRule } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { loadSite } from '../site.ts';
 import { cancelMatch, lastWant, MatchError, pollMatch, saveWant, takeMatch, useMatchInfo } from './api.ts';
-import { RankBadge, Versus } from './parts.tsx';
+import { Versus } from './parts.tsx';
+import { StarBadge } from './Stars.tsx';
 
 const POLL_MS = 1_000;
 
@@ -41,7 +42,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
   const [want, setWant] = useState<MatchWant>(() => {
     const { mode = 'casual', rules: old, size = 1 } = lastWant();
     const known = keys.filter((k) => old?.includes(k));
-    return { mode, rules: known.length ? known : keys, size };
+    return { mode: cfg.rank ? mode : 'casual', rules: known.length ? known : keys, size };
   });
   const [tip, setTip] = useState('');
   const info = useMatchInfo(true, 2_000);
@@ -56,14 +57,14 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
     <div class="mt-page">
       <header class="mt-head">
         <button class="mt-back" aria-label="返回" onClick={leave}>‹</button>
-        <Tabs<MatchMode> label="玩法" all={['casual', 'rank']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
+        <Tabs<MatchMode> label="玩法" all={cfg.rank ? ['casual', 'rank'] : ['casual']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
       </header>
       <Tabs<MatchSize> label="人数" all={[1, 2]} on={want.size} name={(n) => `${n} 对 ${n}`} onPick={(size) => setWant({ ...want, size })} />
       {rules.length > 1 ? <Rules all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}
       {rank ? (
         <div class="mt-mine">
           <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
-          <RankBadge rating={info?.ratings[ratingMode(want.size)] ?? newRating(cfg.rating)} cfg={cfg.rating} />
+          {info?.season ? <StarBadge r={info.season.rank} /> : null}
         </div>
       ) : (
         <div class="mt-offers">

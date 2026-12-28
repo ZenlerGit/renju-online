@@ -70,7 +70,7 @@ import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
 import { PlayerRecord } from '../match/parts.tsx';
-import { RankChange } from '../match/parts.tsx';
+import { StarChange } from '../match/Stars.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
 import { ChatPanel } from '../components/Chat.tsx';
@@ -2010,7 +2010,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <div class="overlay pop-catch" onClick={() => setSheet('none')}>
           <div class="pop" style={popStyle(memberAnchor)} onClick={(e) => e.stopPropagation()} role="menu" aria-label={memberTarget.nickname}>
             <span class="pop-title">{memberTarget.nickname}</span>
-            {targetSeat?.bot ? null : <PlayerRecord id={memberTarget.userId} cfg={site.match.rating} />}
+            {targetSeat?.bot ? null : <PlayerRecord id={memberTarget.userId} />}
             {memberTarget.userId !== me && propsOn ? (
               <>
                 <button class={`pop-item${propsOpen ? ' on' : ''}`} aria-expanded={propsOpen} onClick={() => setPropsOpen(!propsOpen)}>
@@ -2210,7 +2210,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <StarChange {...room.match.changes[me]} /> : mySeat && room.match?.noStars ? <div class="mt-change">这局不算星</div> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备

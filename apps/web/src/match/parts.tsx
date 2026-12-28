@@ -1,23 +1,13 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { rankLabel, rankOf, ratingMode, type PlayerCard, type RankMove, type Rating, type RatingConfig } from '@renju/core';
+import { starText, type PlayerCard } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { playerCard } from './api.ts';
 import './match.css';
 
-/** 段位牌：段位名和离下一段的进度；没定级时进度是定级局数 */
-export function RankBadge({ rating, cfg }: { rating: Pick<Rating, 'score' | 'games'>; cfg: RatingConfig }) {
-  const placing = rating.games < cfg.placement;
-  return (
-    <span class="mt-rank">
-      <b>{rankLabel(rating, cfg)}</b>
-      <i><i style={{ width: `${Math.round((placing ? rating.games / cfg.placement : rankOf(rating.score, cfg).progress) * 100)}%` }} /></i>
-    </span>
-  );
-}
 
 /** 点头像看到的战绩：段位（下过排位才有）、几胜几负、胜率 */
-export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
+export function PlayerRecord({ id }: { id: string }) {
   const [c, setC] = useState<PlayerCard | null>(null);
   useEffect(() => {
     let alive = true;
@@ -25,24 +15,15 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
     return () => void (alive = false);
   }, [id]);
   if (!c) return null;
-  const rating = c.ratings[ratingMode(1)] ?? c.ratings[ratingMode(2)];
+
   return (
     <div class="pop-card">
-      {rating ? <b>{rankLabel(rating, cfg)}</b> : null}
+      {c.rank ? <b>{starText(c.rank)}</b> : null}
       <span>{c.total ? `${c.wins} 胜 ${c.losses} 负${c.draws ? ` ${c.draws} 和` : ''} · 胜率 ${Math.round((c.wins / c.total) * 100)}%` : '还没下过'}</span>
     </div>
   );
 }
 
-/** 下完一局段位怎么变的 */
-export function RankChange({ from, to, delta: d }: RankMove) {
-  return (
-    <div class="mt-change">
-      <span>{from === to ? to : `${from} → ${to}`}</span>
-      {d !== undefined ? <b class={d < 0 ? 'down' : ''}>{d < 0 ? `▼ ${-d}` : `▲ ${d}`}</b> : null}
-    </div>
-  );
-}
 
 export interface FacePerson {
   name: string;
