@@ -9,6 +9,8 @@ interface Tip {
   text?: string;
   /** 要点的东西；有它就不自动消失 */
   action?: ComponentChildren;
+  /** 里面有要填的：点空白处不关 */
+  keep?: boolean;
 }
 
 const SHOW_MS = 2200;
@@ -22,7 +24,7 @@ export function useTip(): [ComponentChildren, (tip: Tip | null) => void] {
     return () => clearTimeout(timer);
   }, [tip]);
   const view = tip ? (
-    <div class="pz-tip" role="alert" onClick={() => setTip(null)}>
+    <div class="pz-tip" role="alert" onClick={() => tip.keep || setTip(null)}>
       <b>{tip.title}</b>
       {tip.text ? <span>{tip.text}</span> : null}
       {tip.action}

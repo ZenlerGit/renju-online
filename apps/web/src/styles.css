@@ -1363,6 +1363,10 @@ html, body { overflow-x: clip; }
 /* 我的 → 账号 */
 .acct-card { padding: 18px 16px; gap: 14px; }
 .acct-card h2 { margin: 0; font-size: 19px; }
+.acct-bind { width: min(320px, 100%); margin-top: 8px; color: var(--ink); text-align: left; }
+.acct-bind span { font-size: 14px; }
+/* 绑邮箱的框上面再弹出错提示：底色加深，不和框里的字叠在一起 */
+.pz-tip .pz-tip { background: rgba(10, 10, 10, 0.9); }
 .acct-code { font-size: 22px; letter-spacing: 6px; }
 .acct-code::placeholder { font-size: 16px; letter-spacing: 0; }
 .acct-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; cursor: pointer; }

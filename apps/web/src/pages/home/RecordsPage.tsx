@@ -4,6 +4,7 @@ import {
   favoriteGameId,
   type RuleId,
 } from '@renju/core';
+import { useBind } from '../../components/BindEmail.tsx';
 import { authHeaders, ensureAccount } from '../../identity.ts';
 import { getStore, StoreFullError } from '../../store/index.ts';
 
@@ -98,6 +99,7 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
       setGames((prev) => (before != null ? [...prev, ...list] : list));
       setHasMore(list.length >= PAGE_SIZE);
       setError('');
+      if (list.length) void askBind('records');
     } catch {
       setError('网络不太好，稍后再试');
     } finally {
@@ -106,6 +108,7 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const [bindTip, askBind] = useBind(() => void fetchGames());
   useEffect(() => {
     void fetchGames();
   }, []);
@@ -160,6 +163,7 @@ export function RecordsPage({ onBack }: { onBack: () => void }) {
         </button>
         <span class="bold grow" style={{ fontSize: '16px' }}>战绩</span>
       </header>
+      {bindTip}
 
       <div class="stack" style={{ padding: '12px 14px', gap: '12px' }}>
         {loading ? (

@@ -20,7 +20,7 @@ export interface DeviceRow {
   lastUsed: number;
 }
 
-/** 登录账号用的表：邮箱和设备在 identities，密码在 accounts，棋谱收藏进度在 sync_items */
+/** 绑了邮箱的账号用的表：邮箱和设备在 identities，棋谱收藏进度在 sync_items */
 export class LoginStore {
   private readonly db: DatabaseSync;
 
@@ -68,15 +68,6 @@ export class LoginStore {
     });
   }
 
-  passwordOf(accountId: string): string | null {
-    const r = this.db.prepare('SELECT password_hash FROM accounts WHERE id = ?').get(accountId) as { password_hash: string | null } | undefined;
-    return r?.password_hash ?? null;
-  }
-
-  setPassword(accountId: string, hash: string): void {
-    this.db.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').run(hash, accountId);
-  }
-
   devices(accountId: string): DeviceRow[] {
     return this.db.prepare(`SELECT value, name, last_used AS lastUsed FROM identities WHERE account_id = ? AND kind = 'device' ORDER BY last_used DESC`).all(accountId) as unknown as DeviceRow[];
   }
@@ -99,21 +90,45 @@ export class LoginStore {
     this.db.prepare(`UPDATE identities SET kind = 'device-out' WHERE kind = 'device' AND account_id = ? AND value <> ?`).run(accountId, keep);
   }
 
-  /** 游客的对局、出的题、答案、解锁、反馈都归到登录的账号；段位分登录的账号没下过的规则才拿过去 */
+  /** 对局里的编号换成 to；两个账号互相下的那盘不动，算 to 的 */
+  private moveGames(from: string, to: string): void {
+    this.db
+      .prepare(
+        `UPDATE games SET roster = replace(roster, ?, ?), nicknames = replace(nicknames, ?, ?), actions = replace(actions, ?, ?)
+         WHERE id IN (SELECT game_id FROM game_players WHERE account_id = ?) AND (instr(roster, ?) = 0 OR instr(roster, ?) = 0)`,
+      )
+      .run(from, to, from, to, from, to, from, from, to);
+    this.db.prepare('UPDATE OR IGNORE game_players SET account_id = ? WHERE account_id = ?').run(to, from);
+    this.db.prepare('DELETE FROM game_players WHERE account_id = ?').run(from);
+  }
+
+  /** 并号时还没下完的棋，存的时候归到并进去的账号 */
+  settleGame(players: readonly string[]): void {
+    const into = this.db.prepare('SELECT merged_into AS id FROM accounts WHERE id = ? AND merged_into IS NOT NULL');
+    for (const from of players) {
+      const to = into.get(from) as { id: string } | undefined;
+      if (to) this.moveGames(from, to.id);
+    }
+  }
+
+  /**
+   * from 并进 to：对局、出的题、答案、解锁、反馈、设备都归 to。
+   * 两边都有的（名字、头像、段位分）以 to 为准，to 没有才用 from 的。
+   */
   merge(from: string, to: string): void {
     this.tx(() => {
       const run = (sql: string, ...args: string[]) => void this.db.prepare(sql).run(...args);
-      const mine = 'WHERE id IN (SELECT game_id FROM game_players WHERE account_id = ?)';
-      run(`UPDATE games SET roster = replace(roster, ?, ?), nicknames = replace(nicknames, ?, ?), actions = replace(actions, ?, ?) ${mine}`, from, to, from, to, from, to, from);
-      run('UPDATE OR IGNORE game_players SET account_id = ? WHERE account_id = ?', to, from);
-      run('DELETE FROM game_players WHERE account_id = ?', from);
+      this.moveGames(from, to);
+      run('UPDATE rooms SET host_id = ? WHERE host_id = ?', to, from);
+      run('UPDATE chat SET user_id = ? WHERE user_id = ?', to, from);
       run('UPDATE custom_puzzles SET author_id = ? WHERE author_id = ?', to, from);
       run('UPDATE puzzle_answers SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE grants SET user_id = ? WHERE user_id = ?', to, from);
       run('UPDATE OR IGNORE ratings SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE feedback SET user_id = ? WHERE user_id = ?', to, from);
+      for (const col of ['nickname', 'avatar']) run(`UPDATE accounts SET ${col} = (SELECT ${col} FROM accounts WHERE id = ?) WHERE id = ? AND ${col} = ''`, from, to);
       run('UPDATE accounts SET merged_into = ? WHERE id = ?', to, from);
-      run(`UPDATE identities SET kind = 'device-out' WHERE kind = 'device' AND account_id = ?`, from);
+      run(`UPDATE identities SET account_id = ? WHERE kind = 'device' AND account_id = ?`, to, from);
     });
   }
 

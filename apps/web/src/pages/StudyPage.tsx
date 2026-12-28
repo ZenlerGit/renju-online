@@ -25,6 +25,7 @@ import {
 } from '@renju/core';
 import { preloadWalls } from '../engine/files.ts';
 import { BanIcon, CameraIcon, IconAction, ShareIcon, SizeIcon, StudyBoard, type ReviewMode } from '../components/Study.tsx';
+import { useBind } from '../components/BindEmail.tsx';
 import { Board } from '../components/Board.tsx';
 import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
@@ -205,6 +206,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   const [reviewOn, setReviewOn] = useState(() => new URLSearchParams(location.search).get('analyze') === '1');
 
   const [savedGame, setSavedGame] = useState<MyGame | null>(null);
+  const [bindTip, askBind] = useBind();
   const [saveDialog, setSaveDialog] = useState<{ title: string; isUpdate: boolean } | null>(null);
   const [saveBannerDismissedKey, setSaveBannerDismissedKey] = useState<string | null>(null);
   const prevJobRunningRef = useRef(false);
@@ -448,7 +450,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       setSavedGame(item);
       setSaveDialog(null);
       setSavePromptOpen(false);
-      say(savedGame ? '已更新到我的棋谱' : '已存到我的棋谱');
+      if (!(await askBind('save'))) say(savedGame ? '已更新到我的棋谱' : '已存到我的棋谱');
     } catch (e) {
       if (e instanceof StoreFullError) {
         say(`我的棋谱满了（${MY_GAMES_LIMIT} 份），先删掉几份再存`);
@@ -827,6 +829,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             )}
           </Presence>
 
+          {bindTip}
           <Presence show={!!saveDialog}>
             {() =>
               saveDialog ? (
