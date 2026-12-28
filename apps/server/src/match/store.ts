@@ -25,14 +25,14 @@ export class MatchStore {
 
   /** 这个人的分，键见 ratingMode */
   ratings(accountId: string): Record<string, Rating> {
-    const rows = this.db.prepare('SELECT mode, score, rd, vol, games FROM ratings WHERE account_id = ?').all(accountId) as unknown as (Rating & { mode: string })[];
+    const rows = this.db.prepare('SELECT mode, score, games FROM ratings WHERE account_id = ?').all(accountId) as unknown as (Rating & { mode: string })[];
     return Object.fromEntries(rows.map(({ mode, ...r }) => [mode, { ...r }]));
   }
 
   saveRating(accountId: string, mode: string, r: Rating): void {
     this.db
-      .prepare('INSERT INTO ratings (account_id, mode, score, rd, vol, games, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET score = excluded.score, rd = excluded.rd, vol = excluded.vol, games = excluded.games, updated_at = excluded.updated_at')
-      .run(accountId, mode, r.score, r.rd, r.vol, r.games, Date.now());
+      .prepare('INSERT INTO ratings (account_id, mode, score, rd, vol, games, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?) ON CONFLICT DO UPDATE SET score = excluded.score, games = excluded.games, updated_at = excluded.updated_at')
+      .run(accountId, mode, r.score, r.games, Date.now());
   }
 
   /** 记一次匹配；没配上就走了的 roomId 是 null。返回记录编号 */

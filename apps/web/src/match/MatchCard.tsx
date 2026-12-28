@@ -22,10 +22,10 @@ export function MatchCard({ site }: { site: SiteConfig }) {
   return (
     <button class="mt-card" onClick={() => go('/match')}>
       <span>
-        <b>{Object.values(MATCH_MODES).join(' / ')}</b>
+        <b>{cfg.rank ? Object.values(MATCH_MODES).join(' / ') : MATCH_MODES.casual}</b>
         <small>{info?.waiting ? `${info.waiting} 人在等` : '找个人下一局'}</small>
       </span>
-      {mode === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(size)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
+      {cfg.rank && mode === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(size)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}
       <span class="mt-go" aria-hidden="true">›</span>
     </button>
   );

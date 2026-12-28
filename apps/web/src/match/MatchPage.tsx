@@ -41,7 +41,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
   const [want, setWant] = useState<MatchWant>(() => {
     const { mode = 'casual', rules: old, size = 1 } = lastWant();
     const known = keys.filter((k) => old?.includes(k));
-    return { mode, rules: known.length ? known : keys, size };
+    return { mode: cfg.rank ? mode : 'casual', rules: known.length ? known : keys, size };
   });
   const [tip, setTip] = useState('');
   const info = useMatchInfo(true, 2_000);
@@ -56,7 +56,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
     <div class="mt-page">
       <header class="mt-head">
         <button class="mt-back" aria-label="返回" onClick={leave}>‹</button>
-        <Tabs<MatchMode> label="玩法" all={['casual', 'rank']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
+        <Tabs<MatchMode> label="玩法" all={cfg.rank ? ['casual', 'rank'] : ['casual']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
       </header>
       <Tabs<MatchSize> label="人数" all={[1, 2]} on={want.size} name={(n) => `${n} 对 ${n}`} onPick={(size) => setWant({ ...want, size })} />
       {rules.length > 1 ? <Rules all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}

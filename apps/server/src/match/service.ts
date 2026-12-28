@@ -3,8 +3,10 @@ import {
   matchRange,
   matchRules,
   newRating,
+  personaRating,
   rankLabel,
   rankOf,
+  rateGame,
   ratingMode,
   ruleReady,
   sanitizeAvatar,
@@ -27,16 +29,22 @@ import type { RoomManager } from '../rooms.ts';
 import { currentSite } from '../site.ts';
 import { pairUp, ratingOf, splitTeams, type Group, type Ticket } from './pair.ts';
 import type { PersonaService } from './personas.ts';
-import { rateGame } from './rate.ts';
 
 /** 这么久没再来问就当作走了 */
 const GONE_MS = 8_000;
 /** 开局库有几条，隔这么久重新数 */
 const COUNTS_MS = 10_000;
 
-/** 一个人的战绩和段位分 */
+/** 分身 1 对 1、2 对 2 用同一个分 */
+const personaRatings = (level: number): Record<string, Rating> => {
+  const r = personaRating(level, currentSite().match.rating);
+  return { [ratingMode(1)]: r, [ratingMode(2)]: r };
+};
+
+/** 一个人的战绩和段位分；排位关着时没有分 */
 export function playerCard(store: Store, id: string): PlayerCard {
-  const ratings = Object.fromEntries(Object.entries(store.match.ratings(id)).map(([k, r]) => [k, { score: r.score, games: r.games }]));
+  const persona = store.personas.list().find((p) => p.id === id);
+  const ratings = !currentSite().match.rank ? {} : persona ? personaRatings(persona.level) : store.match.ratings(id);
   return { ...store.getPlayerStats(id), ratings };
 }
 
@@ -84,7 +92,7 @@ export class MatchService {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof MatchWant, unknown>>;
     const all = this.rules().map((r) => r.key);
     const rules = Array.isArray(w.rules) ? all.filter((k) => (w.rules as unknown[]).includes(k)) : [];
-    return { mode: w.mode === 'rank' ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
+    return { mode: w.mode === 'rank' && currentSite().match.rank ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
   }
 
   /** 没下完的匹配局 */
@@ -162,15 +170,14 @@ export class MatchService {
     for (const g of pairUp([...this.queue.values()], match, now)) this.open(g);
   }
 
-  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的，分差超过最宽范围的不要。不够返回 null */
+  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的。不够返回 null */
   private helpers(g: Group): (Persona & Pick<Ticket, 'ratings'>)[] | null {
     const cfg = currentSite().match;
     const want = g.players.reduce((sum, p) => sum + ratingOf(p, g.size, cfg).score, 0) / g.players.length;
-    const list = this.personas.spare().flatMap((p) => {
-      const one = { ...p, ratings: this.store.match.ratings(p.id) };
+    const list = this.personas.spare().map((p) => {
+      const one = { ...p, ratings: personaRatings(p.level) };
       const far = g.mode === 'rank' ? Math.abs(ratingOf(one, g.size, cfg).score - want) : 0;
-      if (far > cfg.range.max) return [];
-      return [{ one, cost: far + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) }];
+      return { one, cost: far + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) };
     });
     if (list.length < g.bots) return null;
     return list.sort((a, b) => a.cost - b.cost).slice(0, g.bots).map((x) => x.one);
@@ -200,11 +207,13 @@ export class MatchService {
     const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), ratings: p.ratings }))].map((p) =>
       g.mode === 'rank' ? { ...p, rank: rankLabel(ratingOf(p, g.size, cfg), cfg.rating) } : p,
     );
+    const rated = g.mode === 'rank' && g.bots === 0;
     room.seatMatch(splitTeams(everyone, g.size, cfg), {
       joinMs: cfg.joinSeconds * 1000,
+      unrated: g.mode === 'rank' && !rated,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return g.mode === 'rank' ? this.rate(g, game) : undefined;
+        return rated ? this.rate(g, game) : undefined;
       },
     });
     for (const p of g.players) {
@@ -216,7 +225,7 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分，分身也一样涨跌；返回每人的段位变化 */
+  /** 排位记分；返回每人的段位变化 */
   private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
     const c = currentSite().match.rating;
     const mode = ratingMode(g.size);
@@ -228,7 +237,7 @@ export class MatchService {
       roster.flat().map((id, i) => {
         const [was, now] = [before[i]!, after[i]!];
         this.store.match.saveRating(id, mode, now);
-        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }];
+        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), score: now.score, delta: now.score - Math.round(was.score) }];
       }),
     );
   }

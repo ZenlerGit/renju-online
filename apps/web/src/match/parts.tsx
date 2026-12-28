@@ -1,16 +1,34 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { rankLabel, rankOf, ratingMode, type PlayerCard, type RankMove, type Rating, type RatingConfig } from '@renju/core';
+import { rankLabel, rankOf, ratingMode, type MatchSize, type PlayerCard, type RankMove, type Rating, type RatingConfig, type SiteConfig } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
-import { playerCard } from './api.ts';
+import { playerCard, useMatchInfo } from './api.ts';
 import './match.css';
 
-/** 段位牌：段位名和离下一段的进度；没定级时进度是定级局数 */
-export function RankBadge({ rating, cfg }: { rating: Pick<Rating, 'score' | 'games'>; cfg: RatingConfig }) {
+/** 「我的」里的段位和积分，下过哪种排哪种，都没下过显示未定级；排位关着时不显示 */
+export function MyRank({ site }: { site: SiteConfig }) {
+  const on = site.match.enabled && site.match.rank;
+  const info = useMatchInfo(on, 60_000);
+  if (!on || !info) return null;
+  const mine = ([1, 2] as MatchSize[]).flatMap((n) => {
+    const r = info.ratings[ratingMode(n)];
+    return r ? [{ n, r }] : [];
+  });
+  return (
+    <span class="mt-me">
+      {mine.map(({ n, r }) => <span key={n}><b>{rankLabel(r, site.match.rating)}</b> {Math.round(r.score)} 分{mine.length > 1 || n > 1 ? <small> {n} 对 {n}</small> : null}</span>)}
+      {mine.length ? null : <span>未定级</span>}
+    </span>
+  );
+}
+
+/** 段位牌：段位名、积分和离下一段的进度；没定级时进度是定级局数 */
+export function RankBadge({ rating, cfg }: { rating: Rating; cfg: RatingConfig }) {
   const placing = rating.games < cfg.placement;
   return (
     <span class="mt-rank">
       <b>{rankLabel(rating, cfg)}</b>
+      <small>{Math.round(rating.score)} 分</small>
       <i><i style={{ width: `${Math.round((placing ? rating.games / cfg.placement : rankOf(rating.score, cfg).progress) * 100)}%` }} /></i>
     </span>
   );
@@ -28,18 +46,19 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
   const rating = c.ratings[ratingMode(1)] ?? c.ratings[ratingMode(2)];
   return (
     <div class="pop-card">
-      {rating ? <b>{rankLabel(rating, cfg)}</b> : null}
+      {rating ? <b>{rankLabel(rating, cfg)} · {Math.round(rating.score)} 分</b> : null}
       <span>{c.total ? `${c.wins} 胜 ${c.losses} 负${c.draws ? ` ${c.draws} 和` : ''} · 胜率 ${Math.round((c.wins / c.total) * 100)}%` : '还没下过'}</span>
     </div>
   );
 }
 
-/** 下完一局段位怎么变的 */
-export function RankChange({ from, to, delta: d }: RankMove) {
+/** 下完一局段位和积分怎么变的 */
+export function RankChange({ from, to, score, delta: d }: RankMove) {
   return (
     <div class="mt-change">
       <span>{from === to ? to : `${from} → ${to}`}</span>
-      {d !== undefined ? <b class={d < 0 ? 'down' : ''}>{d < 0 ? `▼ ${-d}` : `▲ ${d}`}</b> : null}
+      <span>{score} 分</span>
+      <b class={d < 0 ? 'down' : ''}>{d < 0 ? `−${-d}` : `+${d}`}</b>
     </div>
   );
 }

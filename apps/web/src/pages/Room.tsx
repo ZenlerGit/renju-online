@@ -2210,7 +2210,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : mySeat && room.match?.unrated ? <div class="mt-change">这局不算分</div> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备

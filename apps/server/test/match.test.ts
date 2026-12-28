@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, personaRating, rankLabel, rankOf, rateGame, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
-import { rateGame, rateSamples } from '../src/match/rate.ts';
 import { PersonaService } from '../src/match/personas.ts';
 import { MatchService, playerCard } from '../src/match/service.ts';
 import { RoomManager } from '../src/rooms.ts';
 import { setCurrentSite } from '../src/site.ts';
 
-const cfg = (more: Partial<MatchConfig> = {}): MatchConfig => ({ ...structuredClone(DEFAULT_MATCH_CONFIG), enabled: true, ...more });
+const cfg = (more: Partial<MatchConfig> = {}): MatchConfig => ({ ...structuredClone(DEFAULT_MATCH_CONFIG), enabled: true, rank: true, ...more });
 const RC = DEFAULT_MATCH_CONFIG.rating;
-const rated = (score: number): Rating => ({ ...newRating(RC), score, games: 9 });
+const rated = (score: number, games = 9): Rating => ({ score, games });
 const WANT: MatchWant = { mode: 'casual', rules: ['freestyle'], size: 1 };
 const T = (userId: string, since: number, want: Partial<MatchWant> = {}, score?: number): Ticket => ({ userId, nickname: userId, since, helpAt: since + 30_000, ratings: score ? { 1: rated(score), 2: rated(score) } : {}, want: { ...WANT, ...want } });
 const ids = (g: { players: Ticket[] }) => g.players.map((p) => p.userId);
@@ -49,36 +48,39 @@ describe('配对', () => {
 });
 
 describe('段位', () => {
-  it('赢了涨、输了跌，赢强的涨得多；没定级只显示进度', () => {
-    const one = (a: number, b: number) => rateGame([[rated(a)], [rated(b)]], 1, RC).flat() as [Rating, Rating];
-    const [w, l] = one(1200, 1200);
-    expect(w.score).toBeGreaterThan(1200);
-    expect(l.score).toBeLessThan(1200);
-    const [up] = one(1200, 1500);
-    expect(up.score).toBeGreaterThan(w.score);
+  const scores = (a: Rating[], b: Rating[], s: 0 | 0.5 | 1 = 1) => rateGame([a, b], s, RC).map((t) => t.map((r) => r.score));
+
+  it('Elo：同分的赢输各一半；赢强的涨得多，赢弱的涨得少；和棋往中间靠；一方涨多少另一方跌多少', () => {
+    expect(scores([rated(1200)], [rated(1200)])).toEqual([[1216], [1184]]);
+    expect(scores([rated(1200)], [rated(1200)], 0)).toEqual([[1184], [1216]]);
+    expect(scores([rated(1200)], [rated(1200)], 0.5)).toEqual([[1200], [1200]]);
+    // 差 400 分，弱的预计得 1/11
+    expect(scores([rated(1200)], [rated(1600)])).toEqual([[1229], [1571]]);
+    expect(scores([rated(1600)], [rated(1200)])).toEqual([[1603], [1197]]);
+    expect(scores([rated(1200)], [rated(1600)], 0.5)).toEqual([[1213], [1587]]);
+  });
+
+  it('定级时涨跌快，各按各的；以前的小数分取整；最低 0 分', () => {
+    expect(scores([newRating(RC)], [rated(1200)])).toEqual([[1240], [1184]]);
+    expect(rateGame([[rated(1200, 4)], [rated(1200.4)]], 1, RC)).toEqual([[{ score: 1240, games: 5 }], [{ score: 1184, games: 10 }]]);
+    expect(scores([rated(5)], [rated(5)], 0)[0]).toEqual([0]);
+  });
+
+  it('分身的分由强弱定死，直接有段位', () => {
+    expect([1, 5, 9].map((n) => personaRating(n, RC).score)).toEqual([900, 1200, 1500]);
+    expect(rankLabel(personaRating(5, RC), RC)).toBe('六级');
+  });
+
+  it('没定级只显示进度，之后按分换段位', () => {
     expect(rankLabel({ score: 1200, games: 2 }, RC)).toBe('定级 2/5');
-    expect(rankLabel({ score: 1200, games: 5 }, RC)).toBe('6级');
-    expect([0, 1575, 1650, 9999].map((s) => rankOf(s, RC).name)).toEqual(['10级', '1级', '一段', '九段']);
+    expect(rankLabel({ score: 1200, games: 5 }, RC)).toBe('六级');
+    expect([0, 1575, 1650, 9999].map((s) => rankOf(s, RC).name)).toEqual(['十级', '一级', '初段', '九段']);
     expect(rankOf(130, { ...RC, ranks: ['铜', '银'], base: 100, step: 20 }).name).toBe('银');
   });
 
-  it('2 对 2：同队一起涨跌，和棋同分不动，赢强队涨得多，拿不准的动得多', () => {
-    const team = (s: number, rd = 200): Rating[] => [0, 1].map(() => ({ ...rated(s), rd }));
-    const [win, lose] = rateGame([team(1200), team(1200)], 1, RC);
-    for (const r of win) expect(r.score).toBeGreaterThan(1200);
-    for (const r of lose) expect(r.score).toBeLessThan(1200);
-    expect(rateGame([team(1200), team(1200)], 0, RC)[1][0]!.score).toBeCloseTo(win[0]!.score);
-    expect(rateGame([team(1200), team(1200)], 0.5, RC)[0][0]!.score).toBeCloseTo(1200);
-    expect(rateGame([team(1200), team(1500)], 1, RC)[0][0]!.score).toBeGreaterThan(win[0]!.score);
-    const [mixed] = rateGame([[...team(1200, 300).slice(1), ...team(1200, 60).slice(1)], team(1200)], 1, RC);
-    expect(mixed[0]!.score).toBeGreaterThan(mixed[1]!.score);
-  });
-
-  it('调分时看的样子：老手比新人动得少，改了快慢跟着变', () => {
-    const at = rateSamples(RC);
-    expect(at.map((s) => s.size)).toEqual([1, 2]);
-    for (const s of at) expect(s.fresh).toBeGreaterThan(s.old);
-    expect(rateSamples({ ...RC, minSpread: 100 })[0]!.old).toBeGreaterThan(at[0]!.old);
+  it('2 对 2：按两队平均分比，同队一起涨跌', () => {
+    expect(scores([rated(1000), rated(1400)], [rated(1200), rated(1200)])).toEqual([[1016, 1416], [1184, 1184]]);
+    expect(scores([rated(1200), rated(1200, 0)], [rated(1200), rated(1200)])).toEqual([[1216, 1240], [1184, 1184]]);
   });
 });
 
@@ -86,7 +88,8 @@ describe('后台设置', () => {
   it('旧配置没有匹配就是关着；不合法的换成默认', () => {
     expect(normalizeSiteConfig({}).match).toEqual(DEFAULT_MATCH_CONFIG);
     expect(normalizeMatch({ enabled: true, botAfterSeconds: -1, clock: { minutes: 0, moveSeconds: 20 }, range: { start: 900, max: 10 } })).toMatchObject({ enabled: true, botAfterSeconds: 30, clock: { minutes: 5, moveSeconds: 20 }, range: { start: 900, max: 900 } });
-    expect(normalizeMatch({ rating: { spread: 40, minSpread: 90, ranks: [' 铜 ', '', 3], step: 0 } }).rating).toMatchObject({ spread: 40, minSpread: 40, ranks: ['铜'], step: 75 });
+    expect(normalizeMatch({ rating: { kNew: 0, k: 20, ranks: [' 铜 ', '', 3], step: 0 } }).rating).toMatchObject({ kNew: 80, k: 20, ranks: ['铜'], step: 75 });
+    expect(DEFAULT_MATCH_CONFIG).toMatchObject({ enabled: false, rank: false });
     expect(normalizeMatch({ rating: { ranks: [] } }).rating.ranks).toHaveLength(19);
   });
 });
@@ -143,9 +146,11 @@ describe('排队到开局', () => {
     room.broadcast();
     const m = a.view().match!;
     expect(m.stage).toBe('over');
-    expect(m.changes!.bbbbbbbb).toEqual({ from: '定级 0/5', to: '定级 1/5' });
-    expect(store.match.ratings('bbbbbbbb')[1]!.score).toBeGreaterThan(1200);
-    expect(store.match.ratings('aaaaaaaa')[1]!.games).toBe(1);
+    expect(m.unrated).toBeUndefined();
+    expect(m.changes!.bbbbbbbb).toEqual({ from: '定级 0/5', to: '定级 1/5', score: 1240, delta: 40 });
+    expect(m.changes!.aaaaaaaa).toMatchObject({ score: 1160, delta: -40 });
+    expect(match.info('bbbbbbbb').ratings).toEqual({ 1: { score: 1240, games: 1 } });
+    expect(store.match.ratings('aaaaaaaa')[1]).toEqual({ score: 1160, games: 1 });
     expect(room.matchLocked).toBe(false);
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 1, done: 1, withBot: 0, quit: 0 }]);
     expect(match.poll('aaaaaaaa', me).state).toBe('waiting');
@@ -156,6 +161,17 @@ describe('排队到开局', () => {
     await vi.advanceTimersByTimeAsync(3_100);
     expect(a.view()).toMatchObject({ status: 'playing' });
     expect(a.view().match).toBeUndefined();
+  });
+
+  it('排位关着：点排位也只当匹配，不算分，不显示已有的分', () => {
+    use({ rank: false });
+    store.match.saveRating('aaaaaaaa', '1', rated(1500));
+    const want = { mode: 'rank', rules: ['freestyle'] };
+    match.poll('aaaaaaaa', { ...me, want });
+    expect(match.info('bbbbbbbb').offers).toHaveLength(1);
+    expect(match.info('aaaaaaaa').ratings).toEqual({});
+    expect(match.poll('bbbbbbbb', { ...me, want }).state).toBe('found');
+    expect(store.match.stats(0)).toMatchObject([{ mode: 'casual', matched: 1 }]);
   });
 
   it('等人时断线重连照样开局；有人一直没来，来了的人留在普通房间', async () => {
@@ -236,7 +252,7 @@ describe('排队到开局', () => {
     }
   });
 
-  it('没人时分身上场：看着和真人一样，会自己下棋，输赢都记分，下完离开，下次换一个', async () => {
+  it('没人时分身上场：不标机器人，会自己下棋，说明不算分、两边的分都不动，下完离开，下次换一个', async () => {
     expect(personas.install({ black: {}, white: {}, book: {} })).toBe(false);
     expect(personas.install({ ...tinyModel(), personas: [{ nickname: '阿一', level: 5, on: true }, { nickname: '阿二', level: 5, on: true }, { nickname: '歇着', on: false }] })).toBe(true);
     personas.install({ ...tinyModel(), personas: [{ nickname: '阿一', level: 9, on: true }] });
@@ -259,7 +275,7 @@ describe('排队到开局', () => {
       expect(foe.bot).toBeUndefined();
       expect(JSON.stringify(a.view())).not.toMatch(/机器人|拟人|persona|bot:/);
       seen.push(foe.nickname);
-      expect(a.view().status).toBe('playing');
+      expect(a.view()).toMatchObject({ status: 'playing', match: { unrated: true, ranks: { [foe.userId]: '六级' } } });
       // 我在边上乱下，分身会连成五
       for (let n = 0; n < 80 && a.view().status === 'playing'; n++) {
         const g = a.view().game!;
@@ -271,13 +287,16 @@ describe('排队到开局', () => {
         await vi.advanceTimersByTimeAsync(21_000);
       }
       expect(a.view().game!.result).toMatchObject({ kind: 'win' });
+      expect(a.view().match).toMatchObject({ stage: 'over', unrated: true });
+      expect(a.view().match!.changes).toBeUndefined();
       await vi.advanceTimersByTimeAsync(13_000);
       expect(a.view().seats.flat().some((s) => s?.userId === foe.userId)).toBe(false);
-      expect(playerCard(store, foe.userId)).toMatchObject({ total: 1, wins: 1, ratings: { 1: { games: 1 } } });
+      expect(playerCard(store, foe.userId)).toMatchObject({ total: 1, wins: 1, ratings: { 1: { score: 1200 } } });
+      expect(store.match.ratings(foe.userId)).toEqual({});
       room.leave('aaaaaaaa');
     }
     expect(seen.sort()).toEqual(['阿一', '阿二']);
-    expect(store.match.ratings('aaaaaaaa')[1]).toMatchObject({ games: 2 });
+    expect(store.match.ratings('aaaaaaaa')).toEqual({});
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 2, withBot: 2, done: 2 }]);
   });
 });

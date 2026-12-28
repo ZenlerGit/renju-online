@@ -152,8 +152,8 @@ describe('绑邮箱', () => {
     await call('/api/account/profile', { nickname: '临时', avatar: '🐼' }, g);
     store.saveGame(game('g-old', [[old.userId], [other.userId]], { [old.userId]: '老号', [other.userId]: '他' }));
     store.saveGame(game('g-new', [[g.userId], [other.userId]], { [g.userId]: '临时', [other.userId]: '他' }));
-    store.match.saveRating(old.userId, 'solo', { score: 1700, rd: 50, vol: 0.06, games: 9 });
-    store.match.saveRating(g.userId, 'solo', { score: 1200, rd: 50, vol: 0.06, games: 1 });
+    store.match.saveRating(old.userId, 'solo', { score: 1700, games: 9 });
+    store.match.saveRating(g.userId, 'solo', { score: 1200, games: 1 });
     store.addFeedback({ userId: g.userId, nickname: '临时', text: '意见', at: 1 });
 
     const r = await later(() => bind(email, g));

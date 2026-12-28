@@ -14,6 +14,8 @@ export interface MatchClock {
 
 export interface MatchConfig {
   enabled: boolean;
+  /** 开不开排位；关着时只有匹配，也不显示段位 */
+  rank: boolean;
   /** 能匹配的规则（规则的 key），按这个顺序优先；停用的规则自动跳过 */
   rules: string[];
   /** 每方多少时间 */
@@ -33,11 +35,10 @@ export interface MatchConfig {
 export interface RatingConfig {
   /** 新人的分 */
   start: number;
-  /** 新人的分有多拿不准：越大，头几局涨跌越多 */
-  spread: number;
-  /** 下多了以后最少还有多拿不准：越大，老手每局涨跌越多 */
-  minSpread: number;
-  /** 下满几局才显示段位 */
+  /** 一局最多涨跌多少分：定级时用 kNew，之后用 k；和同分的人下，输赢各是一半 */
+  kNew: number;
+  k: number;
+  /** 前几局是定级，下满才显示段位 */
   placement: number;
   /** 段位名，从低到高；第一个从 base 分起，每 step 分升一个 */
   ranks: string[];
@@ -47,6 +48,7 @@ export interface RatingConfig {
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   enabled: false,
+  rank: false,
   rules: ['freestyle', 'renju'],
   clock: { minutes: 5, moveSeconds: 30 },
   bot: true,
@@ -55,10 +57,10 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   range: { start: 100, step: 50, everySeconds: 5, max: 500 },
   rating: {
     start: 1200,
-    spread: 350,
-    minSpread: 45,
+    kNew: 80,
+    k: 32,
     placement: 5,
-    ranks: [...Array.from({ length: 10 }, (_, i) => `${10 - i}级`), ...Array.from('一二三四五六七八九', (n) => `${n}段`)],
+    ranks: [...Array.from('十九八七六五四三二一', (n) => `${n}级`), ...Array.from('初二三四五六七八九', (n) => `${n}段`)],
     base: 900,
     step: 75,
   },
@@ -75,7 +77,7 @@ export const MATCH_LIMITS = {
   everySeconds: [1, 60],
   max: [10, 3000],
   score: [0, 5000],
-  spread: [10, 1000],
+  k: [1, 400],
   placement: [0, 50],
   rankStep: [1, 1000],
 } as const;
@@ -87,10 +89,10 @@ export function normalizeMatch(raw: unknown): MatchConfig {
   const int = (v: unknown, k: keyof typeof MATCH_LIMITS, or: number) => (typeof v === 'number' && Number.isInteger(v) && v >= MATCH_LIMITS[k][0] && v <= MATCH_LIMITS[k][1] ? v : or);
   const start = int(r.range?.start, 'start', d.range.start);
   const g = r.rating;
-  const spread = int(g?.spread, 'spread', d.rating.spread);
   const ranks = Array.isArray(g?.ranks) ? g.ranks.flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().slice(0, 8)] : [])).slice(0, 60) : [];
   return {
     enabled: r.enabled === true,
+    rank: r.rank === true,
     rules: Array.isArray(r.rules) ? [...new Set(r.rules.filter((k) => typeof k === 'string'))] : d.rules,
     clock: { minutes: int(r.clock?.minutes, 'minutes', d.clock.minutes), moveSeconds: int(r.clock?.moveSeconds, 'moveSeconds', d.clock.moveSeconds) },
     bot: typeof r.bot === 'boolean' ? r.bot : d.bot,
@@ -99,8 +101,8 @@ export function normalizeMatch(raw: unknown): MatchConfig {
     range: { start, step: int(r.range?.step, 'step', d.range.step), everySeconds: int(r.range?.everySeconds, 'everySeconds', d.range.everySeconds), max: Math.max(start, int(r.range?.max, 'max', d.range.max)) },
     rating: {
       start: int(g?.start, 'score', d.rating.start),
-      spread,
-      minSpread: Math.min(spread, int(g?.minSpread, 'spread', d.rating.minSpread)),
+      kNew: int(g?.kNew, 'k', d.rating.kNew),
+      k: int(g?.k, 'k', d.rating.k),
       placement: int(g?.placement, 'placement', d.rating.placement),
       ranks: ranks.length ? ranks : d.rating.ranks,
       base: int(g?.base, 'score', d.rating.base),
@@ -141,14 +143,29 @@ export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20] } a
 
 // ---------- 段位 ----------
 
-/** 段位分：score 分数，rd 有多拿不准，vol 发挥稳不稳（只有 1 对 1 的 Glicko-2 用） */
+/** 段位分：score 分数，games 排位下过几局 */
 export interface Rating {
   score: number;
-  rd: number;
-  vol: number;
   games: number;
 }
-export const newRating = (c: RatingConfig): Rating => ({ score: c.start, rd: c.spread, vol: 0.06, games: 0 });
+export const newRating = (c: RatingConfig): Rating => ({ score: c.start, games: 0 });
+
+/** 分身的分：由强弱定死，5 级和新人一样，每差一级差一个段位；只用来挑对手和显示，不涨不跌 */
+export const personaRating = (level: number, c: RatingConfig): Rating => ({ score: Math.max(0, c.start + (level - 5) * c.step), games: c.placement });
+
+/** Elo：我方 mine 分对 theirs 分，预计能得多少（0–1）；差 400 分约 0.91 */
+export const eloExpect = (mine: number, theirs: number): number => 1 / (1 + 10 ** ((theirs - mine) / 400));
+
+/**
+ * 下完一局每个人的新分，和传进来的两队一一对应；score 是第一队的得分：赢 1、和 0.5、输 0。
+ * 两队按平均分比，同队的人一起涨跌；分都是整数，最低 0。
+ */
+export function rateGame(teams: [Rating[], Rating[]], score: 0 | 0.5 | 1, c: RatingConfig): [Rating[], Rating[]] {
+  const [a, b] = teams.map((t) => t.reduce((sum, r) => sum + r.score, 0) / t.length) as [number, number];
+  const win = score - eloExpect(a, b);
+  const next = (r: Rating, by: number): Rating => ({ score: Math.max(0, Math.round(r.score) + Math.round((r.games < c.placement ? c.kNew : c.k) * by)), games: r.games + 1 });
+  return [teams[0].map((r) => next(r, win)), teams[1].map((r) => next(r, -win))];
+}
 
 /** 1 对 1 和 2 对 2 的分分开记，这是记分的键 */
 export const ratingMode = (size: MatchSize): string => String(size);
@@ -161,7 +178,7 @@ export function rankOf(score: number, c: RatingConfig): { name: string; progress
 }
 
 /** 显示的段位：没下满定级局数是「定级 2/5」 */
-export function rankLabel(r: Pick<Rating, 'score' | 'games'>, c: RatingConfig): string {
+export function rankLabel(r: Rating, c: RatingConfig): string {
   return r.games < c.placement ? `定级 ${r.games}/${c.placement}` : rankOf(r.score, c).name;
 }
 
@@ -196,7 +213,7 @@ export type MatchReply =
 export interface MatchInfo {
   waiting: number;
   /** 我的分，键见 ratingMode */
-  ratings: Record<string, Pick<Rating, 'score' | 'games'>>;
+  ratings: Record<string, Rating>;
   offers: MatchOffer[];
   /** 我没下完的匹配局 */
   roomId: string | null;
@@ -211,13 +228,16 @@ export interface RoomMatchView {
   until: number;
   /** 下完后每人的段位变化（排位才有） */
   changes?: Record<string, RankMove>;
+  /** 排位里人没凑齐、有分身补位的局：不算分 */
+  unrated?: boolean;
 }
 
-/** 从哪个段位到哪个；还在定级时没有 delta */
+/** 从哪个段位到哪个，现在多少分，这局涨跌多少 */
 export interface RankMove {
   from: string;
   to: string;
-  delta?: number;
+  score: number;
+  delta: number;
 }
 
 /** GET /api/rooms/match/player?id=：点头像看到的战绩 */
@@ -227,5 +247,5 @@ export interface PlayerCard {
   losses: number;
   draws: number;
   /** 键见 ratingMode */
-  ratings: Record<string, Pick<Rating, 'score' | 'games'>>;
+  ratings: Record<string, Rating>;
 }

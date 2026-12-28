@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, MATCH_LIMITS, MATCH_MODES, rankOf, ruleReady, type BalancedCounts, type MatchMode, type MatchSize } from '@renju/core';
+import { getRule, MATCH_LIMITS, MATCH_MODES, rankOf, rateGame, ruleReady, type BalancedCounts, type MatchMode } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
 import { call, Card, Field, Num, Switch, type FormProps } from './kit.tsx';
@@ -16,20 +16,23 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
     void call<{ stats: Stat[]; counts: BalancedCounts }>('GET', '/api/manage/match').then((r) => (r.status === 401 ? onOut() : r.ok && setData(r.data)));
   }, []);
   const g = m.rating;
-  const [samples, setSamples] = useState<{ size: MatchSize; fresh: number; old: number }[]>([]);
   const [ranks, setRanks] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void call<{ samples: typeof samples }>('POST', '/api/manage/match/samples', g).then((r) => alive && r.ok && setSamples(r.data.samples));
-    return () => void (alive = false);
-  }, [g.start, g.spread, g.minSpread]);
+  /** 赢或输给比自己高 gap 分的人，分变多少 */
+  const move = (gap: number, games: number, score: 0 | 1) => {
+    const me = 2000;
+    const d = rateGame([[{ score: me, games }], [{ score: me + gap, games }]], score, g)[0][0]!.score - me;
+    return d < 0 ? `−${-d}` : `+${d}`;
+  };
   const usable = c.rules.filter((r) => r.enabled && getRule(r.rule).strongEngine && ruleReady({ ...c, balancedCounts: data?.counts }, r));
   const lim = (k: keyof typeof MATCH_LIMITS) => ({ lo: MATCH_LIMITS[k][0], hi: MATCH_LIMITS[k][1] });
   const picked = m.rules.flatMap((k) => usable.filter((r) => r.key === k));
   return (
     <>
       <Card title="匹配" note="匹配先来先配，不算分；排位找水平相近的，算段位分。">
-        <div class="adm-form"><Switch label="打开匹配" hint="关着时对战页没有入口" on={m.enabled} onChange={(v) => set((x) => (x.match.enabled = v))} /></div>
+        <div class="adm-form">
+          <Switch label="打开匹配" hint="关着时对战页没有入口" on={m.enabled} onChange={(v) => set((x) => (x.match.enabled = v))} />
+          <Switch label="打开排位" hint="关着时只有匹配，不显示段位和积分" on={m.rank} onChange={(v) => set((x) => (x.match.rank = v))} />
+        </div>
       </Card>
       <Card title="规则" note="拖动排顺序，排前面的优先；没列出来的是停用了、是趣味规则，或者开局库还是空的。">
         <div class="adm-match-list">
@@ -47,7 +50,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           ))}
         </div>
       </Card>
-      <Card title="没人时" note="玩家看不出对手是分身。">
+      <Card title="没人时" note="不标对手是分身；排位里有分身的局会写「这局不算分」。">
         <div class="adm-form">
           <Switch label="让分身上场" hint="关着就一直等真人" on={m.bot} onChange={(v) => set((x) => (x.match.bot = v))} />
           <Field label="等多久没人就上场" hint="每次前后浮动四成">
@@ -56,15 +59,19 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
         </div>
       </Card>
       <PersonaCard rating={g} onOut={onOut} />
-      <Card title="分数" note="只有排位算分，分身也一样涨跌。1 对 1 用 Glicko-2，2 对 2 用 OpenSkill，分开记。">
+      <Card title="分数" note="只有排位里真人对真人算分。赢比自己强的涨得多，输给比自己弱的跌得多；2 对 2 按两队平均分比。1 对 1 和 2 对 2 分开记。">
         <div class="adm-form">
           <Field label="新人多少分" hint="只影响以后新来的人"><Num label="新人多少分" value={g.start} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.start = v))} /></Field>
-          <Field label="新人涨跌多快" hint="越大，头几局动得越多"><Num label="新人涨跌多快" value={g.spread} {...lim('spread')} onChange={(v) => set((x) => (x.match.rating.spread = v))} /></Field>
-          <Field label="老手涨跌多快" hint="越大，下多了以后每局动得越多"><Num label="老手涨跌多快" value={g.minSpread} lo={MATCH_LIMITS.spread[0]} hi={g.spread} onChange={(v) => set((x) => (x.match.rating.minSpread = v))} /></Field>
+          <Field label="定级时一局最多涨跌"><Num label="定级时一局最多涨跌" value={g.kNew} {...lim('k')} unit="分" onChange={(v) => set((x) => (x.match.rating.kNew = v))} /></Field>
+          <Field label="定级后一局最多涨跌"><Num label="定级后一局最多涨跌" value={g.k} {...lim('k')} unit="分" onChange={(v) => set((x) => (x.match.rating.k = v))} /></Field>
         </div>
         <table class="adm-match-stats">
-          <thead><tr><th>赢一局同分的人</th><th>新人</th><th>老手</th></tr></thead>
-          <tbody>{samples.map((s) => <tr key={s.size}><td>{s.size} 对 {s.size}</td><td>+{s.fresh}</td><td>+{s.old}</td></tr>)}</tbody>
+          <thead><tr><th>对手</th><th>定级时 赢 / 输</th><th>定级后 赢 / 输</th></tr></thead>
+          <tbody>
+            {([['和我同分', 0], ['比我高 200 分', 200], ['比我低 200 分', -200]] as const).map(([name, gap]) => (
+              <tr key={gap}><td>{name}</td>{[0, g.placement].map((n, i) => <td key={i}>{move(gap, n, 1)} / {move(gap, n, 0)}</td>)}</tr>
+            ))}
+          </tbody>
         </table>
       </Card>
       <Card title="段位" note={`新人是${rankOf(g.start, g).name}；最高的${g.ranks.at(-1)}要 ${g.base + (g.ranks.length - 1) * g.step} 分。`}>
