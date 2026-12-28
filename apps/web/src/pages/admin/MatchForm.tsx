@@ -7,7 +7,7 @@ import { call, Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 interface Stat { mode: MatchMode; matched: number; withBot: number; done: number; quit: number; waitSeconds: number }
 const MODES = Object.keys(MATCH_MODES) as MatchMode[];
 
-/** 后台「匹配」：开关、规则、各项时间、分身、段位，和两种玩法的数据 */
+/** 后台「匹配」：快速开局、匹配和排位的开关、规则、各项时间、分身、段位，和各种玩法的数据 */
 export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) {
   const m = c.match;
   const [data, setData] = useState<{ stats: Stat[]; counts: BalancedCounts } | null>(null);
@@ -28,8 +28,22 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
   const picked = m.rules.flatMap((k) => usable.filter((r) => r.key === k));
   return (
     <>
-      <Card title="匹配" note="匹配先来先配，不算分；排位找水平相近的，算段位分。">
-        <div class="adm-form"><Switch label="打开匹配" hint="关着时对战页没有入口" on={m.enabled} onChange={(v) => set((x) => (x.match.enabled = v))} /></div>
+      <Card title="快速开局" note="首页一个大按钮，选 1 对 1 或 2 对 2 就排队。不算分，只显示总场数和胜场。规则、时间、要不要分身和下面的匹配共用。">
+        <div class="adm-form">
+          <Switch label="打开快速开局" hint="和匹配、排位分开，可以只开这个" on={m.quick.enabled} onChange={(v) => set((x) => (x.match.quick.enabled = v))} />
+          <Field label="等多久没人就让分身上场" hint="每次前后浮动四成">
+            <Num label="快速开局等多久没人就让分身上场" value={m.quick.botAfterSeconds} {...lim('botAfterSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.quick.botAfterSeconds = v))} />
+          </Field>
+          <Field label="等多久后没选的规则也能配" hint="0 是一直只配选了的">
+            <Num label="等多久后没选的规则也能配" value={m.quick.anyRuleSeconds} {...lim('anyRuleSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.quick.anyRuleSeconds = v))} />
+          </Field>
+          <Field label="新人遇到几级的分身" hint="以后赢一局高一级，输一局低一级">
+            <Num label="新人遇到几级的分身" value={m.quick.startLevel} {...lim('startLevel')} unit="级" onChange={(v) => set((x) => (x.match.quick.startLevel = v))} />
+          </Field>
+        </div>
+      </Card>
+      <Card title="匹配和排位" note="匹配先来先配，不算分；排位找水平相近的，算段位分。">
+        <div class="adm-form"><Switch label="打开匹配和排位" hint="关着时对战页没有入口" on={m.enabled} onChange={(v) => set((x) => (x.match.enabled = v))} /></div>
       </Card>
       <Card title="规则" note="拖动排顺序，排前面的优先；没列出来的是停用了、是趣味规则，或者开局库还是空的。">
         <div class="adm-match-list">
@@ -50,7 +64,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
       <Card title="没人时" note="玩家看不出对手是分身。">
         <div class="adm-form">
           <Switch label="让分身上场" hint="关着就一直等真人" on={m.bot} onChange={(v) => set((x) => (x.match.bot = v))} />
-          <Field label="等多久没人就上场" hint="每次前后浮动四成">
+          <Field label="等多久没人就上场" hint="匹配和排位用；每次前后浮动四成">
             <Num label="等多久没人就上场" value={m.botAfterSeconds} {...lim('botAfterSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.botAfterSeconds = v))} />
           </Field>
         </div>

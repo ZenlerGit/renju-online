@@ -2,8 +2,8 @@ import { getRule } from './rules/index.ts';
 
 /** 匹配：两种玩法、后台配置、排队的样子、段位名、分身，前后端共用。配对在 apps/server/src/match/ */
 
-/** casual 匹配：先来先配，不算分；rank 排位：找水平相近的，算段位分 */
-export const MATCH_MODES = { casual: '匹配', rank: '排位' } as const;
+/** casual 匹配：先来先配，不算分；rank 排位：找水平相近的，算段位分；quick 快速开局：首页点一下就排队，不算分，只看总场数和胜场 */
+export const MATCH_MODES = { casual: '匹配', rank: '排位', quick: '快速开局' } as const;
 export type MatchMode = keyof typeof MATCH_MODES;
 export type MatchSize = 1 | 2;
 
@@ -12,8 +12,21 @@ export interface MatchClock {
   moveSeconds: number;
 }
 
-export interface MatchConfig {
+/** 快速开局；规则、时间、让不让分身上场和匹配共用 */
+export interface QuickConfig {
   enabled: boolean;
+  /** 等多少秒还没人就让分身上场，每次前后浮动四成 */
+  botAfterSeconds: number;
+  /** 等多少秒还没配上，没选的规则也能配；0 是一直只配选了的 */
+  anyRuleSeconds: number;
+  /** 没下过快速开局的人，遇到几级的分身 */
+  startLevel: number;
+}
+
+export interface MatchConfig {
+  /** 匹配和排位开没开 */
+  enabled: boolean;
+  quick: QuickConfig;
   /** 能匹配的规则（规则的 key），按这个顺序优先；停用的规则自动跳过 */
   rules: string[];
   /** 每方多少时间 */
@@ -47,6 +60,7 @@ export interface RatingConfig {
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   enabled: false,
+  quick: { enabled: false, botAfterSeconds: 15, anyRuleSeconds: 6, startLevel: 3 },
   rules: ['freestyle', 'renju'],
   clock: { minutes: 5, moveSeconds: 30 },
   bot: true,
@@ -69,6 +83,8 @@ export const MATCH_LIMITS = {
   minutes: [1, 60],
   moveSeconds: [5, 300],
   botAfterSeconds: [1, 600],
+  anyRuleSeconds: [0, 600],
+  startLevel: [1, 9],
   joinSeconds: [10, 60],
   start: [10, 1000],
   step: [0, 500],
@@ -91,6 +107,12 @@ export function normalizeMatch(raw: unknown): MatchConfig {
   const ranks = Array.isArray(g?.ranks) ? g.ranks.flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().slice(0, 8)] : [])).slice(0, 60) : [];
   return {
     enabled: r.enabled === true,
+    quick: {
+      enabled: r.quick?.enabled === true,
+      botAfterSeconds: int(r.quick?.botAfterSeconds, 'botAfterSeconds', d.quick.botAfterSeconds),
+      anyRuleSeconds: int(r.quick?.anyRuleSeconds, 'anyRuleSeconds', d.quick.anyRuleSeconds),
+      startLevel: int(r.quick?.startLevel, 'startLevel', d.quick.startLevel),
+    },
     rules: Array.isArray(r.rules) ? [...new Set(r.rules.filter((k) => typeof k === 'string'))] : d.rules,
     clock: { minutes: int(r.clock?.minutes, 'minutes', d.clock.minutes), moveSeconds: int(r.clock?.moveSeconds, 'moveSeconds', d.clock.moveSeconds) },
     bot: typeof r.bot === 'boolean' ? r.bot : d.bot,
@@ -139,6 +161,12 @@ export interface Persona extends PersonaStyle {
 }
 export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20] } as const;
 
+/** 快速开局该配几级的分身：从 start 起，赢一局高一级，输一局低一级，和棋不动。results 从早到晚，1 赢、0 和、-1 输 */
+export function quickLevel(results: readonly number[], start: number): number {
+  const [lo, hi] = PERSONA_LIMITS.level;
+  return results.reduce((lv, r) => Math.max(lo, Math.min(hi, lv + r)), start);
+}
+
 // ---------- 段位 ----------
 
 /** 段位分：score 分数，rd 有多拿不准，vol 发挥稳不稳（只有 1 对 1 的 Glicko-2 用） */
@@ -177,7 +205,7 @@ export interface MatchPerson {
   userId: string;
   nickname: string;
   avatar?: string;
-  /** 排位才有 */
+  /** 名字下面显示的：排位是段位，快速开局是总场数和胜场 */
   rank?: string;
 }
 
@@ -200,12 +228,22 @@ export interface MatchInfo {
   offers: MatchOffer[];
   /** 我没下完的匹配局 */
   roomId: string | null;
+  /** 我的总场数和胜场 */
+  record: MatchRecord;
 }
+
+export interface MatchRecord {
+  total: number;
+  wins: number;
+}
+
+export const recordLabel = (r: MatchRecord): string => `${r.total} 局 · ${r.wins} 胜`;
 
 /** 房间快照里的匹配信息；gather 等人到齐，play 在下，over 下完了，absent 有人没来 */
 export interface RoomMatchView {
   stage: 'gather' | 'play' | 'over' | 'absent';
-  /** 每个人的段位（排位才有） */
+  mode: MatchMode;
+  /** 每个人名字下面显示的，见 MatchPerson.rank */
   ranks: Record<string, string>;
   /** 等人到齐的截止时刻 */
   until: number;

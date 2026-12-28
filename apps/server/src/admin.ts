@@ -198,7 +198,7 @@ export class Admin {
       const site = currentSite();
       json(res, 200, {
         ...site,
-        match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
+        match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds, quick: { ...DEFAULT_MATCH_CONFIG.quick, enabled: site.match.quick.enabled } },
         home: publicHome(site.home, Date.now()),
         balancedCounts: balancedCounts(this.store),
         vcfPkCounts: this.readVcfPkCounts(),

@@ -70,7 +70,8 @@ function App() {
           {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 匹配 */}
-          <Route path="/match" component={MatchPage} />
+          <Route path="/match">{() => <MatchPage />}</Route>
+          <Route path="/battle/quick">{() => <MatchPage quick />}</Route>
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间 */}

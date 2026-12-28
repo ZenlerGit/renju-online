@@ -5,20 +5,21 @@ import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { loadSite } from '../site.ts';
-import { cancelMatch, lastWant, MatchError, pollMatch, saveWant, takeMatch, useMatchInfo } from './api.ts';
-import { RankBadge, Versus } from './parts.tsx';
+import { cancelMatch, lastQuick, lastWant, MatchError, pollMatch, saveWant, takeMatch, useMatchInfo } from './api.ts';
+import { RankBadge, RulePicks, Versus } from './parts.tsx';
 
 const POLL_MS = 1_000;
 
-/** /match：选条件；/match?go=1：正在找 */
-export function MatchPage() {
+/** /match：选条件；/match?go=1：正在找；/battle/quick：快速开局正在找 */
+export function MatchPage({ quick }: { quick?: boolean }) {
   const [site, setSite] = useState<SiteConfig | null>(null);
   const going = new URLSearchParams(useSearch()).get('go') === '1';
   useEffect(() => void loadSite().then(setSite), []);
   if (!site) return null;
   const rules = matchRules(site.match, site.rules).filter((r) => ruleReady(site, r));
-  if (!site.match.enabled || !rules.length) return <Notice title="匹配现在没开" />;
-  if (going) return <Waiting />;
+  if (!(quick ? site.match.quick : site.match).enabled || !rules.length) return <Notice title="匹配现在没开" />;
+  if (quick) return <Waiting want={{ ...lastQuick(), mode: 'quick' }} />;
+  if (going) return <Waiting want={lastWant()} />;
   return <Setup cfg={site.match} rules={rules} />;
 }
 
@@ -59,7 +60,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
         <Tabs<MatchMode> label="玩法" all={['casual', 'rank']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
       </header>
       <Tabs<MatchSize> label="人数" all={[1, 2]} on={want.size} name={(n) => `${n} 对 ${n}`} onPick={(size) => setWant({ ...want, size })} />
-      {rules.length > 1 ? <Rules all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}
+      {rules.length > 1 ? <RulePicks all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}
       {rank ? (
         <div class="mt-mine">
           <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
@@ -94,23 +95,10 @@ function Tabs<T extends string | number>({ label, all, on, name, onPick }: { lab
   );
 }
 
-/** 能接受哪些规则，至少留一个 */
-function Rules({ all, on, onChange }: { all: SiteRule[]; on: string[]; onChange: (v: string[]) => void }) {
-  const flip = (key: string) => all.map((r) => r.key).filter((k) => (k === key ? !on.includes(k) : on.includes(k)));
-  return (
-    <div class="mt-picks" role="group" aria-label="规则">
-      {all.map((r) => {
-        const has = on.includes(r.key);
-        return <button key={r.key} aria-pressed={has} class={has ? 'on' : ''} onClick={() => (has && on.length === 1 ? undefined : onChange(flip(r.key)))}>{has ? '✓ ' : ''}{r.name}</button>;
-      })}
-    </div>
-  );
-}
-
 const clockText = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** 每秒问一次服务器；配上了整页进房间，返回时不会又回到排队 */
-function Waiting() {
+function Waiting({ want }: { want: Partial<MatchWant> }) {
   const [reply, setReply] = useState<MatchReply | null>(null);
   const [error, setError] = useState<MatchError | null>(null);
   useEffect(() => {
@@ -118,7 +106,6 @@ function Waiting() {
     let found = false;
     let timer: number | undefined;
     let last = '';
-    const want = lastWant();
     const ask = async () => {
       try {
         const r = await pollMatch(want);
@@ -151,9 +138,10 @@ function Waiting() {
   if (error?.status) return <Notice title="没排上" text={error.message} />;
   const waited = reply?.state === 'waiting' ? reply.waitedMs : 0;
   const range = reply?.state === 'waiting' ? reply.range : undefined;
+  const rest = want.size === 2 ? [null] : [];
   return (
     <div class="mt-page mt-dark">
-      <Versus left={[{ name: getNickname(), avatar: getAvatar() }]} right={[null]}>
+      <Versus left={[{ name: getNickname(), avatar: getAvatar() }, ...rest]} right={[null, ...rest]}>
         <div class="mt-state" role="status">
           <b>{reply?.state === 'found' ? '找到了' : clockText(waited)}</b>
           <span>{error ? '网络不太好，正在重试' : range ? (range[0] === range[1] ? `正在找 ${range[0]}` : `正在找 ${range[0]} 到 ${range[1]}`) : '正在找对手'}</span>

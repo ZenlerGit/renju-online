@@ -2,14 +2,11 @@ import { useEffect, useState } from 'preact/hooks';
 import type { RoomView, TeamId } from '@renju/core';
 import { Versus } from './parts.tsx';
 
-/** 再匹配一局：条件和上次一样 */
-export const AGAIN_URL = '/match?go=1';
-
 /**
  * 匹配房间开局前盖住整个房间：对阵和倒计时；对手没来时让他再匹配。
- * skew 是本机时钟比服务器快多少毫秒。
+ * rule 是这局的规则名；skew 是本机时钟比服务器快多少毫秒。
  */
-export function MatchCover({ room, me, skew, onLeave, onAgain }: { room: RoomView; me: string; skew: number; onLeave: () => void; onAgain: () => void }) {
+export function MatchCover({ room, rule, me, skew, onLeave, onAgain }: { room: RoomView; rule: string; me: string; skew: number; onLeave: () => void; onAgain: () => void }) {
   const [, tick] = useState(0);
   const [stay, setStay] = useState(false);
   const m = room.match;
@@ -39,6 +36,7 @@ export function MatchCover({ room, me, skew, onLeave, onAgain }: { room: RoomVie
       <Versus left={side(mine)} right={side(mine === 0 ? 1 : 0)}>
         <div class="mt-state" role="status">
           {room.startAt ? <><b>{secs(room.startAt)}</b><span>马上开始</span></> : <><b>{secs(m.until)}</b><span>等对手进来</span></>}
+          <small>{rule}</small>
         </div>
         {room.startAt ? null : <button class="mt-main ghost" onClick={onLeave}>不下了</button>}
       </Versus>

@@ -56,18 +56,28 @@ export function useMatchInfo(on: boolean, every: number): MatchInfo | null {
   return info;
 }
 
-const KEY = 'renju.match.want';
-export function lastWant(): Partial<MatchWant> {
+/** 再匹配一局：条件和上次一样 */
+export const AGAIN_URL = '/match?go=1';
+/** 快速开局：去排队 */
+export const QUICK_URL = '/battle/quick';
+
+function read(key: string): Partial<MatchWant> {
   try {
-    return (JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<MatchWant> | null) ?? {};
+    return (JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<MatchWant> | null) ?? {};
   } catch {
     return {};
   }
 }
-export function saveWant(w: Partial<MatchWant>): void {
+function save(key: string, w: Partial<MatchWant>): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(w));
+    localStorage.setItem(key, JSON.stringify(w));
   } catch {
     /* 隐私模式下忽略 */
   }
 }
+const KEY = 'renju.match.want';
+export const lastWant = () => read(KEY);
+export const saveWant = (w: Partial<MatchWant>) => save(KEY, w);
+const QUICK_KEY = 'renju.match.quick';
+export const lastQuick = () => read(QUICK_KEY);
+export const saveQuick = (w: Partial<MatchWant>) => save(QUICK_KEY, w);

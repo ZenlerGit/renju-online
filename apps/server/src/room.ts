@@ -34,6 +34,7 @@ import {
   type MemberView,
   type RoomView,
   type RoomMatchView,
+  type MatchMode,
   type MatchPerson,
   type GameResult,
   type Roster,
@@ -433,7 +434,7 @@ export class Room {
    * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局。
    * 到 joinMs 还没到齐就算有人没来。下完一局 done 记结果，之后就是普通房间。
    */
-  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { joinMs: number; done: MatchDone }): void {
+  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { mode: MatchMode; joinMs: number; done: MatchDone }): void {
     const now = Date.now();
     const seats = ([0, 1] as const).flatMap((t) => teams[t].map((p, i) => ({ t, i, p })));
     const ranks: Record<string, string> = {};
@@ -443,7 +444,7 @@ export class Room {
       this.ready.add(p.userId);
       if (p.rank) ranks[p.userId] = p.rank;
     }
-    this.match = { stage: 'gather', ranks, until: now + opt.joinMs, done: opt.done };
+    this.match = { mode: opt.mode, stage: 'gather', ranks, until: now + opt.joinMs, done: opt.done };
     this.matchTimer = setTimeout(() => {
       // 都到了、正在倒计时开局的不管
       if (this.match?.stage !== 'gather' || this.canAutoBegin()) return;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, quickLevel, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
@@ -13,7 +13,7 @@ const cfg = (more: Partial<MatchConfig> = {}): MatchConfig => ({ ...structuredCl
 const RC = DEFAULT_MATCH_CONFIG.rating;
 const rated = (score: number): Rating => ({ ...newRating(RC), score, games: 9 });
 const WANT: MatchWant = { mode: 'casual', rules: ['freestyle'], size: 1 };
-const T = (userId: string, since: number, want: Partial<MatchWant> = {}, score?: number): Ticket => ({ userId, nickname: userId, since, helpAt: since + 30_000, ratings: score ? { 1: rated(score), 2: rated(score) } : {}, want: { ...WANT, ...want } });
+const T = (userId: string, since: number, want: Partial<MatchWant> = {}, score?: number): Ticket => ({ userId, nickname: userId, allRules: ['freestyle', 'renju'], since, helpAt: since + 30_000, ratings: score ? { 1: rated(score), 2: rated(score) } : {}, want: { ...WANT, ...want } });
 const ids = (g: { players: Ticket[] }) => g.players.map((p) => p.userId);
 
 describe('配对', () => {
@@ -45,6 +45,27 @@ describe('配对', () => {
     expect(pairUp(four.slice(0, 3), c, 100)).toEqual([]);
     expect(pairUp(four.slice(0, 2), c, 30_000)[0]!.bots).toBe(2);
     expect(splitTeams(pairUp(four, c, 100)[0]!.players, 2, c).map((t) => t.map((p) => p.userId))).toEqual([['p1500', 'p1100'], ['p1400', 'p1200']]);
+  });
+
+  it('快速开局：先配选了的规则，等久了没选的也行；不和匹配的人配', () => {
+    const c = cfg({ bot: false });
+    const quick = { mode: 'quick' } as const;
+    const f = T('f', 0, quick);
+    const r = T('r', 1_000, { ...quick, rules: ['renju'] });
+    expect(pairUp([f, r], c, 5_999)).toEqual([]);
+    // 等得久的让一步，用刚来的人选的规则
+    expect(pairUp([f, r], c, 6_000)[0]).toMatchObject({ mode: 'quick', rule: 'renju', bots: 0 });
+    expect(pairUp([f, r], cfg({ bot: false, quick: { ...c.quick, anyRuleSeconds: 0 } }), 9e6)).toEqual([]);
+    expect(pairUp([f, T('x', 0)], c, 9e6)).toEqual([]);
+    // 只有分身时还是下自己选的规则
+    expect(pairUp([T('r', 0, { ...quick, rules: ['renju'] })], cfg(), 30_000)[0]).toMatchObject({ rule: 'renju', bots: 1 });
+  });
+
+  it('快速开局：赢了下次的分身强一级，输了弱一级，不出 1 到 9', () => {
+    expect(quickLevel([], 3)).toBe(3);
+    expect(quickLevel([1, 1, 0, -1], 3)).toBe(4);
+    expect(quickLevel(Array(20).fill(1), 3)).toBe(9);
+    expect(quickLevel(Array(20).fill(-1), 3)).toBe(1);
   });
 });
 
@@ -87,6 +108,7 @@ describe('后台设置', () => {
     expect(normalizeSiteConfig({}).match).toEqual(DEFAULT_MATCH_CONFIG);
     expect(normalizeMatch({ enabled: true, botAfterSeconds: -1, clock: { minutes: 0, moveSeconds: 20 }, range: { start: 900, max: 10 } })).toMatchObject({ enabled: true, botAfterSeconds: 30, clock: { minutes: 5, moveSeconds: 20 }, range: { start: 900, max: 900 } });
     expect(normalizeMatch({ rating: { spread: 40, minSpread: 90, ranks: [' 铜 ', '', 3], step: 0 } }).rating).toMatchObject({ spread: 40, minSpread: 40, ranks: ['铜'], step: 75 });
+    expect(normalizeMatch({ quick: { enabled: true, botAfterSeconds: 0, anyRuleSeconds: 0, startLevel: 10 } })).toMatchObject({ enabled: false, quick: { enabled: true, botAfterSeconds: 15, anyRuleSeconds: 0, startLevel: 3 } });
     expect(normalizeMatch({ rating: { ranks: [] } }).rating.ranks).toHaveLength(19);
   });
 });
@@ -279,6 +301,80 @@ describe('排队到开局', () => {
     expect(seen.sort()).toEqual(['阿一', '阿二']);
     expect(store.match.ratings('aaaaaaaa')[1]).toMatchObject({ games: 2 });
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 2, withBot: 2, done: 2 }]);
+  });
+
+  it('快速开局单独开：匹配照样关着；真人配上不记分，对阵页显示总场数和胜场，下完能再排', async () => {
+    use({ enabled: false, quick: { ...DEFAULT_MATCH_CONFIG.quick, enabled: true } });
+    const ask = async (path: string, want: object) => {
+      let status = 0;
+      const auth = { authUserId: () => 'cccccccc' } as unknown as AccountService;
+      const service = new MatchService(store, rooms, auth, personas);
+      await service.handle({ method: 'POST' } as never, {} as never, new URL(path, 'http://x'), ((_: unknown, code: number) => void (status = code)) as never, () => Promise.resolve({ ...me, want }));
+      service.stop();
+      return status;
+    };
+    expect(await ask('/api/rooms/match', { mode: 'casual' })).toBe(403);
+    expect(await ask('/api/rooms/match', { mode: 'rank' })).toBe(403);
+    expect(await ask('/api/rooms/match/take', { mode: 'quick' })).toBe(403);
+    expect(await ask('/api/rooms/match', { mode: 'quick' })).toBe(200);
+    for (const games of [0, 1]) {
+      const id = pair('quick');
+      const a = enter('aaaaaaaa', id);
+      enter('bbbbbbbb', id);
+      expect(a.view().match).toMatchObject({ mode: 'quick', ranks: { aaaaaaaa: `${games} 局 · 0 胜`, bbbbbbbb: `${games} 局 · ${games} 胜` } });
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(a.view().status).toBe('playing');
+      const room = rooms.get(id)!;
+      room.resign('aaaaaaaa');
+      room.broadcast();
+      expect(a.view().match).toMatchObject({ stage: 'over' });
+      expect(a.view().match!.changes).toBeUndefined();
+    }
+    expect(store.match.ratings('bbbbbbbb')).toEqual({});
+    expect(store.match.quickResults('aaaaaaaa')).toEqual([-1, -1]);
+    expect(store.match.quickResults('bbbbbbbb', 1)).toEqual([1]);
+    expect(match.info('bbbbbbbb').record).toMatchObject({ total: 2, wins: 2 });
+    // 排着队时后台关掉，就不再配
+    match.poll('aaaaaaaa', { ...me, want: { mode: 'quick' } });
+    use({ enabled: true });
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(match.info(null).waiting).toBe(0);
+  });
+
+  it('快速开局没人时，来的分身和玩家强弱相近，2 对 2 也能补齐，看不出是分身', async () => {
+    const level = { 弱: 1, 中: 3, 强: 9 } as const;
+    personas.install({ ...tinyModel(), personas: Object.entries(level).map(([nickname, lv]) => ({ nickname, level: lv, on: true })) });
+    const open = async (startLevel: number, size: 1 | 2) => {
+      use({ enabled: false, quick: { enabled: true, botAfterSeconds: 5, anyRuleSeconds: 2, startLevel } });
+      const want = { mode: 'quick', size };
+      let r = match.poll('aaaaaaaa', { ...me, want });
+      for (let i = 0; i < 9 && r.state === 'waiting'; i++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        r = match.poll('aaaaaaaa', { ...me, want });
+      }
+      const { roomId } = r as { roomId: string };
+      const a = enter('aaaaaaaa', roomId);
+      await vi.advanceTimersByTimeAsync(9_000);
+      const v = a.view();
+      expect(v.status).toBe('playing');
+      expect(JSON.stringify(v)).not.toMatch(/机器人|拟人|分身|persona|bot:/);
+      const others = v.seats.flat().filter((s) => s!.userId !== 'aaaaaaaa');
+      expect(others.every((s) => s!.online && s!.bot === undefined)).toBe(true);
+      const room = rooms.get(roomId)!;
+      room.resign('aaaaaaaa');
+      room.broadcast();
+      await vi.advanceTimersByTimeAsync(6_000);
+      room.broadcast();
+      expect(a.view().match!.stage).toBe('over');
+      room.leave('aaaaaaaa');
+      room.broadcast();
+      await vi.advanceTimersByTimeAsync(13_000);
+      return others.map((s) => s!.nickname);
+    };
+    expect(await open(9, 1)).toEqual(['强']);
+    // 输过一局，从 4 级配成 3 级
+    expect(await open(4, 1)).toEqual(['中']);
+    expect((await open(4, 2)).sort()).toEqual(['中', '弱', '强'].sort());
   });
 });
 

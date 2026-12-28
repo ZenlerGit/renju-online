@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { MatchMode, Rating } from '@renju/core';
+import type { GameResult, MatchMode, Rating } from '@renju/core';
 
-/** 后台看两种玩法用的数 */
+/** 后台看各种玩法用的数 */
 export interface MatchStats {
   mode: MatchMode;
   /** 配上几局、其中几局有分身、几局下完了 */
@@ -22,6 +22,17 @@ export class MatchStore {
     this.db = db;
   }
 
+  /** 这个人最近几局快速开局的输赢，从早到晚：1 赢、0 和、-1 输 */
+  quickResults(accountId: string, limit = 20): number[] {
+    const rows = this.db
+      .prepare(`SELECT g.result, gp.team FROM matches m JOIN game_players gp ON gp.game_id = m.game_id AND gp.account_id = ? JOIN games g ON g.id = m.game_id
+                WHERE m.mode = 'quick' AND g.result IS NOT NULL ORDER BY m.id DESC LIMIT ?`)
+      .all(accountId, limit) as { result: string; team: number }[];
+    return rows.reverse().map((r) => {
+      const res = JSON.parse(r.result) as GameResult;
+      return res.kind === 'draw' ? 0 : res.winner === r.team ? 1 : -1;
+    });
+  }
 
   /** 这个人的分，键见 ratingMode */
   ratings(accountId: string): Record<string, Rating> {

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { rankLabel, rankOf, ratingMode, type PlayerCard, type RankMove, type Rating, type RatingConfig } from '@renju/core';
+import { rankLabel, rankOf, ratingMode, type PlayerCard, type RankMove, type Rating, type RatingConfig, type SiteRule } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { playerCard } from './api.ts';
 import './match.css';
@@ -13,6 +13,19 @@ export function RankBadge({ rating, cfg }: { rating: Pick<Rating, 'score' | 'gam
       <b>{rankLabel(rating, cfg)}</b>
       <i><i style={{ width: `${Math.round((placing ? rating.games / cfg.placement : rankOf(rating.score, cfg).progress) * 100)}%` }} /></i>
     </span>
+  );
+}
+
+/** 能接受哪些规则，至少留一个 */
+export function RulePicks({ all, on, onChange }: { all: SiteRule[]; on: string[]; onChange: (v: string[]) => void }) {
+  const flip = (key: string) => all.map((r) => r.key).filter((k) => (k === key ? !on.includes(k) : on.includes(k)));
+  return (
+    <div class="mt-picks" role="group" aria-label="规则">
+      {all.map((r) => {
+        const has = on.includes(r.key);
+        return <button key={r.key} aria-pressed={has} class={has ? 'on' : ''} onClick={() => (has && on.length === 1 ? undefined : onChange(flip(r.key)))}>{has ? '✓ ' : ''}{r.name}</button>;
+      })}
+    </div>
   );
 }
 

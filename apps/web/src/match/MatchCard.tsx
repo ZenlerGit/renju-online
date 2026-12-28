@@ -1,4 +1,4 @@
-import { MATCH_MODES, matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
+import { matchRules, newRating, ratingMode, ruleReady, type SiteConfig } from '@renju/core';
 import { go } from '../nav.ts';
 import { lastWant, useMatchInfo } from './api.ts';
 import { RankBadge } from './parts.tsx';
@@ -10,6 +10,8 @@ export function MatchCard({ site }: { site: SiteConfig }) {
   const on = cfg.enabled && rules.length > 0;
   const info = useMatchInfo(on, 5_000);
   if (!on) return null;
+  // 快速开局也开着时，「回到对局」由它显示
+  if (info?.roomId && cfg.quick.enabled) return null;
   if (info?.roomId) {
     return (
       <a class="mt-card" href={`/r/${info.roomId}`}>
@@ -22,7 +24,7 @@ export function MatchCard({ site }: { site: SiteConfig }) {
   return (
     <button class="mt-card" onClick={() => go('/match')}>
       <span>
-        <b>{Object.values(MATCH_MODES).join(' / ')}</b>
+        <b>匹配 / 排位</b>
         <small>{info?.waiting ? `${info.waiting} 人在等` : '找个人下一局'}</small>
       </span>
       {mode === 'rank' && info ? <RankBadge rating={info.ratings[ratingMode(size)] ?? newRating(cfg.rating)} cfg={cfg.rating} /> : null}

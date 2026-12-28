@@ -10,6 +10,7 @@ import { Presence } from '../../components/Presence.tsx';
 import { useTip } from '../../custom/Tip.tsx';
 import { useMode } from '../../mode.ts';
 import { MatchCard } from '../../match/MatchCard.tsx';
+import { QuickStart } from '../../match/QuickStart.tsx';
 import './battle.css';
 
 function greeting(h = new Date().getHours()): string {
@@ -149,6 +150,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
         </div>
       ) : null}
 
+      <QuickStart site={site} />
       <div class="bt-actions">
         <button class="bt-create" onClick={onOpenCreate} disabled={creating} data-guide="create">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>

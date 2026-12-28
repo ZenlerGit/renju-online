@@ -68,7 +68,8 @@ import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio
 import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
-import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
+import { AGAIN_URL, QUICK_URL } from '../match/api.ts';
+import { MatchCover } from '../match/MatchCover.tsx';
 import { PlayerRecord } from '../match/parts.tsx';
 import { RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
@@ -2204,12 +2205,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
             onAgain={
               mySeat
                 ? () => {
+                    // 快速开局的再来一局是回去排队
+                    if (room.match?.mode === 'quick') return leaveRoom(QUICK_URL);
                     if (!myReady) send({ t: 'ready', ready: true });
                     setResultFor(null);
                   }
                 : undefined
             }
-            onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
+            onMatch={mySeat && room.match?.stage === 'over' && room.match.mode !== 'quick' ? () => leaveRoom(AGAIN_URL) : undefined}
             extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
@@ -2222,7 +2225,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         );
       }}</Presence>
 
-      <MatchCover room={room} me={me} skew={skew.current} onLeave={() => leaveRoom()} onAgain={() => leaveRoom(AGAIN_URL)} />
+      <MatchCover room={room} rule={ruleName(room.config)} me={me} skew={skew.current} onLeave={() => leaveRoom()} onAgain={() => leaveRoom(room.match?.mode === 'quick' ? QUICK_URL : AGAIN_URL)} />
 
       {toast ? <div class="toast">{toast}</div> : null}
     </div>

@@ -1,16 +1,21 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  MATCH_MODES,
   matchRange,
   matchRules,
   newRating,
+  quickLevel,
   rankLabel,
   rankOf,
   ratingMode,
+  recordLabel,
   ruleReady,
   sanitizeAvatar,
   sanitizeNickname,
   type BalancedCounts,
+  type MatchConfig,
   type MatchInfo,
+  type MatchMode,
   type MatchReply,
   type Persona,
   type PlayerCard,
@@ -33,6 +38,11 @@ import { rateGame } from './rate.ts';
 const GONE_MS = 8_000;
 /** 开局库有几条，隔这么久重新数 */
 const COUNTS_MS = 10_000;
+
+/** 分身差一级，挑人时算差多少分：一个段位 */
+const LEVEL_COST = 75;
+
+const modeOn = (cfg: MatchConfig, mode: MatchMode) => (mode === 'quick' ? cfg.quick.enabled : cfg.enabled);
 
 /** 一个人的战绩和段位分 */
 export function playerCard(store: Store, id: string): PlayerCard {
@@ -84,7 +94,7 @@ export class MatchService {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof MatchWant, unknown>>;
     const all = this.rules().map((r) => r.key);
     const rules = Array.isArray(w.rules) ? all.filter((k) => (w.rules as unknown[]).includes(k)) : [];
-    return { mode: w.mode === 'rank' ? 'rank' : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
+    return { mode: typeof w.mode === 'string' && Object.hasOwn(MATCH_MODES, w.mode) ? (w.mode as MatchMode) : 'casual', rules: rules.length ? rules : all, size: w.size === 2 ? 2 : 1 };
   }
 
   /** 没下完的匹配局 */
@@ -98,12 +108,15 @@ export class MatchService {
   private ticket(userId: string, body: { nickname?: unknown; avatar?: unknown; want?: unknown }, now: number): Ticket {
     const avatar = sanitizeAvatar(body.avatar);
     const old = this.queue.get(userId);
-    const wait = currentSite().match.botAfterSeconds * 1000 * (0.6 + Math.random() * 0.8);
+    const cfg = currentSite().match;
+    const want = this.want(body.want);
+    const wait = (want.mode === 'quick' ? cfg.quick : cfg).botAfterSeconds * 1000 * (0.6 + Math.random() * 0.8);
     return {
       userId,
       nickname: sanitizeNickname(body.nickname) ?? '棋手',
       ...(avatar ? { avatar } : {}),
-      want: this.want(body.want),
+      want,
+      allRules: this.rules().map((r) => r.key),
       ratings: this.store.match.ratings(userId),
       since: old?.since ?? now,
       helpAt: old?.helpAt ?? now + wait,
@@ -151,6 +164,7 @@ export class MatchService {
       ratings: userId ? playerCard(this.store, userId).ratings : {},
       offers: others.flatMap((t) => (t.want.mode === 'casual' && t.want.size === 1 ? [{ userId: t.userId, nickname: t.nickname, ...(t.avatar ? { avatar: t.avatar } : {}), rules: t.want.rules, waitedMs: now - t.since }] : [])),
       roomId: userId ? this.held(userId) : null,
+      record: userId ? this.store.getPlayerStats(userId) : { total: 0, wins: 0 },
     };
   }
 
@@ -158,19 +172,20 @@ export class MatchService {
     const now = Date.now();
     for (const t of this.queue.values()) if (now - t.seen > GONE_MS) this.cancel(t.userId);
     const { match } = currentSite();
-    if (!match.enabled) return this.queue.clear();
+    for (const t of this.queue.values()) if (!modeOn(match, t.want.mode)) this.queue.delete(t.userId);
     for (const g of pairUp([...this.queue.values()], match, now)) this.open(g);
   }
 
-  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的，分差超过最宽范围的不要。不够返回 null */
+  /** 挑几个分身补上：不和他刚遇到过的重样；排位挑分近的，分差超过最宽范围的不要；快速开局按最近的输赢挑强弱差不多的。不够返回 null */
   private helpers(g: Group): (Persona & Pick<Ticket, 'ratings'>)[] | null {
     const cfg = currentSite().match;
     const want = g.players.reduce((sum, p) => sum + ratingOf(p, g.size, cfg).score, 0) / g.players.length;
+    const level = g.mode === 'quick' ? g.players.reduce((sum, p) => sum + quickLevel(this.store.match.quickResults(p.userId), cfg.quick.startLevel), 0) / g.players.length : null;
     const list = this.personas.spare().flatMap((p) => {
       const one = { ...p, ratings: this.store.match.ratings(p.id) };
       const far = g.mode === 'rank' ? Math.abs(ratingOf(one, g.size, cfg).score - want) : 0;
       if (far > cfg.range.max) return [];
-      return [{ one, cost: far + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) }];
+      return [{ one, cost: far + (level === null ? 0 : Math.abs(p.level - level) * LEVEL_COST) + Math.random() * 150 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) }];
     });
     if (list.length < g.bots) return null;
     return list.sort((a, b) => a.cost - b.cost).slice(0, g.bots).map((x) => x.one);
@@ -198,9 +213,10 @@ export class MatchService {
     const waitedMs = g.players.reduce((sum, p) => sum + now - p.since, 0) / g.players.length;
     const matchId = this.store.match.add({ mode: g.mode, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
     const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), ratings: p.ratings }))].map((p) =>
-      g.mode === 'rank' ? { ...p, rank: rankLabel(ratingOf(p, g.size, cfg), cfg.rating) } : p,
+      g.mode === 'casual' ? p : { ...p, rank: g.mode === 'rank' ? rankLabel(ratingOf(p, g.size, cfg), cfg.rating) : recordLabel(this.store.getPlayerStats(p.userId)) },
     );
     room.seatMatch(splitTeams(everyone, g.size, cfg), {
+      mode: g.mode,
       joinMs: cfg.joinSeconds * 1000,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
@@ -241,8 +257,9 @@ export class MatchService {
     if (!userId) return json(res, 401, { error: '请刷新页面再试' }), true;
     const body = (await readBody()) as Record<string, unknown>;
     if (url.pathname.endsWith('/cancel')) return this.cancel(userId), json(res, 200, { ok: true }), true;
-    if (!currentSite().match.enabled || !this.rules().length) return json(res, 403, { error: '匹配现在没开' }), true;
-    if (url.pathname.endsWith('/take')) {
+    const take = url.pathname.endsWith('/take');
+    if (!modeOn(currentSite().match, take ? 'casual' : this.want(body.want).mode) || !this.rules().length) return json(res, 403, { error: '匹配现在没开' }), true;
+    if (take) {
       const roomId = this.held(userId) ?? this.take(userId, String(body.userId), body);
       return roomId ? json(res, 200, { state: 'found', roomId }) : json(res, 409, { error: '他已经下上了' }), true;
     }

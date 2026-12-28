@@ -24,6 +24,9 @@ describe('返回层级', () => {
     expect(parentOf('/p/20261226/answers')).toBe('/p/20261226');
     expect(parentOf('/plaza')).toBe('/');
   });
+  it('快速开局正在找人时，上一层是对战页', () => {
+    expect(parentOf('/battle/quick')).toBe('/battle');
+  });
   it('首页没有上一层', () => {
     expect(parentOf('/')).toBeNull();
   });

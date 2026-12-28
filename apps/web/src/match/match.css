@@ -7,6 +7,17 @@
 .mt-go { font-size: 28px; line-height: 1; color: #f2b84b; }
 .bt-dark .mt-card { background: linear-gradient(120deg, #3a6b56, #2f5d4a); }
 
+/* 对战页的快速开局 */
+.mt-quick { margin-top: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; border-radius: 22px; background: linear-gradient(120deg, #2f5d4a, #1f4335); color: #fbf8f1; }
+.bt-dark .mt-quick { background: linear-gradient(120deg, #3a6b56, #2f5d4a); }
+.mt-quick-top { display: flex; align-items: baseline; justify-content: space-between; }
+.mt-quick-top b { font-size: 22px; font-weight: 900; }
+.mt-quick-top small { font-size: 14px; color: #cfe0d6; }
+.mt-quick-go { display: flex; gap: 10px; }
+.mt-quick-go button { flex: 1; min-height: 64px; border: 0; border-radius: 18px; background: #f2b84b; color: #3a2a06; font: inherit; font-size: 22px; font-weight: 900; }
+.mt-quick .mt-picks button { min-height: 40px; padding: 0 14px; font-size: 14px; background: transparent; border-color: rgba(255, 255, 255, .35); color: inherit; }
+.mt-quick .mt-picks button.on { background: rgba(255, 255, 255, .18); border-color: transparent; }
+
 .mt-rank { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; min-width: 64px; }
 .mt-rank b { font-size: 16px; font-weight: 900; color: #f2b84b; }
 .mt-rank > i { width: 64px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .22); overflow: hidden; }
