@@ -194,8 +194,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   const bansOn = f.studyBans && deviceBansOn();
   /** 正在摆禁点 */
   const [banning, setBanning] = useState(false);
-  const [image, setImage] = useState<File | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
 
   const [cur, setCur] = useState<{ line: Point[]; at: number }>({ line: [], at: 0 });
   const currentMovesCode = useMemo(() => movesToString(cur.line, size), [cur.line, size]);
@@ -751,19 +750,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                       icon={<BanIcon />}
                     />
                   ) : null}
-                  <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const el = e.target as HTMLInputElement;
-                      const file = el.files?.[0];
-                      el.value = '';
-                      if (file) setImage(file);
-                    }}
-                  />
+                  <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => setImporting(true)} icon={<CameraIcon />} />
               </>
             }
           />
@@ -900,23 +887,19 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             )}
           </Presence>
 
-          <Presence show={!!image}>
-            {() =>
-              image && (
-                <ImageImportDialog
-                  file={image}
-                  onRetry={() => fileInput.current?.click()}
-                  onClose={() => setImage(null)}
-                  onImport={(moves, title, noOrder) => {
-                    track('recognize');
-                    setSnapshot(null);
-                    setReviewOn(false);
-                    setLoaded({ tree: createReview(null, moves), walls: [], size: BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
-                    setImage(null);
-                  }}
-                />
-              )
-            }
+          <Presence show={importing}>
+            {() => (
+              <ImageImportDialog
+                onClose={() => setImporting(false)}
+                onImport={(moves, title, noOrder) => {
+                  track('recognize');
+                  setSnapshot(null);
+                  setReviewOn(false);
+                  setLoaded({ tree: createReview(null, moves), walls: [], size: BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
+                  setImporting(false);
+                }}
+              />
+            )}
           </Presence>
         </div>
       )}

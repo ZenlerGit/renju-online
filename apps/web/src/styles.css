@@ -97,8 +97,14 @@ a { color: inherit; text-decoration: none; }
 .open-bar .open-bar-x { margin-left: 0; width: 40px; height: 36px; color: var(--muted); }
 
 
+/* 长按不选字、不弹浏览器菜单、不拖起图标：只管按钮、链接和棋盘这一块，聊天文字和输入框不管 */
+button, a, [role='button'], .board-stage, .board-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button img, a img { -webkit-user-drag: none; }
+:is(button, a, [role='button'], .board-stage, .board-wrap) :is(input, textarea) { -webkit-user-select: text; user-select: text; }
+
 .board-wrap { padding: 8px 16px 0; }
-.board { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; outline: none; user-select: none; -webkit-user-select: none; border-radius: 6px; }
+/* 单指在棋盘上照常滚页面，双指缩放让给「双指点一下退一步」 */
+.board { display: block; width: 100%; height: auto; touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; outline: none; user-select: none; -webkit-user-select: none; border-radius: 6px; }
 
 .turnbar { margin: 10px 16px 0; padding: 10px 14px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; color: #fff; font-weight: 700; }
 
@@ -1284,6 +1290,11 @@ html, body { overflow-x: clip; }
 .ab-x { border: 0; background: none; color: #bbb; font: inherit; padding: 7px 10px 7px 2px; cursor: pointer; }
 
 .ir-dialog { gap: 10px; width: min(520px, 94vw); text-align: left; max-height: 92dvh; overflow-y: auto; }
+.ir-dialog.over { outline: 3px dashed var(--accent, #c9862b); outline-offset: -6px; }
+.ir-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 200px; border: 2px dashed var(--line-strong, #cfc7b6); border-radius: 12px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ir-plus { font-size: 48px; line-height: 1; }
+.ir-mouse { display: none; }
+@media (hover: hover) and (pointer: fine) { .ir-touch { display: none; } .ir-mouse { display: inline; } }
 .ir-scroll { max-height: 56dvh; overflow: auto; border-radius: 8px; border: 1px solid var(--line, #ddd); touch-action: none; overscroll-behavior: contain; }
 .ir-wrap { position: relative; overflow: hidden; }
 .ir-wrap.peek .ir-stone { opacity: 0; pointer-events: none; }
