@@ -1,3 +1,4 @@
+import { normalizePacks, type PackFile } from './pack.ts';
 /**
  * 站点配置：管理后台能改的所有东西（规则列表与图解、建房默认值、下拉选项、机器人、文案）。
  * 服务端存在数据库里，GET /api/site 公开读取；前端拿不到时用 DEFAULT_SITE_CONFIG。
@@ -193,6 +194,8 @@ export interface SiteConfig {
   gif: GifTiming;
   /** 匹配：开不开、用哪种做法 */
   match: MatchConfig;
+  /** 素材包（表情 / 道具 / 语音）：后台上传，检查通过才存 */
+  packs: PackFile[];
   /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
@@ -728,6 +731,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true, studyBans: false, enginePreloadMetered: false } },
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
+  packs: [],
   speech: { lesson: true, roomChat: false },
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
@@ -794,6 +798,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
+    packs: normalizePacks(r.packs),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     speech: { lesson: typeof r.speech?.lesson === 'boolean' ? r.speech.lesson : d.speech.lesson, roomChat: typeof r.speech?.roomChat === 'boolean' ? r.speech.roomChat : d.speech.roomChat },

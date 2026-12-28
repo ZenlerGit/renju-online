@@ -65,3 +65,24 @@ describe('素材包格式', () => {
     for (const s of ['renju-pack', 'happy', 'rose', 'flinch', 'durationMs']) expect(PACK_PROMPT).toContain(s);
   });
 });
+
+import { customEmoteOf, customPropOf, normalizePacks, voiceTexts } from '../src/pack.ts';
+
+describe('站点里的素材包', () => {
+  it('非法包丢掉，和内置撞 id 的条目丢掉，同类重复的也丢掉', () => {
+    const emoteA = { format: 'renju-pack', version: 1, type: 'emote', name: 'A', items: [{ id: 'wink-1', name: '眨', durationMs: 2000, sound: 'happy' }, { id: 'happy', name: '撞', durationMs: 2000, sound: 'happy' }] };
+    const emoteB = { format: 'renju-pack', version: 1, type: 'emote', name: 'B', items: [{ id: 'wink-1', name: '又一个', durationMs: 2000, sound: 'cry' }] };
+    const bad = { format: 'nope' };
+    const out = normalizePacks([emoteA, emoteB, bad]);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.items.map((i) => i.id)).toEqual(['wink-1']);
+    expect(customEmoteOf(out, 'wink-1')?.name).toBe('眨');
+    expect(customEmoteOf(out, 'happy')).toBeNull();
+    expect(customPropOf(out, 'wink-1')).toBeNull();
+  });
+
+  it('语音包的文字可以取出来', () => {
+    const v = { format: 'renju-pack', version: 1, type: 'voice', name: 'v', items: [{ id: 'hi-1', text: '你好' }] };
+    expect(voiceTexts(normalizePacks([v]))).toEqual(['你好']);
+  });
+});

@@ -250,7 +250,7 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'away': return <AwayForm {...form} />;
       case 'ai': return <AiForm {...form} tab={t as AiTab} />;
       case 'puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
-      case 'chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><PackForm /></>;
+      case 'chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><PackForm {...form} /></>;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
       case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;

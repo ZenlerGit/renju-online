@@ -191,3 +191,38 @@ export const BUILTIN_PROP_PACK: PackFile = {
     { id: 'bird', name: '小鸟', icon: '🐦', durationSec: 3.6, reaction: 'none', sound: 'bird' },
   ],
 };
+
+/** 站点里存的素材包：只留检查通过的；自定义 id 不能和内置的撞，同一类型里也不能重复 */
+export const MAX_PACKS = 20;
+export function normalizePacks(raw: unknown): PackFile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PackFile[] = [];
+  const used = { emote: new Set<string>(EMOTE_SOUNDS), prop: new Set<string>(PROP_SOUNDS), voice: new Set<string>() };
+  for (const p of raw.slice(0, MAX_PACKS)) {
+    const r = validatePack(p);
+    if (!r.ok) continue;
+    const keep = r.pack.items.filter((it) => {
+      const key = r.pack.type === 'voice' ? (it as VoiceItem).text : it.id;
+      const set = used[r.pack.type];
+      if (set.has(key)) return false;
+      set.add(key);
+      return true;
+    });
+    if (keep.length) out.push({ ...r.pack, items: keep });
+  }
+  return out;
+}
+
+/** 自定义表情 / 道具：按 id 找，没有返回 null（内置的不在这里找） */
+export function customEmoteOf(packs: readonly PackFile[], id: string): EmoteItem | null {
+  for (const p of packs) if (p.type === 'emote') for (const it of p.items) if (it.id === id) return it as EmoteItem;
+  return null;
+}
+export function customPropOf(packs: readonly PackFile[], id: string): PropItem | null {
+  for (const p of packs) if (p.type === 'prop') for (const it of p.items) if (it.id === id) return it as PropItem;
+  return null;
+}
+/** 语音包里的快捷语文字，合进站点的快捷语 */
+export function voiceTexts(packs: readonly PackFile[]): string[] {
+  return packs.flatMap((p) => (p.type === 'voice' ? p.items.map((it) => (it as VoiceItem).text) : []));
+}
