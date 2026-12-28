@@ -21,7 +21,7 @@ import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine, strongAnalyze } from './engine.ts';
 import { Admin } from './admin.ts';
-import { loadSiteFromStore } from './site.ts';
+import { currentSite, loadSiteFromStore } from './site.ts';
 import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { setDebugLogFile } from './debugAnalyze.ts';
@@ -73,6 +73,9 @@ const personas = new PersonaService(store, rooms);
 const match = new MatchService(store, rooms, account, personas);
 customPuzzles.cleanup();
 setInterval(() => customPuzzles.cleanup(), 60 * 60_000).unref();
+const cleanFair = () => store.fair.cleanup(Date.now() - currentSite().fair.keepDays * 86_400_000);
+cleanFair();
+setInterval(cleanFair, 60 * 60_000).unref();
 /** 学习模块：语音、开局谱和发布出去的文件都在数据目录，部署不覆盖 */
 const learn = new LearnService(store, process.env.LEARN_DIR ?? join(dirname(DB_FILE), 'learn'), (req) => account.authUserId(req), strongAnalyze);
 /** 后台上传的首页配图（轮播、快捷入口、资讯封面） */

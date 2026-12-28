@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FAIR_CONFIG as C, fairWeight, judgeFair, mailbox, normalizeFair, type FairGame, type FairPlayer } from '../src/index.ts';
+import { DEFAULT_FAIR_CONFIG as C, fairNote, fairText, fairWeight, judgeFair, mailbox, normalizeFair, type FairGame, type FairPlayer } from '../src/index.ts';
 
 const H = 3_600_000;
 const NOW = 1000 * H;
@@ -65,9 +65,26 @@ describe('防刷', () => {
     expect(fairWeight(v, 'zz', { ...C, apply: true })).toBe(0);
   });
 
+  it('给玩家看的提示：只在生效且打了折时有；有机器人的局不说原因', () => {
+    const on = { ...C, apply: true };
+    const say = (g: FairGame, id: string) => { const n = fairNote(judgeFair(g, on), id, on); return n && fairText(n); };
+    expect(fairNote(judgeFair(game({ past: met(9) }), C), 'a', C)).toBeNull();
+    expect(say(game(), 'a')).toBeNull();
+    expect(say(game({ past: met(2) }), 'a')).toBe('和同一个人下多了，这局算 60%');
+    expect(say(game({ past: met(9) }), 'a')).toBe('和同一个人下多了，这局不算分');
+    const teams: FairGame['teams'] = [[P('a', { games: 0 })], [P('b')]];
+    expect(say(game({ teams }), 'a')).toBeNull();
+    expect(say(game({ teams }), 'b')).toBe('对手还在定级，这局算 50%');
+    const bot = judgeFair(game({ teams: [[P('a')], [P('x', { bot: true })]] }), on);
+    expect(fairNote(bot, 'a', on)).toEqual({ percent: 0 });
+    expect(fairText({ percent: 0 })).toBe('这局不算分');
+  });
+
   it('设置不合法的换成默认', () => {
     expect(normalizeFair(undefined)).toEqual(C);
     expect(normalizeFair({ apply: 'yes', repeatHours: 0, repeatPercents: [100, 200, 'x', 50], earlyMoves: 8, sameDevice: false })).toEqual({ ...C, repeatPercents: [100, 50], earlyMoves: 8, sameDevice: false });
+    expect(normalizeFair({ keepDays: 7 }).keepDays).toBe(90);
+    expect(normalizeFair({ keepDays: 30 }).keepDays).toBe(30);
     expect(normalizeFair({ repeatPercents: [] }).repeatPercents).toEqual(C.repeatPercents);
   });
 });

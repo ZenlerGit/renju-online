@@ -31,6 +31,7 @@ export function FairCards({ c, set, onOut }: FormProps & { onOut: () => void }) 
           <Field label="前几局是定级期"><Num label="前几局是定级期" value={f.placementGames} {...lim('placementGames')} unit="局" onChange={(v) => set((x) => (x.fair.placementGames = v))} /></Field>
           <Field label="对手在定级期，这局算"><Num label="对手在定级期，这局算" value={f.placingFoePercent} {...lim('percent')} unit="%" onChange={(v) => set((x) => (x.fair.placingFoePercent = v))} /></Field>
           <Switch label="标记同一台设备" hint="网络和浏览器都一样；一家人也会一样，只供参考" on={f.sameDevice} onChange={(v) => set((x) => (x.fair.sameDevice = v))} />
+          <Field label="记录留多久" hint="到期就删，找不回来"><Num label="记录留多久" value={f.keepDays} {...lim('keepDays')} unit="天" onChange={(v) => set((x) => (x.fair.keepDays = v))} /></Field>
         </div>
       </Card>
       <Card title="要留意的人" note={`最近 30 天排位 ${data?.games ?? 0} 局：有机器人 ${data?.bot ?? 0}，打折 ${data?.cut ?? 0}，提前退 ${data?.early ?? 0}。只列出来，不处罚。`}>
