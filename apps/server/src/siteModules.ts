@@ -31,6 +31,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'customPuzzle', name: '玩家出题', desc: '玩家出题的上限和定期清理', keys: ['customPuzzle'] },
   { id: 'gif', name: '整盘动图', desc: '整盘动图每一帧的停留时间', keys: ['gif'] },
   { id: 'match', name: '匹配', desc: '匹配开关、规则、时间、分身、段位', keys: ['match'] },
+  { id: 'rankNames', name: '段位名字', desc: '用哪一套名字，改过的单个名字', keys: ['rankNames'] },
   { id: 'fair', name: '排位防刷', desc: '重复对局打折、提前退、定级期，只记录还是生效', keys: ['fair'] },
   { id: 'away', name: '掉线与托管', desc: '掉线判定、托管、没人时多久解散', keys: ['away'] },
   { id: 'minigame', name: '微信小游戏', desc: '小游戏单独的配置', keys: ['minigame'] },

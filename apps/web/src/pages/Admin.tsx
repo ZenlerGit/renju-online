@@ -46,6 +46,7 @@ import { SpeechForm } from './admin/SpeechForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
+import { RankNamesForm } from './admin/RankNamesForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
@@ -244,6 +245,7 @@ function Console({ onOut }: { onOut: () => void }) {
   const settings = (p: PageId, t: string) => {
     switch (p) {
       case 'match': return <MatchForm {...form} onOut={onOut} />;
+      case 'rankNames': return <RankNamesForm {...form} />;
       case 'full': return <FullModeForm {...form} />;
       case 'simple': return <SimpleForm {...form} />;
       case 'away': return <AwayForm {...form} />;

@@ -14,6 +14,7 @@ import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_FAIR_CONFIG, normalizeFair, type FairConfig } from './fairPlay.ts';
 import { DEFAULT_MATCH_CONFIG, normalizeMatch, type MatchConfig } from './match.ts';
+import { DEFAULT_RANK_NAMES, normalizeRankNames, type RankNameConfig } from './rankNames.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_GIF_TIMING, normalizeGifTiming, type GifTiming } from './gif.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
@@ -194,6 +195,8 @@ export interface SiteConfig {
   gif: GifTiming;
   /** 匹配：开不开、用哪种做法 */
   match: MatchConfig;
+  /** 段位名字用哪一套、改了哪几个 */
+  rankNames: RankNameConfig;
   /** 排位防刷；不发给网页 */
   fair: FairConfig;
   /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
@@ -744,6 +747,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   gif: DEFAULT_GIF_TIMING,
   match: DEFAULT_MATCH_CONFIG,
+  rankNames: DEFAULT_RANK_NAMES,
   fair: DEFAULT_FAIR_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
   texts: {
@@ -798,6 +802,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
+    rankNames: normalizeRankNames(r.rankNames),
     fair: normalizeFair(r.fair),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },

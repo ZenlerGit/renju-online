@@ -403,3 +403,10 @@ button.adm-branch-name { cursor: pointer; }
 .adm-fair { overflow-x: auto; }
 .adm-fair td { white-space: nowrap; }
 .adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }
+.adm-rank-names th, .adm-rank-names td { width: 16%; white-space: nowrap; }
+.adm-rank-names .on { background: var(--adm-accent-bg); }
+.adm-rank-names .adm-input { min-width: 96px; }
+.adm-rank-look { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.adm-rank-look figure { margin: 0; display: flex; flex-direction: column; gap: 6px; text-align: center; }
+.adm-rank-look figure > div { flex: 1; min-height: 170px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--adm-line); border-radius: 12px; }
+.adm-rank-look .mt-change { padding: 0 8px; }
