@@ -1,4 +1,6 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
+import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { rmSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -49,6 +51,7 @@ import { AccountService } from './account/routes.ts';
 import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
+import { onError, router } from './http.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
@@ -221,7 +224,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
-const server = createServer(async (req, res) => {
+/** 还没搬到 Hono 的接口 */
+async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
     if (req.method === 'GET' && url.pathname === '/api/opening-book') {
@@ -534,7 +538,15 @@ const server = createServer(async (req, res) => {
     console.error(e);
     if (!res.headersSent) json(res, 500, { error: 'server' });
   }
+}
+
+const app = router();
+app.onError(onError);
+app.all('*', async (c) => {
+  await legacy(c.env.incoming, c.env.outgoing);
+  return RESPONSE_ALREADY_SENT;
 });
+const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
 // ---------- WebSocket：房间内的一切实时操作 ----------
 
