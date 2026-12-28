@@ -1,4 +1,4 @@
-// 把 sherpa-onnx 官方的中文语音模型打成 App 下载用的 zip：apps/web/public/tts/<名字>.zip，校验值写进同目录的 SHA256SUMS。
+// 把 sherpa-onnx 官方的中文语音模型打成 App 下载用的 zip：apps/web/public/tts/<名字>.zip，校验值写进同目录的 SHA256SUMS，再生成文件表 assets.json。
 // zip 里平铺模型要用的几个文件和 config.json（格式见 android-shell 的 SpeechBridge.java）。
 // 用法：node scripts/tts-model/pack.mjs <名字>，名字是下面 MODELS 里的一个。要 tar 能解 .tar.bz2（Linux、macOS、Git Bash、Windows 10 起自带的都行）
 import { execFileSync } from 'node:child_process';
@@ -61,6 +61,7 @@ try {
   const lines = (existsSync(sums) ? readFileSync(sums, 'utf8') : '').split('\n').filter((l) => l.trim() && !l.trim().endsWith(` ${name}.zip`));
   lines.push(`${createHash('sha256').update(zip).digest('hex')}  ${name}.zip`);
   writeFileSync(sums, lines.sort((a, b) => a.split(/\s+/)[1].localeCompare(b.split(/\s+/)[1])).join('\n') + '\n');
+  execFileSync(process.execPath, [join(import.meta.dirname, '../asset-index.mjs'), out], { stdio: 'inherit' });
   console.log(`${name}.zip：${(zip.length / 1e6).toFixed(1)} MB`);
 } finally {
   rmSync(work, { recursive: true, force: true });

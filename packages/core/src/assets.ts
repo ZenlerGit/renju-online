@@ -37,12 +37,24 @@ export interface AppAssets {
 /** 服务器上一个文件的校验值、大小，和要不要换下载地址 */
 export type AssetLook = (path: string) => { sha256: string; size: number; url?: string } | null;
 
-/** 读 sha256sum 的输出：每行「校验值  文件名」 */
-export function parseSums(text: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const line of text.split('\n')) {
-    const m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(line.trim());
-    if (m) out.set(m[2]!, m[1]!);
+/**
+ * 每个资源目录里的文件表（scripts/asset-index.mjs 按目录里的 SHA256SUMS 和文件生成）：文件名 → 校验值和大小。
+ * 服务器只读它拼清单，所以文件本身挪到私有存储、不放在网站目录里也行。
+ */
+export const ASSET_INDEX = 'assets.json';
+
+/** 读文件表，认不出的项跳过 */
+export function parseAssetIndex(text: string): Map<string, { sha256: string; size: number }> {
+  const out = new Map<string, { sha256: string; size: number }>();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return out;
+  }
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [name, v] of Object.entries(raw as Record<string, { sha256?: unknown; size?: unknown }>)) {
+    if (/^[\w.-]+$/.test(name) && typeof v?.sha256 === 'string' && /^[0-9a-f]{64}$/.test(v.sha256) && Number.isSafeInteger(v.size) && (v.size as number) > 0) out.set(name, { sha256: v.sha256, size: v.size as number });
   }
   return out;
 }

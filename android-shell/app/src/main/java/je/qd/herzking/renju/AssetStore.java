@@ -1,6 +1,7 @@
 package je.qd.herzking.renju;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
 import android.os.ParcelFileDescriptor;
 import android.webkit.MimeTypeMap;
@@ -40,6 +41,8 @@ import java.util.regex.Pattern;
  * 手机上的文件名是 SHA-256 加原来的扩展名，所以换了内容就是另一个文件，下不全的不会被当成好的。
  * 每次打开 App 在后台拉一次清单、按顺序把文件备好（标了 lazy 的用到才下）、删掉清单里没有的，不提醒用户。
  * 下载地址是清单项的 url（文件放在私有存储、带签名的临时地址时由服务器写上），没写就是网站上的 path。
+ * 要下载之前先拉一次网站的清单（每次打开 App 只拉一次）：App 更新后手机上存的还是旧清单，换上新的才知道新安装包里已经带了。
+ * 下下来和清单的校验值对不上的，这一版（这个校验值）不再下。
  */
 final class AssetStore {
     private static final String MANIFEST_URL = BuildConfig.HOME_URL + "api/assets";
@@ -54,6 +57,10 @@ final class AssetStore {
     }
 
     private final Context context;
+    /** bad：下下来对不上校验值的那些校验值 */
+    private final SharedPreferences prefs;
+    /** 这次打开 App 拉过网站的清单没有（拉没拉到都算） */
+    private volatile boolean tried;
     private final File dir;
     /** 安装包里带的文件：校验值 → 包里的文件名 */
     private final Map<String, String> bundled = new HashMap<>();
@@ -64,6 +71,7 @@ final class AssetStore {
 
     AssetStore(Context context) {
         this.context = context;
+        prefs = context.getSharedPreferences("assets", Context.MODE_PRIVATE);
         // 不备份的目录：权重三十来 MB，不占用户的云备份
         dir = new File(context.getNoBackupFilesDir(), "assets");
         try {
@@ -77,11 +85,19 @@ final class AssetStore {
         } catch (IOException | JSONException e) {
             // 打包时没带资源：全靠下载
         }
+        Map<String, JSONObject> inBundle = files;
         try (InputStream in = new FileInputStream(new File(dir, "manifest.json"))) {
             use(parse(read(in, MAX_MANIFEST)));
         } catch (IOException | JSONException e) {
             // 还没拉到过网站的清单：用安装包里的
         }
+        // 存的网站清单比安装包旧（App 刚更新、还没拉到新清单）：手机上没有、安装包里有同一个地址的，先用安装包里的
+        Map<String, JSONObject> next = new LinkedHashMap<>(files);
+        for (Map.Entry<String, JSONObject> e : next.entrySet()) {
+            JSONObject packed = inBundle.get(e.getKey());
+            if (packed != null && !bundled.containsKey(e.getValue().optString("sha256")) && downloaded(e.getKey()) == null) e.setValue(packed);
+        }
+        files = next;
     }
 
     /** 现在用的清单：网站的，或安装包里的 */
@@ -128,21 +144,32 @@ final class AssetStore {
         return f.isFile() ? f : null;
     }
 
-    /** 下载一个文件（在这个线程里），下过的马上返回；手上的清单里没有就当场拉一次网站的再找；还没有的、下不下来的抛错 */
+    /** 这次打开 App 还没拉过网站的清单就当场拉一次（在这个线程里）；拉不到接着用手上的 */
+    void settle() {
+        if (tried) return;
+        synchronized (this) {
+            if (tried) return;
+            try {
+                refresh();
+            } catch (IOException | JSONException e) {
+                tried = true;
+            }
+        }
+    }
+
+    /**
+     * 下载一个文件（在这个线程里），下过的马上返回。先 settle，所以安装包里带了的要在这之后用 inApk 拿，不会白下。
+     * 清单里没有的、安装包里带了的、下不下来的、这一版对不上校验值的抛错
+     */
     File fetch(String path, Progress progress) throws IOException {
+        settle();
         File f = downloaded(path);
         if (f != null) return f;
         JSONObject e = files.get(path);
-        if (e == null) {
-            try {
-                refresh();
-            } catch (JSONException ex) {
-                throw new IOException(ex);
-            }
-            e = files.get(path);
-        }
         if (e == null) throw new FileNotFoundException("清单里没有 " + path);
         String sha = e.optString("sha256");
+        if (bundled.containsKey(sha)) throw new IOException("安装包里有 " + path);
+        if (prefs.getStringSet("bad", new HashSet<>()).contains(sha)) throw new IOException("网站上的 " + path + " 和清单对不上");
         f = local(path, sha);
         synchronized (sha.intern()) {
             if (f.isFile()) return f;
@@ -150,6 +177,12 @@ final class AssetStore {
                 try {
                     download(e.optString("url", path), e.getLong("size"), sha, f, progress);
                     return f;
+                } catch (Mismatch ex) {
+                    Set<String> bad = new HashSet<>(prefs.getStringSet("bad", new HashSet<>()));
+                    bad.retainAll(shas());
+                    bad.add(sha);
+                    prefs.edit().putStringSet("bad", bad).apply();
+                    throw ex;
                 } catch (IOException | JSONException ex) {
                     if (i == TRIES) throw ex instanceof IOException ? (IOException) ex : new IOException(ex);
                     try {
@@ -215,6 +248,7 @@ final class AssetStore {
     private synchronized void refresh() throws IOException, JSONException {
         byte[] raw = get(MANIFEST_URL);
         use(parse(raw));
+        tried = true;
         try {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("不能建目录");
             File part = new File(dir, "manifest.json.part");
@@ -239,6 +273,20 @@ final class AssetStore {
         }
         files = next;
         manifest = m;
+    }
+
+    /** 下全了但和清单的校验值对不上：网站上的文件和清单不一致，重下也一样 */
+    private static final class Mismatch extends IOException {
+        Mismatch() {
+            super("文件内容和清单对不上");
+        }
+    }
+
+    /** 现在清单里的所有校验值 */
+    private Set<String> shas() {
+        Set<String> out = new HashSet<>();
+        for (JSONObject e : files.values()) out.add(e.optString("sha256"));
+        return out;
     }
 
     private File local(String path, String sha) {
@@ -299,7 +347,7 @@ final class AssetStore {
         for (byte b : sha.digest()) hex.append(String.format("%02x", b));
         if (!hex.toString().equals(expect)) {
             part.delete();
-            throw new IOException("文件内容对不上");
+            throw new Mismatch();
         }
         if (!part.renameTo(target)) throw new IOException("存不了文件");
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_ENGINE_FILES, appAssets, ENGINE_DIR, parseSums } from '../src/assets.ts';
+import { APP_ENGINE_FILES, appAssets, ENGINE_DIR, parseAssetIndex } from '../src/assets.ts';
 import type { SplashPlay } from '../src/splash.ts';
 
 const A = 'a'.repeat(64);
@@ -7,11 +7,10 @@ const B = 'b'.repeat(64);
 const play = (file: string): SplashPlay => ({ file, seconds: 3, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null });
 
 describe('资源清单', () => {
-  it('读 sha256sum 的输出，认不出的行跳过', () => {
-    expect([...parseSums(`${A}  rapfi.js\n${B} *model210901.bin\n\nbad line\n`)]).toEqual([
-      ['rapfi.js', A],
-      ['model210901.bin', B],
-    ]);
+  it('读文件表，名字、校验值、大小不对的跳过', () => {
+    const text = JSON.stringify({ 'model210901.bin': { sha256: A, size: 3 }, 'a/b.bin': { sha256: A, size: 1 }, 'x.bin': { sha256: 'zz', size: 1 }, 'y.bin': { sha256: B, size: 0 } });
+    expect([...parseAssetIndex(text)]).toEqual([['model210901.bin', { sha256: A, size: 3 }]]);
+    expect(parseAssetIndex('not json').size).toBe(0);
   });
 
   it('开屏文件在前、引擎权重按顺序在后、语音模型最后且用到才下；重复的只出一次，服务器上没有的不给', () => {
