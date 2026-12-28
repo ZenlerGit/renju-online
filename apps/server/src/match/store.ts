@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { GameResult, MatchMode, Rating } from '@renju/core';
+import { quickPoints, type GameResult, type MatchMode, type Rating } from '@renju/core';
 
 /** 后台看各种玩法用的数 */
 export interface MatchStats {
@@ -32,6 +32,16 @@ export class MatchStore {
       const res = JSON.parse(r.result) as GameResult;
       return res.kind === 'draw' ? 0 : res.winner === r.team ? 1 : -1;
     });
+  }
+
+  /** 这个人在快速开局里攒了几分 */
+  quickPoints(accountId: string): number {
+    const r = this.db
+      .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(json_extract(g.result, '$.winner') = gp.team), 0) AS wins
+                FROM matches m JOIN game_players gp ON gp.game_id = m.game_id AND gp.account_id = ? JOIN games g ON g.id = m.game_id
+                WHERE m.mode = 'quick' AND g.result IS NOT NULL`)
+      .get(accountId) as { n: number; wins: number };
+    return r.wins * quickPoints(true) + (r.n - r.wins) * quickPoints(false);
   }
 
   /** 这个人的分，键见 ratingMode */

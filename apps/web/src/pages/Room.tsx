@@ -71,7 +71,7 @@ import { GameEnd } from '../components/room/GameEnd.tsx';
 import { AGAIN_URL, QUICK_URL } from '../match/api.ts';
 import { MatchCover } from '../match/MatchCover.tsx';
 import { PlayerRecord } from '../match/parts.tsx';
-import { RankChange } from '../match/parts.tsx';
+import { FairLine, RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
 import { ChatPanel } from '../components/Chat.tsx';
@@ -2203,17 +2203,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
             info={`${ruleName(game.config)} · ${resultText(game).sub} · ${at.getMonth() + 1}月${at.getDate()}日 ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`}
             winLine={winLineOf(game)}
             onAgain={
-              mySeat
+              // 快速开局只有「再匹配」
+              mySeat && room.match?.mode !== 'quick'
                 ? () => {
-                    // 快速开局的再来一局是回去排队
-                    if (room.match?.mode === 'quick') return leaveRoom(QUICK_URL);
                     if (!myReady) send({ t: 'ready', ready: true });
                     setResultFor(null);
                   }
                 : undefined
             }
-            onMatch={mySeat && room.match?.stage === 'over' && room.match.mode !== 'quick' ? () => leaveRoom(AGAIN_URL) : undefined}
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : undefined}
+            onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(room.match?.mode === 'quick' ? QUICK_URL : AGAIN_URL) : undefined}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : <>{room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : null}{room.match?.fair?.[me] ? <FairLine note={room.match.fair[me]} /> : null}</>}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备

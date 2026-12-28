@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ModeSwitchDialog } from '../../components/ModeSwitch.tsx';
-import type { SiteConfig } from '@renju/core';
+import { quickRankLabel, type SiteConfig } from '@renju/core';
+import { useMatchInfo } from '../../match/api.ts';
 import { loginOpen } from '../../account.ts';
 import { authHeaders, ensureAccount, getLogin } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
@@ -13,11 +14,6 @@ import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
 import { SIMPLE_MODE_OPEN } from '../../mode.ts';
-
-/** 段位显示组件（做匹配前固定显示未定级） */
-export function RankBadge({ label = '未定级' }: { label?: string }) {
-  return <span class="tiny muted">段位 {label}</span>;
-}
 
 export function MeTab({
   site,
@@ -38,6 +34,7 @@ export function MeTab({
   const [profileOpen, setProfileOpen] = useState(false);
   const [modeAsk, setModeAsk] = useState(false);
   const { name, avatar } = useProfile();
+  const level = useMatchInfo(site.match.quick.enabled, 30_000)?.quick;
   const [stats, setStats] = useState<{ total: number; wins: number; losses: number; draws: number } | null>(null);
   const [puzzleLevel, setPuzzleLevel] = useState<number | null>(null);
   const [myGamesCount, setMyGamesCount] = useState<number | null>(null);
@@ -104,7 +101,7 @@ export function MeTab({
               <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
             </svg>
           </button>
-          <RankBadge />
+          {level ? <span class="tiny muted">{quickRankLabel(level)}</span> : null}
         </div>
       </div>
 

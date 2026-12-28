@@ -1,0 +1,34 @@
+{
+  "rapfi-multi.js": {
+    "sha256": "e77271afc821a5407844cb8b85e70ced73d757e98f9355c141a4bc3f7fe1470f",
+    "size": 94796
+  },
+  "rapfi.js": {
+    "sha256": "aaf4519a1e6cd77d85baeee04c1ec454e3c9c5542e4e8a1a03003f9405de190d",
+    "size": 75271
+  },
+  "rapfi-multi.wasm": {
+    "sha256": "81ad6b1392f98a9109caeecbbfdbc4d8ef112948b1b165a01cd1284188fb8930",
+    "size": 1134584
+  },
+  "rapfi.wasm": {
+    "sha256": "8da9b30db087c9bbee51423e6971c31ebe61c58a2fdc9e19c30772e85c33af6e",
+    "size": 1161789
+  },
+  "model210901.bin": {
+    "sha256": "2fa08cb15cf240d9533548c3e011b03d46809f6858362e97ee873d0632aa2015",
+    "size": 23204
+  },
+  "mix9svqfreestyle_bsmix.bin.lz4": {
+    "sha256": "6bc0d1b0ff8e1d857f7f412923cd458f38f1a435087c91ae71fec3676c23ef62",
+    "size": 10030398
+  },
+  "mix9svqrenju_bs15_black.bin.lz4": {
+    "sha256": "7ab8c974c30da07717ce6a504616a62ac8c981500503f0ced0fadefd3f46c5ec",
+    "size": 9984172
+  },
+  "mix9svqrenju_bs15_white.bin.lz4": {
+    "sha256": "a31f318518d3b5630489054d9eb013fd5353c553999640c2bcfd8d95e6fe4e4e",
+    "size": 9844944
+  }
+}

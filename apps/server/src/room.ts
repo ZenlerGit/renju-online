@@ -213,8 +213,8 @@ function botOpeningAction(s: OpeningState, rule: RuleId, level: BotLevel): Openi
   return (book && bookOpeningAction(s, rule, { book, strict: level >= 3 })) || autoOpeningAction(s)!;
 }
 
-/** 匹配的一局下完：记结果，算分的返回每人分数变化 */
-export type MatchDone = (game: { id: string; roster: Roster; result: GameResult }) => RoomMatchView['changes'];
+/** 匹配的一局下完：记结果，算分的返回每人分数变化和打折提示 */
+export type MatchDone = (game: { id: string; roster: Roster; result: GameResult; moves: number }) => Pick<RoomMatchView, 'changes' | 'fair'> | undefined;
 
 const matchView = ({ done: _done, ...view }: RoomMatchView & { done: MatchDone }): RoomMatchView => view;
 
@@ -1799,7 +1799,7 @@ export class Room {
     const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）', away: '对方掉线超时' }[r.reason];
     const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
     this.gamesPlayed += 1;
-    if (this.match) this.match = { ...this.match, stage: 'over', changes: this.match.done({ id: this.meta!.id, roster: this.game!.roster, result: r }) };
+    if (this.match) this.match = { ...this.match, stage: 'over', ...this.match.done({ id: this.meta!.id, roster: this.game!.roster, result: r, moves: this.game!.moves.length }) };
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
     this.config = { ...this.config, firstTeam: this.config.keepFirstTeam ? this.config.firstTeam : otherTeam(this.config.firstTeam), autoStart: false };
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位

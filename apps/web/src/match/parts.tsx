@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { rankLabel, rankOf, ratingMode, type PlayerCard, type RankMove, type Rating, type RatingConfig, type SiteRule } from '@renju/core';
+import { fairText, quickRankLabel, rankLabel, rankOf, ratingMode, type FairNote, type PlayerCard, type QuickRank, type RankMove, type Rating, type RatingConfig, type SiteRule } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { playerCard } from './api.ts';
 import './match.css';
@@ -29,7 +29,17 @@ export function RulePicks({ all, on, onChange }: { all: SiteRule[]; on: string[]
   );
 }
 
-/** 点头像看到的战绩：段位（下过排位才有）、几胜几负、胜率 */
+/** 快速开局的等级和离下一级的进度 */
+export function LevelBadge({ rank }: { rank: QuickRank }) {
+  return (
+    <span class="mt-rank">
+      <b>{quickRankLabel(rank)}</b>
+      <i><i style={{ width: `${Math.round(rank.progress * 100)}%` }} /></i>
+    </span>
+  );
+}
+
+/** 点头像看到的战绩：等级、段位（下过排位才有）、几胜几负、胜率 */
 export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
   const [c, setC] = useState<PlayerCard | null>(null);
   useEffect(() => {
@@ -41,6 +51,7 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
   const rating = c.ratings[ratingMode(1)] ?? c.ratings[ratingMode(2)];
   return (
     <div class="pop-card">
+      {c.quick ? <b>{quickRankLabel(c.quick)}</b> : null}
       {rating ? <b>{rankLabel(rating, cfg)}</b> : null}
       <span>{c.total ? `${c.wins} 胜 ${c.losses} 负${c.draws ? ` ${c.draws} 和` : ''} · 胜率 ${Math.round((c.wins / c.total) * 100)}%` : '还没下过'}</span>
     </div>
@@ -48,13 +59,19 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
 }
 
 /** 下完一局段位怎么变的 */
-export function RankChange({ from, to, delta: d }: RankMove) {
+export function RankChange({ from, to, delta: d, progress }: RankMove) {
   return (
     <div class="mt-change">
       <span>{from === to ? to : `${from} → ${to}`}</span>
       {d !== undefined ? <b class={d < 0 ? 'down' : ''}>{d < 0 ? `▼ ${-d}` : `▲ ${d}`}</b> : null}
+      {progress !== undefined ? <i class="mt-bar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></i> : null}
     </div>
   );
+}
+
+/** 防刷生效时，这局打折或不算分 */
+export function FairLine({ note }: { note: FairNote }) {
+  return <p class="mt-fair"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" /></svg>{fairText(note)}</p>;
 }
 
 export interface FacePerson {

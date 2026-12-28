@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getRule, MATCH_LIMITS, MATCH_MODES, rankOf, ruleReady, type BalancedCounts, type MatchMode, type MatchSize } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
+import { FairCards } from './FairCards.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
 import { call, Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
@@ -17,7 +18,6 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
   }, []);
   const g = m.rating;
   const [samples, setSamples] = useState<{ size: MatchSize; fresh: number; old: number }[]>([]);
-  const [ranks, setRanks] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     void call<{ samples: typeof samples }>('POST', '/api/manage/match/samples', g).then((r) => alive && r.ok && setSamples(r.data.samples));
@@ -28,7 +28,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
   const picked = m.rules.flatMap((k) => usable.filter((r) => r.key === k));
   return (
     <>
-      <Card title="快速开局" note="首页一个大按钮，选 1 对 1 或 2 对 2 就排队。不算分，只显示总场数和胜场。规则、时间、要不要分身和下面的匹配共用。">
+      <Card title="快速开局" note="首页一个大按钮，选 1 对 1 或 2 对 2 就排队。不算段位分，下得多等级就高。规则、时间、要不要分身和下面的匹配共用。">
         <div class="adm-form">
           <Switch label="打开快速开局" hint="和匹配、排位分开，可以只开这个" on={m.quick.enabled} onChange={(v) => set((x) => (x.match.quick.enabled = v))} />
           <Field label="等多久没人就让分身上场" hint="每次前后浮动四成">
@@ -39,6 +39,12 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           </Field>
           <Field label="新人遇到几级的分身" hint="以后赢一局高一级，输一局低一级">
             <Num label="新人遇到几级的分身" value={m.quick.startLevel} {...lim('startLevel')} unit="级" onChange={(v) => set((x) => (x.match.quick.startLevel = v))} />
+          </Field>
+          <Field label="升级快慢" hint={`赢一局 2 分，和或输 1 分。升 2 级要 ${m.quick.levels.step} 分，以后每级多要 ${m.quick.levels.step} 分`}>
+            <Num label="升级快慢" value={m.quick.levels.step} {...lim('levelStep')} unit="分" onChange={(v) => set((x) => (x.match.quick.levels.step = v))} />
+          </Field>
+          <Field label="等级名" hint="从低到高，空格隔开；写几个就有几级" wide>
+            <Names value={m.quick.levels.names} onChange={(v) => set((x) => (x.match.quick.levels.names = v))} />
           </Field>
         </div>
       </Card>
@@ -87,15 +93,11 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           <Field label="第一个段位从多少分起"><Num label="第一个段位从多少分起" value={g.base} {...lim('score')} unit="分" onChange={(v) => set((x) => (x.match.rating.base = v))} /></Field>
           <Field label="每多少分升一个"><Num label="每多少分升一个" value={g.step} {...lim('rankStep')} unit="分" onChange={(v) => set((x) => (x.match.rating.step = v))} /></Field>
           <Field label="段位名" hint="从低到高，空格隔开" wide>
-            <textarea class="adm-input adm-textarea" rows={3} value={ranks ?? g.ranks.join(' ')} onBlur={() => setRanks(null)} onInput={(e) => {
-              const text = e.currentTarget.value;
-              const list = text.split(/\s+/).filter(Boolean);
-              setRanks(text);
-              if (list.length) set((x) => (x.match.rating.ranks = list));
-            }} />
+            <Names value={g.ranks} onChange={(v) => set((x) => (x.match.rating.ranks = v))} />
           </Field>
         </div>
       </Card>
+      <FairCards c={c} set={set} onOut={onOut} />
       <Card title="时间">
         <div class="adm-form">
           <Field label="配上后多久没进来算没来">
@@ -125,5 +127,17 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
         </table>
       </Card>
     </>
+  );
+}
+
+/** 一串名字，空格隔开 */
+function Names({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <textarea class="adm-input adm-textarea" rows={3} value={text ?? value.join(' ')} onBlur={() => setText(null)} onInput={(e) => {
+      const list = e.currentTarget.value.split(/\s+/).filter(Boolean);
+      setText(e.currentTarget.value);
+      if (list.length) onChange(list);
+    }} />
   );
 }

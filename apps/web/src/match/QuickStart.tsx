@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
-import { matchRules, recordLabel, ruleReady, type MatchSize, type SiteConfig } from '@renju/core';
+import { matchRules, ruleReady, type MatchSize, type SiteConfig } from '@renju/core';
 import { go } from '../nav.ts';
 import { lastQuick, QUICK_URL, saveQuick, useMatchInfo } from './api.ts';
-import { RulePicks } from './parts.tsx';
+import { LevelBadge, RulePicks } from './parts.tsx';
 
-/** 对战页最上面的「快速开局」：点 1 对 1 或 2 对 2 就去排队；没下完的局在这里回去 */
-export function QuickStart({ site }: { site: SiteConfig }) {
+/** 首页和对战页的「快速开局」：点 1 对 1 或 2 对 2 就去排队；没下完的局在这里回去。首页上不列规则，用上次选的 */
+export function QuickStart({ site, front }: { site: SiteConfig; front?: boolean }) {
   const rules = matchRules(site.match, site.rules).filter((r) => ruleReady(site, r));
   const on = site.match.quick.enabled && rules.length > 0;
   const info = useMatchInfo(on, 5_000);
@@ -30,12 +30,12 @@ export function QuickStart({ site }: { site: SiteConfig }) {
     <section class="mt-quick" aria-label="快速开局">
       <div class="mt-quick-top">
         <b>快速开局</b>
-        {info?.record.total ? <small>{recordLabel(info.record)}</small> : null}
+        {info?.quick ? <LevelBadge rank={info.quick} /> : null}
       </div>
       <div class="mt-quick-go">
         {([1, 2] as const).map((n) => <button key={n} onClick={() => start(n)}>{n} 对 {n}</button>)}
       </div>
-      {rules.length > 1 ? <RulePicks all={rules} on={chosen} onChange={setPicked} /> : null}
+      {!front && rules.length > 1 ? <RulePicks all={rules} on={chosen} onChange={setPicked} /> : null}
     </section>
   );
 }

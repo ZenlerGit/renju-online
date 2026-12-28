@@ -10,7 +10,10 @@
 /* 对战页的快速开局 */
 .mt-quick { margin-top: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; border-radius: 22px; background: linear-gradient(120deg, #2f5d4a, #1f4335); color: #fbf8f1; }
 .bt-dark .mt-quick { background: linear-gradient(120deg, #3a6b56, #2f5d4a); }
-.mt-quick-top { display: flex; align-items: baseline; justify-content: space-between; }
+.home-tab .mt-quick { margin-top: 0; }
+.mt-quick .mt-rank { flex-direction: row; gap: 10px; }
+.mt-quick .mt-rank b { font-size: 16px; }
+.mt-quick-top { display: flex; align-items: center; justify-content: space-between; }
 .mt-quick-top b { font-size: 22px; font-weight: 900; }
 .mt-quick-top small { font-size: 14px; color: #cfe0d6; }
 .mt-quick-go { display: flex; gap: 10px; }
@@ -80,4 +83,7 @@ html:has(.mt-page.mt-dark) body { background: #23382f; }
 .mt-change { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 14px 0; font-size: 18px; font-weight: 800; color: #1c1b19; }
 .mt-change b { color: #1a6440; }
 .mt-change b.down { color: #b3261e; }
+.mt-change .mt-bar { width: 72px; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, .12); overflow: hidden; }
+.mt-change .mt-bar > i { display: block; height: 100%; border-radius: 4px; background: #e0a02e; }
+.mt-fair { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 8px 14px 0; font-size: 14px; color: #6b665c; }
 @media (prefers-reduced-motion: reduce) { .mt-face .mt-ring::after { animation: none !important; } }

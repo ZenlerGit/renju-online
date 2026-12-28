@@ -9,6 +9,7 @@ import { Link } from 'wouter-preact';
 import { HomeCarousel } from './HomeCarousel.tsx';
 import { QuickEntries } from './QuickEntries.tsx';
 import { NewsRow } from './NewsList.tsx';
+import { QuickStart } from '../../match/QuickStart.tsx';
 import './home.css';
 
 /** 首页最新几条资讯（不带正文） */
@@ -57,6 +58,7 @@ export function HomeFront({ site }: { site: SiteConfig }) {
         </svg>
       </button>
       <HomeCarousel items={slides} intervalSeconds={h.carousel.intervalSeconds} />
+      <QuickStart site={site} front />
       <QuickEntries items={quick} />
       {news && news.length ? (
         <section class="home-news">

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, quickLevel, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, quickLevel, quickRank, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
@@ -66,6 +66,20 @@ describe('配对', () => {
     expect(quickLevel([1, 1, 0, -1], 3)).toBe(4);
     expect(quickLevel(Array(20).fill(1), 3)).toBe(9);
     expect(quickLevel(Array(20).fill(-1), 3)).toBe(1);
+  });
+});
+
+describe('快速开局的等级', () => {
+  it('攒够分升级，越往后要得越多；最高级封顶；换一套名字级数跟着变', () => {
+    const { levels } = DEFAULT_MATCH_CONFIG.quick;
+    expect([0, 2, 3, 8, 9, 134, 135, 9999].map((p) => quickRank(p, levels).n)).toEqual([1, 1, 2, 2, 3, 9, 10, 10]);
+    expect(quickRank(0, levels)).toEqual({ n: 1, name: '落子', progress: 0 });
+    expect(quickRank(6, levels)).toEqual({ n: 2, name: '连二', progress: 0.5 });
+    expect(quickRank(9999, levels)).toEqual({ n: 10, name: '连五', progress: 1 });
+    expect(quickRank(99, { names: ['新', '老'], step: 1 })).toEqual({ n: 2, name: '老', progress: 1 });
+    expect(quickRank(5, { names: ['独'], step: 1 })).toEqual({ n: 1, name: '独', progress: 1 });
+    expect(normalizeMatch({ quick: { levels: { names: [' 铜 ', '', 3], step: 0 } } }).quick.levels).toEqual({ names: ['铜'], step: 3 });
+    expect(normalizeMatch({ quick: { levels: { names: [], step: 5 } } }).quick.levels).toEqual({ ...levels, step: 5 });
   });
 });
 
@@ -303,13 +317,13 @@ describe('排队到开局', () => {
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 2, withBot: 2, done: 2 }]);
   });
 
-  it('快速开局单独开：匹配照样关着；真人配上不记分，对阵页显示总场数和胜场，下完能再排', async () => {
+  it('快速开局单独开：匹配照样关着；真人配上不记段位分，对阵页显示等级，下完涨等级，能再排', async () => {
     use({ enabled: false, quick: { ...DEFAULT_MATCH_CONFIG.quick, enabled: true } });
     const ask = async (path: string, want: object) => {
       let status = 0;
       const auth = { authUserId: () => 'cccccccc' } as unknown as AccountService;
       const service = new MatchService(store, rooms, auth, personas);
-      await service.handle({ method: 'POST' } as never, {} as never, new URL(path, 'http://x'), ((_: unknown, code: number) => void (status = code)) as never, () => Promise.resolve({ ...me, want }));
+      status = (await service.routes().request(path, { method: 'POST', body: JSON.stringify({ ...me, want }) }, { incoming: {} } as never)).status;
       service.stop();
       return status;
     };
@@ -321,31 +335,51 @@ describe('排队到开局', () => {
       const id = pair('quick');
       const a = enter('aaaaaaaa', id);
       enter('bbbbbbbb', id);
-      expect(a.view().match).toMatchObject({ mode: 'quick', ranks: { aaaaaaaa: `${games} 局 · 0 胜`, bbbbbbbb: `${games} 局 · ${games} 胜` } });
+      expect(a.view().match).toMatchObject({ mode: 'quick', ranks: { aaaaaaaa: '1 级 · 落子', bbbbbbbb: '1 级 · 落子' } });
       await vi.advanceTimersByTimeAsync(3_100);
       expect(a.view().status).toBe('playing');
       const room = rooms.get(id)!;
       room.resign('aaaaaaaa');
       room.broadcast();
       expect(a.view().match).toMatchObject({ stage: 'over' });
-      expect(a.view().match!.changes).toBeUndefined();
+      expect(a.view().match!.changes).toMatchObject({ aaaaaaaa: { from: '1 级 · 落子', to: '1 级 · 落子', delta: 1 }, bbbbbbbb: { from: '1 级 · 落子', to: games ? '2 级 · 连二' : '1 级 · 落子', delta: 2 } });
     }
     expect(store.match.ratings('bbbbbbbb')).toEqual({});
     expect(store.match.quickResults('aaaaaaaa')).toEqual([-1, -1]);
     expect(store.match.quickResults('bbbbbbbb', 1)).toEqual([1]);
-    expect(match.info('bbbbbbbb').record).toMatchObject({ total: 2, wins: 2 });
+    expect(match.info('bbbbbbbb').quick).toMatchObject({ n: 2, name: '连二' });
+    expect(playerCard(store, 'aaaaaaaa').quick).toMatchObject({ n: 1 });
+    expect(match.info(null).quick).toBeNull();
     // 排着队时后台关掉，就不再配
     match.poll('aaaaaaaa', { ...me, want: { mode: 'quick' } });
     use({ enabled: true });
+    expect(match.info('bbbbbbbb').quick).toBeNull();
     await vi.advanceTimersByTimeAsync(1_100);
     expect(match.info(null).waiting).toBe(0);
+  });
+
+  it('四个号一起点快速开局：两两配成两局，没有分身，谁也不会配到自己', () => {
+    use({ enabled: false, quick: { ...DEFAULT_MATCH_CONFIG.quick, enabled: true } });
+    const all = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'];
+    const ask = (id: string) => match.poll(id, { nickname: id, want: { mode: 'quick' } });
+    all.forEach(ask);
+    const got = all.map(ask).map((r) => (r.state === 'found' ? r.roomId : ''));
+    expect(got[0]).toBe(got[1]);
+    expect(got[2]).toBe(got[3]);
+    expect(got[0]).not.toBe(got[2]);
+    expect(store.match.stats(0)).toMatchObject([{ mode: 'quick', matched: 2, withBot: 0 }]);
+    // 同一个号开两个网页，不会和自己配上
+    match.stop();
+    match = new MatchService(store, rooms, new AccountService(store), personas);
+    ask('eeeeeeee');
+    expect(ask('eeeeeeee').state).toBe('waiting');
   });
 
   it('快速开局没人时，来的分身和玩家强弱相近，2 对 2 也能补齐，看不出是分身', async () => {
     const level = { 弱: 1, 中: 3, 强: 9 } as const;
     personas.install({ ...tinyModel(), personas: Object.entries(level).map(([nickname, lv]) => ({ nickname, level: lv, on: true })) });
     const open = async (startLevel: number, size: 1 | 2) => {
-      use({ enabled: false, quick: { enabled: true, botAfterSeconds: 5, anyRuleSeconds: 2, startLevel } });
+      use({ enabled: false, quick: { ...DEFAULT_MATCH_CONFIG.quick, enabled: true, botAfterSeconds: 5, anyRuleSeconds: 2, startLevel } });
       const want = { mode: 'quick', size };
       let r = match.poll('aaaaaaaa', { ...me, want });
       for (let i = 0; i < 9 && r.state === 'waiting'; i++) {

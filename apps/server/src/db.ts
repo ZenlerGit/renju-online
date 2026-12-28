@@ -9,6 +9,7 @@ import { LoginStore } from './account/loginStore.ts';
 import { NewsStore } from './newsStore.ts';
 import { MatchStore } from './match/store.ts';
 import { PersonaStore } from './match/personaStore.ts';
+import { FairPlay } from './fairPlay.ts';
 import { migrate } from './migrations/index.ts';
 
 /**
@@ -51,6 +52,8 @@ export class Store {
   /** 匹配记录和段位分 */
   readonly match: MatchStore;
   readonly personas: PersonaStore;
+  /** 排位防刷 */
+  readonly fair: FairPlay;
 
   private constructor(db: DatabaseSync) {
     this.db = db;
@@ -61,6 +64,7 @@ export class Store {
     this.news = new NewsStore(db);
     this.match = new MatchStore(db);
     this.personas = new PersonaStore(db);
+    this.fair = new FairPlay(db);
   }
 
   /** 打开数据库，把表结构升到最新（见 migrations/） */

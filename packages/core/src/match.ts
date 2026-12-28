@@ -1,8 +1,9 @@
+import type { FairNote } from './fairPlay.ts';
 import { getRule } from './rules/index.ts';
 
 /** 匹配：两种玩法、后台配置、排队的样子、段位名、分身，前后端共用。配对在 apps/server/src/match/ */
 
-/** casual 匹配：先来先配，不算分；rank 排位：找水平相近的，算段位分；quick 快速开局：首页点一下就排队，不算分，只看总场数和胜场 */
+/** casual 匹配：先来先配，不算分；rank 排位：找水平相近的，算段位分；quick 快速开局：首页点一下就排队，不算段位分，下得多等级就高 */
 export const MATCH_MODES = { casual: '匹配', rank: '排位', quick: '快速开局' } as const;
 export type MatchMode = keyof typeof MATCH_MODES;
 export type MatchSize = 1 | 2;
@@ -21,6 +22,8 @@ export interface QuickConfig {
   anyRuleSeconds: number;
   /** 没下过快速开局的人，遇到几级的分身 */
   startLevel: number;
+  /** 玩家等级：名字从低到高，换一套名字级数跟着变；升到第 n+1 级要比上一级多攒 step × n 分 */
+  levels: { names: string[]; step: number };
 }
 
 export interface MatchConfig {
@@ -60,7 +63,7 @@ export interface RatingConfig {
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   enabled: false,
-  quick: { enabled: false, botAfterSeconds: 15, anyRuleSeconds: 6, startLevel: 3 },
+  quick: { enabled: false, botAfterSeconds: 15, anyRuleSeconds: 6, startLevel: 3, levels: { names: ['落子', '连二', '活二', '眠三', '活三', '冲四', '双三', '四三', '活四', '连五'], step: 3 } },
   rules: ['freestyle', 'renju'],
   clock: { minutes: 5, moveSeconds: 30 },
   bot: true,
@@ -85,6 +88,7 @@ export const MATCH_LIMITS = {
   botAfterSeconds: [1, 600],
   anyRuleSeconds: [0, 600],
   startLevel: [1, 9],
+  levelStep: [1, 100],
   joinSeconds: [10, 60],
   start: [10, 1000],
   step: [0, 500],
@@ -96,6 +100,12 @@ export const MATCH_LIMITS = {
   rankStep: [1, 1000],
 } as const;
 
+/** 后台填的一串名字：去掉空的，一个都没有是 null */
+const rankNames = (raw: unknown): string[] | null => {
+  const list = Array.isArray(raw) ? raw.flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().slice(0, 8)] : [])).slice(0, 60) : [];
+  return list.length ? list : null;
+};
+
 /** 读入后台存的匹配设置：缺的、不合法的用默认 */
 export function normalizeMatch(raw: unknown): MatchConfig {
   const d = DEFAULT_MATCH_CONFIG;
@@ -104,7 +114,6 @@ export function normalizeMatch(raw: unknown): MatchConfig {
   const start = int(r.range?.start, 'start', d.range.start);
   const g = r.rating;
   const spread = int(g?.spread, 'spread', d.rating.spread);
-  const ranks = Array.isArray(g?.ranks) ? g.ranks.flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().slice(0, 8)] : [])).slice(0, 60) : [];
   return {
     enabled: r.enabled === true,
     quick: {
@@ -112,6 +121,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
       botAfterSeconds: int(r.quick?.botAfterSeconds, 'botAfterSeconds', d.quick.botAfterSeconds),
       anyRuleSeconds: int(r.quick?.anyRuleSeconds, 'anyRuleSeconds', d.quick.anyRuleSeconds),
       startLevel: int(r.quick?.startLevel, 'startLevel', d.quick.startLevel),
+      levels: { names: rankNames(r.quick?.levels?.names) ?? d.quick.levels.names, step: int(r.quick?.levels?.step, 'levelStep', d.quick.levels.step) },
     },
     rules: Array.isArray(r.rules) ? [...new Set(r.rules.filter((k) => typeof k === 'string'))] : d.rules,
     clock: { minutes: int(r.clock?.minutes, 'minutes', d.clock.minutes), moveSeconds: int(r.clock?.moveSeconds, 'moveSeconds', d.clock.moveSeconds) },
@@ -124,7 +134,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
       spread,
       minSpread: Math.min(spread, int(g?.minSpread, 'spread', d.rating.minSpread)),
       placement: int(g?.placement, 'placement', d.rating.placement),
-      ranks: ranks.length ? ranks : d.rating.ranks,
+      ranks: rankNames(g?.ranks) ?? d.rating.ranks,
       base: int(g?.base, 'score', d.rating.base),
       step: int(g?.step, 'rankStep', d.rating.step),
     },
@@ -167,6 +177,27 @@ export function quickLevel(results: readonly number[], start: number): number {
   return results.reduce((lv, r) => Math.max(lo, Math.min(hi, lv + r)), start);
 }
 
+// ---------- 快速开局的等级 ----------
+
+/** 一局给几分：赢 2，和、输 1；只加不减 */
+export const quickPoints = (won: boolean): number => (won ? 2 : 1);
+
+/** 等级：第几级、叫什么、离下一级走了多少（0–1，最高级是 1） */
+export interface QuickRank {
+  n: number;
+  name: string;
+  progress: number;
+}
+
+export function quickRank(points: number, { names, step }: QuickConfig['levels']): QuickRank {
+  const need = (n: number) => (step * n * (n - 1)) / 2;
+  let n = 1;
+  while (n < names.length && points >= need(n + 1)) n++;
+  return { n, name: names[n - 1]!, progress: n === names.length ? 1 : (points - need(n)) / (need(n + 1) - need(n)) };
+}
+
+export const quickRankLabel = (r: QuickRank): string => `${r.n} 级 · ${r.name}`;
+
 // ---------- 段位 ----------
 
 /** 段位分：score 分数，rd 有多拿不准，vol 发挥稳不稳（只有 1 对 1 的 Glicko-2 用） */
@@ -205,7 +236,7 @@ export interface MatchPerson {
   userId: string;
   nickname: string;
   avatar?: string;
-  /** 名字下面显示的：排位是段位，快速开局是总场数和胜场 */
+  /** 名字下面显示的：排位是段位，快速开局是等级 */
   rank?: string;
 }
 
@@ -228,16 +259,9 @@ export interface MatchInfo {
   offers: MatchOffer[];
   /** 我没下完的匹配局 */
   roomId: string | null;
-  /** 我的总场数和胜场 */
-  record: MatchRecord;
+  /** 我在快速开局里的等级；没开时没有 */
+  quick: QuickRank | null;
 }
-
-export interface MatchRecord {
-  total: number;
-  wins: number;
-}
-
-export const recordLabel = (r: MatchRecord): string => `${r.total} 局 · ${r.wins} 胜`;
 
 /** 房间快照里的匹配信息；gather 等人到齐，play 在下，over 下完了，absent 有人没来 */
 export interface RoomMatchView {
@@ -247,15 +271,18 @@ export interface RoomMatchView {
   ranks: Record<string, string>;
   /** 等人到齐的截止时刻 */
   until: number;
-  /** 下完后每人的段位变化（排位才有） */
+  /** 下完后每人的变化：排位是段位，快速开局是等级 */
   changes?: Record<string, RankMove>;
+  /** 防刷生效、这局打了折或不算分的人 */
+  fair?: Record<string, FairNote>;
 }
 
-/** 从哪个段位到哪个；还在定级时没有 delta */
+/** 从哪个段位（等级）到哪个；还在定级时没有 delta；progress 是等级离下一级走了多少 */
 export interface RankMove {
   from: string;
   to: string;
   delta?: number;
+  progress?: number;
 }
 
 /** GET /api/rooms/match/player?id=：点头像看到的战绩 */
@@ -264,6 +291,8 @@ export interface PlayerCard {
   wins: number;
   losses: number;
   draws: number;
+  /** 快速开局的等级；没开时没有 */
+  quick: QuickRank | null;
   /** 键见 ratingMode */
   ratings: Record<string, Pick<Rating, 'score' | 'games'>>;
 }
