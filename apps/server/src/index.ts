@@ -32,6 +32,7 @@ import {
   splashFor,
   splashNow,
 } from '@renju/core';
+import { parseClientMessage } from '@renju/core/client-message';
 import { Store } from './db.ts';
 import { RoomManager } from './rooms.ts';
 import type { Conn, Room } from './room.ts';
@@ -640,22 +641,25 @@ wss.on('connection', (ws: WebSocket) => {
 
   const handle = (data: unknown) => {
     if (!msgLimiter.hit('m')) return fail('rate-limit');
-    let msg: ClientMessage;
+    let raw: unknown;
     try {
-      msg = JSON.parse(String(data)) as ClientMessage;
+      raw = JSON.parse(String(data));
     } catch {
       return fail('bad-request');
     }
+    // 版本不对的老网页先提示刷新，不管别的字段
+    if ((raw as { t?: unknown } | null)?.t === 'hello' && (raw as { v?: unknown }).v !== PROTOCOL_VERSION) return fail('version');
+    const msg = parseClientMessage(raw);
+    if (!msg) return fail('bad-request');
     if (msg.t === 'ping') return conn.send({ t: 'pong' });
     if (msg.t === 'hello') {
-      if (msg.v !== PROTOCOL_VERSION) return fail('version');
-      if (typeof msg.userId !== 'string' || !/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
+      if (!/^[\w-]{8,64}$/.test(msg.userId)) return fail('bad-request');
       if (!account.verifyWsHello(msg.userId, msg.key)) return fail('auth');
       userId = msg.userId;
       nickname = sanitizeNickname(msg.nickname) ?? '棋手';
       avatar = sanitizeAvatar(msg.avatar);
-      rapfi = msg.rapfi === true;
-      multi = msg.multi === true;
+      rapfi = !!msg.rapfi;
+      multi = !!msg.multi;
       return conn.send({ t: 'welcome', userId });
     }
     if (!userId) return fail('bad-request');
@@ -696,46 +700,46 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       }
       case 'sit':
-        err = msg.team === 0 || msg.team === 1 ? room.sit(userId, msg.team, msg.seat) : 'bad-request';
+        err = room.sit(userId, msg.team, msg.seat);
         break;
       case 'stand':
         err = room.stand(userId);
         break;
       case 'ready':
-        err = room.setReady(userId, !!msg.ready);
+        err = room.setReady(userId, msg.ready);
         break;
       case 'config':
-        err = msg.patch && typeof msg.patch === 'object' ? room.setConfig(userId, msg.patch) : 'bad-request';
+        err = room.setConfig(userId, msg.patch);
         break;
       case 'propose':
-        err = msg.patch && typeof msg.patch === 'object' ? room.propose(userId, msg.patch) : 'bad-request';
+        err = room.propose(userId, msg.patch);
         break;
       case 'vote':
-        err = room.castVote(userId, !!msg.accept);
+        err = room.castVote(userId, msg.accept);
         break;
       case 'start':
         err = room.start(userId);
         break;
       case 'move':
-        err = room.move(userId, Number(msg.x), Number(msg.y));
+        err = room.move(userId, msg.x, msg.y);
         break;
       case 'duoPoint':
-        err = room.duoPoint(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        err = room.duoPoint(userId, msg.key, msg.x, msg.y);
         break;
       case 'duoReady':
-        err = room.duoReady(userId, String(msg.key), !!msg.place);
+        err = room.duoReady(userId, msg.key, msg.place);
         break;
       case 'duoAim':
-        err = room.duoAim(userId, String(msg.key), Number(msg.x), Number(msg.y));
+        err = room.duoAim(userId, msg.key, msg.x, msg.y);
         break;
       case 'duoPower':
-        err = room.duoPower(userId, String(msg.key), msg.x === undefined ? null : { x: Number(msg.x), y: Number(msg.y) });
+        err = room.duoPower(userId, msg.key, msg.x === undefined || msg.y === undefined ? null : { x: msg.x, y: msg.y });
         break;
       case 'resign':
         err = room.resign(userId);
         break;
       case 'auto':
-        err = room.setAuto(userId, !!msg.on, !!msg.premium);
+        err = room.setAuto(userId, msg.on, !!msg.premium);
         break;
       case 'undo':
         err = room.requestUndo(userId);
@@ -744,47 +748,43 @@ wss.on('connection', (ws: WebSocket) => {
         err = room.offerDraw(userId);
         break;
       case 'free':
-        err = msg.op && typeof msg.op === 'object' && typeof msg.op.op === 'string' && Number.isInteger(msg.rev) ? room.freeOp(userId, msg.op, msg.rev) : 'bad-request';
+        err = room.freeOp(userId, msg.op, msg.rev);
         break;
       case 'opening':
-        err = msg.action && typeof msg.action === 'object' ? room.openingAction(userId, msg.action) : 'bad-request';
+        err = room.openingAction(userId, msg.action);
         break;
       case 'answer':
-        err = room.answer(userId, !!msg.accept);
+        err = room.answer(userId, msg.accept);
         break;
       case 'addBot':
-        err = (msg.team === 0 || msg.team === 1) && isBotLevel(msg.level) ? room.addBot(userId, msg.team, Number(msg.seat), msg.level) : 'bad-request';
+        err = room.addBot(userId, msg.team, msg.seat, msg.level);
         break;
       case 'removeBot':
-        err = msg.team === 0 || msg.team === 1 ? room.removeBot(userId, msg.team, Number(msg.seat)) : 'bad-request';
+        err = room.removeBot(userId, msg.team, msg.seat);
         break;
       case 'botResult':
-        if (typeof msg.id !== 'string') return fail('bad-request');
-        err = room.botResult(userId, msg.id, Number(msg.x), Number(msg.y), typeof msg.winrate === 'number' ? msg.winrate : undefined, typeof msg.speed === 'number' ? msg.speed : undefined, typeof msg.ease === 'number' ? msg.ease : undefined);
+        err = room.botResult(userId, msg.id, msg.x, msg.y, msg.winrate, msg.speed, msg.ease);
         if (!err) return;
         break;
       case 'aiControl':
-        err = ['pause', 'resume', 'stop', 'back', 'forward', 'play', 'enterCyber', 'exitCyber'].includes(String(msg.op))
-          ? room.aiControl(userId, msg.op, typeof msg.x === 'number' ? msg.x : undefined, typeof msg.y === 'number' ? msg.y : undefined)
-          : 'bad-request';
+        err = room.aiControl(userId, msg.op, msg.x, msg.y);
         break;
       case 'kick':
-        err = room.kick(userId, String(msg.userId));
+        err = room.kick(userId, msg.userId);
         break;
       case 'unseat':
-        err = room.unseat(userId, String(msg.userId));
+        err = room.unseat(userId, msg.userId);
         break;
       case 'substitute':
-        err = room.substitute(userId, String(msg.userId), String(msg.by));
+        err = room.substitute(userId, msg.userId, msg.by);
         break;
       case 'mute':
-        err = room.mute(userId, String(msg.userId), !!msg.muted);
+        err = room.mute(userId, msg.userId, msg.muted);
         break;
       case 'chat': {
         const text = sanitizeChat(msg.text);
-        const ch = msg.channel;
-        if (!text || (ch !== 'public' && ch !== 'players' && ch !== 'team0' && ch !== 'team1')) return fail('bad-request');
-        err = room.sendChat(userId, ch, text);
+        if (!text) return fail('bad-request');
+        err = room.sendChat(userId, msg.channel, text);
         if (!err) {
           // 聊天单独推送，不需要广播房间快照；正在预告解散时要广播一次，让倒计时消失
           const warned = room.closeAt !== null;
@@ -795,21 +795,21 @@ wss.on('connection', (ws: WebSocket) => {
         break;
       }
       case 'emote':
-        err = room.emote(userId, String(msg.kind));
+        err = room.emote(userId, msg.kind);
         if (!err) {
           room.markActive();
           return;
         }
         break;
       case 'prop':
-        err = room.throwProp(userId, String(msg.to), String(msg.kind));
+        err = room.throwProp(userId, msg.to, msg.kind);
         if (!err) {
           room.markActive();
           return;
         }
         break;
       case 'transferHost':
-        err = room.transferHost(userId, String(msg.userId));
+        err = room.transferHost(userId, msg.userId);
         break;
       case 'alive':
         break;
