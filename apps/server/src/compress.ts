@@ -1,4 +1,3 @@
-import type { ServerResponse } from 'node:http';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 /**
@@ -39,10 +38,4 @@ export function encodeBody(accept: string, headers: Record<string, string>, body
     out = encode(enc, body, false);
   }
   return { headers: { ...headers, 'content-encoding': enc, vary: 'Accept-Encoding' }, body: out };
-}
-
-export function sendBody(res: ServerResponse, status: number, headers: Record<string, string>, body: Buffer | string, cacheKey?: string): void {
-  const out = encodeBody(String(res.req?.headers['accept-encoding'] ?? ''), headers, body, cacheKey);
-  res.writeHead(status, out.headers);
-  res.end(res.req?.method === 'HEAD' ? undefined : out.body);
 }

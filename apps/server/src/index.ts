@@ -1,36 +1,18 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { createAdaptorServer } from '@hono/node-server';
-import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { rmSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  AVATAR_MAX_BYTES,
   isRoomId,
-  isBotLevel,
-  type GameSummary,
-  replay,
-  positionFromMoves,
-  matchOpeningLabel,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeAvatar,
   sanitizeChat,
   type ClientMessage,
-  type ConfigPatch,
   type ErrorCode,
   type ServerMessage,
-  SHELF_KEY,
-  SPLASH_FILE,
-  SPLASH_KINDS,
-  SPLASH_URL,
-  splashExt,
-  splashFileUrl,
-  splashFor,
-  splashNow,
 } from '@renju/core';
 import { parseClientMessage } from '@renju/core/client-message';
 import { Store } from './db.ts';
@@ -39,22 +21,21 @@ import type { Conn, Room } from './room.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine, strongAnalyze } from './engine.ts';
 import { Admin } from './admin.ts';
-import { currentSite, loadSiteFromStore } from './site.ts';
-import { parsePosition } from './analysis.ts';
+import { loadSiteFromStore } from './site.ts';
 import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
-import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
+import { setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
 import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
-import { sendBody } from './compress.ts';
-import { onError, router } from './http.ts';
+import { onError, router, send } from './http.ts';
 import { ERROR_TEXT } from './errorText.ts';
 import { roomRoutes, uiModeOf } from './routes/rooms.ts';
 import { gameRoutes } from './routes/games.ts';
 import { fileRoutes } from './routes/files.ts';
 import { engineRoutes } from './routes/engine.ts';
-import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
+import { webRoutes } from './routes/web.ts';
+import { setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
 import { MatchService } from './match/service.ts';
@@ -102,107 +83,11 @@ const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
 
-// ---------- HTTP：建房、开放房间列表、静态文件 ----------
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.json': 'application/json',
-  '.woff2': 'font/woff2',
-  '.wasm': 'application/wasm',
-};
-
-function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-  sendBody(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }, JSON.stringify(body));
-}
-
-function clientIp(req: IncomingMessage): string {
-  const fwd = req.headers['x-forwarded-for'];
-  return (typeof fwd === 'string' ? fwd.split(',')[0]!.trim() : null) ?? req.socket.remoteAddress ?? 'unknown';
-}
-
-class BadBody extends Error {}
-
-async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
-  // 一个汉字可能被切在两块之间，用流式解码接起来
-  const decoder = new TextDecoder();
-  let raw = '';
-  for await (const chunk of req) {
-    raw += decoder.decode(chunk as Buffer, { stream: true });
-    if (raw.length > limit) throw new BadBody('too large');
-  }
-  raw += decoder.decode();
-  try {
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    throw new BadBody('bad json');
-  }
-}
-
-/** 页面里写上网页现在该放的开屏，一打开就开始下文件，不等页面代码；App（UA 带 RenjuApp）自己放，不写 */
-function homeSplash(html: Buffer, ua: string): Buffer {
-  const now = Date.now();
-  const item = /\bRenjuApp\b/.test(ua) ? undefined : splashNow(splashFor('web', currentSite().splash, now).items, now);
-  if (!item) return html;
-  const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok&&r.blob().then(()=>true)).catch(()=>false)}</script>`;
-  return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
-}
-
-async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://x');
-  let path: string;
-  try {
-    path = decodeURIComponent(url.pathname);
-  } catch {
-    return json(res, 400, { error: 'bad-request' });
-  }
-  const rel = normalize(path).replace(/^([/\\])+/, '');
-  let file = join(WEB_DIST, rel);
-  if (!file.startsWith(WEB_DIST)) return void json(res, 400, { error: 'bad path' });
-  let route = false;
-  try {
-    if (!(await stat(file)).isFile()) throw new Error();
-  } catch {
-    file = join(WEB_DIST, 'index.html'); // 前端路由：/ 和 /r/123456 都返回首页文件
-    route = true;
-  }
-  try {
-    const body = await readFile(file);
-    // 首页放开屏；房间、题目这些分享链接打开的页面，后台开了「分享链接也放开屏」才放
-    if (url.pathname === '/' || (route && currentSite().splash.share)) return sendBody(res, 200, { 'content-type': MIME['.html']!, 'cache-control': 'no-cache' }, homeSplash(body, req.headers['user-agent'] ?? ''));
-    // assets 文件名带哈希；rapfi/ 按引擎版本分目录（见 scripts/rapfi-wasm/build.sh），recognize/ 按模型和运行库版本分目录，内容不会变
-    const isAsset = file.includes(`${join('dist', 'assets')}`) || file.includes(`${join('dist', 'rapfi')}`) || file.includes(`${join('dist', 'recognize')}`);
-    const headers = {
-      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
-      'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
-    };
-    sendBody(res, 200, headers, body, file);
-  } catch {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('前端还没有构建：先运行 npm run build');
-  }
-}
-
-/** 还没搬到 Hono 的接口 */
-async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  try {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
-    if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
-    json(res, 404, { error: 'not found' });
-  } catch (e) {
-    if (e instanceof BadBody) return void (!res.headersSent && json(res, 400, { error: '请求内容不对或太大' }));
-    console.error(e);
-    if (!res.headersSent) json(res, 500, { error: 'server' });
-  }
-}
+// ---------- HTTP：各组接口在 routes/ 和各个服务的 routes()，最后是打包好的网页 ----------
 
 const app = router();
 app.onError(onError);
+app.route('/', account.routes());
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
 app.route('/', gameRoutes(store));
 app.route('/', engineRoutes());
@@ -211,10 +96,8 @@ app.route('/', learn.routes());
 app.route('/', customPuzzles.routes());
 app.route('/', match.routes());
 app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
-app.all('*', async (c) => {
-  await legacy(c.env.incoming, c.env.outgoing);
-  return RESPONSE_ALREADY_SENT;
-});
+app.route('/', webRoutes(WEB_DIST));
+app.notFound((c) => send(c, 404, { error: 'not found' }));
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
 // ---------- WebSocket：房间内的一切实时操作 ----------
