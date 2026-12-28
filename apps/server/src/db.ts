@@ -44,7 +44,7 @@ export class Store {
   readonly puzzles: PuzzleStore;
   readonly learn: LearnStore;
   readonly perms: Perms;
-  /** 邮箱登录、设备、棋谱同步 */
+  /** 绑邮箱、设备、棋谱同步 */
   readonly login: LoginStore;
   /** 首页资讯 */
   readonly news: NewsStore;
@@ -284,6 +284,7 @@ export class Store {
         if (id && !id.startsWith('bot:')) insertGp.run(g.id, id, team);
       }
     }
+    this.login.settleGame(players);
     const mode = g.config.rule;
     if (!prev) {
       this.addUserEvent({

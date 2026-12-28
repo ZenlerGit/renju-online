@@ -22,12 +22,15 @@ export function RankBadge({ label = '未定级' }: { label?: string }) {
 export function MeTab({
   site,
   onOpenSub,
+  onBind,
   onStartGuide,
   onOpenFeedback,
   onOpenDownload,
 }: {
   site: SiteConfig;
   onOpenSub: (page: MeSubPage, query?: string) => void;
+  /** 换设备登录：弹绑邮箱 */
+  onBind: () => void;
   onStartGuide: () => void;
   onOpenFeedback: () => void;
   onOpenDownload: () => void;
@@ -107,12 +110,12 @@ export function MeTab({
 
       {canLogin ? (
         <div class="card me-list">
-          <a href={subPath('account')} class="me-list-row" onClick={(e) => navSub(e, 'account')}>
+          <a href={subPath('account')} class="me-list-row" onClick={(e) => (login ? navSub(e, 'account') : (e.preventDefault(), onBind()))}>
             <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
               <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
             </svg>
-            <span class="grow">{login ? '账号' : '登录'}</span>
-            <span class="tiny muted acct-email">{login ?? '换设备也不丢'}</span>
+            <span class="grow">{login ? '账号' : '换设备登录'}</span>
+            <span class="tiny muted acct-email">{login}</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
           </a>
         </div>

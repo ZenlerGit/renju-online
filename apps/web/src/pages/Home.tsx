@@ -37,6 +37,7 @@ import { SimpleCreate } from '../components/SimpleCreate.tsx';
 import { useMode } from '../mode.ts';
 import { parseHomePath, subPath, tabPath, type HomeRoute, type HomeTab, type MeSubPage } from './home/routes.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { useBind } from '../components/BindEmail.tsx';
 import { useSynced } from '../store/sync.ts';
 import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
@@ -120,6 +121,9 @@ export function Home() {
 
   const site = useSite();
   const synced = useSynced();
+  /** 绑好邮箱后加一，「我的」重新读 */
+  const [bound, setBound] = useState(0);
+  const [bindTip, askBind] = useBind(() => setBound((n) => n + 1));
   const mode = useMode(site);
   const badges = useBadges();
   useEffect(() => {
@@ -216,6 +220,7 @@ export function Home() {
 
   return (
     <div class={`page home-page-shell${tab === 'battle' ? ' bt-shell' : ''}${mode === 'simple' ? ' bt-dark' : ''}`}>
+      {bindTip}
       {tab === 'battle' ? (
         <BattleTab
           site={site}
@@ -232,9 +237,10 @@ export function Home() {
       {tab === 'learn' ? <LearnTab /> : null}
       {tab === 'me' ? (
         <MeTab
-          key={synced}
+          key={`${synced}.${bound}`}
           site={site}
           onOpenSub={goSub}
+          onBind={() => void askBind('device')}
           onStartGuide={startGuide}
           onOpenFeedback={() => setFeedback(true)}
           onOpenDownload={() => setDownloadOpen(true)}
