@@ -1,4 +1,4 @@
-import { cellsToHex, cellToPoint, decodeAnswer, KIFU_ROOT, KifuFlag, KifuTree, pointToCell, rankText, StepMark, VERDICT_MARK, type Point, type StepMove } from '@renju/core';
+import { cellsToHex, cellToPoint, decodeAnswer, KIFU_ROOT, KifuFlag, KifuTree, pointToCell, rankText, StepMark, VERDICT_MARK, type Point, type Stone, type StepMove } from '@renju/core';
 import { authHeaders } from '../identity.ts';
 
 /** 一次最多等多久 */
@@ -71,7 +71,7 @@ export class StepBook {
       this.marks.set(c, m.mark);
       if (m.mark === StepMark.Soon) this.tree.setBoardText(c, VERDICT_MARK.win);
       // 跟谱练按棋盘文字认出坏棋
-      else if (m.mark === StepMark.Lose && this.tree.stone(c) === 'black') this.tree.setBoardText(c, TEXT[StepMark.Lose]!);
+      else if (m.mark === StepMark.Lose) this.tree.setBoardText(c, TEXT[StepMark.Lose]!);
     }
   }
 
@@ -83,6 +83,15 @@ export class StepBook {
   wins(node: number): boolean {
     const m = this.marks.get(node) ?? 0;
     return m === StepMark.Win || m >= StepMark.Rank;
+  }
+
+  /** 谱里说 node 这个局面哪边赢；没说的是 null */
+  winner(node: number): Stone | null {
+    const next = this.tree.nextStone(node);
+    const other = next === 'black' ? 'white' : 'black';
+    const kids = this.tree.moveChildren(node);
+    if (kids.some((c) => this.wins(c))) return next;
+    return this.wins(node) || (kids.length > 0 && kids.every((c) => this.marks.get(c) === StepMark.Lose || this.marks.get(c) === StepMark.Strong)) ? other : null;
   }
 
   /** node 后面标出来的点：谱里的和算出来的一样标；玩家自己随手下的不标 */

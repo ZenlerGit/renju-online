@@ -20,7 +20,7 @@ const SURE = 0.9;
 const POINTS = 5;
 
 /**
- * 一步一问的谱：每走一步问服务器，标出这一步能走的点；黑白都由玩家点着走。
+ * 一步一问的谱：每走一步问服务器，标出这一步能走的点；黑白都由玩家点着走；「从这里练」让玩家下谱里说会赢的那一边，没说的下黑棋。
  * 谱里没有的、没标胜败的局面由本机引擎算，标法和谱里的一样，页面上不提是算出来的。引擎打开页面就在后台下好。
  * 从新手必学来（/learn/starter/<开局>）只走后台挑的分支；从棋谱学习来（/learn/book/<键>/<四>/<着法串>）从点的打点开始。
  */
@@ -117,6 +117,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
 
   const stones = tree.moves(cur);
   const black = tree.nextStone(cur) === 'black';
+  const side = (here && book.winner(cur)) || 'black';
   const labels = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
   const walk = (p: Point) => {
     if (!here || over || soon) return;
@@ -136,7 +137,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   };
   const start = () => {
     from.current = tree.moveKey(cur);
-    practice.start('black');
+    practice.start(side);
   };
   const note = drill || !site.web.features.learnNotes || !book.note(cur) ? null : splitComment(book.note(cur));
   return (
@@ -165,7 +166,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
       ) : (
         <footer class="ln-foot">
           <button type="button" class="btn ln-nav" aria-label="后退" disabled={cur === book.top} onClick={() => setCur(tree.parent(cur))}>‹</button>
-          <button type="button" class="btn btn-primary grow" disabled={!here || over || soon} onClick={start}><span class="ln-turn black" />从这里练</button>
+          <button type="button" class="btn btn-primary grow" disabled={!here || over || soon} onClick={start}><span class={`ln-turn ${side}`} />从这里练</button>
         </footer>
       )}
       <LockAsk at={locked} onClose={() => setLocked(null)} onRefresh={refresh} />
