@@ -1,4 +1,5 @@
 import {
+  fairWeight,
   matchRange,
   matchRules,
   newRating,
@@ -216,19 +217,24 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分，分身也一样涨跌；返回每人的段位变化 */
-  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const c = currentSite().match.rating;
+  /** 排位记分，分身也一样涨跌，防刷生效时按权重打折，不算分的人不动；返回每人的段位变化 */
+  private rate(g: Group, game: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
+    const { roster, result } = game;
+    const { match: { rating: c }, fair } = currentSite();
     const mode = ratingMode(g.size);
+    const verdict = this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.match.ratings(id)[mode]?.games ?? 0, fair);
     const team = (ids: string[]) => ids.map((id) => this.store.match.ratings(id)[mode] ?? newRating(c));
     const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
     const before = teams.flat();
     const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
     return Object.fromEntries(
-      roster.flat().map((id, i) => {
-        const [was, now] = [before[i]!, after[i]!];
+      roster.flat().flatMap((id, i) => {
+        const weight = fairWeight(verdict, id, fair);
+        if (!weight) return [];
+        const was = before[i]!;
+        const now = { ...after[i]!, score: was.score + (after[i]!.score - was.score) * weight };
         this.store.match.saveRating(id, mode, now);
-        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }];
+        return [[id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }]];
       }),
     );
   }

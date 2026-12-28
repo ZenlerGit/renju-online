@@ -3,6 +3,7 @@ import { Umzug } from 'umzug';
 import * as base from './0001-base.ts';
 import * as oldColumns from './0002-old-columns.ts';
 import * as gamePlayers from './0003-game-players.ts';
+import * as fairGames from './0004-fair-games.ts';
 
 /**
  * 数据库迁移，按顺序跑，跑过的记在 migrations 表里。
@@ -12,6 +13,7 @@ export const MIGRATIONS: { name: string; up: (db: DatabaseSync) => void }[] = [
   { name: '0001-base', up: base.up },
   { name: '0002-old-columns', up: oldColumns.up },
   { name: '0003-game-players', up: gamePlayers.up },
+  { name: '0004-fair-games', up: fairGames.up },
 ];
 
 /** 把没跑过的迁移一次跑完，返回这次跑了哪些；中途出错整批撤销，库保持原样 */

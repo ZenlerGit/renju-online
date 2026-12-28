@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { balancedCounts, readBalanced } from './balancedPool.ts';
@@ -185,6 +185,7 @@ export class Admin {
       return send(c, 200, {
         ...site,
         match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
+        fair: DEFAULT_FAIR_CONFIG,
         home: publicHome(site.home, Date.now()),
         balancedCounts: balancedCounts(this.store),
         vcfPkCounts: this.readVcfPkCounts(),
@@ -523,6 +524,9 @@ export class Admin {
     });
     r.get('/api/manage/match', async (c) => {
       return send(c, 200, { stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
+    });
+    r.get('/api/manage/fair', async (c) => {
+      return send(c, 200, this.store.fair.report(Date.now() - 30 * 86_400_000));
     });
     r.get('/api/manage/personas', async (c) => {
       return send(c, 200, { model: this.personas.ready, list: this.store.personas.list().map((x) => ({ ...x, card: playerCard(this.store, x.id) })) });
