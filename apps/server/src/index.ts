@@ -52,6 +52,7 @@ import { onError, router } from './http.ts';
 import { ERROR_TEXT } from './errorText.ts';
 import { roomRoutes, uiModeOf } from './routes/rooms.ts';
 import { gameRoutes } from './routes/games.ts';
+import { fileRoutes } from './routes/files.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
@@ -129,10 +130,6 @@ function clientIp(req: IncomingMessage): string {
 
 class BadBody extends Error {}
 
-const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
-const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
-const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
-
 async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   // 一个汉字可能被切在两块之间，用流式解码接起来
   const decoder = new TextDecoder();
@@ -156,14 +153,6 @@ function homeSplash(html: Buffer, ua: string): Buffer {
   if (!item) return html;
   const tags = `<script>splash={item:${JSON.stringify(item)},file:fetch("${splashFileUrl(item.file)}").then(r=>r.ok&&r.blob().then(()=>true)).catch(()=>false)}</script>`;
   return Buffer.from(html.toString().replace('</head>', () => `${tags}</head>`));
-}
-
-/** 请求头 Range 里的一段（只认一段），返回首尾字节位置；没给返回 null，超出文件返回 'bad' */
-function byteRange(header: string | undefined, size: number): [number, number] | null | 'bad' {
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
-  if (!m || (!m[1] && !m[2])) return null;
-  const [start, end] = m[1] ? [Number(m[1]), m[2] ? Math.min(Number(m[2]), size - 1) : size - 1] : [Math.max(0, size - Number(m[2])), size - 1];
-  return start > end || start >= size ? 'bad' : [start, end];
 }
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -204,98 +193,11 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
-    if (req.method === 'GET' && url.pathname === '/api/opening-book') {
-      const book = openingBookFile();
-      if (!book) return json(res, 404, { error: '没有开局库' });
-      const headers = { etag: book.etag, 'cache-control': 'no-cache' };
-      if (req.headers['if-none-match'] === book.etag) {
-        res.writeHead(304, headers);
-        return void res.end();
-      }
-      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', ...headers }, book.body, 'opening-book');
-    }
     if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
-    const avatarPath = /^\/avatars\/([0-9a-f]{16}\.(?:webp|jpg|png))$/.exec(url.pathname);
-    if (req.method === 'GET' && avatarPath) {
-      try {
-        const bytes = await readFile(join(AVATAR_DIR, avatarPath[1]!));
-        res.writeHead(200, { 'content-type': AVATAR_MIME[extname(avatarPath[1]!)]!, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
-        return void res.end(bytes);
-      } catch {
-        return json(res, 404, { error: 'not-found' });
-      }
-    }
-    // 首页资讯：已发布的，按后台顺序；列表不带正文
-    if (req.method === 'GET' && url.pathname === '/api/news') {
-      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20));
-      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-      const category = url.searchParams.get('category') ?? undefined;
-      return json(res, 200, { items: store.news.listPublished({ now: Date.now(), limit, offset, category: category && /^[\w-]{1,40}$/.test(category) ? category : undefined }) });
-    }
-    const newsPath = /^\/api\/news\/(n-[0-9a-f]{12})$/.exec(url.pathname);
-    if (req.method === 'GET' && newsPath) {
-      const item = store.news.getPublished(newsPath[1]!, Date.now());
-      return item ? json(res, 200, { item }) : json(res, 404, { error: 'not-found' });
-    }
-    const homeImage = /^\/api\/home\/image\/([0-9a-f]{16}\.(?:png|jpg|webp))$/.exec(url.pathname);
-    if (req.method === 'GET' && homeImage) {
-      try {
-        const bytes = await readFile(join(HOME_IMAGE_DIR, homeImage[1]!));
-        res.writeHead(200, { 'content-type': IMAGE_MIME[extname(homeImage[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
-        return void res.end(bytes);
-      } catch {
-        return json(res, 404, { error: 'not-found' });
-      }
-    }
-    // App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
-    if (req.method === 'GET' && url.pathname === SPLASH_URL) return json(res, 200, splashFor('app', currentSite().splash, Date.now()));
-    const splashFile = url.pathname.startsWith(`${SPLASH_URL}/`) ? url.pathname.slice(SPLASH_URL.length + 1) : '';
-    if (req.method === 'GET' && SPLASH_FILE.test(splashFile)) {
-      try {
-        const bytes = await readFile(join(BUILTIN_SPLASH_DIR, splashFile)).catch(() => readFile(join(SPLASH_DIR, splashFile)));
-        const head = { 'content-type': SPLASH_KINDS[splashExt(splashFile)].mime, 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' };
-        // 视频要能按段取：iPhone（含微信）不给段就不放
-        const part = byteRange(req.headers.range, bytes.length);
-        if (part === 'bad') {
-          res.writeHead(416, { ...head, 'content-range': `bytes */${bytes.length}` });
-          return void res.end();
-        }
-        if (part) {
-          res.writeHead(206, { ...head, 'content-range': `bytes ${part[0]}-${part[1]}/${bytes.length}`, 'content-length': part[1] - part[0] + 1 });
-          return void res.end(bytes.subarray(part[0], part[1] + 1));
-        }
-        res.writeHead(200, { ...head, 'content-length': bytes.length });
-        return void res.end(bytes);
-      } catch {
-        return json(res, 404, { error: 'not-found' });
-      }
-    }
-    const voicePath = /^\/api\/rooms\/voice\/([0-9a-f]{16}\.(?:mp3|ogg|wav|m4a))$/.exec(url.pathname);
-    if (req.method === 'GET' && voicePath) {
-      try {
-        const bytes = await readFile(join(VOICE_DIR, voicePath[1]!));
-        res.writeHead(200, { 'content-type': VOICE_MIME[extname(voicePath[1]!)]!, 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
-        return void res.end(bytes);
-      } catch {
-        return json(res, 404, { error: 'not-found' });
-      }
-    }
-    const vcfPath = /^\/vcf\/((?:challenge|practice)-[1-9][0-9]?|hard|manifest)\.json$/.exec(url.pathname);
-    if (req.method === 'GET' && vcfPath) {
-      const body = vcfPool.file(`${vcfPath[1]}.json`);
-      if (body === null) return json(res, 404, { error: 'not-found' });
-      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, url.pathname);
-    }
-    const sanshouPath = /^\/sanshou\/(index|set-[0-9a-f]{8})\.json$/.exec(url.pathname);
-    if (req.method === 'GET' && sanshouPath) {
-      const body = sanshouPool.file(`${sanshouPath[1]}.json`);
-      if (body === null) return json(res, 404, { error: 'not-found' });
-      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, url.pathname);
-    }
     if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
       const sa = currentSite().bots.serverAssist;
       if (!sa.review && !sa.room) return json(res, 403, { error: '服务器代算没有开' });
@@ -344,6 +246,7 @@ const app = router();
 app.onError(onError);
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
 app.route('/', gameRoutes(store));
+app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.all('*', async (c) => {
   await legacy(c.env.incoming, c.env.outgoing);
   return RESPONSE_ALREADY_SENT;
