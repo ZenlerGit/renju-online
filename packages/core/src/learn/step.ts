@@ -18,6 +18,8 @@ export const StepMark = {
   Locked: 5,
   /** 只有结论，后面的变化敬请期待 */
   Soon: 6,
+  /** 只在谱库里：作者列了这一手，写的不是胜败；发给手机是 None */
+  Open: 7,
   /** 黑 5 的打点：Rank + 第几打 */
   Rank: 16,
 } as const;

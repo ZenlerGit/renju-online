@@ -11,7 +11,7 @@ const at = (s: string) => (15 - Number(s.slice(1))) * 15 + s.charCodeAt(0) - 65;
 const cells = (s: string) => s.split(' ').map(at);
 const pt = (s: string) => ({ x: at(s) % 15, y: Math.floor(at(s) / 15) });
 const STONES = 'H8 H9 I9';
-const { Win, Lose, Strong, Trap, None, Locked, Soon, Rank } = StepMark;
+const { Win, Lose, Strong, Trap, None, Locked, Soon, Open, Rank } = StepMark;
 const move = (c: string, mark: number = Win): StepMove => ({ at: at(c), mark });
 const turned = (c: number[]) => c.map((v) => (v % 15) * 15 + Math.floor(v / 15));
 
@@ -42,7 +42,8 @@ function make(file: string, note = '黑占住要点') {
   };
   put(`${STONES} G7 F8`, 1, [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', None)]);
   put(`${STONES} G7 F8 E9`, 1, []);
-  put(`${STONES} G7 F8 E5`, 1, [move('D4'), move('D5', Lose)], 'D6');
+  put(`${STONES} G7 F8 E5`, 1, [move('D4'), move('D5', Lose), move('D7', Open)], 'D6');
+  put(`${STONES} G7 F8 E5 D7`, 1, []);
   put(`${STONES} G7`, 0, [move('F8'), move('F3', Lose)]);
   put(`${STONES} G7 F3`, 2, [move('E4')]);
   put(`${STONES} C3`, 0, [move('D3')]);
@@ -76,9 +77,9 @@ describe('一步一问', () => {
     expect(ask(shelf('open', 'open'), `${STONES} A1`)).toBeNull();
   });
 
-  it('黑白两边的点和标记都给；谱里没写胜败的看算过没有，算出来的那一手也标上', () => {
+  it('黑白两边的点和标记都给；没写标记的看走完那个局面有没有结论，作者写了别的记号的不替他标胜败', () => {
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toEqual({ moves: [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', Lose)], note: '黑占住要点' });
-    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 E5`)).toEqual({ moves: [move('D4'), move('D5', Lose), move('D6')], note: '' });
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 E5`)).toEqual({ moves: [move('D4'), move('D5', Lose), move('D7', None), move('D6')], note: '' });
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 A5`)).toBeNull();
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F9`)).toBeNull();
   });
@@ -130,6 +131,18 @@ describe('一步一问', () => {
     expect(books.askStarter('花月', cells(`${STONES} G7 F8`), picks)).toMatchObject({ moves: [{ at: at('E5') }, { at: at('E6') }, { at: at('E7') }, { at: at('E9') }] });
     expect(books.askStarter('花月', cells(`${STONES} J8 G8`), picks)).toBeNull();
     expect(books.askStarter('花月', cells(`${STONES} G7 F8`), new Set())).toBeNull();
+  });
+
+  it('左右对称的白 4，两边的打点都标第几打', () => {
+    mkdirSync(join(dir, 'two'));
+    make(join(dir, 'two', '花月.db'));
+    const db = new DatabaseSync(join(dir, 'two', '花月.db'));
+    db.prepare('UPDATE meta SET v=?').run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries: [{ w4: '丙', rank: 1, cells: cells(`${STONES} I8 J7`), state: 'author' }] }));
+    db.close();
+    const two = new StepBooks(join(dir, 'two'));
+    const got = two.askStarter('花月', cells(`${STONES} I8`), new Set(['花月/丙/J7']));
+    two.close();
+    expect(got).toMatchObject({ moves: expect.arrayContaining([move('J7', Rank + 1), move('G10', Rank + 1)]) });
   });
 
   it('目录里哪些打点有谱库：隐藏的、敬请期待的不算', () => {

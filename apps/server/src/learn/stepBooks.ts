@@ -131,7 +131,7 @@ export class StepBooks {
     return got === 'lock' ? null : got;
   }
 
-  /** 谱里这个局面的下一手：点 → 标记；谱里没写胜败的，看走完那个局面算过没有 */
+  /** 谱里这个局面的下一手：点 → 标记；谱里没写标记的，看走完那个局面有没有结论 */
   private row(b: Book, cells: readonly number[]): Map<number, number> {
     const { key, turns } = stepKey(cells);
     const row = (b.pos.get(key) as { v: Uint8Array } | undefined)?.v;
@@ -143,6 +143,7 @@ export class StepBooks {
     };
     for (let i = 2; i < row.length; i += 2) add(row[i]!, row[i + 1]!);
     for (const [at, m] of marks) {
+      if (m === StepMark.Open) marks.set(at, StepMark.None);
       if (m !== StepMark.None) continue;
       const s = (b.pos.get(stepKey([...cells, at]).key) as { v: Uint8Array } | undefined)?.v[0];
       if (s) marks.set(at, s === win ? StepMark.Win : StepMark.Lose);
@@ -184,7 +185,8 @@ export class StepBooks {
       const g = gates.points[i]!;
       for (const t of b.turned[i]!) {
         const at = t[n]!;
-        if (!cells.every((c, k) => c === t[k] || (k % 2 === 0 && c === t[2 - k]))) continue;
+        // 黑 1 黑 3、白 2 白 4 可以换着看：对称的白 4，两边的打点都标
+        if (!cells.every((c, k) => c === t[k] || (k % 2 === 0 ? c === t[2 - k] : n === 4 && c === t[4 - k]))) continue;
         if (g.state === 'hide') {
           hidden.add(at);
           continue;
