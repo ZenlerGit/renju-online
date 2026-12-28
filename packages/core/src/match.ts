@@ -1,3 +1,4 @@
+import type { FairNote } from './fairPlay.ts';
 import { getRule } from './rules/index.ts';
 import { DEFAULT_STAR_CONFIG, normalizeStar, topStars, type SeasonView, type StarConfig, type StarMove, type StarRank } from './star.ts';
 
@@ -156,6 +157,8 @@ export interface RoomMatchView {
   changes?: Record<string, StarMove>;
   /** 排位里人没凑齐、有分身补位的局：不算星 */
   noStars?: boolean;
+  /** 防刷生效、这局少算或不算的人 */
+  fair?: Record<string, FairNote>;
 }
 
 /** GET /api/rooms/match/player?id=：点头像看到的战绩 */

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { carryStar, newStar, starRank, type StarConfig, type StarState } from '@renju/core';
+import { carryStar, newStar, starRank, tierText, type StarConfig, type StarState } from '@renju/core';
 
 const DAY_MS = 86_400_000;
 /** 现在第几赛季、几时开始，存在 meta 表里 */
@@ -49,7 +49,7 @@ export class StarStore {
   save(accountId: string, n: number, s: StarState, c: StarConfig): void {
     this.db
       .prepare('INSERT OR REPLACE INTO star_ranks (account_id, season, stars, best, games, streak, shield, title, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(accountId, n, s.stars, s.best, s.games, s.streak, s.shield, starRank(s.best, c).name, Date.now());
+      .run(accountId, n, s.stars, s.best, s.games, s.streak, s.shield, tierText(starRank(s.best, c)), Date.now());
   }
 
   /** 第 n 赛季以前的称号，新的在前 */

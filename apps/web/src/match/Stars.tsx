@@ -1,5 +1,5 @@
 import type { SeasonView, SiteConfig, StarMove, StarRank } from '@renju/core';
-import { cutText, STAR_WHY } from '@renju/core';
+import { STAR_WHY, starText, tierText } from '@renju/core';
 import { useMatchInfo } from './api.ts';
 import './match.css';
 
@@ -16,21 +16,20 @@ export function Stars({ r }: { r: StarRank }) {
 export function StarBadge({ r }: { r: StarRank }) {
   return (
     <span class="mt-rank">
-      <b>{r.name}</b>
+      <b>{tierText(r)}</b>
       <Stars r={r} />
     </span>
   );
 }
 
 /** 结算卡：段位、星星、这局加减几颗；和平常不一样时写为什么 */
-export function StarChange({ from, to, delta, why, cut }: StarMove) {
+export function StarChange({ from, to, delta, why }: StarMove) {
   return (
     <div class="mt-change">
-      <span>{from.tier === to.tier ? to.name : `${from.name} → ${to.name}`}</span>
+      <span>{from.tier === to.tier ? tierText(to) : `${tierText(from)} → ${tierText(to)}`}</span>
       <Stars r={to} />
       {delta ? <b class={delta < 0 ? 'down' : ''}>{delta < 0 ? `−${-delta}` : `+${delta}`}</b> : null}
       {why ? <small>{STAR_WHY[why]}</small> : null}
-      {cut ? <small>{cutText(cut, delta)}</small> : null}
     </div>
   );
 }
@@ -49,7 +48,7 @@ export function SeasonCard({ site }: { site: SiteConfig }) {
         <span class="mt-season-info">
           <b>第 {s.n} 赛季</b>
           <span>还剩 {daysLeft(s)} 天</span>
-          <span>最高 {s.best.name} {s.best.stars}星</span>
+          <span>最高 {starText(s.best)}</span>
         </span>
       </div>
       {s.history.length ? <div class="mt-titles">{s.history.map((h) => <span key={h.n}>第 {h.n} 赛季 <b>{h.title}</b></span>)}</div> : null}

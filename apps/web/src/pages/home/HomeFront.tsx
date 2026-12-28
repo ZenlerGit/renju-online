@@ -8,6 +8,7 @@ import { HomeSettings } from '../../components/Settings.tsx';
 import { Link } from 'wouter-preact';
 import { HomeCarousel } from './HomeCarousel.tsx';
 import { QuickEntries } from './QuickEntries.tsx';
+import { MatchCard } from '../../match/MatchCard.tsx';
 import { NewsRow } from './NewsList.tsx';
 import './home.css';
 
@@ -57,6 +58,7 @@ export function HomeFront({ site }: { site: SiteConfig }) {
         </svg>
       </button>
       <HomeCarousel items={slides} intervalSeconds={h.carousel.intervalSeconds} />
+      <MatchCard site={site} />
       <QuickEntries items={quick} />
       {news && news.length ? (
         <section class="home-news">

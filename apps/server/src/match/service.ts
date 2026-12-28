@@ -1,16 +1,20 @@
 import {
+  fairNote,
   fairWeight,
   matchRange,
   matchRules,
   pairStars,
   personaStars,
   ruleReady,
+  type FairNote,
   type FairVerdict,
+  type StarMove,
   sanitizeAvatar,
   sanitizeNickname,
   settleStar,
   starRank,
   starText,
+  tierText,
   type BalancedCounts,
   type MatchInfo,
   type MatchReply,
@@ -143,7 +147,7 @@ export class MatchService {
     const waitedMs = now - mine.since;
     const at = pairStars(mine.stars, cfg);
     const r = matchRange(cfg, waitedMs);
-    const range: [string, string] = [starRank(Math.max(0, at - r), cfg.star).name, starRank(at + r, cfg.star).name];
+    const range: [string, string] = [tierText(starRank(Math.max(0, at - r), cfg.star)), tierText(starRank(at + r, cfg.star))];
     return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(mine.want.mode === 'rank' ? { range } : {}) };
   }
 
@@ -244,23 +248,26 @@ export class MatchService {
     return this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.stars.games(id), currentSite().fair);
   }
 
-  /** 排位下完加星掉星，防刷生效时打折，记在下完那一刻的赛季；返回每人的变化 */
-  private settle({ roster, result }: Parameters<MatchDone>[0], verdict: FairVerdict): RoomMatchView['changes'] {
+  /** 排位下完加星掉星，防刷生效时打折，记在下完那一刻的赛季；返回每人的变化，和被少算的人要看的提示 */
+  private settle({ roster, result }: Parameters<MatchDone>[0], verdict: FairVerdict): ReturnType<MatchDone> {
     const { match: { star: c }, fair } = currentSite();
     const { n } = this.store.stars.season(c, Date.now());
-    return Object.fromEntries(
-      roster.flatMap((team, t) =>
-        team.map((id) => {
-          const was = this.store.stars.get(id, n, c);
-          const score = result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0;
-          const weight = fairWeight(verdict, id, fair);
-          const { next, why } = settleStar(was, score, c, weight);
-          if (weight) this.store.stars.save(id, n, next, c);
-          const cut = next.stars === settleStar(was, score, c).next.stars ? undefined : verdict.shares[id]?.why[0];
-          return [id, { from: starRank(was.stars, c), to: starRank(next.stars, c), delta: next.stars - was.stars, ...(why ? { why } : {}), ...(cut ? { cut } : {}) }];
-        }),
-      ),
-    );
+    const changes: Record<string, StarMove> = {};
+    const notes: Record<string, FairNote> = {};
+    for (const [t, team] of roster.entries()) {
+      for (const id of team) {
+        const was = this.store.stars.get(id, n, c);
+        const score = result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0;
+        const weight = fairWeight(verdict, id, fair);
+        const { next, why } = settleStar(was, score, c, weight);
+        if (weight) this.store.stars.save(id, n, next, c);
+        const delta = next.stars - was.stars;
+        changes[id] = { from: starRank(was.stars, c), to: starRank(next.stars, c), delta, ...(why ? { why } : {}) };
+        const note = fairNote(verdict, id, fair);
+        if (note && next.stars !== settleStar(was, score, c).next.stars) notes[id] = { ...note, percent: delta ? note.percent : 0 };
+      }
+    }
+    return { changes, ...(Object.keys(notes).length ? { fair: notes } : {}) };
   }
 
   /** /api/rooms/match：GET 看情况，POST 排队；/take 接一个在等的人，/cancel 不排了，/player 看一个人的名片 */

@@ -79,4 +79,5 @@ html:has(.mt-page.mt-dark) body { background: #23382f; }
 .mt-change small { flex-basis: 100%; text-align: center; font-size: 14px; }
 .mt-change b { color: #1a6440; }
 .mt-change b.down { color: #b3261e; }
+.mt-fair { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 8px 14px 0; font-size: 14px; color: #6b665c; }
 @media (prefers-reduced-motion: reduce) { .mt-face .mt-ring::after { animation: none !important; } }

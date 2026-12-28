@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { starText, type PlayerCard } from '@renju/core';
+import { fairText, starText, type FairNote, type PlayerCard } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { playerCard } from './api.ts';
 import './match.css';
@@ -24,6 +24,11 @@ export function PlayerRecord({ id }: { id: string }) {
   );
 }
 
+
+/** 防刷生效时，这局打折或不算分 */
+export function FairLine({ note }: { note: FairNote }) {
+  return <p class="mt-fair"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" /></svg>{fairText(note)}</p>;
+}
 
 export interface FacePerson {
   name: string;

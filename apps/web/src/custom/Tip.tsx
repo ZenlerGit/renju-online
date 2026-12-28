@@ -23,8 +23,24 @@ export function useTip(): [ComponentChildren, (tip: Tip | null) => void] {
     const timer = setTimeout(() => setTip(null), SHOW_MS);
     return () => clearTimeout(timer);
   }, [tip]);
+  // 有要填的：弹出键盘时跟着缩到看得见的那块里居中，按钮不被键盘盖住
+  const [box, setBox] = useState<{ top: string; bottom: string } | undefined>(undefined);
+  const keep = !!tip?.keep;
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!keep || !vv) return;
+    const fit = () => setBox({ top: `${vv.offsetTop}px`, bottom: `${Math.max(0, document.documentElement.clientHeight - vv.offsetTop - vv.height)}px` });
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+      setBox(undefined);
+    };
+  }, [keep]);
   const view = tip ? (
-    <div class="pz-tip" role="alert" onClick={() => tip.keep || setTip(null)}>
+    <div class="pz-tip" role="alert" style={box} onClick={() => tip.keep || setTip(null)}>
       <b>{tip.title}</b>
       {tip.text ? <span>{tip.text}</span> : null}
       {tip.action}

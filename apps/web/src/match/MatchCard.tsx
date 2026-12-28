@@ -1,9 +1,9 @@
-import { MATCH_MODES, matchRules, ruleReady, type SiteConfig } from '@renju/core';
+import { matchRules, ruleReady, type SiteConfig } from '@renju/core';
 import { go } from '../nav.ts';
-import { lastWant, useMatchInfo } from './api.ts';
+import { useMatchInfo } from './api.ts';
 import { StarBadge } from './Stars.tsx';
 
-/** 对战页上的匹配入口；没下完的匹配局在这里回去 */
+/** 首页和对战页上的匹配入口；没下完的匹配局在这里回去 */
 export function MatchCard({ site }: { site: SiteConfig }) {
   const cfg = site.match;
   const rules = matchRules(cfg, site.rules).filter((r) => ruleReady(site, r));
@@ -22,10 +22,10 @@ export function MatchCard({ site }: { site: SiteConfig }) {
   return (
     <button class="mt-card" onClick={() => go('/match')}>
       <span>
-        <b>{cfg.rank ? Object.values(MATCH_MODES).join(' / ') : MATCH_MODES.casual}</b>
+        <b>{cfg.rank ? '排位匹配' : '匹配'}</b>
         <small>{info?.waiting ? `${info.waiting} 人在等` : '找个人下一局'}</small>
       </span>
-      {info?.season && lastWant().mode === 'rank' ? <StarBadge r={info.season.rank} /> : null}
+      {info?.season ? <StarBadge r={info.season.rank} /> : null}
       <span class="mt-go" aria-hidden="true">›</span>
     </button>
   );

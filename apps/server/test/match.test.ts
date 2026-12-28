@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { carryStar, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newStar, normalizeMatch, normalizeSiteConfig, personaStars, settleStar, starRank, starText, topStars, type MatchConfig, type MatchMode, type MatchWant, type Persona, type RoomView, type ServerMessage, type StarConfig, type StarState } from '@renju/core';
+import { carryStar, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newStar, normalizeMatch, normalizeSiteConfig, personaStars, settleStar, starRank, starText, TIER_NAME_SETS, topStars, type MatchConfig, type MatchMode, type MatchWant, type Persona, type RoomView, type ServerMessage, type StarConfig, type StarState } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
@@ -62,7 +62,7 @@ describe('星级', () => {
   };
 
   it('星数换成段位；最后一段不封顶', () => {
-    expect([0, 2, 3, 6, 7, 20, 21, 50].map((n) => starText(starRank(n, SC)))).toEqual(['青铜 0星', '青铜 2星', '白银 0星', '白银 3星', '黄金 0星', '钻石 4星', '王者 0星', '王者 29星']);
+    expect([0, 2, 3, 6, 7, 20, 21, 50].map((n) => starText(starRank(n, SC)))).toEqual(['一阶 落子 0星', '一阶 落子 2星', '二阶 连二 0星', '二阶 连二 3星', '三阶 活三 0星', '五阶 四三 4星', '六阶 五连 0星', '六阶 五连 29星']);
     expect(starRank(21, SC).need).toBeNull();
     expect(topStars(SC)).toBe(21);
   });
@@ -84,15 +84,15 @@ describe('星级', () => {
   });
   it('低段位输了不掉星；0 星时先用保护，用完才掉段，再升上来又有', () => {
     expect(play(newStar(SC, 2), 'll')).toMatchObject({ stars: 2, why: ['safe', 'safe'] });
-    expect(play(newStar(SC, 2), 'w')).toMatchObject({ at: '白银 0星', shield: 1 });
-    expect(play(newStar(SC, 7), 'l')).toMatchObject({ at: '黄金 0星', shield: 0, why: ['shield'] });
-    expect(play(newStar(SC, 7), 'll')).toMatchObject({ at: '白银 3星', shield: 0 });
-    expect(play(newStar(SC, 7), 'llw')).toMatchObject({ at: '黄金 0星', shield: 1 });
+    expect(play(newStar(SC, 2), 'w')).toMatchObject({ at: '二阶 连二 0星', shield: 1 });
+    expect(play(newStar(SC, 7), 'l')).toMatchObject({ at: '三阶 活三 0星', shield: 0, why: ['shield'] });
+    expect(play(newStar(SC, 7), 'll')).toMatchObject({ at: '二阶 连二 3星', shield: 0 });
+    expect(play(newStar(SC, 7), 'llw')).toMatchObject({ at: '三阶 活三 0星', shield: 1 });
     const bare = { ...SC, tiers: SC.tiers.map((t) => ({ ...t, safe: false })) };
     expect(play(newStar(bare), 'l', bare)).toMatchObject({ stars: 0, shield: 1, why: [''] });
   });
 
-  it('软重置：留一半，王者多攒的不算，隔几个赛季重置几次；重新数局数和连胜', () => {
+  it('软重置：留一半，五连多攒的不算，隔几个赛季重置几次；重新数局数和连胜', () => {
     expect(carryStar({ ...newStar(SC, 11), games: 9, streak: 4, shield: 0 }, 1, SC)).toEqual({ stars: 5, best: 5, games: 0, streak: 0, shield: 1 });
     expect(carryStar(newStar(SC, 80), 1, SC).stars).toBe(10);
     expect(carryStar(newStar(SC, 80), 2, SC).stars).toBe(5);
@@ -100,7 +100,7 @@ describe('星级', () => {
   });
 
   it('分身的段位由强弱定死', () => {
-    expect([1, 5, 9].map((n) => starText(starRank(personaStars(n, SC), SC)))).toEqual(['青铜 0星', '黄金 2星', '钻石 2星']);
+    expect([1, 5, 9].map((n) => starText(starRank(personaStars(n, SC), SC)))).toEqual(['一阶 落子 0星', '三阶 活三 2星', '五阶 四三 2星']);
   });
 });
 
@@ -113,11 +113,11 @@ describe('赛季', () => {
     expect(s.season(SC, 60 * DAY - 1).n).toBe(1);
     expect(s.season(SC, 60 * DAY)).toMatchObject({ n: 2, startedAt: 60 * DAY });
     expect(s.get('a', 2, SC)).toEqual(newStar(SC, 4));
-    expect(s.history('a', 2)).toEqual([{ n: 1, title: '铂金' }]);
-    expect(s.history('a', 3)).toEqual([{ n: 1, title: '铂金' }]);
+    expect(s.history('a', 2)).toEqual([{ n: 1, title: '四阶 冲四' }]);
+    expect(s.history('a', 3)).toEqual([{ n: 1, title: '四阶 冲四' }]);
     // 称号记的是当时的名字，后来改段位名不影响
     s.save('a', 2, newStar(SC, 4), SC);
-    expect(s.history('a', 3)).toEqual([{ n: 2, title: '白银' }, { n: 1, title: '铂金' }]);
+    expect(s.history('a', 3)).toEqual([{ n: 2, title: '二阶 连二' }, { n: 1, title: '四阶 冲四' }]);
     expect(s.find('b', 2, SC)).toBeNull();
     // 隔很久没开也只往后数一个
     expect(s.season(SC, 999 * DAY).n).toBe(3);
@@ -131,6 +131,7 @@ describe('后台设置', () => {
     expect(DEFAULT_MATCH_CONFIG).toMatchObject({ enabled: false, rank: false });
     expect(normalizeMatch({ enabled: true, botAfterSeconds: -1, clock: { minutes: 0, moveSeconds: 20 }, near: { start: 50, max: 10 } })).toMatchObject({ enabled: true, rank: false, botAfterSeconds: 30, clock: { minutes: 5, moveSeconds: 20 }, near: { start: 50, max: 50 } });
     expect(normalizeMatch({ star: { tiers: [{ name: ' 铜 ', stars: 0 }, null, { name: '' }, { name: '银', stars: 9, safe: true }], days: 0, keep: 30 } }).star).toEqual({ tiers: [{ name: '铜', stars: 3, safe: false }, { name: '银', stars: 9, safe: true }], streak: 3, shield: 1, days: 60, keep: 30 });
+    expect(TIER_NAME_SETS.map((s) => s.tiers.length)).toEqual(TIER_NAME_SETS.map(() => DEFAULT_MATCH_CONFIG.star.tiers.length));
     expect(normalizeMatch({ star: { tiers: [{ name: '只有一段' }] } }).star.tiers).toHaveLength(6);
   });
 });
@@ -187,7 +188,7 @@ describe('排队到开局', () => {
     const id = pair('rank');
     const room = rooms.get(id)!;
     const a = enter('aaaaaaaa', id);
-    expect(a.view().match).toMatchObject({ stage: 'gather', ranks: { aaaaaaaa: '青铜 0星' } });
+    expect(a.view().match).toMatchObject({ stage: 'gather', ranks: { aaaaaaaa: '一阶 落子 0星' } });
     expect(a.view().status).toBe('waiting');
     enter('bbbbbbbb', id);
     await vi.advanceTimersByTimeAsync(3_100);
@@ -199,10 +200,10 @@ describe('排队到开局', () => {
     const m = a.view().match!;
     expect(m.stage).toBe('over');
     expect(m.noStars).toBeUndefined();
-    expect(m.changes!.bbbbbbbb).toMatchObject({ from: { name: '青铜', stars: 0 }, to: { name: '青铜', stars: 1 }, delta: 1 });
+    expect(m.changes!.bbbbbbbb).toMatchObject({ from: { name: '落子', stars: 0 }, to: { name: '落子', stars: 1 }, delta: 1 });
     expect(m.changes!.aaaaaaaa).toMatchObject({ delta: 0, why: 'safe' });
-    expect(match.info('bbbbbbbb').season).toMatchObject({ n: 1, games: 1, rank: { name: '青铜', stars: 1 }, history: [] });
-    expect(playerCard(store, 'aaaaaaaa').rank).toMatchObject({ name: '青铜', stars: 0 });
+    expect(match.info('bbbbbbbb').season).toMatchObject({ n: 1, games: 1, rank: { name: '落子', stars: 1 }, history: [] });
+    expect(playerCard(store, 'aaaaaaaa').rank).toMatchObject({ name: '落子', stars: 0 });
     expect(room.matchLocked).toBe(false);
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 1, done: 1, withBot: 0, quit: 0 }]);
     expect(match.poll('aaaaaaaa', me).state).toBe('waiting');
@@ -215,6 +216,16 @@ describe('排队到开局', () => {
     expect(a.view().match).toBeUndefined();
   });
 
+  it('几个号先后来排位，两两配上，不用等分身；配上的不再配给别人', () => {
+    use();
+    const want = { mode: 'rank' };
+    const found = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'].map((id) => match.poll(id, { nickname: id, want }));
+    expect(found.map((r) => r.state)).toEqual(['waiting', 'found', 'waiting', 'found']);
+    const [a, b, c, d] = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'].map((id) => (match.poll(id, { nickname: id, want }) as { roomId: string }).roomId);
+    expect(a).toBe(b);
+    expect(c).toBe(d);
+    expect(a).not.toBe(c);
+  });
   it('等人时断线重连照样开局；有人一直没来，来了的人留在普通房间', async () => {
     use();
     const id = pair('casual');
@@ -313,7 +324,7 @@ describe('排队到开局', () => {
       expect(foe.bot).toBeUndefined();
       expect(JSON.stringify(a.view())).not.toMatch(/机器人|拟人|persona|bot:/);
       seen.push(foe.nickname);
-      expect(a.view()).toMatchObject({ status: 'playing', match: { noStars: true, ranks: { [foe.userId]: '黄金 2星' } } });
+      expect(a.view()).toMatchObject({ status: 'playing', match: { noStars: true, ranks: { [foe.userId]: '三阶 活三 2星' } } });
       // 我在边上乱下，分身会连成五
       for (let n = 0; n < 80 && a.view().status === 'playing'; n++) {
         const g = a.view().game!;
@@ -329,7 +340,7 @@ describe('排队到开局', () => {
       expect(a.view().match!.changes).toBeUndefined();
       await vi.advanceTimersByTimeAsync(13_000);
       expect(a.view().seats.flat().some((s) => s?.userId === foe.userId)).toBe(false);
-      expect(playerCard(store, foe.userId)).toMatchObject({ total: 1, wins: 1, rank: { name: '黄金' } });
+      expect(playerCard(store, foe.userId)).toMatchObject({ total: 1, wins: 1, rank: { name: '活三' } });
       expect(store.stars.find(foe.userId, 1, SC)).toBeNull();
       room.leave('aaaaaaaa');
     }

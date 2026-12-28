@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, DEFAULT_STAR_CONFIG, type FairConfig, type GameResult, type RoomMatchView } from '@renju/core';
+import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, DEFAULT_STAR_CONFIG, type FairConfig, type GameResult, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { PersonaService } from '../src/match/personas.ts';
@@ -36,6 +36,15 @@ describe('防刷记录', () => {
     expect(play([[A], [B]], win(0)).shares[A]!.weight).toBe(1);
   });
 
+  it('清理：只删到期的', () => {
+    play([[A], [B]], win(0));
+    vi.advanceTimersByTime(2 * 86_400_000);
+    play([[A], [B]], win(0));
+    expect(store.fair.cleanup(Date.now() - 86_400_000)).toBe(1);
+    expect(store.fair.report(0).games).toBe(1);
+    expect(store.fair.cleanup(Date.now() - 86_400_000)).toBe(0);
+  });
+
   it('网络和浏览器都一样才标；只存标记，不存网络地址；平常的不进名单', () => {
     seen(A, '10.0.0.1', '甲浏览器');
     seen(B, '10.0.0.1', '乙浏览器');
@@ -52,14 +61,14 @@ describe('防刷记录', () => {
 });
 
 describe('排位接上防刷', () => {
-  /** 甲乙连下 n 局排位，乙每局开局就认输；返回甲每局涨多少、乙最后下过几局 */
+  /** 甲乙连下 n 局排位，乙每局开局就认输；返回甲每局涨多少、看到的提示，和乙最后下过几局 */
   const rank = (fair: Partial<FairConfig>, rounds: number) => {
     setCurrentSite({ ...structuredClone(DEFAULT_SITE_CONFIG), match: { ...structuredClone(DEFAULT_MATCH_CONFIG), enabled: true, rank: true, near: { ...DEFAULT_MATCH_CONFIG.near, start: 99, max: 99 } }, fair: { ...DEFAULT_FAIR_CONFIG, placementGames: 0, ...fair } }, 1);
     const rooms = new RoomManager(store);
     const match = new MatchService(store, rooms, new AccountService(store), new PersonaService(store, rooms));
     const score = (id: string) => store.stars.get(id, 1, DEFAULT_STAR_CONFIG).stars;
     const ups: number[] = [];
-    let changes: RoomMatchView['changes'];
+    const notes: RoomView['match'][] = [];
     for (let i = 0; i < rounds; i++) {
       const was = score(A);
       const me = { nickname: '甲', want: { mode: 'rank' } };
@@ -68,30 +77,32 @@ describe('排位接上防刷', () => {
       if (r.state !== 'found') throw new Error('没配上');
       match.poll(A, me);
       const room = rooms.get(r.roomId)!;
-      for (const id of [A, B]) room.join(id, id, { send: () => {}, close: () => {} });
+      for (const id of [A, B]) room.join(id, id, { send: (m: ServerMessage) => void (id === A && m.t === 'room' && (notes[i] = m.room.match)), close: () => {} });
       room.broadcast();
       vi.advanceTimersByTime(5_000);
       expect(room.resign(B)).toBeUndefined();
-      changes = room['match']!.changes;
+      room.broadcast();
       for (const id of [A, B]) room.leave(id);
       ups.push(score(A) - was);
     }
     match.stop();
     rooms.stop();
-    return { ups, last: changes![A]!, games: store.stars.games(B) };
+    return { ups, notes, games: store.stars.games(B) };
   };
   afterEach(() => setCurrentSite(structuredClone(DEFAULT_SITE_CONFIG), 0));
 
   it('只记录：星照常加减，记录里看得到会打折', () => {
-    const { ups, last } = rank({}, 5);
-    expect(last.cut).toBeUndefined();
+    const { ups, notes } = rank({}, 5);
+    expect(notes.every((m) => m?.changes?.[A] && !m.fair)).toBe(true);
     expect(ups).toEqual([1, 1, 2, 2, 2]);
     expect(store.fair.report(0)).toMatchObject({ games: 5, cut: 3, early: 5 });
   });
 
   it('生效：重复赢同一个人先没有连胜加星，再一颗不加，开局就退的每局都算输', () => {
-    const { ups, games, last } = rank({ apply: true }, 5);
-    expect(last).toMatchObject({ delta: 0, cut: 'repeat' });
+    const { ups, notes, games } = rank({ apply: true }, 5);
+    expect(notes.map((m) => m?.fair?.[A])).toEqual([undefined, undefined, { percent: 60, why: 'repeat' }, { percent: 0, why: 'repeat' }, { percent: 0, why: 'repeat' }]);
+    expect(notes[4]!.changes![A]!.delta).toBe(0);
+    expect(notes[4]!.fair![B]).toBeUndefined();
     expect(ups).toEqual([1, 1, 1, 0, 0]);
     expect(games).toBe(5);
   });

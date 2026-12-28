@@ -1,4 +1,3 @@
-import type { FairWhy } from './fairPlay.ts';
 /** 赛季星级段位：赢了加星、输了掉星，攒满升段；每赛季重来一次，留下上赛季的称号。前后端共用 */
 
 export interface StarTier {
@@ -24,12 +23,12 @@ export interface StarConfig {
 
 export const DEFAULT_STAR_CONFIG: StarConfig = {
   tiers: [
-    { name: '青铜', stars: 3, safe: true },
-    { name: '白银', stars: 4, safe: false },
-    { name: '黄金', stars: 4, safe: false },
-    { name: '铂金', stars: 5, safe: false },
-    { name: '钻石', stars: 5, safe: false },
-    { name: '王者', stars: 5, safe: false },
+    { name: '落子', stars: 3, safe: true },
+    { name: '连二', stars: 4, safe: false },
+    { name: '活三', stars: 4, safe: false },
+    { name: '冲四', stars: 5, safe: false },
+    { name: '四三', stars: 5, safe: false },
+    { name: '五连', stars: 5, safe: false },
   ],
   streak: 3,
   shield: 1,
@@ -88,7 +87,9 @@ export function starRank(stars: number, c: StarConfig): StarRank {
   }
   throw new Error('没有段位');
 }
-export const starText = (r: StarRank): string => `${r.name} ${r.stars}星`;
+/** 第几阶加名字：三阶 活三 */
+export const tierText = (r: Pick<StarRank, 'tier' | 'name'>): string => `${'一,二,三,四,五,六,七,八,九,十,十一,十二'.split(',')[r.tier]}阶 ${r.name}`;
+export const starText = (r: StarRank): string => `${tierText(r)} ${r.stars}星`;
 
 /** 到最后一段一共要几颗 */
 export const topStars = (c: StarConfig): number => c.tiers.slice(0, -1).reduce((sum, t) => sum + t.stars, 0);
@@ -133,13 +134,8 @@ export interface StarMove {
   to: StarRank;
   delta: number;
   why?: StarWhy;
-  /** 防刷少算了，为什么 */
-  cut?: FairWhy;
 }
 
-/** 防刷少算了的，结算卡上写为什么 */
-export const CUT_WHY: Record<FairWhy, string> = { bot: '有机器人', repeat: '总碰到同一个人', placing: '对手刚开始排位' };
-export const cutText = (why: FairWhy, delta: number): string => `${CUT_WHY[why]}，${delta ? '少算星' : '这局不算星'}`;
 
 /** 「我的」和排位页要显示的：现在是第几赛季、什么时候结束、我的段位、以前的称号 */
 export interface SeasonView {

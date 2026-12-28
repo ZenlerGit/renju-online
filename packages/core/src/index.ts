@@ -27,6 +27,7 @@ export * from './customPuzzle.ts';
 export * from './gif.ts';
 export * from './match.ts';
 export * from './star.ts';
+export * from './starNames.ts';
 export * from './fairPlay.ts';
 export * from './kifu/index.ts';
 export * from './learn/play.ts';

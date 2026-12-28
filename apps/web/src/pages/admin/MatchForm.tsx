@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getRule, MATCH_LIMITS, MATCH_MODES, ruleReady, STAR_LIMITS, topStars, type BalancedCounts, type MatchMode, type StarConfig, type StarTier } from '@renju/core';
+import { getRule, MATCH_LIMITS, MATCH_MODES, ruleReady, STAR_LIMITS, TIER_NAME_SETS, topStars, type BalancedCounts, type MatchMode, type StarConfig, type StarTier } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { FairCards } from './FairCards.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
@@ -58,6 +58,10 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
       </Card>
       <PersonaCard onOut={onOut} />
       <Card title="段位" note={`从低到高，拖动排顺序。攒 ${topStars(star)} 颗星到${star.tiers.at(-1)!.name}，到了不封顶。改星数会马上改变所有人显示的段位，攒的星不变。`}>
+        <div class="adm-match-rules">
+          <span>换一套名字</span>
+          {TIER_NAME_SETS.map((s) => <button key={s.id} type="button" class="adm-btn" title={s.tiers.join('、')} onClick={() => set((x) => x.match.star.tiers.forEach((t, i) => (t.name = s.tiers[i] ?? t.name)))}>{s.name}：{s.tiers.join(' ')}</button>)}
+        </div>
         {star.tiers.map((t, i) => (
           <div key={i} data-sort-row class="adm-persona">
             <DragHandle index={i} label={t.name} onMove={(a, b) => set((x) => moveItem(x.match.star.tiers, a, b))} />
