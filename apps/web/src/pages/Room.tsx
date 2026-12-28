@@ -60,6 +60,8 @@ import { NicknameGate } from '../components/NicknameGate.tsx';
 import { PickMode, usePicking } from '../components/PickMode.tsx';
 import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
+import { isEmoteKind, propPicks, propSoundOf } from '../props/packs.ts';
+import type { PropKind } from '@renju/core';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
@@ -326,13 +328,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onState: setConn,
       onError: (m) => flash(m),
       onEmote: (from, kind) => {
-        if (!fxRef.current.fxEmote || hideRef.current(from) || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
+        if (!fxRef.current.fxEmote || hideRef.current(from) || !isEmoteKind(kind)) return;
         const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
         const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
         // 观众没有座位：先在底栏上方把他拎出来，再变脸
         const el = seat ?? (sp ? ghostAvatar(sp, 'solo', EMOTE_MS + 200) : null);
         if (!el) return;
-        window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
+        window.setTimeout(() => playEmote(kind, el), seat ? 0 : 300);
       },
       onProp: (from, to, kind) => {
         if (!fxRef.current.fxProp || hideRef.current(from)) return;
@@ -347,7 +349,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 临时头像先弹出来，再开始扔
         const fresh = !seatEl(to) || !seatEl(from);
         window.setTimeout(() => playProp(kind, fromEl, toEl), fresh ? 260 : 0);
-        if (!isMuted()) propSound(kind);
+        if (!isMuted()) propSound(propSoundOf(kind));
       },
       onChat: (msgs, reset) => {
         setChat((old) => (reset ? msgs : [...old, ...msgs].slice(-CHAT_HISTORY * 2)));
@@ -2126,7 +2128,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <div class={`pop-fold${propsOpen ? ' open' : ''}`}>
                   <div class="pop-fold-inner">
                     <div class="prop-grid" role="group" aria-label={`扔给 ${memberTarget.nickname}`}>
-                      {PROP_KINDS.map((p) => (
+                      {propPicks(PROP_KINDS).map((p) => (
                         <button
                           key={p.k}
                           class="prop-pick"
@@ -2134,7 +2136,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                           aria-label={p.name}
                           onClick={() => {
                             unlockPropSound();
-                            send({ t: 'prop', to: memberTarget.userId, kind: p.k });
+                            send({ t: 'prop', to: memberTarget.userId, kind: p.k as PropKind });
                             setSheet('none');
                           }}
                         >
