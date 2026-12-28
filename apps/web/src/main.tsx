@@ -97,7 +97,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
-  // 微信里提示在浏览器打开、浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
+  // 浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
   const bar = document.createElement('div');
   document.body.insertBefore(bar, root);
   render(<OpenBar />, bar);
