@@ -52,6 +52,8 @@ import { mailFromEnv } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { sendBody } from './compress.ts';
 import { onError, router } from './http.ts';
+import { ERROR_TEXT } from './errorText.ts';
+import { roomRoutes, uiModeOf } from './routes/rooms.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
@@ -99,16 +101,10 @@ const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
-const createLimiter = new RateLimiter(20, 60 * 60_000); // 每个网络每小时最多建 20 个房间
-const visitLimiter = new RateLimiter(120, 60 * 60_000); // 进站上报：每个网络每小时最多 120 次
-const eventLimiter = new RateLimiter(600, 60 * 60_000); // 做题等操作上报：每个网络每小时最多 600 次
-const feedbackLimiter = new RateLimiter(5, 60 * 60_000); // 每个网络每小时最多提交 5 条意见
-const FEEDBACK_MAX = 500;
 const analysisLimiter = new RateLimiter(120, 60 * 60_000); // 存复盘分析结果：每个网络每小时最多 120 次
 const engineLimiter = new RateLimiter(600, 60 * 60_000); // 服务器代算：每个网络每小时最多 600 步
 const ENGINE_JOBS_PER_IP = 3; // 同一个网络最多同时有几步在算或排队
 const engineJobs = new Map<string, number>();
-const avatarLimiter = new RateLimiter(30, 60 * 60_000); // 上传头像：每个网络每小时最多 30 次
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
 
@@ -125,9 +121,6 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
 };
 
-/** 首页房间列表的缓存（GET /api/rooms/open） */
-let openCache: { at: number; body: string; etag: string } | null = null;
-
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   sendBody(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }, JSON.stringify(body));
 }
@@ -142,20 +135,6 @@ class BadBody extends Error {}
 const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const VOICE_MIME: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4' };
 const AVATAR_MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' };
-const CLIENT_EVENTS = new Set([
-  'endgame_challenge', 'endgame_practice', 'endgame_pk',
-  'mode_switch', 'share', 'answer_view', 'review', 'rule_change', 'add_bot',
-  'undo', 'draw_offer', 'resign', 'recognize', 'endgame_right', 'endgame_wrong',
-]);
-const uiModeOf = (v: unknown): string | null => (v === 'simple' || v === 'full' ? v : null);
-
-/** 按文件头认图片：只收 webp / jpg / png */
-function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
-  if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
-  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
-  if (b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
-  return null;
-}
 
 async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
   // 一个汉字可能被切在两块之间，用流式解码接起来
@@ -243,134 +222,6 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
-    if (req.method === 'POST' && url.pathname === '/api/rooms') {
-      if (!createLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; config?: unknown; bot?: unknown; client?: unknown; uiMode?: unknown };
-      if (typeof body.userId !== 'string' || body.userId.length > 64) return json(res, 400, { error: 'bad-request' });
-      const patch = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as ConfigPatch) : {};
-      const room = rooms.create(body.userId, patch, body.client === 'minigame' ? 'minigame' : 'web');
-      if (!room) return json(res, 400, { error: 'rule-disabled', message: ERROR_TEXT['rule-disabled'] });
-      // 对面先坐一个机器人；这个难度后台没开、或规则用不了，就开空房
-      if (isBotLevel(body.bot)) room.addBot(body.userId, 1, 0, body.bot);
-      store.addUserEvent({
-        event: 'room_create',
-        userId: body.userId,
-        nickname: null,
-        roomId: room.id,
-        mode: room.config.rule,
-        uiMode: uiModeOf(body.uiMode),
-        detail: JSON.stringify({
-          client: body.client === 'minigame' ? 'minigame' : 'web',
-          teamSizes: room.config.teamSizes,
-          rule: room.config.rule,
-          opening: room.config.opening,
-          mainTimeSec: room.config.clock.gameSeconds,
-          moveTimeSec: room.config.clock.moveSeconds,
-        }),
-        ip: clientIp(req),
-        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
-        at: Date.now(),
-      });
-      return json(res, 200, { roomId: room.id });
-    }
-    // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
-    if (req.method === 'POST' && url.pathname === '/api/rooms/visit') {
-      if (!visitLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
-      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
-      const path = typeof body.path === 'string' ? body.path.slice(0, 120) : '/';
-      const client = body.client === 'android' || body.client === 'pwa' || body.client === 'wechat' ? body.client : 'web';
-      store.addUserEvent({
-        event: 'visit',
-        userId,
-        nickname: sanitizeNickname(body.nickname) ?? null,
-        roomId: null,
-        mode: null,
-        uiMode: uiModeOf(body.uiMode),
-        detail: JSON.stringify({ path, client }),
-        ip: clientIp(req),
-        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
-        at: Date.now(),
-      });
-      return json(res, 200, { ok: true });
-    }
-    // 残局等前端模式事件上报（后台「用户日志」报表统计）
-    if (req.method === 'POST' && url.pathname === '/api/rooms/event') {
-      if (!eventLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };
-      const ev = typeof body.event === 'string' && CLIENT_EVENTS.has(body.event) ? body.event : null;
-      if (!ev) return json(res, 400, { error: 'bad-request' });
-      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
-      const mode = typeof body.mode === 'string' ? body.mode.slice(0, 60) : null;
-      const detail = body.detail && typeof body.detail === 'object' ? JSON.stringify(body.detail).slice(0, 300) : null;
-      store.addUserEvent({
-        event: ev,
-        userId,
-        nickname: sanitizeNickname(body.nickname) ?? null,
-        roomId: null,
-        mode,
-        uiMode: uiModeOf(body.uiMode),
-        detail,
-        ip: clientIp(req),
-        ua: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
-        at: Date.now(),
-      });
-      return json(res, 200, { ok: true });
-    }
-    // 玩家意见反馈：所有人都能看到没隐藏的，任何人都能提交（后台查看、可隐藏）
-    if (req.method === 'GET' && url.pathname === '/api/rooms/feedback') {
-      return json(res, 200, { feedback: store.listPublicFeedback(account.authUserId(req)) });
-    }
-    if (req.method === 'POST' && url.pathname === '/api/rooms/feedback') {
-      if (req.headers['x-device-key'] && !account.authUserId(req)) return json(res, 401, { error: 'bad-key' });
-      if (!feedbackLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req)) as { userId?: unknown; nickname?: unknown; text?: unknown; unlock?: unknown };
-      const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
-      if (!text || Array.from(text).length > FEEDBACK_MAX) return json(res, 400, { error: 'bad-request' });
-      const userId = typeof body.userId === 'string' && /^[\w-]{8,64}$/.test(body.userId) ? body.userId : null;
-      const unlock = typeof body.unlock === 'string' && SHELF_KEY.test(body.unlock) ? body.unlock : null;
-      store.addFeedback({ userId, nickname: sanitizeNickname(body.nickname) ?? '棋手', text, at: Date.now(), unlock });
-      return json(res, 200, { ok: true });
-    }
-    if (req.method === 'GET' && url.pathname === '/api/rooms/open') {
-      // 首页每人每 10 秒取一次：整份列表缓存 2 秒，内容没变回 304
-      const now = Date.now();
-      if (!openCache || now - openCache.at > 2000) {
-        const body = JSON.stringify({ rooms: rooms.openList() });
-        openCache = { at: now, body, etag: openCache?.body === body ? openCache.etag : `"${now.toString(36)}"` };
-      }
-      if (req.headers['if-none-match'] === openCache.etag) {
-        res.writeHead(304, { etag: openCache.etag, 'cache-control': 'no-cache' });
-        return void res.end();
-      }
-      return sendBody(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', etag: openCache.etag }, openCache.body, 'rooms-open');
-    }
-    // 房间还开着没有（输房间号加入前先问）
-    const roomPath = /^\/api\/rooms\/(\d{6})$/.exec(url.pathname);
-    if (req.method === 'GET' && roomPath) return json(res, 200, { alive: !!rooms.get(roomPath[1]!) });
-    // 本房间历史对局列表（复盘用）
-    const gamesPath = /^\/api\/rooms\/(\d{6})\/games$/.exec(url.pathname);
-    if (req.method === 'GET' && gamesPath) {
-      const list = store.listGames(gamesPath[1]!, 50);
-      const analyzed = store.analyzedGames(list.map((g) => g.id));
-      const games: GameSummary[] = list.map((g) => {
-        let game: ReturnType<typeof replay> | null = null;
-        try { game = replay(g.config, g.roster, g.actions, g.startedAt); } catch { /* 坏记录也不阻塞其余历史对局 */ }
-        return {
-          id: g.id,
-          number: g.number,
-          nicknames: g.nicknames,
-          roster: g.roster,
-          result: g.result,
-          moves: game?.moves.length ?? 0,
-          startedAt: g.startedAt,
-          endedAt: g.endedAt,
-          openingName: g.config.balancedOpening?.name ?? (game ? matchOpeningLabel(game.moves, currentSite().openingLabels)?.name : undefined),
-          ...(analyzed.has(g.id) ? { analyzed: true as const } : {}),
-        };
-      });
-      return json(res, 200, { games });
-    }
     // 复盘局面分析的结果：玩家浏览器里算好存上来，别人看同一局面直接读
     if (url.pathname === '/api/games/analysis' && req.method === 'GET') {
       const p = parsePosition(url.searchParams.get('rule'), url.searchParams.get('moves') ?? '');
@@ -405,20 +256,6 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return json(res, 200, { ok: true });
     }
     if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
-    // 上传头像：放在 /api/rooms/ 下，线上 nginx 只把几个固定前缀转给本服务
-    if (req.method === 'POST' && url.pathname === '/api/rooms/avatar') {
-      if (!avatarLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit', message: '上传太频繁，过一会儿再试' });
-      const body = (await readBody(req, Math.ceil(AVATAR_MAX_BYTES * 1.4) + 200)) as { data?: unknown };
-      const m = typeof body.data === 'string' ? /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(body.data) : null;
-      if (!m) return json(res, 400, { error: 'bad-request', message: '图片格式不对' });
-      const bytes = Buffer.from(m[2]!, 'base64');
-      const ext = imageKind(bytes);
-      if (!ext || bytes.length > AVATAR_MAX_BYTES) return json(res, 400, { error: 'bad-request', message: '图片格式不对或太大' });
-      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
-      await mkdir(AVATAR_DIR, { recursive: true });
-      await writeFile(join(AVATAR_DIR, name), bytes);
-      return json(res, 200, { avatar: `u:${name}` });
-    }
     const avatarPath = /^\/avatars\/([0-9a-f]{16}\.(?:webp|jpg|png))$/.exec(url.pathname);
     if (req.method === 'GET' && avatarPath) {
       try {
@@ -542,6 +379,7 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
 const app = router();
 app.onError(onError);
+app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
 app.all('*', async (c) => {
   await legacy(c.env.incoming, c.env.outgoing);
   return RESPONSE_ALREADY_SENT;
@@ -552,60 +390,6 @@ const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
 /** 匹配的对局里不能做的：换座位、改规则、加减机器人、请人出去 */
 const MATCH_LOCKED = new Set<ClientMessage['t']>(['sit', 'stand', 'ready', 'config', 'propose', 'start', 'addBot', 'removeBot', 'kick', 'unseat', 'substitute', 'transferHost', 'aiControl']);
-const ERROR_TEXT: Record<ErrorCode, string> = {
-  'match-locked': '匹配的对局不能改设置和座位',
-  'bad-request': '请求无效',
-  version: '页面版本过旧，请刷新',
-  'no-room': '房间不存在',
-  'not-host': '只有房主可以这样做',
-  'seat-taken': '这个座位已经有人了',
-  'cyber-mode': '赛博斗蛐蛐模式下不能上座',
-  'not-seated': '还有座位没坐满',
-  'not-ready': '还有人没准备',
-  'in-game': '对局进行中，不能这样做',
-  'room-full': '房间人数已满',
-  banned: '你已被房主请出这个房间',
-  'players-silenced': '对局中棋手不能聊天',
-  'not-your-turn': '还没轮到你',
-  occupied: '这里已经有棋子了',
-  'out-of-board': '超出棋盘',
-  forbidden: '禁手',
-  forced: '反向五子棋有强制着法，这里现在不能下',
-  'duo-ban': '这里是禁点，现在不能下',
-  'game-over': '对局已经结束',
-  'not-in-game': '你不在这局对局中',
-  'rate-limit': '操作太频繁，请稍后',
-  'time-up': '已超时',
-  'undo-limit': '本局悔棋次数已用完',
-  'undo-empty': '你还没有下过棋，不能悔棋',
-  'request-pending': '正在等待对方回应',
-  'no-request': '这个请求已经结束了',
-  muted: '你已被房主禁言',
-  'not-offline': '只能替换掉线超过 60 秒的队员',
-  'bad-channel': '现在不能在这个频道发言',
-  opening: '现在是开局阶段，请按开局规则操作',
-  'opening-wrong-step': '现在不是这一步，或操作不完整',
-  'opening-bad-move': '这个位置不能下',
-  'opening-bad-area': '这一手必须下在规定的中心区域内',
-  'opening-bad-count': '数量不对',
-  'opening-symmetric': '打点之间不能互相对称',
-  stale: '别人先动了一步，已按最新棋盘显示',
-  'no-game': '找不到这一局',
-  'analysis-busy': '正在分析，稍等几秒再点',
-  'position-over': '这个局面已经分出胜负了',
-  'rule-disabled': '这个规则已经停用了，请换一个',
-  'balanced-pool-empty': '平衡开局库暂时为空，请联系管理员生成开局库',
-  'analysis-off': '局面分析暂时关闭了',
-  'bot-level-off': '这个难度的机器人暂时不开放',
-  'auto-off': '托管只在本队有队友时可用',
-  'props-off': '道具已经关闭了',
-  'emotes-off': '表情已经关闭了',
-  'vote-cooldown': '提议刚被拒绝，过一会儿再发',
-  'counting-down': '马上要开局了，不能再改规则',
-  'no-vote': '没有进行中的投票',
-  'no-change': '规则和现在一样',
-  auth: '身份验证失败，请刷新重试',
-};
 
 // 压缩：每次广播都是完整房间快照，150 手时约 10KB；相邻两次快照几乎一样，保留压缩上下文后每次只剩几十到几百字节。
 // 弱网下手数越多越慢就是因为这个。小于 512 字节的消息（pong、出错提示）不压缩。
