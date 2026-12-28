@@ -1,9 +1,11 @@
 import {
+  fairWeight,
   matchRange,
   matchRules,
   pairStars,
   personaStars,
   ruleReady,
+  type FairVerdict,
   sanitizeAvatar,
   sanitizeNickname,
   settleStar,
@@ -223,7 +225,9 @@ export class MatchService {
       noStars: g.mode === 'rank' && !counted,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return counted ? this.settle(game) : undefined;
+        if (g.mode !== 'rank') return undefined;
+        const verdict = this.judge(g, game);
+        return counted ? this.settle(game, verdict) : undefined;
       },
     });
     for (const p of g.players) {
@@ -235,17 +239,25 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位下完加星掉星，记在下完那一刻的赛季；返回每人的变化 */
-  private settle({ roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const c = currentSite().match.star;
+  /** 防刷判断，排位每局下完调一次，有分身的也留记录 */
+  private judge(g: Group, game: Parameters<MatchDone>[0]): FairVerdict {
+    return this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.stars.games(id), currentSite().fair);
+  }
+
+  /** 排位下完加星掉星，防刷生效时打折，记在下完那一刻的赛季；返回每人的变化 */
+  private settle({ roster, result }: Parameters<MatchDone>[0], verdict: FairVerdict): RoomMatchView['changes'] {
+    const { match: { star: c }, fair } = currentSite();
     const { n } = this.store.stars.season(c, Date.now());
     return Object.fromEntries(
       roster.flatMap((team, t) =>
         team.map((id) => {
           const was = this.store.stars.get(id, n, c);
-          const { next, why } = settleStar(was, result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0, c);
-          this.store.stars.save(id, n, next, c);
-          return [id, { from: starRank(was.stars, c), to: starRank(next.stars, c), delta: next.stars - was.stars, ...(why ? { why } : {}) }];
+          const score = result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0;
+          const weight = fairWeight(verdict, id, fair);
+          const { next, why } = settleStar(was, score, c, weight);
+          if (weight) this.store.stars.save(id, n, next, c);
+          const cut = next.stars === settleStar(was, score, c).next.stars ? undefined : verdict.shares[id]?.why[0];
+          return [id, { from: starRank(was.stars, c), to: starRank(next.stars, c), delta: next.stars - was.stars, ...(why ? { why } : {}), ...(cut ? { cut } : {}) }];
         }),
       ),
     );

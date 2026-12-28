@@ -1,3 +1,4 @@
+import type { FairWhy } from './fairPlay.ts';
 /** 赛季星级段位：赢了加星、输了掉星，攒满升段；每赛季重来一次，留下上赛季的称号。前后端共用 */
 
 export interface StarTier {
@@ -99,14 +100,15 @@ export const personaStars = (level: number, c: StarConfig): number => Math.floor
 export type StarWhy = 'streak' | 'shield' | 'safe';
 export const STAR_WHY: Record<StarWhy, string> = { streak: '连胜多加一星', shield: '段位保护，没掉段', safe: '这一段输了不掉星' };
 
-/** 下完一局；score 是我的得分：赢 1、和 0.5、输 0。和棋只记局数 */
-export function settleStar(s: StarState, score: 0 | 0.5 | 1, c: StarConfig): { next: StarState; why?: StarWhy } {
+/** 下完一局；score 是我的得分：赢 1、和 0.5、输 0。和棋只记局数。weight 是防刷给的权重：0 完全不动；不到一半赢了不加；打折的连胜不多加；输了照掉 */
+export function settleStar(s: StarState, score: 0 | 0.5 | 1, c: StarConfig, weight = 1): { next: StarState; why?: StarWhy } {
+  if (weight === 0 || (score === 1 && weight < 0.5)) return { next: s };
   const base = { ...s, games: s.games + 1 };
   if (score === 0.5) return { next: base };
   const at = starRank(s.stars, c);
   if (score === 1) {
     const streak = s.streak + 1;
-    const more = c.streak > 0 && streak >= c.streak;
+    const more = weight === 1 && c.streak > 0 && streak >= c.streak;
     const stars = s.stars + (more ? 2 : 1);
     const up = starRank(stars, c).tier > at.tier;
     return { next: { ...base, stars, best: Math.max(s.best, stars), streak, shield: up ? c.shield : s.shield }, ...(more ? { why: 'streak' as const } : {}) };
@@ -131,7 +133,13 @@ export interface StarMove {
   to: StarRank;
   delta: number;
   why?: StarWhy;
+  /** 防刷少算了，为什么 */
+  cut?: FairWhy;
 }
+
+/** 防刷少算了的，结算卡上写为什么 */
+export const CUT_WHY: Record<FairWhy, string> = { bot: '有机器人', repeat: '总碰到同一个人', placing: '对手刚开始排位' };
+export const cutText = (why: FairWhy, delta: number): string => `${CUT_WHY[why]}，${delta ? '少算星' : '这局不算星'}`;
 
 /** 「我的」和排位页要显示的：现在是第几赛季、什么时候结束、我的段位、以前的称号 */
 export interface SeasonView {

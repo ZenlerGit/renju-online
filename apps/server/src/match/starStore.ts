@@ -41,6 +41,11 @@ export class StarStore {
     return this.find(accountId, n, c) ?? newStar(c);
   }
 
+  /** 所有赛季一共下过几局算星的 */
+  games(accountId: string): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(games), 0) AS n FROM star_ranks WHERE account_id = ?').get(accountId) as { n: number }).n;
+  }
+
   save(accountId: string, n: number, s: StarState, c: StarConfig): void {
     this.db
       .prepare('INSERT OR REPLACE INTO star_ranks (account_id, season, stars, best, games, streak, shield, title, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')

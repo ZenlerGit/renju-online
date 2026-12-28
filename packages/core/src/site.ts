@@ -12,6 +12,7 @@ import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
+import { DEFAULT_FAIR_CONFIG, normalizeFair, type FairConfig } from './fairPlay.ts';
 import { DEFAULT_MATCH_CONFIG, normalizeMatch, type MatchConfig } from './match.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_GIF_TIMING, normalizeGifTiming, type GifTiming } from './gif.ts';
@@ -193,6 +194,8 @@ export interface SiteConfig {
   gif: GifTiming;
   /** 匹配：开不开、用哪种做法 */
   match: MatchConfig;
+  /** 排位防刷；不发给网页 */
+  fair: FairConfig;
   /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
@@ -741,6 +744,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   gif: DEFAULT_GIF_TIMING,
   match: DEFAULT_MATCH_CONFIG,
+  fair: DEFAULT_FAIR_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -794,6 +798,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
+    fair: normalizeFair(r.fair),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
     speech: { lesson: typeof r.speech?.lesson === 'boolean' ? r.speech.lesson : d.speech.lesson, roomChat: typeof r.speech?.roomChat === 'boolean' ? r.speech.roomChat : d.speech.roomChat },

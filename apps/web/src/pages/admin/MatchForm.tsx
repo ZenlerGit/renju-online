@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getRule, MATCH_LIMITS, MATCH_MODES, ruleReady, STAR_LIMITS, topStars, type BalancedCounts, type MatchMode, type StarConfig, type StarTier } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
+import { FairCards } from './FairCards.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
 import { call, Card, Field, Num, Switch, Toggle, type FormProps } from './kit.tsx';
 
@@ -80,6 +81,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           {num('新赛季留下多少星', 'keep', '%', '最后一段里多攒的不算')}
         </div>
       </Card>
+      <FairCards c={c} set={set} onOut={onOut} />
       <Card title="时间">
         <div class="adm-form">
           <Field label="配上后多久没进来算没来">

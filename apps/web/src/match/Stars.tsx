@@ -1,5 +1,5 @@
 import type { SeasonView, SiteConfig, StarMove, StarRank } from '@renju/core';
-import { STAR_WHY } from '@renju/core';
+import { cutText, STAR_WHY } from '@renju/core';
 import { useMatchInfo } from './api.ts';
 import './match.css';
 
@@ -23,13 +23,14 @@ export function StarBadge({ r }: { r: StarRank }) {
 }
 
 /** 结算卡：段位、星星、这局加减几颗；和平常不一样时写为什么 */
-export function StarChange({ from, to, delta, why }: StarMove) {
+export function StarChange({ from, to, delta, why, cut }: StarMove) {
   return (
     <div class="mt-change">
       <span>{from.tier === to.tier ? to.name : `${from.name} → ${to.name}`}</span>
       <Stars r={to} />
       {delta ? <b class={delta < 0 ? 'down' : ''}>{delta < 0 ? `−${-delta}` : `+${delta}`}</b> : null}
       {why ? <small>{STAR_WHY[why]}</small> : null}
+      {cut ? <small>{cutText(cut, delta)}</small> : null}
     </div>
   );
 }

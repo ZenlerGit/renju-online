@@ -75,6 +75,13 @@ describe('星级', () => {
     expect(play(newStar(SC, 8), 'wwww', { ...SC, streak: 0 }).stars).toBe(12);
   });
 
+  it('防刷权重：打折的连胜不多加，不到一半赢了不加，输了照掉，0 完全不动', () => {
+    const s = { ...newStar(SC, 8), streak: 5 };
+    expect(settleStar(s, 1, SC, 0.6)).toMatchObject({ next: { stars: 9, streak: 6 } });
+    expect(settleStar(s, 1, SC, 0.3).next).toEqual(s);
+    expect(settleStar(s, 0, SC, 0.3).next).toMatchObject({ stars: 7, streak: 0 });
+    expect(settleStar(s, 0, SC, 0).next).toEqual(s);
+  });
   it('低段位输了不掉星；0 星时先用保护，用完才掉段，再升上来又有', () => {
     expect(play(newStar(SC, 2), 'll')).toMatchObject({ stars: 2, why: ['safe', 'safe'] });
     expect(play(newStar(SC, 2), 'w')).toMatchObject({ at: '白银 0星', shield: 1 });
@@ -327,6 +334,7 @@ describe('排队到开局', () => {
       room.leave('aaaaaaaa');
     }
     expect(seen.sort()).toEqual(['阿一', '阿二']);
+    expect(store.fair.report(0)).toMatchObject({ games: 2, bot: 2, pairs: [] });
     expect(store.stars.find('aaaaaaaa', 1, SC)).toBeNull();
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 2, withBot: 2, done: 2 }]);
   });
