@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import {
   CUSTOM_PUZZLE_ID,
   PUZZLE_VERDICTS,
@@ -25,8 +25,9 @@ import {
   type PuzzlePosition,
   type PuzzleVerdict,
 } from '@renju/core';
-import type { AccountService, JsonFn } from './account/routes.ts';
+import type { AccountService } from './account/routes.ts';
 import type { Store } from './db.ts';
+import { clientIp, readJson, Refuse, router, send, type Ctx } from './http.ts';
 import { toAnswer, toPuzzle, type PuzzleRow, type PuzzleStore } from './puzzleStore.ts';
 import { RateLimiter } from './ratelimit.ts';
 import { currentSite } from './site.ts';
@@ -40,16 +41,6 @@ import { currentSite } from './site.ts';
 const PAGE = 20;
 const HOUR = 60 * 60_000;
 const CLEANUP_META = 'customPuzzle.cleanupAt';
-
-class Refuse extends Error {
-  readonly status: number;
-  readonly extra: Record<string, unknown>;
-  constructor(status: number, message: string, extra: Record<string, unknown> = {}) {
-    super(message);
-    this.status = status;
-    this.extra = extra;
-  }
-}
 
 /** 整理标题、描述：去掉控制字符，换行当空格；太长就拒绝 */
 function text(raw: unknown, max: number, name: string): string {
@@ -99,19 +90,19 @@ export class CustomPuzzleService {
     return this.puzzles.cleanup(now - cleanupOlderThanDays * 24 * HOUR);
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse, url: URL, ip: string, json: JsonFn, readBody: (limit: number) => Promise<unknown>): Promise<boolean> {
-    const p = url.pathname;
-    if (!/^\/api\/(puzzles(\/|$)|me\/puzzle)/.test(p)) return false;
-    try {
-      const body = req.method === 'POST' ? (((await readBody(32_768)) ?? {}) as Record<string, unknown>) : null;
-      const out = body ? this.post(p, body, this.need(req), ip) : this.get(p, url.searchParams, req);
-      if (out === null) json(res, 404, { error: '没有这道题' });
-      else json(res, 200, out);
-    } catch (e) {
-      if (!(e instanceof Refuse)) throw e;
-      json(res, e.status, { error: e.message, ...e.extra });
-    }
-    return true;
+  /** /api/puzzles 和 /api/me/puzzle 开头的：POST 是写，别的是读；不对的抛 Refuse */
+  routes() {
+    const r = router();
+    const handle = async (c: Ctx) => {
+      const req = c.env.incoming;
+      const body = c.req.method === 'POST' ? (((await readJson(c, 32_768)) ?? {}) as Record<string, unknown>) : null;
+      const out = body ? this.post(c.req.path, body, this.need(req), clientIp(c)) : this.get(c.req.path, new URL(c.req.url).searchParams, req);
+      return out === null ? send(c, 404, { error: '没有这道题' }) : send(c, 200, out);
+    };
+    r.all('/api/puzzles', handle);
+    r.all('/api/puzzles/*', handle);
+    r.all('/api/me/:rest{puzzle.*}', handle);
+    return r;
   }
 
   private need(req: IncomingMessage): string {
