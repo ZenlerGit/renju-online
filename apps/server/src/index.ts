@@ -53,6 +53,7 @@ import { ERROR_TEXT } from './errorText.ts';
 import { roomRoutes, uiModeOf } from './routes/rooms.ts';
 import { gameRoutes } from './routes/games.ts';
 import { fileRoutes } from './routes/files.ts';
+import { engineRoutes } from './routes/engine.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
@@ -100,9 +101,6 @@ const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
-const engineLimiter = new RateLimiter(600, 60 * 60_000); // 服务器代算：每个网络每小时最多 600 步
-const ENGINE_JOBS_PER_IP = 3; // 同一个网络最多同时有几步在算或排队
-const engineJobs = new Map<string, number>();
 
 // ---------- HTTP：建房、开放房间列表、静态文件 ----------
 
@@ -198,41 +196,6 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
-    if (req.method === 'POST' && url.pathname === '/api/engine/analyze') {
-      const sa = currentSite().bots.serverAssist;
-      if (!sa.review && !sa.room) return json(res, 403, { error: '服务器代算没有开' });
-      const b = (await readBody(req, 16_384)) as Record<string, unknown>;
-      const parsed = parsePosition(b.rule, b.code);
-      const nodes = Number(b.nodes);
-      const maxSeconds = Number(b.maxSeconds);
-      const nbest = Number(b.nbest);
-      if (!parsed || !Number.isInteger(nodes) || nodes < 1000 || nodes > 100_000_000 || !(maxSeconds >= 1 && maxSeconds <= 120) || !Number.isInteger(nbest) || nbest < 1 || nbest > 5) return json(res, 400, { error: '参数不对' });
-      const ip = clientIp(req);
-      const running = engineJobs.get(ip) ?? 0;
-      if (running >= ENGINE_JOBS_PER_IP || !engineLimiter.hit(ip)) return json(res, 429, { error: 'rate-limit' });
-      // 算多深不超过后台给复盘定的
-      const { analysisNodes, analysisMaxSeconds, gameAnalysis: ga } = currentSite().bots;
-      const maxNodes = Math.min(nodes, Math.max(analysisNodes, ga.scanNodes, ga.deepNodes));
-      const timeMs = Math.min(maxSeconds, Math.max(analysisMaxSeconds, ga.scanMaxSeconds, ga.deepMaxSeconds)) * 1000;
-      engineJobs.set(ip, running + 1);
-      try {
-        const a = await sharedEngine().analyze(positionFromMoves(parsed.rule, parsed.moves), { timeMs, nbest, maxNodes });
-        return json(res, 200, { engine: a.engine, candidates: a.candidates });
-      } finally {
-        const left = engineJobs.get(ip)! - 1;
-        if (left > 0) engineJobs.set(ip, left);
-        else engineJobs.delete(ip);
-      }
-    }
-    if (req.method === 'POST' && url.pathname === '/api/debug/log' && debugModeOn()) {
-      await debugLog(await readBody(req, 9_000), String(req.headers['user-agent'] ?? ''));
-      return json(res, 200, { ok: true });
-    }
-    if (req.method === 'POST' && url.pathname === '/api/debug/analyze' && debugAnalyzeEnabled()) {
-      const r = await debugAnalyze(await readBody(req, 16_384));
-      return json(res, r.status, r.data);
-    }
-    if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ok: true });
     if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
     json(res, 404, { error: 'not found' });
   } catch (e) {
@@ -246,6 +209,7 @@ const app = router();
 app.onError(onError);
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
 app.route('/', gameRoutes(store));
+app.route('/', engineRoutes());
 app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.all('*', async (c) => {
   await legacy(c.env.incoming, c.env.outgoing);
