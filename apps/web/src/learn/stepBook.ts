@@ -94,6 +94,13 @@ export class StepBook {
     return this.wins(node) || (kids.length > 0 && kids.every((c) => this.marks.get(c) === StepMark.Lose || this.marks.get(c) === StepMark.Strong)) ? other : null;
   }
 
+  /** 棋盘下面的一句话：刚下的是骗招就说怎么看出上当；标了胜败又有蓝点就说蓝点是什么 */
+  hint(node: number): string {
+    const kids = this.tree.moveChildren(node).flatMap((c) => this.marks.get(c) ?? []);
+    if (this.marks.get(node) === StepMark.Trap) return kids.includes(StepMark.Lose) ? '这手是骗招，应在标「败」的点就上当了' : '这手是骗招';
+    return kids.includes(StepMark.None) && kids.some((m) => m !== StepMark.None) ? '蓝点能走，还分不出胜负' : '';
+  }
+
   /** node 后面标出来的点：谱里的和算出来的一样标；玩家自己随手下的不标 */
   labels(node: number): (Point & { text?: string; tone: 'plain' | 'good' | 'bad' })[] {
     return this.tree.moveChildren(node).flatMap((c) => {

@@ -151,7 +151,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
             <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
             <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
           </>
-        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : ''}</span>}
+        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : book.hint(cur)}</span>}
         {error ? <button type="button" class="btn btn-sm" onClick={() => setRetry((n) => n + 1)}>重试</button> : null}
       </div>
       {note && (note.title || note.body) ? <div class="card kifu-comment ln-note">{note.title ? <div class="bold">{note.title}</div> : null}{note.body ? <div class="kifu-comment-body">{note.body}</div> : null}</div> : null}
