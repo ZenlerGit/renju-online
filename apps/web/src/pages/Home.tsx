@@ -316,7 +316,6 @@ function Welcome({ site, isNew, onClose }: { site: SiteConfig; isNew: boolean; o
 /** 下载到本地 / 添加到桌面弹窗：先选安卓或苹果，安卓直链下载 APK，苹果给 Safari 手动添加引导 */
 function DownloadAppDialog({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<'pick' | 'ios'>('pick');
-  const isWechat = /MicroMessenger/i.test(navigator.userAgent);
   const startAndroidDownload = () => {
     const a = document.createElement('a');
     a.href = '/download/renju.apk';
@@ -340,11 +339,6 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
             <button class="btn btn-block" onClick={() => setStep('ios')}>
               苹果 iPhone · 查看添加方法
             </button>
-            {isWechat ? (
-              <span class="tiny" style={{ color: 'var(--warn)', textAlign: 'center' }}>
-                当前在微信内打开，如无法下载请点右上角「···」选「在浏览器打开」
-              </span>
-            ) : null}
             <button class="small home-link" style={{ alignSelf: 'center', marginTop: '4px' }} onClick={onClose}>关闭</button>
           </>
         ) : (
