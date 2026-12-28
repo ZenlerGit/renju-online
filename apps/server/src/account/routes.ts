@@ -187,10 +187,12 @@ export class AccountService {
         const next = normalizeEmail(body.email);
         if (!this.codes || !old) return bad('先绑邮箱');
         if (!next) return bad('邮箱地址不对');
-        if (this.store.findAccountByIdentity('email', next)) return bad('这个邮箱已经有账号了');
+        if (next === old) return bad('就是现在这个邮箱');
         if (!this.codes.check(old, body.code, true)) return bad(`旧邮箱的${BAD_CODE}`, 401);
         if (!this.codes.check(next, body.newCode)) return bad(`新邮箱的${BAD_CODE}`, 401);
         this.codes.check(old, body.code);
+        // 两个验证码都对了才说新邮箱有没有人用，不然谁都能拿来查邮箱
+        if (this.store.findAccountByIdentity('email', next)) return bad('这个邮箱已经绑了别的账号');
         login.setEmail(uid, next);
         json(res, 200, { email: next });
         return true;

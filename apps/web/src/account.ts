@@ -1,4 +1,4 @@
-import { authHeaders, ensureAccount, getDeviceKey, getUserId, LOGIN_KEY, PROFILE_EVENT, setIdentity } from './identity.ts';
+import { authHeaders, ensureAccount, getDeviceKey, getLogin, getUserId, LOGIN_KEY, PROFILE_EVENT, setIdentity } from './identity.ts';
 import { SYNC_KEYS, SYNC_STATE_KEY, startSync, syncNow } from './store/sync.ts';
 
 /** 绑邮箱、退出登录 */
@@ -60,11 +60,18 @@ export async function signOut(): Promise<void> {
 }
 
 /**
- * 登录还算不算数。被别的设备退出了：清掉账号数据，变回新游客，返回 false。
+ * 登录还算不算数；别的设备换绑过邮箱的，换成新的。被别的设备退出了：清掉账号数据，变回新游客，返回 false。
  * 服务器不认识这把钥匙（换过数据库）：本机的东西留着，当游客继续用。断网不管。
  */
 export async function checkLogin(): Promise<boolean> {
   const r = await fetch('/api/account/me', { headers: authHeaders() }).catch(() => null);
+  if (r?.ok) {
+    const { email } = (await r.json().catch(() => ({}))) as { email?: string | null };
+    if (email && getLogin() && email !== getLogin()) {
+      localStorage.setItem(LOGIN_KEY, email);
+      dispatchEvent(new Event(PROFILE_EVENT));
+    }
+  }
   if (!r || r.status !== 401) return true;
   const { error } = (await r.json().catch(() => ({}))) as { error?: string };
   if (error === 'signed-out') leave();

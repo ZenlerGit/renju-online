@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { accountApi, signOut } from '../../account.ts';
 import { BindForm, CodeInput, useAct } from '../../components/BindEmail.tsx';
-import { getLogin, LOGIN_KEY } from '../../identity.ts';
+import { useTip } from '../../custom/Tip.tsx';
+import { getLogin, LOGIN_KEY, PROFILE_EVENT } from '../../identity.ts';
+import { go, up, useSearch } from '../../nav.ts';
 
 /** 换邮箱：旧的、新的各收一个验证码 */
 function ChangeEmail({ email, onDone }: { email: string; onDone: () => void }) {
   const [next, setNext] = useState('');
   const [sent, setSent] = useState(false);
+  /** 新邮箱的验证码已经发到哪；旧邮箱那封没发出去时，再点只补旧的 */
+  const [sentTo, setSentTo] = useState('');
   const [code, setCode] = useState('');
   const [newCode, setNewCode] = useState('');
   const { busy, tip, act } = useAct();
   const submit = () =>
     act(async () => {
       if (!sent) {
-        await accountApi('code', { email: next });
+        if (sentTo !== next) {
+          await accountApi('code', { email: next });
+          setSentTo(next);
+        }
         await accountApi('code', { email });
         setSent(true);
         return;
@@ -24,7 +31,6 @@ function ChangeEmail({ email, onDone }: { email: string; onDone: () => void }) {
     });
   return (
     <form class="card stack acct-card" onSubmit={(e) => (e.preventDefault(), void submit())}>
-      <h2>换邮箱</h2>
       <input class="input" type="email" placeholder="新邮箱" aria-label="新邮箱" value={next} disabled={sent} onInput={(e) => setNext((e.currentTarget as HTMLInputElement).value)} />
       {sent ? (
         <>
@@ -47,9 +53,8 @@ interface Device {
   here: boolean;
 }
 
-function Manage({ email, onEmail }: { email: string; onEmail: () => void }) {
+function Manage({ email }: { email: string }) {
   const [devices, setDevices] = useState<Device[]>([]);
-  const [changing, setChanging] = useState(false);
   const { busy, tip, act } = useAct();
   const load = async () => setDevices((await accountApi<{ devices: Device[] }>('devices')).devices);
   const first = useRef(false);
@@ -64,13 +69,13 @@ function Manage({ email, onEmail }: { email: string; onEmail: () => void }) {
       await load();
     });
 
-  if (changing) return <ChangeEmail email={email} onDone={onEmail} />;
   return (
     <>
       <div class="card me-list">
-        <button type="button" class="me-list-row" onClick={() => setChanging(true)}>
+        <button type="button" class="me-list-row" onClick={() => go('/me/account?change=1')}>
           <span class="grow" style={{ textAlign: 'left' }}>邮箱</span>
           <span class="tiny muted acct-email">{email}</span>
+          <span class="tiny bold">换绑</span>
           <span class="me-list-arrow" aria-hidden="true">›</span>
         </button>
       </div>
@@ -91,21 +96,33 @@ function Manage({ email, onEmail }: { email: string; onEmail: () => void }) {
   );
 }
 
-/** 我的 → 账号：绑了邮箱是邮箱、设备、退出，没绑是绑邮箱 */
+/** 我的 → 账号：绑了邮箱是邮箱、设备、退出，没绑是绑邮箱；?change=1 是换绑 */
 export function AccountPage({ onBack }: { onBack: () => void }) {
   const [email, setEmail] = useState(getLogin);
+  const [tip, setTip] = useTip();
   const reload = () => setEmail(getLogin());
+  useEffect(() => {
+    addEventListener(PROFILE_EVENT, reload);
+    return () => removeEventListener(PROFILE_EVENT, reload);
+  }, []);
+  const changing = !!email && new URLSearchParams(useSearch()).has('change');
+  const changed = () => {
+    reload();
+    setTip({ title: '换好了', text: '以后用新邮箱登录' });
+    up('/me/account');
+  };
   return (
     <div class="page" style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom))' }}>
       <header class="topbar">
         <button type="button" class="btn btn-sm" style={{ border: 'none', background: 'transparent', padding: '0 8px 0 0' }} onClick={onBack}>
-          ‹ 我的
+          ‹ {changing ? '账号' : '我的'}
         </button>
-        <span class="bold grow" style={{ fontSize: '16px' }}>{email ? '账号' : '绑定邮箱'}</span>
+        <span class="bold grow" style={{ fontSize: '16px' }}>{changing ? '换绑邮箱' : email ? '账号' : '绑定邮箱'}</span>
       </header>
       <div class="stack" style={{ padding: '12px 16px', gap: '12px' }}>
-        {email ? <Manage key={email} email={email} onEmail={reload} /> : <div class="card stack acct-card"><BindForm onDone={reload} /></div>}
+        {!email ? <div class="card stack acct-card"><BindForm onDone={reload} /></div> : changing ? <ChangeEmail email={email} onDone={changed} /> : <Manage email={email} />}
       </div>
+      {tip}
     </div>
   );
 }

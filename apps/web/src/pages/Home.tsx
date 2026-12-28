@@ -123,7 +123,10 @@ export function Home() {
   const synced = useSynced();
   /** 绑好邮箱后加一，「我的」重新读 */
   const [bound, setBound] = useState(0);
-  const [bindTip, askBind] = useBind(() => setBound((n) => n + 1));
+  const [bindTip, askBind] = useBind(() => {
+    setBound((n) => n + 1);
+    void loadBadges();
+  });
   const mode = useMode(site);
   const badges = useBadges();
   useEffect(() => {

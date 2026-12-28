@@ -199,15 +199,78 @@ describe('绑邮箱', () => {
     expect((await call('/api/me/games', undefined, old)).d.games).toMatchObject([{ myTeam: 1, opponents: ['新'] }]);
   });
 
-  it('换邮箱：旧的新的都要验证', async () => {
-    const [email, next] = [fresh(), fresh()];
+  it('换绑：旧的新的都要验证；新邮箱是别人的不行，验证码对之前不说有没有人用', async () => {
+    const [email, next, taken] = [fresh(), fresh(), fresh()];
     const a = await bind(email, await guest());
+    const other = await bind(taken, await guest());
+    const change = (body: unknown) => call('/api/account/email', body, a);
     await later(async () => {
-      const [c1, c2] = [await code(email), await code(next)];
-      expect((await call('/api/account/email', { email: next, code: c1, newCode: 'x' }, a)).status).toBe(401);
-      expect((await call('/api/account/email', { email: next, code: c1, newCode: c2 }, a)).d).toEqual({ email: next });
+      expect((await change({ email, code: 'x', newCode: 'x' })).d.error).toBe('就是现在这个邮箱');
+      const [c1, c2] = [await code(email), await code(taken)];
+      expect((await change({ email: taken, code: c1, newCode: 'x' })).d.error).toContain('验证码');
+      expect((await change({ email: taken, code: c1, newCode: c2 })).d.error).toBe('这个邮箱已经绑了别的账号');
     });
+    expect(store.findAccountByIdentity('email', taken)).toBe(other.userId);
+    expect(store.login.emailOf(a.userId)).toBe(email);
+    await later(() => later(async () => {
+      const [c1, c2] = [await code(email), await code(next)];
+      expect((await change({ email: next, code: c1, newCode: c2 })).d).toEqual({ email: next });
+    }));
     expect(store.findAccountByIdentity('email', email)).toBeNull();
+    // 没绑过邮箱的不能换绑
+    expect((await call('/api/account/email', { email: fresh(), code: 'x', newCode: 'x' }, await guest())).status).toBe(400);
+  });
+
+  it('验证码过期、错 3 次都绑不上，账号不动；发得太快会拦', async () => {
+    const [email, email2] = [fresh(), fresh()];
+    const g = await guest();
+    const c = await code(email);
+    expect((await call('/api/account/code', { email })).d.error).toContain('刚发过');
+    const now = Date.now;
+    Date.now = () => now() + 5 * 60_000 + 1;
+    try {
+      expect((await call('/api/account/bind', { email, code: c }, g)).status).toBe(401);
+    } finally {
+      Date.now = now;
+    }
+    const right = await code(email2);
+    const wrong = right === '000000' ? '000001' : '000000';
+    for (let i = 0; i < 3; i++) expect((await call('/api/account/bind', { email: email2, code: wrong }, g)).status).toBe(401);
+    expect((await call('/api/account/bind', { email: email2, code: right }, g)).status).toBe(401);
+    expect(store.login.emailOf(g.userId)).toBeNull();
+  });
+
+  it('验证码只能用一次：重复提交不会再并一次，绑过的设备不会并给别人', async () => {
+    const [email, email2] = [fresh(), fresh()];
+    const old = await bind(email, await guest());
+    const [g, g2] = [await guest(), await guest()];
+    const c = await later(() => code(email));
+    const both = await later(() => Promise.all([g, g2].map((x) => call('/api/account/bind', { email, code: c }, x))));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(store.login.devices(old.userId)).toHaveLength(2);
+    await bind(email2, await guest());
+    const stolen = await later(() => code(email2));
+    expect((await later(() => call('/api/account/bind', { email: email2, code: stolen }, old))).d.error).toBe('已经绑过邮箱了');
+    expect(store.findAccountByIdentity('email', email)).toBe(old.userId);
+  });
+
+  it('并号后，出的题、收到的答案、交的答案、解锁都归旧账号', async () => {
+    const email = fresh();
+    const old = await bind(email, await guest());
+    const [g, other] = [await guest(), await guest()];
+    const puzzle = (id: string, authorId: string) => store.puzzles.insert({ id, authorId, rule: 'freestyle', side: 'black', kind: 'vct', board: '', black: 'h8', white: 'i8', posKey: id, title: id, note: '', at: 1 });
+    puzzle('10000001', g.userId);
+    puzzle('10000002', other.userId);
+    store.puzzles.addAnswer('10000001', other.userId, '[]', 2);
+    store.puzzles.addAnswer('10000002', g.userId, '[]', 2);
+    store.perms.give(g.userId, 'learn:x', 'feedback', 'r1');
+    await later(() => bind(email, g));
+    const p = store.puzzles;
+    expect(p.listByAuthor(old.userId).map((x) => x.id)).toEqual(['10000001']);
+    expect(p.badges(old.userId).toReview).toBe(1);
+    expect(p.listByAccount(old.userId).map((x) => x.puzzle_id)).toEqual(['10000002']);
+    expect(p.listByAuthor(g.userId)).toEqual([]);
+    expect(store.perms.held(old.userId)).toContain('learn:x');
   });
 
   it('网页存的东西被清掉后，凭 Cookie 认回原来的账号', async () => {
@@ -243,6 +306,16 @@ describe('同步', () => {
     const s2 = (await call('/api/me/sync', { since: 0, items: [p(20, 'two')] }, a)).d;
     expect(s2.items[0].data.x).toBe('one');
     expect((await call('/api/me/sync', { since: s1.rev, items: [p(20, 'both')] }, a)).d.items[0].same).toBe(true);
+  });
+  it('并号后，收藏也合在一起；同一条收藏留改得晚的', async () => {
+    const email = fresh();
+    const old = await bind(email, await guest());
+    const fav = (id: string, updatedAt: number, x: string) => ({ ...item(id, updatedAt, x), kind: 'favorites' });
+    await call('/api/me/sync', { since: 0, items: [fav('game:1', 5, '旧'), fav('game:2', 1, '旧')] }, old);
+    const g = await later(async () => bind(email, await guest()));
+    await call('/api/me/sync', { since: 0, items: [fav('game:1', 3, '新'), fav('game:3', 3, '新')] }, g);
+    const all = (await call('/api/me/sync', { since: 0, items: [] }, old)).d.items;
+    expect(all.map((x: { id: string; data: { x: string } }) => [x.id, x.data.x]).sort()).toEqual([['game:1', '旧'], ['game:2', '旧'], ['game:3', '新']]);
   });
   it('并号后，这台设备的棋谱传上去，和旧账号的合在一起', async () => {
     const email = fresh();
