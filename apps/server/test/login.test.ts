@@ -1,10 +1,12 @@
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultConfig } from '@renju/core';
 import { EmailCodes, normalizeEmail } from '../src/account/codes.ts';
-import { AccountService, type JsonFn } from '../src/account/routes.ts';
+import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
+import { onError, router } from '../src/http.ts';
 
 /** 绑邮箱走真的 HTTP；邮件不真发，验证码从「信」里取 */
 let base = '';
@@ -14,15 +16,17 @@ const inbox = new Map<string, string>();
 const mail = async (to: string, subject: string) => void inbox.set(to, subject.slice(0, 6));
 let ip = 0;
 
+function accountApp(account: AccountService) {
+  const app = router();
+  app.onError(onError);
+  app.route('/', account.routes());
+  return app;
+}
+
 beforeAll(async () => {
   store = await Store.open(':memory:');
   const account = new AccountService(store, mail);
-  const json: JsonFn = (res, status, body, headers) => void res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
-  server = createServer(async (req, res) => {
-    let raw = '';
-    for await (const c of req) raw += c;
-    if (!(await account.handle(req, res, new URL(req.url!, 'http://x'), String(ip++ >> 2), json, async () => (raw ? JSON.parse(raw) : {})))) res.writeHead(404).end();
-  });
+  server = createAdaptorServer({ fetch: accountApp(account).fetch }) as Server;
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -35,7 +39,8 @@ interface Who {
 async function call(path: string, body?: unknown, who?: Who, cookie?: string) {
   const r = await fetch(base + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: { 'user-agent': 'iPhone MicroMessenger', ...(who ? { 'x-user-id': who.userId, 'x-device-key': who.key } : {}), ...(cookie ? { cookie } : {}) },
+    // 每 4 次换一个网络，验证码不碰每个网络的次数限制
+    headers: { 'user-agent': 'iPhone MicroMessenger', 'x-forwarded-for': String(ip++ >> 2), ...(who ? { 'x-user-id': who.userId, 'x-device-key': who.key } : {}), ...(cookie ? { cookie } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: r.status, cookie: r.headers.get('set-cookie') ?? '', d: (await r.json()) as any };
@@ -99,9 +104,7 @@ describe('验证码', () => {
 describe('绑邮箱', () => {
   it('没配发信邮箱时不能绑', async () => {
     const s = new AccountService(await Store.open(':memory:'));
-    let got: unknown;
-    await s.handle({ method: 'GET', headers: {} } as never, {} as never, new URL('http://x/api/account/config'), '1', (_r, _s, b) => (got = b), async () => ({}));
-    expect(got).toEqual({ email: false });
+    expect(await (await accountApp(s).request('/api/account/config')).json()).toEqual({ email: false });
   });
 
   it('新邮箱绑在自己账号上，编号、名字、钥匙不变；验证码错了绑不上；绑过的不能再绑', async () => {

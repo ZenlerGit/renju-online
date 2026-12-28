@@ -30,7 +30,7 @@ it('后台和头像能传的大小，nginx 都放行', () => {
     return Number(m[1]) * (m[2] === 'm' ? 1024 * 1024 : 1024);
   };
   const admin = readFileSync(join(root, 'apps/server/src/admin.ts'), 'utf8');
-  const biggest = Math.max(...[...admin.matchAll(/readBody\((\d+) \* 1024 \* 1024\)/g)].map((m) => Number(m[1]) * 1024 * 1024), VOICE_MAX_BYTES * 1.4);
+  const biggest = Math.max(...[...admin.matchAll(/readJson\(c, (\d+) \* 1024 \* 1024\)/g)].map((m) => Number(m[1]) * 1024 * 1024), VOICE_MAX_BYTES * 1.4);
   expect(biggest).toBeGreaterThanOrEqual(4 * 1024 * 1024);
   expect(limit('/api/manage/')).toBeGreaterThan(biggest);
   expect(limit('/api/rooms')).toBeGreaterThan(AVATAR_MAX_BYTES * 1.4 + 200);

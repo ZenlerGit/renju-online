@@ -22,6 +22,7 @@
 | [docs/规划-简易与完整模式界面.md](docs/规划-简易与完整模式界面.md) | 两种模式的主页、房间、换规则、结束和分享、历史对局、设置菜单后台可配（个人设置在 `apps/web/src/prefs.ts`，菜单项在 core 的 `PREF_ITEMS`）；和规划-简易模式.md 冲突时以它为准 |
 | [docs/规划-安卓原生引擎.md](docs/规划-安卓原生引擎.md) | 安卓 App 里带原生多线程 Rapfi：编译、壳上的桥、网页怎么接、实测和没验证的 |
 | [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；第一版已写好，开头写了怎么用、哪些没做 |
+| [docs/规划-资源管理.md](docs/规划-资源管理.md) | App 用的文件（开屏、引擎权重、朗读模型，以后的皮肤）一套管：服务器清单 `/api/assets`、安装包里带一份直接读、能指向私有存储的下载地址 |
 | [docs/规划-安卓离线朗读.md](docs/规划-安卓离线朗读.md) | 安卓 App 离线朗读：sherpa-onnx 库进 APK、模型从网站下载、网页 `speech.ts`、候选模型 |
 | [docs/规划-自己出题.md](docs/规划-自己出题.md) | 玩家自己出残局：出题、作答、人工批改、题目广场、「我的 → 残局」；两张表、接口和拆好的任务 |
 | [docs/规划-账号登录.md](docs/规划-账号登录.md) | 绑定邮箱（唯一的换设备办法）、并号、多设备、棋谱同步到服务器；以后小程序绑微信、旧数据清理 |
@@ -36,7 +37,7 @@
 |---|---|
 | `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts`（客户端发来的消息格式在 `clientMessage.ts`，zod schema，服务端用它校验，加消息要加在这里） |
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
-| `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
+| `apps/server` | Node.js 服务：HTTP（Hono，接口在 `routes/` 和各服务的 `routes()`，共用的在 `http.ts`）+ WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
 | `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库，`splash/` 自带的开屏动画 |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
