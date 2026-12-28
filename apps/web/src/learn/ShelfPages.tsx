@@ -163,7 +163,7 @@ export function ShelfPage() {
       {starter ? (
         <Link class="ln-now" href="/learn/starter">
           <span class="ln-thumb"><BoardThumb stones={thumb(starter[0]!.stones)} size={SMALL} /></span>
-          <span class="grow"><b>新手必学</b><small>{starter.length} 个开局，跟着黑棋走到赢</small></span>
+          <span class="grow"><b>新手必学</b><small>{starter.length} 个开局，一步步走到赢</small></span>
           <span class="ln-play" aria-hidden="true">▶</span>
         </Link>
       ) : null}

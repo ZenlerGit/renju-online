@@ -131,7 +131,7 @@ export class StepBooks {
     return got === 'lock' ? null : got;
   }
 
-  /** 谱里这个局面的下一手：点 → 标记；谱里没写标记的，看走完那个局面有没有结论 */
+  /** 谱里这个局面的下一手：点 → 标记；没写标记的、标了胜的，走完那个局面有结论就照结论 */
   private row(b: Book, cells: readonly number[]): Map<number, number> {
     const { key, turns } = stepKey(cells);
     const row = (b.pos.get(key) as { v: Uint8Array } | undefined)?.v;
@@ -144,7 +144,7 @@ export class StepBooks {
     for (let i = 2; i < row.length; i += 2) add(row[i]!, row[i + 1]!);
     for (const [at, m] of marks) {
       if (m === StepMark.Open) marks.set(at, StepMark.None);
-      if (m !== StepMark.None) continue;
+      if (m !== StepMark.None && m !== StepMark.Win) continue;
       const s = (b.pos.get(stepKey([...cells, at]).key) as { v: Uint8Array } | undefined)?.v[0];
       if (s) marks.set(at, s === win ? StepMark.Win : StepMark.Lose);
     }

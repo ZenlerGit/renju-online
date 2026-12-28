@@ -44,6 +44,8 @@ function make(file: string, note = '黑占住要点') {
   put(`${STONES} G7 F8 E9`, 1, []);
   put(`${STONES} G7 F8 E5`, 1, [move('D4'), move('D5', Lose), move('D7', Open)], 'D6');
   put(`${STONES} G7 F8 E5 D7`, 1, []);
+  put(`${STONES} G7 F8 E6`, 1, [move('D8')]);
+  put(`${STONES} G7 F8 E6 D8`, 2, [move('D9')]);
   put(`${STONES} G7`, 0, [move('F8'), move('F3', Lose)]);
   put(`${STONES} G7 F3`, 2, [move('E4')]);
   put(`${STONES} C3`, 0, [move('D3')]);
@@ -80,6 +82,8 @@ describe('一步一问', () => {
   it('黑白两边的点和标记都给；没写标记的看走完那个局面有没有结论，作者写了别的记号的不替他标胜败', () => {
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toEqual({ moves: [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', Lose)], note: '黑占住要点' });
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 E5`)).toEqual({ moves: [move('D4'), move('D5', Lose), move('D7', None), move('D6')], note: '' });
+    // 标了胜，走完却是对方赢：标败
+    expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 E6`)).toMatchObject({ moves: [move('D8', Lose)] });
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8 A5`)).toBeNull();
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F9`)).toBeNull();
   });
