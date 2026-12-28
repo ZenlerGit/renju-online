@@ -80,10 +80,10 @@ html:has(.mt-page.mt-dark) body { background: #23382f; }
 .mt-tip { position: fixed; inset: 0; z-index: 70; padding: 24px; background: rgba(10, 10, 10, .72); color: #fff; }
 .mt-notice b, .mt-tip b { font-size: 34px; font-weight: 800; }
 .mt-notice span, .mt-tip span { font-size: 18px; margin-bottom: 8px; }
-.mt-change { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 14px 0; font-size: 18px; font-weight: 800; color: #1c1b19; }
+.mt-change { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; white-space: nowrap; padding: 12px 14px 0; font-size: 18px; font-weight: 800; color: #1c1b19; }
 .mt-change b { color: #1a6440; }
 .mt-change b.down { color: #b3261e; }
-.mt-change .mt-bar { width: 72px; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, .12); overflow: hidden; }
+.mt-change .mt-bar { flex: 0 0 100%; box-sizing: border-box; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, .12); overflow: hidden; }
 .mt-change .mt-bar > i { display: block; height: 100%; border-radius: 4px; background: #e0a02e; }
 .mt-fair { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 8px 14px 0; font-size: 14px; color: #6b665c; }
 @media (prefers-reduced-motion: reduce) { .mt-face .mt-ring::after { animation: none !important; } }
