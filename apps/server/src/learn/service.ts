@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { readJson, Refuse as HttpRefuse, router, send, type Ctx } from '../http.ts';
 import {
   applySkeleton,
   bookRoot,
@@ -50,13 +51,17 @@ import { openingBook } from '../openingBook.ts';
 import { learnPerm } from '../perms.ts';
 import { selfCheck, type Analyze } from './selfCheck.ts';
 
-type Json = (res: ServerResponse, status: number, body: unknown) => void;
 
 /** 单个文件（一句语音、一段开局谱）的上限；线上 nginx 对 /api/manage/ 的单次上限是 600k */
 const FILE_MAX = 590_000;
 const JSON_MAX = 590_000;
 
-class Refuse extends Error {}
+/** 后台传的东西不对：回 400 和原因 */
+class Refuse extends HttpRefuse {
+  constructor(message: string) {
+    super(400, message);
+  }
+}
 
 /**
  * 学习模块。后台传上来的先是草稿，点「发布」才给玩家：
@@ -83,35 +88,31 @@ export class LearnService {
 
   // ---------- 玩家读取 ----------
 
-  async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: Json): Promise<boolean> {
-    if (req.method !== 'GET' || !url.pathname.startsWith('/learndata/')) return false;
-    const name = url.pathname.slice('/learndata/'.length);
-    if (name === 'index.json') {
+  /** 玩家读的 /learndata/ 下的文件 */
+  routes() {
+    const r = router();
+    const user = (c: Ctx) => this.authUserId(c.env.incoming);
+    r.get('/learndata/index.json', (c) => {
       const { plan: _, ...index } = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
-      json(res, 200, index);
-      return true;
-    }
-    if (name === 'mine.json') {
-      // 这个人解开了哪些锁（目录的键）
-      res.setHeader('cache-control', 'no-store');
-      json(res, 200, { keys: this.unlocked(this.authUserId(req)) });
-      return true;
-    }
-    const mine = /^lock\/([\w-]{1,40})\.json$/.exec(name);
-    if (mine) {
-      const file = await this.lockFile(mine[1]!, this.authUserId(req));
-      if (file) await this.send(res, join(this.dir, 'lock', file), 'application/json; charset=utf-8', true, 'private', json);
-      else json(res, 403, { error: '还没解锁' });
-      return true;
-    }
-    if (/^[0-9a-f]{16}\.(json|bin)$/.test(name)) await this.send(res, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public', json);
-    else if (/^v\/[0-9a-f]{16}\.webm$/.test(name)) await this.send(res, join(this.dir, 'voice', name.slice(2)), 'audio/webm', false, 'public', json);
-    else if (/^lock\/[0-9a-f]{16}\.bin$/.test(name)) {
-      // 段的文件名是内容的哈希，只写在解锁了的人拿到的那一份里
-      if (this.unlocked(this.authUserId(req)).length) await this.send(res, join(this.dir, name), 'application/octet-stream', true, 'private', json);
-      else json(res, 403, { error: '还没解锁' });
-    } else json(res, 404, { error: 'not-found' });
-    return true;
+      return send(c, 200, index);
+    });
+    // 这个人解开了哪些锁（目录的键）
+    r.get('/learndata/mine.json', (c) => send(c, 200, { keys: this.unlocked(user(c)) }));
+    r.get('/learndata/lock/:id{[\\w-]{1,40}\\.json}', async (c) => {
+      const file = await this.lockFile(c.req.param('id').slice(0, -'.json'.length), user(c));
+      return file ? this.file(c, join(this.dir, 'lock', file), 'application/json; charset=utf-8', true, 'private') : send(c, 403, { error: '还没解锁' });
+    });
+    r.get('/learndata/:name{[0-9a-f]{16}\\.(?:json|bin)}', (c) => {
+      const name = c.req.param('name');
+      return this.file(c, join(this.dir, 'out', name), name.endsWith('.bin') ? 'application/octet-stream' : 'application/json; charset=utf-8', true, 'public');
+    });
+    r.get('/learndata/v/:name{[0-9a-f]{16}\\.webm}', (c) => this.file(c, join(this.dir, 'voice', c.req.param('name')), 'audio/webm', false, 'public'));
+    // 段的文件名是内容的哈希，只写在解锁了的人拿到的那一份里
+    r.get('/learndata/lock/:name{[0-9a-f]{16}\\.bin}', (c) =>
+      this.unlocked(user(c)).length ? this.file(c, join(this.dir, 'lock', c.req.param('name')), 'application/octet-stream', true, 'private') : send(c, 403, { error: '还没解锁' }),
+    );
+    r.get('/learndata/*', (c) => send(c, 404, { error: 'not-found' }));
+    return r;
   }
 
   private unlocked(userId: string | null): string[] {
@@ -141,111 +142,100 @@ export class LearnService {
   }
 
   /** gz：文件存的就是压好的，原样发给浏览器解 */
-  private async send(res: ServerResponse, file: string, type: string, gz: boolean, scope: 'public' | 'private', json: Json): Promise<void> {
-    let body: Buffer;
-    try {
-      body = await readFile(file);
-    } catch {
-      return json(res, 404, { error: 'not-found' });
-    }
-    res.writeHead(200, {
-      'content-type': type,
-      'content-length': body.length,
-      'cache-control': scope === 'public' ? 'public, max-age=31536000, immutable' : 'no-store',
-      'x-content-type-options': 'nosniff',
-      ...(gz ? { 'content-encoding': 'gzip' } : {}),
+  private async file(c: Ctx, file: string, type: string, gz: boolean, scope: 'public' | 'private'): Promise<Response> {
+    const body = await readFile(file).catch(() => null);
+    if (!body) return send(c, 404, { error: 'not-found' });
+    return new Response(body, {
+      headers: {
+        'content-type': type,
+        'content-length': String(body.length),
+        'cache-control': scope === 'public' ? 'public, max-age=31536000, immutable' : 'no-store',
+        'x-content-type-options': 'nosniff',
+        ...(gz ? { 'content-encoding': 'gzip' } : {}),
+      },
     });
-    res.end(body);
   }
 
   // ---------- 后台 ----------
 
-  /** /api/manage/learn 开头的，已经验过登录 */
-  async manage(req: IncomingMessage, res: ServerResponse, url: URL, json: Json, readBody: (limit: number) => Promise<unknown>): Promise<boolean> {
-    if (url.pathname !== '/api/manage/learn' && !url.pathname.startsWith('/api/manage/learn/')) return false;
-    const what = `${req.method} ${url.pathname.slice('/api/manage/learn'.length)}`;
-    const q = url.searchParams;
-    const body = async <T>() => ((await readBody(JSON_MAX)) ?? {}) as Partial<T>;
-    try {
-      switch (what) {
-        case 'GET ':
-          break;
-        case 'GET /lesson': {
-          const l = this.db.get('lesson', q.get('id') ?? '') as Lesson | null;
-          if (!l) throw new Refuse('没有这一课');
-          json(res, 200, await this.lessonFile(l, this.all('theory')));
-          return true;
-        }
-        case 'GET /opening': {
-          const o = this.db.get('opening', q.get('id') ?? '') as Opening | null;
-          if (!o) throw new Refuse('没有这个开局');
-          json(res, 200, { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs: Object.fromEntries(o.segs.map((s) => [s.at, s.file])) } satisfies OpeningFile);
-          return true;
-        }
-        case 'GET /book': {
-          const file = q.get('file') ?? '';
-          if (!/^[0-9a-f]{16}$/.test(file)) throw new Refuse('文件名不对');
-          await this.send(res, join(this.dir, 'book', `${file}.bin`), 'application/octet-stream', true, 'private', json);
-          return true;
-        }
-        case 'POST /file':
-          await this.saveFile(q.get('name') ?? '', await rawBody(req, FILE_MAX));
-          json(res, 200, { ok: true });
-          return true;
-        case 'POST /items':
-          json(res, 200, this.saveItems(await body<{ items: unknown[] }>()));
-          return true;
-        case 'POST /outline':
-          this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
-          break;
-        case 'POST /shelf':
-          this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
-          break;
-        case 'POST /skeleton': {
-          const kb = openingBook();
-          if (!kb) throw new Refuse('没有开局知识库');
-          const { openings, errors } = readSkeleton((await body<{ data: unknown }>()).data, kb);
-          const sk = this.skeletons();
-          for (const o of openings) sk[o.code] = mergeSkeleton(sk[o.code] ?? [], o.fours);
-          if (openings.length) this.db.put('shelf', 'skeleton', sk);
-          json(res, 200, { saved: openings.reduce((n, o) => n + o.fours.length, 0), errors, warns: openings.map((o) => `${o.name}：${o.fours.length} 个四`) });
-          return true;
-        }
-        case 'POST /skeleton-reset': {
-          const sk = this.skeletons();
-          delete sk[String((await body<{ code: string }>()).code)];
-          this.db.put('shelf', 'skeleton', sk);
-          break;
-        }
-        case 'POST /shelf-order':
-          this.db.put('shelf', 'order', readOrder((await body<{ order: unknown }>()).order));
-          break;
-        case 'POST /remove': {
-          const b = await body<{ kind: string; id: string }>();
-          this.db.remove(String(b.kind), String(b.id));
-          if (b.kind === 'lesson') this.db.remove('check', String(b.id));
-          break;
-        }
-        case 'POST /publish':
-          this.db.addRelease('发布', await this.build());
-          break;
-        case 'POST /rollback': {
-          const b = await body<{ id: number }>();
-          const old = this.db.release(Number(b.id));
-          if (!old) throw new Refuse('没有这个版本');
-          this.db.addRelease(`退回到第 ${Number(b.id)} 版`, old);
-          break;
-        }
-        default:
-          json(res, 404, { error: 'not-found' });
-          return true;
+  /** /api/manage/learn 开头的，挂在后台的登录检查后面 */
+  manageRoutes() {
+    const r = router();
+    r.all('/api/manage/learn', (c) => this.manage(c));
+    r.all('/api/manage/learn/*', (c) => this.manage(c));
+    return r;
+  }
+
+  private async manage(c: Ctx): Promise<Response> {
+    const what = `${c.req.method} ${c.req.path.slice('/api/manage/learn'.length)}`;
+    const body = async <T>() => ((await readJson(c, JSON_MAX)) ?? {}) as Partial<T>;
+    switch (what) {
+      case 'GET ':
+        break;
+      case 'GET /lesson': {
+        const l = this.db.get('lesson', c.req.query('id') ?? '') as Lesson | null;
+        if (!l) throw new Refuse('没有这一课');
+        return send(c, 200, await this.lessonFile(l, this.all('theory')));
       }
-      json(res, 200, await this.overview());
-    } catch (e) {
-      if (!(e instanceof Refuse)) throw e;
-      json(res, 400, { error: e.message });
+      case 'GET /opening': {
+        const o = this.db.get('opening', c.req.query('id') ?? '') as Opening | null;
+        if (!o) throw new Refuse('没有这个开局');
+        return send(c, 200, { id: o.id, title: o.title, cover: o.cover, side: o.side ?? null, segs: Object.fromEntries(o.segs.map((s) => [s.at, s.file])) } satisfies OpeningFile);
+      }
+      case 'GET /book': {
+        const file = c.req.query('file') ?? '';
+        if (!/^[0-9a-f]{16}$/.test(file)) throw new Refuse('文件名不对');
+        return this.file(c, join(this.dir, 'book', `${file}.bin`), 'application/octet-stream', true, 'private');
+      }
+      case 'POST /file':
+        await this.saveFile(c.req.query('name') ?? '', await rawBody(c, FILE_MAX));
+        return send(c, 200, { ok: true });
+      case 'POST /items':
+        return send(c, 200, this.saveItems(await body<{ items: unknown[] }>()));
+      case 'POST /outline':
+        this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
+        break;
+      case 'POST /shelf':
+        this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
+        break;
+      case 'POST /skeleton': {
+        const kb = openingBook();
+        if (!kb) throw new Refuse('没有开局知识库');
+        const { openings, errors } = readSkeleton((await body<{ data: unknown }>()).data, kb);
+        const sk = this.skeletons();
+        for (const o of openings) sk[o.code] = mergeSkeleton(sk[o.code] ?? [], o.fours);
+        if (openings.length) this.db.put('shelf', 'skeleton', sk);
+        return send(c, 200, { saved: openings.reduce((n, o) => n + o.fours.length, 0), errors, warns: openings.map((o) => `${o.name}：${o.fours.length} 个四`) });
+      }
+      case 'POST /skeleton-reset': {
+        const sk = this.skeletons();
+        delete sk[String((await body<{ code: string }>()).code)];
+        this.db.put('shelf', 'skeleton', sk);
+        break;
+      }
+      case 'POST /shelf-order':
+        this.db.put('shelf', 'order', readOrder((await body<{ order: unknown }>()).order));
+        break;
+      case 'POST /remove': {
+        const b = await body<{ kind: string; id: string }>();
+        this.db.remove(String(b.kind), String(b.id));
+        if (b.kind === 'lesson') this.db.remove('check', String(b.id));
+        break;
+      }
+      case 'POST /publish':
+        this.db.addRelease('发布', await this.build());
+        break;
+      case 'POST /rollback': {
+        const b = await body<{ id: number }>();
+        const old = this.db.release(Number(b.id));
+        if (!old) throw new Refuse('没有这个版本');
+        this.db.addRelease(`退回到第 ${Number(b.id)} 版`, old);
+        break;
+      }
+      default:
+        return send(c, 404, { error: 'not-found' });
     }
-    return true;
+    return send(c, 200, await this.overview());
   }
 
   private async saveFile(name: string, bytes: Buffer): Promise<void> {
@@ -508,13 +498,19 @@ export class LearnService {
 const hashOf = (json: string) => createHash('sha256').update(json).digest('hex').slice(0, 16);
 const theoryCard = (t: Theory): TheoryCard => ({ id: t.id, type: t.type, name: t.name, text: t.text, when: t.when, alias: t.alias, pos: t.pos, marks: t.marks, group: t.group });
 
-async function rawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  const parts: Buffer[] = [];
+async function rawBody(c: Ctx, limit: number): Promise<Buffer> {
+  const parts: Uint8Array[] = [];
   let n = 0;
-  for await (const c of req) {
-    parts.push(c as Buffer);
-    n += (c as Buffer).length;
-    if (n > limit) throw new Refuse('文件太大了');
+  const reader = c.req.raw.body?.getReader();
+  for (;;) {
+    const chunk = reader && (await reader.read());
+    if (!chunk || chunk.done) break;
+    parts.push(chunk.value);
+    n += chunk.value.length;
+    if (n > limit) {
+      void reader.cancel();
+      throw new Refuse('文件太大了');
+    }
   }
   if (n < 8) throw new Refuse('文件是空的');
   return Buffer.concat(parts);

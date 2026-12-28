@@ -191,9 +191,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', 'http://x');
-    if (await admin.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await account.handle(req, res, url, clientIp(req), json, (r, limit) => readBody(r, limit))) return;
-    if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
     if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res);
@@ -210,6 +208,8 @@ app.onError(onError);
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
 app.route('/', gameRoutes(store));
 app.route('/', engineRoutes());
+app.route('/', admin.routes());
+app.route('/', learn.routes());
 app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.all('*', async (c) => {
   await legacy(c.env.incoming, c.env.outgoing);
