@@ -1,33 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RANK_NAMES, LADDERS, normalizeRankNames, normalizeSiteConfig, RANK_NAME_MAX, RANK_SETS, rankNames, type Ladder } from '../src/index.ts';
+import { DEFAULT_RANK_NAMES, LADDERS, normalizeRankNames, normalizeSiteConfig, RANK_NAME_MAX, RANK_SETS, rankNames, type Ladder, type RankSetId } from '../src/index.ts';
 
 const ALL = Object.keys(LADDERS) as Ladder[];
 
 describe('段位名字', () => {
-  it('每套都起全、同一套里不重名，段位的写法也不重复', () => {
-    for (const s of Object.values(RANK_SETS)) {
+  it('每套都起全、不重名，段位个数是 19、10、6', () => {
+    for (const id of Object.keys(RANK_SETS) as RankSetId[]) {
       for (const ladder of ALL) {
-        expect(s[ladder]).toHaveLength(LADDERS[ladder].ranks.length);
-        expect(new Set(s[ladder]).size).toBe(s[ladder].length);
-        expect(s[ladder].every((n) => n && [...n].length <= RANK_NAME_MAX)).toBe(true);
+        const names = RANK_SETS[id][ladder];
+        expect(names).toHaveLength(LADDERS[ladder].steps.length);
+        expect(new Set(names).size).toBe(names.length);
+        expect(names.every((n) => n && [...n].length <= RANK_NAME_MAX)).toBe(true);
       }
+      expect(ALL.map((l) => rankNames(l, { set: id, custom: {} }).length)).toEqual([19, 10, 6]);
     }
-    const ranks = ALL.flatMap((l) => [...LADDERS[l].ranks]);
-    expect(new Set(ranks).size).toBe(ranks.length);
   });
-  it('按段位从低到高给名字；不用名字时是空的', () => {
-    expect(rankNames('tier', DEFAULT_RANK_NAMES)).toEqual(['活二', '活三', '冲四', '活四', '四三', '五连']);
-    expect(rankNames('grade', { set: 'off', custom: {} })).toEqual([]);
+  it('大段名加数字，数字越大越强；只有一小段的不加', () => {
+    expect(rankNames('grade', { set: 'metal', custom: {} }).slice(0, 4)).toEqual(['青铜 1段', '青铜 2段', '青铜 3段', '白银 1段']);
+    expect(rankNames('grade', { set: 'metal', custom: {} }).at(-1)).toBe('王者');
+    expect(rankNames('level', { set: 'xiuxian', custom: {} }).slice(-2)).toEqual(['化神 1层', '化神 2层']);
+    expect(rankNames('tier', { set: 'off', custom: {} })).toEqual([]);
   });
-  it('改过的名字只在那一套、那个段位生效，空的用回原来的', () => {
-    const c = normalizeRankNames({ set: 'opening', custom: { opening: { 九段: ' 满月 ', 八段: '  ', 七段: '寒星', 十段: '没有' }, poem: { 六阶: '一二三四五六七' }, 别的: {} } });
-    expect(c).toEqual({ set: 'opening', custom: { opening: { 九段: '满月' }, poem: { 六阶: '一二三四五六' } } });
-    expect(rankNames('grade', c).slice(-2)).toEqual(['浦月', '满月']);
-    expect(rankNames('level', c).at(-1)).toBe('花月');
-    expect(rankNames('grade', { ...c, set: 'shape' }).at(-1)).toBe('五连');
+  it('改过的大段名只在那一套、那种段位生效，空的用回原来的', () => {
+    const c = normalizeRankNames({ set: 'metal', custom: { metal: { level: [' 黑铁 ', '  ', '黄金'], tier: ['', '一二三四五六七'] }, 别的: {} } });
+    expect(c).toEqual({ set: 'metal', custom: { metal: { level: ['黑铁', '', '', '', ''], tier: ['', '一二三四五六', '', '', '', ''] } } });
+    expect(rankNames('level', c).slice(0, 3)).toEqual(['黑铁 1段', '黑铁 2段', '白银 1段']);
+    expect(rankNames('grade', c)[0]).toBe('青铜 1段');
   });
   it('没存过、存坏了用默认', () => {
     expect(normalizeSiteConfig({}).rankNames).toEqual(DEFAULT_RANK_NAMES);
-    expect(normalizeRankNames({ set: 'toString', custom: 3 })).toEqual(DEFAULT_RANK_NAMES);
+    expect(normalizeRankNames({ set: 'toString', custom: { metal: 3 } })).toEqual(DEFAULT_RANK_NAMES);
   });
 });
