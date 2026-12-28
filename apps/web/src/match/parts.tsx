@@ -56,7 +56,7 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
 export function RankChange({ from, to, score, delta: d }: RankMove) {
   return (
     <div class="mt-change">
-      <span>{from === to ? to : `${from} → ${to}`}</span>
+      <span>{from === to || to.startsWith('定级') ? to : `${from} → ${to}`}</span>
       <span>{score} 分</span>
       <b class={d < 0 ? 'down' : ''}>{d < 0 ? `−${-d}` : `+${d}`}</b>
     </div>
