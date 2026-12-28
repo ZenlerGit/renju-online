@@ -10,16 +10,17 @@ import { RankBadge, Versus } from './parts.tsx';
 
 const POLL_MS = 1_000;
 
-/** /match：选条件；/match?go=1：正在找 */
+/** /match：选条件，?mode=rank 直接选好排位（首页的「排位匹配」）；/match?go=1：正在找 */
 export function MatchPage() {
   const [site, setSite] = useState<SiteConfig | null>(null);
-  const going = new URLSearchParams(useSearch()).get('go') === '1';
+  const search = new URLSearchParams(useSearch());
+  const going = search.get('go') === '1';
   useEffect(() => void loadSite().then(setSite), []);
   if (!site) return null;
   const rules = matchRules(site.match, site.rules).filter((r) => ruleReady(site, r));
   if (!site.match.enabled || !rules.length) return <Notice title="匹配现在没开" />;
   if (going) return <Waiting />;
-  return <Setup cfg={site.match} rules={rules} />;
+  return <Setup cfg={site.match} rules={rules} mode={search.get('mode') === 'rank' ? 'rank' : undefined} />;
 }
 
 const leave = () => up('/battle');
@@ -36,12 +37,12 @@ function Notice({ title, text }: { title: string; text?: string }) {
   );
 }
 
-function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
+function Setup({ cfg, rules, mode: pick }: { cfg: MatchConfig; rules: SiteRule[]; mode?: MatchMode }) {
   const keys = rules.map((r) => r.key);
   const [want, setWant] = useState<MatchWant>(() => {
     const { mode = 'casual', rules: old, size = 1 } = lastWant();
     const known = keys.filter((k) => old?.includes(k));
-    return { mode: cfg.rank ? mode : 'casual', rules: known.length ? known : keys, size };
+    return { mode: cfg.rank ? (pick ?? mode) : 'casual', rules: known.length ? known : keys, size };
   });
   const [tip, setTip] = useState('');
   const info = useMatchInfo(true, 2_000);
