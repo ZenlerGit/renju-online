@@ -18,6 +18,8 @@ export interface FairConfig {
   placingFoePercent: number;
   /** 标记同一个网络、同一种浏览器上的两个账号 */
   sameDevice: boolean;
+  /** 记录留多少天 */
+  keepDays: number;
 }
 
 export const DEFAULT_FAIR_CONFIG: FairConfig = {
@@ -28,9 +30,11 @@ export const DEFAULT_FAIR_CONFIG: FairConfig = {
   placementGames: 5,
   placingFoePercent: 50,
   sameDevice: true,
+  keepDays: 90,
 };
 
-export const FAIR_LIMITS = { repeatHours: [1, 720], percent: [0, 100], earlyMoves: [0, 60], placementGames: [0, 50] } as const;
+/** keepDays 至少 30 天：后台看最近 30 天，数重复对局最多也往前看 30 天 */
+export const FAIR_LIMITS = { keepDays: [30, 3650], repeatHours: [1, 720], percent: [0, 100], earlyMoves: [0, 60], placementGames: [0, 50] } as const;
 
 /** 读入后台存的设置：缺的、不合法的用默认 */
 export function normalizeFair(raw: unknown): FairConfig {
@@ -46,6 +50,7 @@ export function normalizeFair(raw: unknown): FairConfig {
     placementGames: ok(r.placementGames, 'placementGames') ? r.placementGames : d.placementGames,
     placingFoePercent: ok(r.placingFoePercent, 'percent') ? r.placingFoePercent : d.placingFoePercent,
     sameDevice: typeof r.sameDevice === 'boolean' ? r.sameDevice : d.sameDevice,
+    keepDays: ok(r.keepDays, 'keepDays') ? r.keepDays : d.keepDays,
   };
 }
 
@@ -140,6 +145,25 @@ export function judgeFair({ teams, result, moves, at, past }: FairGame, c: FairC
 
 /** 算分时用的权重：只记录时都照常算 */
 export const fairWeight = (v: FairVerdict, id: string, c: FairConfig): number => (c.apply ? (v.shares[id]?.weight ?? 0) : 1);
+
+/** 结算卡上告诉玩家这局打了折；why 不写就是不说原因 */
+export interface FairNote {
+  /** 算百分之几，0 是不算 */
+  percent: number;
+  why?: 'repeat' | 'placing';
+}
+
+/** 要告诉这个人的；照常算、只记录时没有。有机器人的局不说原因：分身对玩家不标是机器人 */
+export function fairNote(v: FairVerdict, id: string, c: FairConfig): FairNote | null {
+  const weight = fairWeight(v, id, c);
+  if (weight >= 1) return null;
+  const why = v.shares[id]?.why.find((w) => w !== 'bot');
+  return { percent: Math.round(weight * 100), ...(why ? { why } : {}) };
+}
+
+/** 结算卡上的一句话 */
+export const fairText = ({ percent, why }: FairNote): string =>
+  `${why === 'repeat' ? '和同一个人下多了，' : why === 'placing' ? '对手还在定级，' : ''}${percent ? `这局算 ${percent}%` : '这局不算分'}`;
 
 /** GET /api/manage/fair：后台看最近的情况 */
 export interface FairReport {

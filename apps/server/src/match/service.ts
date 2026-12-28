@@ -1,4 +1,5 @@
 import {
+  fairNote,
   fairWeight,
   matchRange,
   matchRules,
@@ -217,8 +218,8 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分，分身也一样涨跌，防刷生效时按权重打折，不算分的人不动；返回每人的段位变化 */
-  private rate(g: Group, game: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
+  /** 排位记分，分身也一样涨跌，防刷生效时按权重打折，不算分的人不动；返回每人的段位变化和打折提示 */
+  private rate(g: Group, game: Parameters<MatchDone>[0]): ReturnType<MatchDone> {
     const { roster, result } = game;
     const { match: { rating: c }, fair } = currentSite();
     const mode = ratingMode(g.size);
@@ -227,7 +228,7 @@ export class MatchService {
     const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
     const before = teams.flat();
     const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
-    return Object.fromEntries(
+    const changes = Object.fromEntries(
       roster.flat().flatMap((id, i) => {
         const weight = fairWeight(verdict, id, fair);
         if (!weight) return [];
@@ -237,6 +238,11 @@ export class MatchService {
         return [[id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }]];
       }),
     );
+    const notes = Object.fromEntries(roster.flat().flatMap((id) => {
+      const note = fairNote(verdict, id, fair);
+      return note ? [[id, note]] : [];
+    }));
+    return { changes, ...(Object.keys(notes).length ? { fair: notes } : {}) };
   }
 
   /** /api/rooms/match：GET 看情况，POST 排队；/take 接一个在等的人，/cancel 不排了，/player 看一个人的名片 */

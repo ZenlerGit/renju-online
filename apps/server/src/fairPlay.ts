@@ -41,6 +41,11 @@ export class FairPlay {
     return verdict;
   }
 
+  /** 删掉 before 之前的记录，返回删了几条 */
+  cleanup(before: number): number {
+    return Number(this.db.prepare('DELETE FROM fair_games WHERE at < ?').run(before).changes);
+  }
+
   /** 从 from 起的情况；一对人里打过折、提前退过、被标过的才列出来 */
   report(from: number): FairReport {
     const out: FairReport = { games: 0, bot: 0, cut: 0, early: 0, pairs: [] };
