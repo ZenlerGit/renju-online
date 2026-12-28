@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
+import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, SPLASH_LIMITS, VOICE_MAX_BYTES, splashKind, normalizeMatch, normalizeNewsInput, normalizeSiteConfig, type HomeConfig } from '@renju/core';
 import { applyAction, createGame, currentTurn, positionFromMoves, type BalancedCounts, type BalancedOpening, type RuleId } from '@renju/core';
 import type { Store } from './db.ts';
 import { balancedCounts, readBalanced } from './balancedPool.ts';
@@ -199,6 +199,7 @@ export class Admin {
       json(res, 200, {
         ...site,
         match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
+        fair: DEFAULT_FAIR_CONFIG,
         home: publicHome(site.home, Date.now()),
         balancedCounts: balancedCounts(this.store),
         vcfPkCounts: this.readVcfPkCounts(),
@@ -597,6 +598,10 @@ export class Admin {
     }
     if (m === 'GET' && p === '/api/manage/match') {
       json(res, 200, { stats: this.store.match.stats(Date.now() - 30 * 86_400_000), counts: balancedCounts(this.store) });
+      return true;
+    }
+    if (m === 'GET' && p === '/api/manage/fair') {
+      json(res, 200, this.store.fair.report(Date.now() - 30 * 86_400_000));
       return true;
     }
     if (m === 'GET' && p === '/api/manage/personas') {

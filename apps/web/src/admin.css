@@ -400,4 +400,6 @@ button.adm-branch-name { cursor: pointer; }
 .adm-match-rule span { flex: 1; }
 .adm-match-rule > button:last-child { border: 0; background: none; font: inherit; cursor: pointer; }
 .adm-match-stats { width: 100%; border-collapse: collapse; }
+.adm-fair { overflow-x: auto; }
+.adm-fair td { white-space: nowrap; }
 .adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }

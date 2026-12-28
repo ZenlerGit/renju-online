@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getRule, MATCH_LIMITS, MATCH_MODES, rankOf, ruleReady, type BalancedCounts, type MatchMode, type MatchSize } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
+import { FairCards } from './FairCards.tsx';
 import { PersonaCard } from './PersonaCard.tsx';
 import { call, Card, Field, Num, Switch, type FormProps } from './kit.tsx';
 
@@ -82,6 +83,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
           </Field>
         </div>
       </Card>
+      <FairCards c={c} set={set} onOut={onOut} />
       <Card title="时间">
         <div class="adm-form">
           <Field label="配上后多久没进来算没来">
