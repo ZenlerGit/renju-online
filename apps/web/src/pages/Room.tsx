@@ -610,7 +610,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return (
       <div class="page" style={{ alignItems: 'center', padding: '0 24px 24px', gap: '16px', textAlign: 'center' }}>
         <div class="topbar" style={{ alignSelf: 'stretch' }}>
-          <a class="btn btn-sm" href="/">‹ 首页</a>
+          <a class="btn btn-sm" href="/battle">‹ 好友对战</a>
         </div>
         <h1 style={{ margin: '24px 0 0', fontSize: '22px' }}>{fatal}</h1>
         <span class="muted">房间 {roomId}</span>
