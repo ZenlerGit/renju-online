@@ -1,3 +1,4 @@
+import type { FairWhy } from './fairPlay.ts';
 import { getRule } from './rules/index.ts';
 
 /** 匹配：两种玩法、后台配置、排队的样子、段位名、分身，前后端共用。配对在 apps/server/src/match/ */
@@ -238,7 +239,13 @@ export interface RankMove {
   to: string;
   score: number;
   delta: number;
+  /** 防刷少算了，为什么 */
+  cut?: FairWhy;
 }
+
+/** 防刷少算了的，结算卡上写为什么 */
+export const CUT_WHY: Record<FairWhy, string> = { bot: '有机器人', repeat: '总碰到同一个人', placing: '对手刚开始排位' };
+export const cutText = (why: FairWhy, delta: number): string => `${CUT_WHY[why]}，${delta ? '少算分' : '这局不算分'}`;
 
 /** GET /api/rooms/match/player?id=：点头像看到的战绩 */
 export interface PlayerCard {

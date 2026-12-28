@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { rankLabel, rankOf, ratingMode, type MatchSize, type PlayerCard, type RankMove, type Rating, type RatingConfig, type SiteConfig } from '@renju/core';
+import { cutText, rankLabel, rankOf, ratingMode, type MatchSize, type PlayerCard, type RankMove, type Rating, type RatingConfig, type SiteConfig } from '@renju/core';
 import { AvatarCircle } from '../components/Profile.tsx';
 import { playerCard, useMatchInfo } from './api.ts';
 import './match.css';
@@ -53,12 +53,13 @@ export function PlayerRecord({ id, cfg }: { id: string; cfg: RatingConfig }) {
 }
 
 /** 下完一局段位和积分怎么变的 */
-export function RankChange({ from, to, score, delta: d }: RankMove) {
+export function RankChange({ from, to, score, delta: d, cut }: RankMove) {
   return (
     <div class="mt-change">
       <span>{from === to || to.startsWith('定级') ? to : `${from} → ${to}`}</span>
       <span>{score} 分</span>
       <b class={d < 0 ? 'down' : ''}>{d < 0 ? `−${-d}` : `+${d}`}</b>
+      {cut ? <small>{cutText(cut, d)}</small> : null}
     </div>
   );
 }

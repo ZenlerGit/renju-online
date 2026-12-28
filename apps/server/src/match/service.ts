@@ -1,4 +1,5 @@
 import {
+  fairWeight,
   matchRange,
   matchRules,
   newRating,
@@ -8,6 +9,7 @@ import {
   rateGame,
   ratingMode,
   ruleReady,
+  type FairVerdict,
   sanitizeAvatar,
   sanitizeNickname,
   type BalancedCounts,
@@ -213,7 +215,9 @@ export class MatchService {
       unrated: g.mode === 'rank' && !rated,
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return rated ? this.rate(g, game) : undefined;
+        if (g.mode !== 'rank') return undefined;
+        const verdict = this.judge(g, game);
+        return rated ? this.rate(g, game, verdict) : undefined;
       },
     });
     for (const p of g.players) {
@@ -225,9 +229,14 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分；返回每人的段位变化 */
-  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const c = currentSite().match.rating;
+  /** 防刷判断，排位每局下完调一次，有分身的也留记录 */
+  private judge(g: Group, game: Parameters<MatchDone>[0]): FairVerdict {
+    return this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.match.ratings(id)[ratingMode(g.size)]?.games ?? 0, currentSite().fair);
+  }
+
+  /** 排位记分，防刷生效时按权重打折，权重 0 的人不动；返回每人的段位变化 */
+  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0], verdict: FairVerdict): RoomMatchView['changes'] {
+    const { match: { rating: c }, fair } = currentSite();
     const mode = ratingMode(g.size);
     const team = (ids: string[]) => ids.map((id) => this.store.match.ratings(id)[mode] ?? newRating(c));
     const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
@@ -235,13 +244,16 @@ export class MatchService {
     const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
     return Object.fromEntries(
       roster.flat().map((id, i) => {
-        const [was, now] = [before[i]!, after[i]!];
-        this.store.match.saveRating(id, mode, now);
-        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), score: now.score, delta: now.score - Math.round(was.score) }];
+        const weight = fairWeight(verdict, id, fair);
+        const was = before[i]!;
+        const start = Math.round(was.score);
+        const now = weight ? { ...after[i]!, score: start + Math.round((after[i]!.score - start) * weight) } : { ...was, score: start };
+        if (weight) this.store.match.saveRating(id, mode, now);
+        const cut = weight < 1 ? verdict.shares[id]?.why[0] : undefined;
+        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), score: now.score, delta: now.score - start, ...(cut ? { cut } : {}) }];
       }),
     );
   }
-
   /** /api/rooms/match：GET 看情况，POST 排队；/take 接一个在等的人，/cancel 不排了，/player 看一个人的名片 */
   routes() {
     const r = router();

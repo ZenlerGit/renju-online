@@ -296,6 +296,7 @@ describe('排队到开局', () => {
       room.leave('aaaaaaaa');
     }
     expect(seen.sort()).toEqual(['阿一', '阿二']);
+    expect(store.fair.report(0)).toMatchObject({ games: 2, bot: 2, pairs: [] });
     expect(store.match.ratings('aaaaaaaa')).toEqual({});
     expect(store.match.stats(0)).toMatchObject([{ mode: 'rank', matched: 2, withBot: 2, done: 2 }]);
   });
