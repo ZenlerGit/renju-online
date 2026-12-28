@@ -91,6 +91,8 @@ final class EngineBridge {
             try {
                 if (name.indexOf('/') >= 0) throw new IOException("文件名不合法");
                 String path = FILES_PATH + name;
+                // 先换上网站的新清单再看安装包：App 更新后手机上存的旧清单不认得新安装包里的权重
+                assets.settle();
                 AssetFileDescriptor packed = assets.inApk(path);
                 if (packed != null) {
                     try {
