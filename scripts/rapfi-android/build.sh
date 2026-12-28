@@ -27,6 +27,38 @@ s = open(p).read()
 old = 'if(NO_MULTI_THREADING AND NO_COMMAND_MODULES)'
 assert s.count(old) == 1, 'CMakeLists.txt 变了'
 open(p, 'w').write(s.replace(old, 'if(ANDROID)\n            target_link_libraries(rapfi PRIVATE atomic)\n        elseif(NO_MULTI_THREADING AND NO_COMMAND_MODULES)'))
+
+# 权重和经典模型能直接读安装包里的一段，不用拷出来：<文件>.range 写着「起点 长度」时，读这个文件的这一段（App 的 EngineBridge 写）
+p = 'core/iohelper.h'
+s = open(p).read()
+s = s.replace('#include <iostream>', '#include <filesystem>\n#include <fstream>\n#include <iostream>\n#include <sstream>', 1)
+s += '''
+/// 有 <path>.range（内容「起点 长度」）就把 file 的那一段读进 slice、返回 slice；没有就返回 file；读不了返回 nullptr
+inline std::istream *openRange(std::ifstream &file, const std::filesystem::path &path, std::istringstream &slice)
+{
+    std::ifstream range(path.string() + ".range");
+    if (!range)
+        return &file;
+    long long start = 0, length = 0;
+    if (!(range >> start >> length) || start < 0 || length <= 0)
+        return nullptr;
+    std::string bytes(static_cast<std::size_t>(length), '\\0');
+    if (!file.seekg(start) || !file.read(bytes.data(), length))
+        return nullptr;
+    slice.str(std::move(bytes));
+    return &slice;
+}
+'''
+open(p, 'w').write(s)
+for p, old, new in (
+    ('eval/weightloader.h', 'auto weight = loader.load(fileStream, loadArgs);',
+     'std::istringstream rangeStream;\n    std::istream *in = openRange(fileStream, filepath, rangeStream);\n    if (!in)\n        return nullptr;\n    auto weight = loader.load(*in, loadArgs);'),
+    ('command/command.cpp', 'if (Config::loadModel(modelFile))',
+     'std::istringstream rangeStream;\n        std::istream *in = openRange(modelFile, modelPath, rangeStream);\n        if (in && Config::loadModel(*in))'),
+):
+    s = open(p).read()
+    assert s.count(old) == 1, p + ' 变了'
+    open(p, 'w').write(s.replace(old, new))
 PY
 
 # build <输出文件> <cmake 参数…>

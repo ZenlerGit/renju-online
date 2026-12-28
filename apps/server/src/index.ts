@@ -37,6 +37,7 @@ import { engineRoutes } from './routes/engine.ts';
 import { webRoutes } from './routes/web.ts';
 import { setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
+import { AssetManifest } from './assets.ts';
 import { PersonaService } from './match/personas.ts';
 import { MatchService } from './match/service.ts';
 
@@ -81,6 +82,8 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+/** ASSET_URL_BASE：App 的资源文件放在别处（私有存储、CDN）时的地址前缀，不设就从网站下 */
+const assets = new AssetManifest(WEB_DIST, [BUILTIN_SPLASH_DIR, SPLASH_DIR], process.env.ASSET_URL_BASE);
 sharedEngine();
 
 // ---------- HTTP：各组接口在 routes/ 和各个服务的 routes()，最后是打包好的网页 ----------
@@ -95,7 +98,7 @@ app.route('/', admin.routes());
 app.route('/', learn.routes());
 app.route('/', customPuzzles.routes());
 app.route('/', match.routes());
-app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
+app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, assets, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.route('/', webRoutes(WEB_DIST));
 app.notFound((c) => send(c, 404, { error: 'not found' }));
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;

@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { SPLASH_FILE, SPLASH_KINDS, SPLASH_URL, splashExt, splashFor } from '@renju/core';
+import { ASSETS_URL, SPLASH_FILE, SPLASH_KINDS, SPLASH_URL, splashExt, splashFor } from '@renju/core';
 import type { Store } from '../db.ts';
 import { compressed, router, send, type Ctx } from '../http.ts';
 import { openingBookFile } from '../openingBook.ts';
 import type { SanshouPool } from '../sanshouPool.ts';
 import { currentSite } from '../site.ts';
 import type { VcfPool } from '../vcfPool.ts';
+import type { AssetManifest } from '../assets.ts';
 
 /** 头像、首页资讯和配图、开屏、语音、题库文件、开局库 */
 
@@ -33,7 +34,7 @@ export interface FileDirs {
   splashDir: string;
 }
 
-export function fileRoutes({ store, vcf, sanshou, dirs }: { store: Store; vcf: VcfPool; sanshou: SanshouPool; dirs: FileDirs }) {
+export function fileRoutes({ store, vcf, sanshou, assets, dirs }: { store: Store; vcf: VcfPool; sanshou: SanshouPool; assets: AssetManifest; dirs: FileDirs }) {
   const r = router();
 
   /** 数据目录里的一个文件，一年不变（文件名带内容哈希） */
@@ -64,7 +65,9 @@ export function fileRoutes({ store, vcf, sanshou, dirs }: { store: Store; vcf: V
     return (await fixedFile(dirs.homeImageDir, name, IMAGE_MIME[extname(name)]!)) ?? send(c, 404, { error: 'not-found' });
   });
 
-  // App 每次打开拉一次；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
+  // App 每次打开拉一次资源清单（开屏列表和要备好的文件），见 docs/规划-资源管理.md
+  r.get(ASSETS_URL, async (c) => send(c, 200, await assets.forApp(currentSite().splash, Date.now())));
+  // 装着还没有资源管理的旧版 App 拉这个；文件名带内容哈希，一台手机一个文件只下一次。网页的写在首页里（homeSplash）
   r.get(SPLASH_URL, (c) => send(c, 200, splashFor('app', currentSite().splash, Date.now())));
   r.get(`${SPLASH_URL}/:file`, async (c) => {
     const file = c.req.param('file');
