@@ -310,7 +310,7 @@ function KifuViewer({ id }: { id: string }) {
         <span class="gp-topbar-actions" />
       </div>
       <div class="gp-controls">
-        <Board stones={stones} showNumbers={numbers} labels={labels.size ? [...labels.values()] : undefined} hints={hints} marks={marks} altFrom={userFrom} onPick={drill ? practice.pick : pick} />
+        <Board stones={stones} showNumbers={numbers} labels={labels.size ? [...labels.values()] : undefined} hints={hints} marks={marks} altFrom={userFrom} onPick={drill ? practice.pick : pick} onBack={drill ? (drill.back.length ? practice.undo : undefined) : cur === KIFU_ROOT ? undefined : () => setCur(parentMove(cur))} />
         <div class="kifu-status small">
           <span class="bold">{real.length ? `第 ${real.length} 手` : '开局'}</span>
           {drill ? (

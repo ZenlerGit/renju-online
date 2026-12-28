@@ -81,7 +81,7 @@ export function ReviewPage({ id, aid }: { id: string; aid: string }) {
         <div class="pz-note">
           {answer.nickname}的答案：{stoneName(puzzle.side)} <b>{own.map((x) => x.label).join(' → ')}</b>
         </div>
-        <Board stones={[...base, ...placed]} onPick={pick} showNumbers numberFrom={base.length} aiLine={own.filter((o) => !line.some((p) => p.x === o.x && p.y === o.y))} hideLastMark={!line.length} />
+        <Board stones={[...base, ...placed]} onPick={pick} onBack={line.length ? () => setLine(line.slice(0, -1)) : undefined} showNumbers numberFrom={base.length} aiLine={own.filter((o) => !line.some((p) => p.x === o.x && p.y === o.y))} hideLastMark={!line.length} />
         <div class="pz-row">
           <button type="button" class="btn" disabled={!line.length} onClick={() => setLine(line.slice(0, -1))}>‹ 撤一步</button>
           <button type="button" class="btn" disabled={!line.length} onClick={() => setLine([])}>清空</button>

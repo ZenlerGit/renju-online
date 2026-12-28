@@ -1436,6 +1436,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               duoMarks={duo?.marks}
               bans={game?.bans}
               bansPick={unban}
+              onBack={isAllBotGame && room.aiPaused && isHost && game?.moves.length ? () => send({ t: 'aiControl', op: 'back' }) : undefined}
               onPick={
                 opening
                   ? opening.onPick
@@ -1509,6 +1510,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               showCoords={showCoords}
               altFrom={review && free.kept < free.moves.length ? free.kept : undefined}
               marks={review ? freeMarks : undefined}
+              onBack={review && freeLive && free.moves.length ? () => send({ t: 'free', op: { op: 'back' }, rev: free.rev }) : undefined}
               onPick={
                 review && canFree
                   ? (p) => {

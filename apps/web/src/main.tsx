@@ -89,6 +89,11 @@ function App() {
 
 const root = document.getElementById('app')!;
 
+// 手指长按按钮、链接时浏览器自己的菜单不弹；鼠标右键、输入框、聊天文字和要长按保存的图片照旧
+document.addEventListener('contextmenu', (e) => {
+  if ((e as PointerEvent).pointerType === 'touch' && (e.target as Element).closest('button, a, [role="button"]')) e.preventDefault();
+});
+
 /** 残局和自己出题：做题要快，不接着跑整盘分析 */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
