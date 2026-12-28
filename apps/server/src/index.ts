@@ -15,8 +15,6 @@ import {
   replay,
   positionFromMoves,
   matchOpeningLabel,
-  packAnalysis,
-  unpackAnalysis,
   PROTOCOL_VERSION,
   sanitizeNickname,
   sanitizeAvatar,
@@ -42,8 +40,7 @@ import { RateLimiter } from './ratelimit.ts';
 import { closeEngine, sharedEngine, strongAnalyze } from './engine.ts';
 import { Admin } from './admin.ts';
 import { currentSite, loadSiteFromStore } from './site.ts';
-import { handleGameShare, toSharedGame } from './gameShare.ts';
-import { analysisKey, packPoints, parsePosition, unpackPoints, type StoredPoint } from './analysis.ts';
+import { parsePosition } from './analysis.ts';
 import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { debugAnalyze, debugAnalyzeEnabled, debugLog, debugModeOn, setDebugLogFile } from './debugAnalyze.ts';
@@ -54,6 +51,7 @@ import { sendBody } from './compress.ts';
 import { onError, router } from './http.ts';
 import { ERROR_TEXT } from './errorText.ts';
 import { roomRoutes, uiModeOf } from './routes/rooms.ts';
+import { gameRoutes } from './routes/games.ts';
 import { openingBookFile, setOpeningBookFile } from './openingBook.ts';
 import { LearnService } from './learn/service.ts';
 import { PersonaService } from './match/personas.ts';
@@ -101,7 +99,6 @@ const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 sharedEngine();
-const analysisLimiter = new RateLimiter(120, 60 * 60_000); // 存复盘分析结果：每个网络每小时最多 120 次
 const engineLimiter = new RateLimiter(600, 60 * 60_000); // 服务器代算：每个网络每小时最多 600 步
 const ENGINE_JOBS_PER_IP = 3; // 同一个网络最多同时有几步在算或排队
 const engineJobs = new Map<string, number>();
@@ -222,40 +219,6 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (await learn.handle(req, res, url, json)) return;
     if (await customPuzzles.handle(req, res, url, clientIp(req), json, (limit) => readBody(req, limit))) return;
     if (await match.handle(req, res, url, json, (limit) => readBody(req, limit))) return;
-    // 复盘局面分析的结果：玩家浏览器里算好存上来，别人看同一局面直接读
-    if (url.pathname === '/api/games/analysis' && req.method === 'GET') {
-      const p = parsePosition(url.searchParams.get('rule'), url.searchParams.get('moves') ?? '');
-      if (!p) return json(res, 400, { error: 'bad-request' });
-      const hit = store.getAnalysis(analysisKey(p.rule, p.moves));
-      return hit ? json(res, 200, { points: unpackPoints(JSON.parse(hit) as StoredPoint[]) }) : json(res, 404, { error: 'not-found' });
-    }
-    if (url.pathname === '/api/games/analysis' && req.method === 'POST') {
-      if (!analysisLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req, 8192)) as { rule?: unknown; moves?: unknown; points?: unknown };
-      const p = parsePosition(body.rule, body.moves);
-      const points = p && packPoints(p.rule, p.moves, body.points);
-      if (!p || !points) return json(res, 400, { error: 'bad-request' });
-      store.putAnalysis(analysisKey(p.rule, p.moves), JSON.stringify(points));
-      return json(res, 200, { ok: true });
-    }
-    // 历史对局的整盘分析：看棋的人浏览器里算好存上来，别人打开同一盘直接读；重新分析覆盖
-    const gameAnalysisPath = /^\/api\/games\/([\w-]{8,64})\/analysis$/.exec(url.pathname);
-    if (gameAnalysisPath && (req.method === 'GET' || req.method === 'POST')) {
-      const rec = store.getGame(gameAnalysisPath[1]!);
-      const shared = rec ? toSharedGame(rec, false) : null;
-      if (!rec || !shared) return json(res, 404, { error: 'not-found' });
-      if (req.method === 'GET') {
-        const hit = store.getGameAnalysis(rec.id);
-        return hit ? json(res, 200, { analysis: JSON.parse(hit) as unknown }) : json(res, 404, { error: 'not-found' });
-      }
-      if (!analysisLimiter.hit(clientIp(req))) return json(res, 429, { error: 'rate-limit' });
-      const body = (await readBody(req, 32 * 1024)) as { analysis?: unknown };
-      const a = unpackAnalysis(shared.rule, shared.moves, body.analysis);
-      if (!a) return json(res, 400, { error: 'bad-request' });
-      store.putGameAnalysis(rec.id, JSON.stringify(packAnalysis(a)));
-      return json(res, 200, { ok: true });
-    }
-    if (handleGameShare(req.method, url, res, store, json)) return; // 分享的一盘棋 /api/games/:id
     const avatarPath = /^\/avatars\/([0-9a-f]{16}\.(?:webp|jpg|png))$/.exec(url.pathname);
     if (req.method === 'GET' && avatarPath) {
       try {
@@ -380,6 +343,7 @@ async function legacy(req: IncomingMessage, res: ServerResponse): Promise<void> 
 const app = router();
 app.onError(onError);
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
+app.route('/', gameRoutes(store));
 app.all('*', async (c) => {
   await legacy(c.env.incoming, c.env.outgoing);
   return RESPONSE_ALREADY_SENT;
