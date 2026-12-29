@@ -962,6 +962,15 @@ html, body { overflow-x: clip; }
 
 /* ---------- 12-18：建房弹窗（屏幕中间，三行） ---------- */
 .create-dialog { width: min(420px, 94vw); text-align: left; gap: 12px; padding: 18px 16px; max-height: 92dvh; overflow-y: auto; }
+.cs-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--chip); }
+.cs-tabs button { flex: 1; min-height: 38px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 700; }
+.cs-tabs button.on { background: var(--card); box-shadow: 0 1px 4px rgba(0, 0, 0, .14); }
+.cs-presets { display: flex; flex-direction: column; gap: 8px; }
+.cs-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; font: inherit; text-align: left; }
+.cs-preset b { font-size: 16px; }
+.cs-preset span { font-size: 13px; color: var(--muted); }
+.cs-preset:active { background: var(--chip); }
+.cs-presets .cs-desc { margin-top: 2px; text-align: center; }
 .cs-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cs-label { flex: none; width: 3.2em; font-size: 13px; font-weight: 800; }
 .cs-sub, .cs-side { flex: none; font-size: 12px; color: var(--muted); }
