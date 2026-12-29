@@ -7,6 +7,7 @@ import './room/gameEnd.css';
 /**
  * 分享页：预览图下面一个「动图」勾选框（默认不勾，就是静态图），勾上才现算动图。
  * 保存和分享按的是当前选中的那一种。没给 png 的只有动图，没有勾选框。
+ * 「分享图片」只发图，「复制链接」只给链接；浏览器发不了图片的没有「分享图片」。
  *
  * 微信里网页不能存图、不能调起转发，只能长按图片；长按只认真正的网址，所以先把图临时放到服务器（/api/games/share-image）。
  */
@@ -14,12 +15,11 @@ export interface ShareSheetProps {
   title: string;
   /** 保存、分享时的文件名（不带扩展名） */
   fileBase: string;
-  /** 分享时附带的链接（也是静态图上二维码扫出来的链接） */
+  /** 「复制链接」给的链接（也是静态图上二维码扫出来的） */
   url?: string;
   png?: () => Promise<string>;
   gif: () => Promise<Blob | null>;
   onClose: () => void;
-  flash: (text: string) => void;
 }
 
 interface Picture {
@@ -44,6 +44,15 @@ async function hosted(b: Blob): Promise<string> {
     // 断网时走下面
   }
   return dataUrl(b);
+}
+
+/** 这个浏览器能不能把图片交给系统分享 */
+function canShareImage(ext: string): boolean {
+  try {
+    return typeof navigator.share === 'function' && !!navigator.canShare?.({ files: [new File(['x'], `x.${ext}`, { type: `image/${ext}` })] });
+  } catch {
+    return false;
+  }
 }
 
 export function ShareSheet(p: ShareSheetProps) {
@@ -91,24 +100,18 @@ export function ShareSheet(p: ShareSheetProps) {
 
   const copy = async () => {
     const ok = await copyText(`${p.title}\n${p.url}`);
-    p.flash(ok ? '链接已复制，去粘贴给朋友吧' : '复制失败，请长按地址栏复制链接');
+    showTip(ok ? { title: '链接已复制', text: '去聊天里粘贴，发给朋友' } : { title: '没复制上', text: '再点一次试试' });
   };
 
   const share = async () => {
     if (!pic) return;
-    const f = new File([pic.blob], `${p.fileBase}.${ext}`, { type: pic.blob.type });
-    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [f] })) {
-      try {
-        await navigator.share({ files: [f], title: p.title, text: p.url ? `${p.title}\n${p.url}` : p.title });
-        return;
-      } catch (e) {
-        if ((e as DOMException)?.name === 'AbortError') return;
-        if (inAndroidApp())
-          return showTip(canSaveToAlbum() ? { title: '先保存，再去微信发', text: '这台手机没能打开分享' } : { title: '请更新 App', text: '这个版本还不能分享动图' });
-      }
+    try {
+      await navigator.share({ files: [new File([pic.blob], `${p.fileBase}.${ext}`, { type: pic.blob.type })], title: p.title });
+    } catch (e) {
+      if ((e as DOMException)?.name === 'AbortError') return;
+      if (inAndroidApp() && !canSaveToAlbum()) showTip({ title: '请更新 App', text: '这个版本还不能分享动图' });
+      else showTip({ title: '先保存，再去微信发', text: '这台手机没能打开分享' });
     }
-    if (p.url) await copy();
-    else await save();
   };
 
   return (
@@ -124,21 +127,14 @@ export function ShareSheet(p: ShareSheetProps) {
               动图
             </label>
           ) : null}
-          {wechat ? (
-            <>
-              {pic ? <b class="ss-press">长按图片，发给朋友或保存</b> : null}
-              {p.url ? (
-                <div class="ge-btns">
-                  <button class="ge-sub" onClick={() => void copy()}>复制链接</button>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <div class="ge-btns">
-              <button class="ge-sub" disabled={!pic} onClick={() => void save()}>保存到手机</button>
-              <button class="ge-go" disabled={!pic} onClick={() => void share()}>分享给好友</button>
-            </div>
-          )}
+          {wechat && pic ? <b class="ss-press">长按图片，发给朋友或保存</b> : null}
+          <div class="ge-btns">
+            {wechat ? null : <button class="ge-sub" disabled={!pic} onClick={() => void save()}>保存</button>}
+            {p.url ? <button class="ge-sub" onClick={() => void copy()}>复制链接</button> : null}
+            {!wechat && canShareImage(ext) ? (
+              <button class="ge-go" disabled={!pic} onClick={() => void share()}>{animated ? '分享动图' : '分享图片'}</button>
+            ) : null}
+          </div>
         </div>
       </div>
       {tip}

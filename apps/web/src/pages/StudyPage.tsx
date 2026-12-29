@@ -580,7 +580,6 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             png={() => drawBoardCard(r.card)}
             gif={() => encodeGameGif(r.card, site.gif)}
             onClose={() => setSheet(false)}
-            flash={say}
           />
         );
       })() : null}

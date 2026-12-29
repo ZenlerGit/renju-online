@@ -149,7 +149,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
             fileBase={`自定义题-${stones.length}子`}
             gif={() => encodeGameGif({ moves: stones }, site.gif)}
             onClose={() => setGif(false)}
-            flash={(text) => showTip({ title: text })}
           />
         ) : null}
       </div>

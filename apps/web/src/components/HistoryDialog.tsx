@@ -318,7 +318,6 @@ export function HistoryDialog({ roomId, gameId, alive, onClose }: { roomId: stri
             png={() => drawBoardCard(c.card())}
             gif={() => encodeGameGif(c.card(), site.gif)}
             onClose={() => setSheet(false)}
-            flash={flash}
           />
         );
       })() : null}

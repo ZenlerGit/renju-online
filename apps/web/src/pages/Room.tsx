@@ -2219,7 +2219,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
               if (mySeat && myReady) send({ t: 'ready', ready: false });
               setResultFor(null);
             }}
-            flash={flash}
           />
         );
       }}</Presence>
