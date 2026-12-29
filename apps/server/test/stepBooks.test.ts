@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decodeAnswer, encodeAnswer, hexToCells, cellsToHex, StepMark, stepKey, stepTurns, type ShelfOpening, type ShelfState, type StepMove } from '@renju/core';
 import { StepBooks } from '../src/learn/stepBooks.ts';
+import { createPos, posReader, readKeys, readPos, writePos, type PosRow } from '../src/learn/stepFile.ts';
 
 /** 一步一问：两个白 4，一个开放一个锁着，看各种问法 */
 const at = (s: string) => (15 - Number(s.slice(1))) * 15 + s.charCodeAt(0) - 65;
@@ -31,14 +32,16 @@ const shelf = (a: ShelfState, b: ShelfState): ShelfOpening => ({
 
 function make(file: string, note = '黑占住要点') {
   const db = new DatabaseSync(file);
-  db.exec('CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT); CREATE TABLE pos(k INTEGER PRIMARY KEY, v BLOB); CREATE TABLE note(k INTEGER PRIMARY KEY, t TEXT)');
+  db.exec('CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT); CREATE TABLE note(k INTEGER PRIMARY KEY, t TEXT)');
   const entries = [`${STONES} G7 F8`, `${STONES} J8 G8`].map((s, i) => ({ w4: '甲乙'[i], rank: 1, cells: cells(s), state: 'ok' }));
   db.prepare("INSERT INTO meta VALUES('book',?)").run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries, count: { fives: 2, positions: 12 } }));
+  createPos(db);
+  const rows = new Map<bigint, PosRow>();
   /** s 结论，mv 该走的一手 */
   const put = (c: string, s: number, moves: StepMove[], mv = '') => {
     const { key, turns } = stepKey(cells(c));
     const to = (v: number) => stepTurns([v])[turns[0]!]![0]!;
-    db.prepare('INSERT INTO pos VALUES(?,?)').run(key, Uint8Array.from([s, mv ? to(at(mv)) : 225, ...moves.flatMap((m) => [to(m.at), m.mark])]));
+    rows.set(key, Uint8Array.from([s, mv ? to(at(mv)) : 225, ...moves.flatMap((m) => [to(m.at), m.mark])]));
   };
   put(`${STONES} G7 F8`, 1, [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', None)]);
   put(`${STONES} G7 F8 E9`, 1, []);
@@ -52,6 +55,7 @@ function make(file: string, note = '黑占住要点') {
   put(`${STONES} C3 D3`, 1, [move('E3', Lose)]);
   put(`${STONES} J8 G8`, 1, [move('K5', Lose)]);
   put(`${STONES} G7 F8 J8 G8`, 0, [move('A1', None)]);
+  writePos(db, [...rows].sort(([a], [b]) => (a < b ? -1 : 1)));
   db.prepare('INSERT INTO note VALUES(?,?)').run(stepKey(cells(`${STONES} G7 F8`)).key, note);
   db.close();
 }
@@ -194,5 +198,29 @@ describe('一步一问', () => {
     await expect(books.finish('00000000000000bb', bad.length)).rejects.toThrow('谱库文件读不出来');
     expect(await books.received('00000000000000bb')).toBe(0);
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toMatchObject({ note: '黑占住要点' });
+  });
+});
+
+describe('谱库文件的存法', () => {
+  it('写进去的一条不差地读出来，没有的键查不到', () => {
+    const db = new DatabaseSync(':memory:');
+    createPos(db);
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const rows: [bigint, PosRow][] = [];
+    // 挨着的、隔得远的、跨度超过一块能装的都有
+    for (let k = 3n; rows.length < 3000; k += rnd(4) ? BigInt(1 + rnd(9)) : BigInt(rnd(2147483647)) << BigInt(rnd(23))) rows.push([k, Uint8Array.from({ length: 2 + 2 * (rnd(9) ? rnd(4) : rnd(226)) }, () => rnd(256))]);
+    expect(writePos(db, rows)).toBe(3000);
+    expect([...readPos(db)]).toEqual(rows);
+    const get = posReader(db), has = new Set(rows.map(([k]) => k));
+    for (const [k, v] of rows) {
+      expect(get(k)).toEqual(v);
+      if (!has.has(k + 1n)) expect(get(k + 1n)).toBeUndefined();
+    }
+    expect(get(1n)).toBeUndefined();
+    const mid = rows.slice(700, 1900).map(([k]) => k);
+    expect([...readKeys(db, mid[0]!, mid.at(-1)! + 1n)]).toEqual(mid);
+    expect(() => writePos(db, [[5n, rows[0]![1]], [4n, rows[0]![1]]])).toThrow();
+    db.close();
   });
 });

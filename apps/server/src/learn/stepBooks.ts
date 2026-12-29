@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { type BookVerdict, cellToPoint, lockKeyOf, pointToCell, stepBack, stepKey, StepMark, stepTurns, toCoord, type ShelfExtra, type ShelfOpening, type ShelfState, type StepBookRow, type StepCount, type StepMove, type StepState } from '@renju/core';
+import { posReader, type PosRow } from './stepFile.ts';
 
 /**
  * 一步一问的谱库：数据目录 learn/step/<开局>.<时间>.db，一个开局一份，只读。
  *   meta book：{ title, stones 前三手, made 导出时间, entries 每个白 4 的打点, count 收了多少（可以没有） }
- *   pos：局面键 → 结论（0 不知道、1 黑胜、2 白胜）、该走的一手（225 没有）、谱里的下一手（每个 2 字节：点、标记，研究多的在前）
+ *   blk：局面键 → 结论（0 不知道、1 黑胜、2 白胜）、该走的一手（225 没有）、谱里的下一手（每个 2 字节：点、标记，研究多的在前），压缩成块，存法见 stepFile.ts
  *   note：局面键 → 注释
  * 黑白两边的点都在里面。能不能问，看盘面上有哪些打点的五个子、哪些白 4 的四个子，它们开没开放；换次序也绕不过锁。
  */
@@ -31,7 +32,7 @@ interface Book {
   ids: string[];
   /** 每个打点的五个子在 8 个方向上的位置 */
   turned: number[][][];
-  pos: StatementSync;
+  pos: (key: bigint) => PosRow | undefined;
   note: StatementSync;
   db: DatabaseSync;
   file: string;
@@ -145,7 +146,7 @@ export class StepBooks {
   /** 谱里这个局面的下一手：点 → 标记；没写标记的、标了胜的，走完那个局面有结论就照结论 */
   private row(b: Book, cells: readonly number[]): Map<number, number> {
     const { key, turns } = stepKey(cells);
-    const row = (b.pos.get(key) as { v: Uint8Array } | undefined)?.v;
+    const row = b.pos(key);
     const marks = new Map<number, number>();
     if (!row) return marks;
     const win = cells.length % 2 ? 2 : 1;
@@ -156,7 +157,7 @@ export class StepBooks {
     for (const [at, m] of marks) {
       if (m === StepMark.Open) marks.set(at, StepMark.None);
       if (m !== StepMark.None && m !== StepMark.Win) continue;
-      const s = (b.pos.get(stepKey([...cells, at]).key) as { v: Uint8Array } | undefined)?.v[0];
+      const s = b.pos(stepKey([...cells, at]).key)?.[0];
       if (s) marks.set(at, s === win ? StepMark.Win : StepMark.Lose);
     }
     if (row[1] !== 225 && row[0]) add(row[1]!, row[0] === win ? StepMark.Win : StepMark.Lose);
@@ -309,7 +310,7 @@ function open(file: string): Book {
     const { title, stones, made, entries, count } = JSON.parse(meta.v) as Pick<Book, 'title' | 'stones' | 'made' | 'entries' | 'count'>;
     const states: StepState[] = ['ok', 'author', 'gap', 'none'];
     if (!TITLE.test(title) || stones.length !== 3 || !entries.length || !entries.every((e) => e.cells.length === 5 && e.cells.every((c) => c >= 0 && c < 225) && states.includes(e.state))) throw new Error('格式不对');
-    const pos = db.prepare('SELECT v FROM pos WHERE k=?');
+    const pos = posReader(db);
     return { title, stones, made, entries, ...(count ? { count } : {}), ids: entries.map((e) => `${title}/${e.w4}/${toCoord(cellToPoint(e.cells[4]!))}`), turned: entries.map((e) => stepTurns(e.cells)), fours: [...new Map(entries.map((e) => [stepKey(e.cells.slice(0, 4)).key, stepTurns(e.cells.slice(0, 4))])).values()], pos, note: db.prepare('SELECT t FROM note WHERE k=?'), db, file, bytes: statSync(file).size };
   } catch (e) {
     db.close();
