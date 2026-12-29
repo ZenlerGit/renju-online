@@ -18,7 +18,7 @@ export interface CardSide {
 }
 
 /**
- * 分享图（静态图和动图共用这一个版式）：
+ * 静态分享图的版式：
  * 顶上：左边黑方的头像、中间写胜负、右边白方的头像（没有两方时顶上只写标题和副标题）；
  * 中间：大棋盘，子上标手数，连五描金边；
  * 底下：左边是对局信息，右边是二维码，水印放在二维码旁边。
@@ -37,18 +37,66 @@ export interface BoardCard {
   qrUrl?: string;
 }
 
-export const CARD_W = 720;
-const B = 640;
+const CARD_W = 720;
+/** 棋盘边长（像素）。paintBoard、paintStone 都按这个大小从 0,0 画起，要别的位置和大小先 translate / scale */
+export const BOARD_PX = 640;
+const B = BOARD_PX;
 const BX = (CARD_W - B) / 2;
 const PAD = 26;
 const CELL = (B - PAD * 2) / 14;
 const FOOT = 150;
 const QR = 110;
 
-/** 棋盘在图上的位置和头部高度（没有头像的图头部更矮） */
-export function cardLayout(card: BoardCard) {
-  const HB = card.sides ? 150 : card.title ? 118 : 0;
-  return { HB, H: HB + B + FOOT, BX, BY: HB, B, PAD, CELL };
+/** 棋盘格（不含棋子）；radius 是四角圆角 */
+export function paintBoard(g: CanvasRenderingContext2D, radius = 0): void {
+  g.fillStyle = '#e2bd7f';
+  g.beginPath();
+  if (radius && g.roundRect) g.roundRect(0, 0, B, B, radius);
+  else g.rect(0, 0, B, B);
+  g.fill();
+  g.strokeStyle = '#7a5a2e';
+  g.lineWidth = 1.4;
+  for (let i = 0; i < 15; i++) {
+    g.beginPath();
+    g.moveTo(PAD, PAD + i * CELL);
+    g.lineTo(B - PAD, PAD + i * CELL);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(PAD + i * CELL, PAD);
+    g.lineTo(PAD + i * CELL, B - PAD);
+    g.stroke();
+  }
+  g.fillStyle = '#7a5a2e';
+  for (const [x, y] of [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]] as const) {
+    g.beginPath();
+    g.arc(PAD + x * CELL, PAD + y * CELL, 4, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** 第 i 手（从 0 数）的棋子：标手数，连五里的描金边 */
+export function paintStone(g: CanvasRenderingContext2D, card: Pick<BoardCard, 'moves' | 'winLine'>, i: number): void {
+  const m = card.moves[i]!;
+  const x = PAD + m.x * CELL;
+  const y = PAD + m.y * CELL;
+  const black = (m.stone ?? (i % 2 === 0 ? 'black' : 'white')) === 'black';
+  const win = card.winLine?.some((p) => p.x === m.x && p.y === m.y);
+  g.beginPath();
+  g.arc(x, y, CELL * 0.46, 0, Math.PI * 2);
+  g.fillStyle = black ? '#1c1b19' : '#fbf8f1';
+  g.fill();
+  g.lineWidth = win ? 4 : 1;
+  g.strokeStyle = win ? '#f2b84b' : black ? '#000' : '#9a8a6c';
+  g.stroke();
+  g.fillStyle = black ? '#fff' : '#1c1b19';
+  g.font = `700 ${i >= 99 ? 12 : 15}px sans-serif`;
+  g.textAlign = 'center';
+  g.fillText(String(i + 1), x, y + 5);
+}
+
+/** 第 i 手的棋子占的那一格（棋盘坐标），比棋子大一圈 */
+export function stoneBox(m: Point): { x: number; y: number; size: number } {
+  return { x: PAD + (m.x - 0.55) * CELL, y: PAD + (m.y - 0.55) * CELL, size: CELL * 1.1 };
 }
 
 const font = (size: number, weight = 700, serif = false) =>
@@ -63,15 +111,15 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** 图的底色、头部、棋盘格、底下的字和二维码（不含棋子） */
-export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
-  const L = cardLayout(card);
+/** 静态分享图（PNG data URL） */
+export async function drawBoardCard(card: BoardCard): Promise<string> {
+  const BY = card.sides ? 150 : 118; // 头部高度：没有头像的更矮
   const c = document.createElement('canvas');
   c.width = CARD_W;
-  c.height = L.H;
+  c.height = BY + B + FOOT;
   const g = c.getContext('2d')!;
   g.fillStyle = '#f4ecdc';
-  g.fillRect(0, 0, CARD_W, L.H);
+  g.fillRect(0, 0, CARD_W, c.height);
   g.textBaseline = 'alphabetic';
   g.textAlign = 'center';
 
@@ -131,7 +179,7 @@ export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
     g.fillStyle = '#4a3220';
     g.font = font(34, 900, true);
     g.fillText(card.title, CARD_W / 2, 90);
-  } else if (card.title) {
+  } else {
     g.fillStyle = '#4a3220';
     g.font = font(38, 900, true);
     g.fillText(card.title, CARD_W / 2, 56);
@@ -142,31 +190,11 @@ export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
     }
   }
 
-  // 棋盘
-  const { BY } = L;
-  g.fillStyle = '#e2bd7f';
-  g.beginPath();
-  if (g.roundRect) g.roundRect(BX, BY, B, B, 14);
-  else g.rect(BX, BY, B, B);
-  g.fill();
-  g.strokeStyle = '#7a5a2e';
-  g.lineWidth = 1.4;
-  for (let i = 0; i < 15; i++) {
-    g.beginPath();
-    g.moveTo(BX + PAD, BY + PAD + i * CELL);
-    g.lineTo(BX + B - PAD, BY + PAD + i * CELL);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(BX + PAD + i * CELL, BY + PAD);
-    g.lineTo(BX + PAD + i * CELL, BY + B - PAD);
-    g.stroke();
-  }
-  for (const [x, y] of [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]] as const) {
-    g.beginPath();
-    g.arc(BX + PAD + x * CELL, BY + PAD + y * CELL, 4, 0, Math.PI * 2);
-    g.fillStyle = '#7a5a2e';
-    g.fill();
-  }
+  g.save();
+  g.translate(BX, BY);
+  paintBoard(g, 14);
+  for (let i = 0; i < card.moves.length; i++) paintStone(g, card, i);
+  g.restore();
 
   // 底下：左边对局信息，右边二维码，水印靠着二维码
   const fy = BY + B + 14;
@@ -192,50 +220,7 @@ export async function paintBase(card: BoardCard): Promise<HTMLCanvasElement> {
     g.font = font(13, 500);
     g.fillText('长按识别二维码打开', qx - 12, qy + QR - 26);
   }
-  return c;
-}
-
-/** 棋子层：透明底的 SVG，坐标和棋盘对齐（左上角是棋盘左上角），只画前 k 手 */
-export function stonesSvg(moves: readonly (Point & { stone?: Stone })[], k: number, winLine?: readonly Point[]): string {
-  const win = new Set((winLine ?? []).map((p) => p.x * 15 + p.y));
-  const sr = CELL * 0.46;
-  let body = '';
-  for (let i = 0; i < k && i < moves.length; i++) {
-    const m = moves[i]!;
-    const x = PAD + m.x * CELL;
-    const y = PAD + m.y * CELL;
-    const black = (m.stone ?? (i % 2 === 0 ? 'black' : 'white')) === 'black';
-    const isWin = win.has(m.x * 15 + m.y);
-    const fill = black ? '#1c1b19' : '#fbf8f1';
-    const stroke = isWin ? '#f2b84b' : black ? '#000' : '#9a8a6c';
-    body += `<circle cx="${x}" cy="${y}" r="${sr}" fill="${fill}" stroke="${stroke}" stroke-width="${isWin ? 4 : 1}"/>`;
-    body += `<text x="${x}" y="${y + 5}" font-size="${i + 1 >= 100 ? 12 : 15}" font-weight="700" text-anchor="middle" fill="${black ? '#fff' : '#1c1b19'}" font-family="sans-serif">${i + 1}</text>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${B}" height="${B}" viewBox="0 0 ${B} ${B}">${body}</svg>`;
-}
-
-/** 把一帧画成画布（底图 + 前 k 手），scale 用来做动图的小尺寸 */
-export async function renderFrame(base: HTMLCanvasElement, card: BoardCard, k: number, scale = 1): Promise<HTMLCanvasElement> {
-  const L = cardLayout(card);
-  const c = document.createElement('canvas');
-  c.width = Math.round(CARD_W * scale);
-  c.height = Math.round(L.H * scale);
-  const g = c.getContext('2d')!;
-  g.drawImage(base, 0, 0, c.width, c.height);
-  if (k > 0) {
-    const url = URL.createObjectURL(new Blob([stonesSvg(card.moves, k, card.winLine)], { type: 'image/svg+xml' }));
-    const img = await loadImage(url);
-    URL.revokeObjectURL(url);
-    if (img) g.drawImage(img, Math.round(L.BX * scale), Math.round(L.BY * scale), Math.round(B * scale), Math.round(B * scale));
-  }
-  return c;
-}
-
-/** 静态分享图（PNG data URL） */
-export async function drawBoardCard(card: BoardCard): Promise<string> {
-  const base = await paintBase(card);
-  const frame = await renderFrame(base, card, card.moves.length);
-  return frame.toDataURL('image/png');
+  return c.toDataURL('image/png');
 }
 
 /** 对局的分享图：顶上两方头像和胜负，底下对局信息 */

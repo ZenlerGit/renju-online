@@ -6,10 +6,17 @@ herz 12-24 定：先用系统分享，加「在浏览器打开」的引导；微
 
 - 安卓 WebView 没有 `navigator.share`。App 挂了 `window.RenjuShare`（`android-shell/.../ShareBridge.java`），弹安卓自己的分享面板，选微信、QQ、保存图片都在里面，不用接微信 SDK。
 - 网页 `apps/web/src/appShare.ts` 在启动时把它包成标准的 `navigator.share` / `navigator.canShare`，所以邀请海报、对局链接、复盘局面、残局求助这些分享按钮都不用改，浏览器里照旧是 Web Share API 或复制链接。
-- 能发：文字 + 链接（`text/plain`），或一张 PNG / JPEG / WebP 图片。图片写进 App 缓存目录的 `share/`，用 AndroidX 的 `FileProvider` 给出 `content://` 地址、临时授权读（安卓官方做法）。
+- 能发：文字 + 链接（`text/plain`），或一张 PNG / JPEG / WebP / GIF 图片。图片写进 App 缓存目录的 `share/`，用 AndroidX 的 `FileProvider` 给出 `content://` 地址、临时授权读（安卓官方做法）。
 - 安卓不告诉 App 用户最后发没发，所以面板关掉、回到 App 就算分享完了。
 - 微信收到的链接是一行文字，不是带标题和缩略图的卡片；发海报图片时微信不带文字。要卡片得接 OpenSDK（最后一节）。
 - 没有 `RenjuShare` 的旧版 App 什么都不装，分享照旧退回复制链接。
+- 分享页的「保存到手机」：App 里走 `RenjuShare.saveImage` 直接存进相册（`appShare.ts` 的 `saveToAlbum`）；WebView 下不了网页自己生成的 `blob:` 图片，交给系统浏览器也打不开。没有这个接口的旧 App 提示更新。浏览器里是普通下载。
+
+### 分享页（`ShareSheet.tsx`）的图片和动图
+
+- 静态图有头像、胜负、二维码。动图只有正方形棋盘，600×600，铺满整张图（herz 12-29 定：发到微信是表情，点开扫不了码）。24 手约 60 KB，210 手约 390 KB。
+- 微信里网页存不了图、也调不起转发，只能长按图片，所以不放「保存」「分享」两个按钮，写「长按图片，发给朋友或保存」。
+- 微信长按只认真正的网址：网页自己生成的图（`blob:`、base64）在不少手机上提示保存失败。所以微信里先把图传到 `/api/games/share-image`，拿到网址再显示。服务器只放内存，十分钟后丢，一张最多 600 KB，总共最多 32 MB；传不上去时退回 base64。
 
 ## 2. 微信里打开：顶部提示在浏览器打开
 
@@ -51,6 +58,7 @@ herz 12-24 定：先用系统分享，加「在浏览器打开」的引导；微
 
 ## 没验证的
 
+- 分享页：App 存相册、微信里长按动图转发和保存，都只在电脑上模拟过，没上真机。
 - 都没在真机上试过，云端也编不了安卓包（连不上 Google 的 Maven），也跑不了网页的测试和类型检查（连不上 npm）。
 - `getInstalledRelatedApps` 对不是从应用商店装的 App 能不能查到，要真机确认；查不到的话这一条在 Chrome 里不会出现，可以把 `OpenBar.tsx` 里的检查去掉、改成照常显示。
 - 各家国产浏览器对 `qunyi://` 的处理不一样，有的会先弹「是否打开」，有的直接拦掉。

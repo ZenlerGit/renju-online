@@ -1,122 +1,147 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { copyText, inWeChat } from './Invite.tsx';
+import { useEffect, useState } from 'preact/hooks';
+import { canSaveToAlbum, saveToAlbum } from '../appShare.ts';
+import { useTip } from '../custom/Tip.tsx';
+import { copyText, inAndroidApp, inWeChat } from './Invite.tsx';
 import './room/gameEnd.css';
 
 /**
- * 分享页：只有一个分享入口。预览图右下角悬浮一个「动图」勾选框（默认不勾，就是静态图），
- * 勾上才现算动图（要等一会儿）。保存和分享按的是当前选中的那一种。
+ * 分享页：预览图下面一个「动图」勾选框（默认不勾，就是静态图），勾上才现算动图。
+ * 保存和分享按的是当前选中的那一种。没给 png 的只有动图，没有勾选框。
+ *
+ * 微信里网页不能存图、不能调起转发，只能长按图片；长按只认真正的网址，所以先把图临时放到服务器（/api/games/share-image）。
  */
 export interface ShareSheetProps {
   title: string;
   /** 保存、分享时的文件名（不带扩展名） */
   fileBase: string;
-  /** 分享时附带的链接（也是图上二维码扫出来的链接） */
-  url: string;
-  png: () => Promise<string>;
+  /** 分享时附带的链接（也是静态图上二维码扫出来的链接） */
+  url?: string;
+  png?: () => Promise<string>;
   gif: () => Promise<Blob | null>;
   onClose: () => void;
   flash: (text: string) => void;
 }
 
-const dataUrlBlob = async (u: string): Promise<Blob> => (await fetch(u)).blob();
+interface Picture {
+  blob: Blob;
+  src: string;
+}
+
+const dataUrl = (b: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
+
+/** 微信里长按用的网址；放不上去就用图片内容本身（有的手机长按也能存） */
+async function hosted(b: Blob): Promise<string> {
+  try {
+    const res = await fetch('/api/games/share-image', { method: 'POST', headers: { 'content-type': b.type }, body: b });
+    if (res.ok) return ((await res.json()) as { url: string }).url;
+  } catch {
+    // 断网时走下面
+  }
+  return dataUrl(b);
+}
 
 export function ShareSheet(p: ShareSheetProps) {
   const wechat = inWeChat();
-  const [animated, setAnimated] = useState(false);
-  const [png, setPng] = useState<string | null>(null);
-  const [gif, setGif] = useState<Blob | null>(null);
-  const [gifUrl, setGifUrl] = useState<string | null>(null);
-  const [gifBusy, setGifBusy] = useState(false);
-  const [tip, setTip] = useState(wechat ? '长按图片，选「保存图片」或「发送给朋友」' : '');
-  const gifAsked = useRef(false);
-
-  useEffect(() => {
-    void p.png().then(setPng);
-  }, []);
-
-  useEffect(() => {
-    if (!animated || gifAsked.current) return;
-    gifAsked.current = true;
-    setGifBusy(true);
-    void p
-      .gif()
-      .then((b) => {
-        setGif(b);
-        if (b) setGifUrl(URL.createObjectURL(b));
-      })
-      .finally(() => setGifBusy(false));
-  }, [animated]);
-
-  useEffect(
-    () => () => {
-      if (gifUrl) URL.revokeObjectURL(gifUrl);
-    },
-    [gifUrl],
-  );
-
-  const shown = animated ? gifUrl : png;
+  const [animated, setAnimated] = useState(!p.png);
+  /** 静态图、动图各算一次；null 是没做出来 */
+  const [pics, setPics] = useState<{ png?: Picture | null; gif?: Picture | null }>({});
+  const [tip, showTip] = useTip();
   const ext = animated ? 'gif' : 'png';
-  const fileName = () => `${p.fileBase}.${ext}`;
-  const blob = async (): Promise<Blob | null> => (animated ? gif : png ? dataUrlBlob(png) : null);
+  const pic = pics[ext];
+
+  useEffect(() => {
+    if (pic !== undefined) return;
+    let gone = false;
+    const make = async (): Promise<Picture | null> => {
+      const blob = animated ? await p.gif() : await (await fetch(await p.png!())).blob();
+      return blob && { blob, src: wechat ? await hosted(blob) : await dataUrl(blob) };
+    };
+    void make()
+      .catch(() => null)
+      .then((made) => gone || setPics((x) => ({ ...x, [ext]: made })));
+    return () => {
+      gone = true;
+    };
+  }, [ext]);
 
   const save = async () => {
-    if (wechat) return setTip('微信里请长按上面的图片保存');
-    const b = await blob();
-    if (!b) return;
+    if (!pic) return;
+    if (canSaveToAlbum()) {
+      const r = await saveToAlbum(pic.blob, p.fileBase);
+      if (r === 'saved') showTip({ title: '已存到相册' });
+      else if (r === 'denied') showTip({ title: '允许后再点一次保存', text: '存图片要先给 App 存储权限' });
+      else showTip({ title: '换成分享试试', text: '这台手机没让 App 存图片' });
+      return;
+    }
+    if (inAndroidApp()) return showTip({ title: '请更新 App', text: '这个版本还不能存图片' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(b);
-    a.download = fileName();
+    a.href = URL.createObjectURL(pic.blob);
+    a.download = `${p.fileBase}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  const share = async () => {
-    const b = await blob();
-    if (!b) return;
-    const f = new File([b], fileName(), { type: animated ? 'image/gif' : 'image/png' });
-    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [f] })) {
-      try {
-        await navigator.share({ files: [f], title: p.title, text: `${p.title}\n${p.url}` });
-        return;
-      } catch (e) {
-        if ((e as DOMException)?.name === 'AbortError') return;
-      }
-    }
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: p.title, text: p.title, url: p.url });
-        return;
-      } catch (e) {
-        if ((e as DOMException)?.name === 'AbortError') return;
-      }
-    }
+  const copy = async () => {
     const ok = await copyText(`${p.title}\n${p.url}`);
     p.flash(ok ? '链接已复制，去粘贴给朋友吧' : '复制失败，请长按地址栏复制链接');
   };
 
+  const share = async () => {
+    if (!pic) return;
+    const f = new File([pic.blob], `${p.fileBase}.${ext}`, { type: pic.blob.type });
+    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [f] })) {
+      try {
+        await navigator.share({ files: [f], title: p.title, text: p.url ? `${p.title}\n${p.url}` : p.title });
+        return;
+      } catch (e) {
+        if ((e as DOMException)?.name === 'AbortError') return;
+        if (inAndroidApp())
+          return showTip(canSaveToAlbum() ? { title: '先保存，再去微信发', text: '这台手机没能打开分享' } : { title: '请更新 App', text: '这个版本还不能分享动图' });
+      }
+    }
+    if (p.url) await copy();
+    else await save();
+  };
+
   return (
-    <div class="overlay ge-share" onClick={p.onClose}>
-      <div class="ge-share-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`分享：${p.title}`}>
-        <div class="ge-share-view">
-          {shown ? <img src={shown} alt={p.title} /> : <span class="small muted">{animated && gifBusy ? '正在生成动图，请稍等…' : '正在画图…'}</span>}
-          <label class="ss-float">
-            <input type="checkbox" checked={animated} onChange={(e) => setAnimated((e.target as HTMLInputElement).checked)} />
-            动图
-          </label>
-        </div>
-        {animated && !gifBusy && !gif ? <span class="small muted">这盘还没有子，没法做动图。</span> : null}
-        {tip ? <span class="ge-tip">{tip}</span> : null}
-        <div class="ge-btns">
-          <button class="ge-sub" disabled={!shown} onClick={() => void save()}>
-            保存到手机
-          </button>
-          <button class="ge-go" disabled={!shown || (animated && gifBusy)} onClick={() => void share()}>
-            分享给好友
-          </button>
+    <>
+      <div class="overlay ge-share" onClick={p.onClose}>
+        <div class="ge-share-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`分享：${p.title}`}>
+          <div class="ge-share-view">
+            {pic ? <img class="selectable" src={pic.src} alt={p.title} /> : <span class="ge-tip">{pic === null ? '没做出来，关掉再试一次' : animated ? '正在生成动图…' : '正在画图…'}</span>}
+          </div>
+          {p.png ? (
+            <label class="ss-gif">
+              <input type="checkbox" checked={animated} onChange={(e) => setAnimated((e.target as HTMLInputElement).checked)} />
+              动图
+            </label>
+          ) : null}
+          {wechat ? (
+            <>
+              {pic ? <b class="ss-press">长按图片，发给朋友或保存</b> : null}
+              {p.url ? (
+                <div class="ge-btns">
+                  <button class="ge-sub" onClick={() => void copy()}>复制链接</button>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div class="ge-btns">
+              <button class="ge-sub" disabled={!pic} onClick={() => void save()}>保存到手机</button>
+              <button class="ge-go" disabled={!pic} onClick={() => void share()}>分享给好友</button>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+      {tip}
+    </>
   );
 }
