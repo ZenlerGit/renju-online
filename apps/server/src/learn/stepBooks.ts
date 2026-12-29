@@ -46,9 +46,10 @@ interface Gate {
   key: string;
 }
 
-/** 给不给看：每个打点、每个白 4；whole 是目录里没列的白 4 */
+/** 给不给看：谱库里每个打点、目录里有而谱库没编号的打点、每个白 4；whole 是目录里没列的白 4 */
 interface Gates {
   points: Gate[];
+  more: (Gate & { turned: number[][] })[];
   fours: Gate[];
   whole: boolean;
 }
@@ -111,10 +112,9 @@ export class StepBooks {
     });
   }
 
-  /** 目录里这个开局的哪些打点有谱库、给玩家看 */
+  /** 目录里这个开局的哪些打点能点进去：有谱库就都能，谱里没有后续的由玩家那边算 */
   points(o: ShelfOpening): string[] {
-    const b = this.books.get(o.title);
-    return b ? this.shelfGates(b, o).points.flatMap((g, i) => ((g.state === 'open' || g.state === 'lock') && this.row(b, b.entries[i]!.cells).size ? [g.key] : [])) : [];
+    return this.books.has(o.title) ? o.fours.flatMap((f) => f.points.flatMap((p) => (p.state === 'open' || p.state === 'lock' ? [p.key] : []))) : [];
   }
 
   /** 按棋谱学习的目录问一步。unlocked 要用到时才查 */
@@ -127,7 +127,7 @@ export class StepBooks {
   askStarter(title: string, cells: readonly number[], picks: ReadonlySet<string>): StepAnswer {
     const b = this.books.get(title);
     if (!b) return null;
-    const got = this.answer(b, { points: b.ids.map((id) => ({ ...HIDE, state: picks.has(id) ? 'open' : 'hide' })), fours: b.fours.map(() => HIDE), whole: false }, cells, () => []);
+    const got = this.answer(b, { points: b.ids.map((id) => ({ ...HIDE, state: picks.has(id) ? 'open' : 'hide' })), more: [], fours: b.fours.map(() => HIDE), whole: false }, cells, () => []);
     return got === 'lock' ? null : got;
   }
 
@@ -153,7 +153,7 @@ export class StepBooks {
   }
 
   private answer(b: Book, gates: Gates, cells: readonly number[], unlocked: () => readonly string[]): StepAnswer {
-    const mine = [...gates.points, ...gates.fours].some((g) => g.state === 'lock') ? new Set(unlocked()) : null;
+    const mine = [...gates.points, ...gates.more, ...gates.fours].some((g) => g.state === 'lock') ? new Set(unlocked()) : null;
     const open = (g: Gate) => g.state === 'open' || (g.state === 'lock' && !!g.lock && !!mine?.has(g.lock));
     const stone = new Map(cells.map((c, i) => [c, i % 2]));
     const on = (turned: number[][][], list: Gate[]) => list.filter((_, i) => turned[i]!.some((t) => t.every((c, k) => stone.get(c) === k % 2)));
@@ -163,7 +163,7 @@ export class StepBooks {
       return marks.size ? { moves: [...marks].map(([at, mark]) => ({ at, mark })), note: '' } : null;
     }
     // 走在开放的打点里就给；不在列出来的打点里，看白 4 开没开放
-    const points = on(b.turned, gates.points);
+    const points = [...on(b.turned, gates.points), ...on(gates.more.map((g) => g.turned), gates.more)];
     if (!points.some(open)) {
       const fours = on(b.fours, gates.fours);
       if (points.length) return 'lock';
@@ -181,12 +181,13 @@ export class StepBooks {
     const book = this.row(b, cells);
     const moves = new Map<number, number>();
     const hidden = new Set<number>();
+    // 黑 1 黑 3、白 2 白 4 可以换着看：对称的白 4，两边的打点都标
+    const fits = (t: number[]) => cells.every((c, k) => c === t[k] || (k % 2 === 0 ? c === t[2 - k] : n === 4 && c === t[4 - k]));
     b.entries.forEach((e, i) => {
       const g = gates.points[i]!;
       for (const t of b.turned[i]!) {
         const at = t[n]!;
-        // 黑 1 黑 3、白 2 白 4 可以换着看：对称的白 4，两边的打点都标
-        if (!cells.every((c, k) => c === t[k] || (k % 2 === 0 ? c === t[2 - k] : n === 4 && c === t[4 - k]))) continue;
+        if (!fits(t)) continue;
         if (g.state === 'hide') {
           hidden.add(at);
           continue;
@@ -198,6 +199,14 @@ export class StepBooks {
         moves.set(at, had === undefined || had === StepMark.Locked ? mark : had);
       }
     });
+    // 谱库没编号的打点：开放的照谱标，锁着的、敬请期待的标出来，隐藏的不给
+    if (n === 4)
+      for (const g of gates.more)
+        for (const t of g.turned) {
+          if (open(g) || !fits(t) || moves.has(t[4]!)) continue;
+          if (g.state === 'hide') hidden.add(t[4]!);
+          else moves.set(t[4]!, g.state === 'lock' ? StepMark.Locked : StepMark.Soon);
+        }
     if (n === 4 && fours.length ? fours.some(open) : gates.whole) for (const [at, mark] of book) if (!moves.has(at) && !hidden.has(at)) moves.set(at, mark);
     return moves;
   }
@@ -206,12 +215,20 @@ export class StepBooks {
   private shelfGates(b: Book, o: ShelfOpening): Gates {
     if (b.gate?.shelf !== o) {
       const at = new Map<bigint, Gate>();
+      const mine = new Set(b.entries.map((e) => stepKey(e.cells).key));
+      const more: Gates['more'] = [];
       for (const f of o.fours) {
         const four = [...o.stones, f.at].map(pointToCell);
         at.set(stepKey(four).key, { state: f.state, lock: lockKeyOf(o, f), key: f.key });
-        for (const p of f.points) at.set(stepKey([...four, pointToCell(p.at)]).key, { state: p.state, lock: lockKeyOf(o, f, p), key: p.key });
+        for (const p of f.points) {
+          const cells = [...four, pointToCell(p.at)];
+          const { key } = stepKey(cells);
+          const g: Gate = { state: p.state, lock: lockKeyOf(o, f, p), key: p.key };
+          at.set(key, g);
+          if (!mine.has(key)) more.push({ ...g, turned: stepTurns(cells) });
+        }
       }
-      b.gate = { shelf: o, gates: { points: b.entries.map((e) => at.get(stepKey(e.cells).key) ?? HIDE), fours: b.fours.map((t) => at.get(stepKey(t[0]!).key) ?? HIDE), whole: o.state === 'open' } };
+      b.gate = { shelf: o, gates: { points: b.entries.map((e) => at.get(stepKey(e.cells).key) ?? HIDE), more, fours: b.fours.map((t) => at.get(stepKey(t[0]!).key) ?? HIDE), whole: o.state === 'open' } };
     }
     return b.gate.gates;
   }

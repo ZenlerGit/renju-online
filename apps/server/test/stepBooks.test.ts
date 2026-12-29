@@ -149,9 +149,25 @@ describe('一步一问', () => {
     expect(got).toMatchObject({ moves: expect.arrayContaining([move('J7', Rank + 1), move('G10', Rank + 1)]) });
   });
 
-  it('目录里哪些打点有谱库：隐藏的、敬请期待的不算', () => {
+  it('目录里哪些打点能点进去：隐藏的、敬请期待的不算', () => {
     expect(books.points(shelf('open', 'lock'))).toEqual(['d4/甲/1,1', 'd4/乙/1,1']);
     expect(books.points(shelf('soon', 'hide'))).toEqual([]);
+  });
+
+  it('目录里有、谱库没编号的打点：开放的能点进去照谱给，锁着的、敬请期待的、隐藏的问不出来', () => {
+    const more = (state: ShelfState) => {
+      const o = shelf('open', 'open');
+      o.fours[0]!.points.push({ key: 'd4/甲/2,2', at: pt('F3'), rank: 2, prime: false, verdict: 'lose', state });
+      return o;
+    };
+    const four = `${STONES} G7`;
+    expect(books.points(more('open'))).toEqual(['d4/甲/1,1', 'd4/甲/2,2', 'd4/乙/1,1']);
+    expect(ask(more('open'), `${four} F3`)).toMatchObject({ moves: [move('E4')] });
+    expect(ask(more('open'), four)).toMatchObject({ moves: [move('F8', Rank + 1), move('F3', Lose)] });
+    expect(ask(more('lock'), four)).toMatchObject({ moves: [move('F8', Rank + 1), move('F3', Locked)] });
+    expect(ask(more('soon'), four)).toMatchObject({ moves: [move('F8', Rank + 1), move('F3', Soon)] });
+    expect(ask(more('hide'), four)).toEqual({ moves: [move('F8', Rank + 1)], note: '' });
+    for (const s of ['lock', 'soon', 'hide'] as const) expect(ask(more(s), `${four} F3`)).toBe('lock');
   });
 
   it('谱库分块传，断了接着传，传全了换上，旧的删掉', async () => {

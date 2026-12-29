@@ -53,8 +53,10 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
       let at = b.top;
       for (const p of movesFromString(start0).slice(3)) {
         await b.load(at).catch(() => undefined);
-        const next = b.tree.moveAt(at, p);
-        if (next < 0 || b.tree.isLocked(next)) break;
+        const had = b.tree.moveAt(at, p);
+        if (had >= 0 && b.tree.isLocked(had)) break;
+        // 目录里有、谱里没写的打点照样走过去，后面算
+        const next = had >= 0 ? had : b.tree.addMove(at, p, KifuFlag.User);
         at = next;
       }
       if (!alive) return;
