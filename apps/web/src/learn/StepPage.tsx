@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { gradeOf, isSoon, KifuFlag, lockKeyOf, movesFromString, pointToCell, rankText, splitComment, StepMark, type AnalysisPoint, type Point } from '@renju/core';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { cellToPoint, gradeOf, isSoon, KifuFlag, lockKeyOf, movesFromString, pointToCell, rankText, splitComment, stepKey, StepMark, type AnalysisPoint, type Point, type ShelfFour, type ShelfPoint } from '@renju/core';
 import { Board, inkOn } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, warmEngine } from '../engine/analyze.ts';
@@ -114,6 +114,18 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
     void learnProgress.put({ id, updatedAt: Date.now(), at: 0, done: false, won: next }).catch(() => undefined);
   }, [drill?.over]);
 
+  /** 目录里的白 4 和打点，按局面找：转过、对称的都认 */
+  const guide = useMemo(() => {
+    const at = new Map<bigint, { four: ShelfFour; point?: ShelfPoint }>();
+    const o = shelf?.find((x) => x.title === info?.title);
+    for (const four of o?.fours ?? []) {
+      const c = [...o!.stones, four.at].map(pointToCell);
+      at.set(stepKey(c).key, { four });
+      for (const point of four.points) at.set(stepKey([...c, pointToCell(point.at)]).key, { four, point });
+    }
+    return at;
+  }, [shelf, info?.title]);
+
   const top = (rest?: preact.ComponentChildren) => <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{info?.title}{rest}</b></header>;
   if (!tree || !book) return <div class="page ln">{top()}<p class="ln-empty">{indexError || (index && !info ? '这里没有内容' : '加载中…')}</p></div>;
 
@@ -121,13 +133,20 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   const black = tree.nextStone(cur) === 'black';
   const side = (here && book.winner(cur)) || 'black';
   // 开局指南里这个白 4 的打点：选黑 5 时按指南标第几打，颜色是指南的结论；下了黑 5 写在标题上
-  const same = (a: Point | undefined, b: Point) => a?.x === b.x && a.y === b.y;
-  const four = shelf?.find((o) => o.title === info?.title)?.fours.find((f) => same(stones[3], f.at));
-  const guide = stones.length === 4 && here && !drill ? (four?.points.filter((p) => p.state === 'open' && p.rank && !p.extra) ?? []) : [];
-  const five = four?.points.find((p) => same(stones[4], p.at));
+  const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+  const cells = stones.slice(0, 5).map(pointToCell);
+  const found = (n: number) => (cells.length >= n ? guide.get(stepKey(cells.slice(0, n)).key) : undefined);
+  const four = found(5)?.four ?? found(4)?.four;
+  const five = found(5)?.point;
+  const ranked = stones.length === 4 && here && !drill
+    ? Array.from({ length: 225 }, (_, c) => c).filter((c) => !cells.includes(c)).flatMap((c) => {
+        const p = guide.get(stepKey([...cells, c]).key)?.point;
+        return p?.state === 'open' && p.rank && !p.extra ? [{ ...cellToPoint(c), text: rankText(p), tone: 'plain' as const, fill: gradeOf(p, site.openingGrades).color }] : [];
+      })
+    : [];
   const grade = five && gradeOf(five, site.openingGrades);
   const marks = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
-  const labels = [...marks.filter((m) => !guide.some((p) => same(p.at, m))), ...guide.map((p) => ({ ...p.at, text: rankText(p), tone: 'plain' as const, fill: gradeOf(p, site.openingGrades).color }))];
+  const labels = [...marks.filter((m) => !ranked.some((p) => same(p, m))), ...ranked];
   const walk = (p: Point) => {
     if (!here || over || soon) return;
     const c = tree.moveAt(cur, p);
@@ -159,7 +178,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
             <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
             <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
           </>
-        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : guide.length ? '数字是第几打，点一个看结论' : book.hint(cur)}</span>}
+        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : ranked.length ? '数字是第几打，点一个看结论' : book.hint(cur)}</span>}
         {error ? <button type="button" class="btn btn-sm" onClick={() => setRetry((n) => n + 1)}>重试</button> : null}
       </div>
       {note && (note.title || note.body) ? <div class="card kifu-comment ln-note">{note.title ? <div class="bold">{note.title}</div> : null}{note.body ? <div class="kifu-comment-body">{note.body}</div> : null}</div> : null}
