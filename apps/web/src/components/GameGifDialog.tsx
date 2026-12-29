@@ -42,7 +42,7 @@ export function GameGifDialog({ blob, title, onClose }: { blob: Blob; title: str
           <strong>整盘动图</strong>
           <button type="button" class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
-        {url ? <img src={url} alt="整盘动图" style={{ width: '100%', borderRadius: '8px', display: 'block' }} /> : null}
+        {url ? <img class="selectable" src={url} alt="整盘动图" style={{ width: '100%', borderRadius: '8px', display: 'block' }} /> : null}
         <div class="tiny muted">长按图片可以转发或保存。</div>
         <div class="row">
           <button type="button" class="btn btn-primary grow" onClick={() => void share()}>分享</button>

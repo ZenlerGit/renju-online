@@ -100,7 +100,7 @@ export function ShareSheet(p: ShareSheetProps) {
     <div class="overlay ge-share" onClick={p.onClose}>
       <div class="ge-share-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`分享：${p.title}`}>
         <div class="ge-share-view">
-          {shown ? <img src={shown} alt={p.title} /> : <span class="small muted">{animated && gifBusy ? '正在生成动图，请稍等…' : '正在画图…'}</span>}
+          {shown ? <img class="selectable" src={shown} alt={p.title} /> : <span class="small muted">{animated && gifBusy ? '正在生成动图，请稍等…' : '正在画图…'}</span>}
           <label class="ss-float">
             <input type="checkbox" checked={animated} onChange={(e) => setAnimated((e.target as HTMLInputElement).checked)} />
             动图

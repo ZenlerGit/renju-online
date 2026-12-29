@@ -173,7 +173,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                   {m.userId === me ? `${m.nickname}（我）` : m.nickname}
                 </span>
                 <span class="muted">：</span>
-                {parts.map((p, i) => (i % 2 ? <b key={i} class="chat-at">@{p}</b> : p))}
+                <span class="chat-text">{parts.map((p, i) => (i % 2 ? <b key={i} class="chat-at">@{p}</b> : p))}</span>
               </div>
             );
           })}
