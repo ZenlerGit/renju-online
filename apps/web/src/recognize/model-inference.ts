@@ -21,6 +21,7 @@
  * 打包器此前只 emit `.wasm`、丢了线程 worker 的加载器 `.mjs`），模型从
  * `public/models/` 读——路径都走 `import.meta.env.BASE_URL`，子路径部署也正确。
  */
+import { RECOGNIZE_MODEL } from "./version.ts";
 import type { MoveNumberCandidate } from "./image-recognition.ts";
 
 /**
@@ -37,7 +38,7 @@ export const setInferencePageBase = (url: string | null): void => { pageBaseUrl 
 const pageBase = (): string => pageBaseUrl ?? new URL("/", globalThis.location?.href ?? "http://localhost/").href;
 /** 模型目录和 onnxruntime 运行库目录。目录名带版本，换文件就换目录（服务器对 /recognize/ 下的文件按永久缓存发）。
  *  ORT_VERSION 要和 apps/web/package.json 里 onnxruntime-web 的版本一致，运行库由 scripts/copy-ort.mjs 拷进 public/recognize/ort-<版本>/。 */
-const MODELS_DIR = "recognize/models-1/";
+const MODELS_DIR = `recognize/${RECOGNIZE_MODEL}/`;
 const ORT_VERSION = "1.24.1";
 const modelUrl = (name: string): string => new URL(`${MODELS_DIR}${name}`, pageBase()).href;
 const wasmBaseUrl = (): string => new URL(`recognize/ort-${ORT_VERSION}/`, pageBase()).href;
