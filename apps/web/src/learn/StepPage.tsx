@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isSoon, KifuFlag, lockKeyOf, movesFromString, pointToCell, splitComment, StepMark, type AnalysisPoint, type Point } from '@renju/core';
-import { Board } from '../components/Board.tsx';
+import { gradeOf, isSoon, KifuFlag, lockKeyOf, movesFromString, pointToCell, rankText, splitComment, StepMark, type AnalysisPoint, type Point } from '@renju/core';
+import { Board, inkOn } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, warmEngine } from '../engine/analyze.ts';
 import { useDrill } from '../kifu/useDrill.ts';
@@ -10,7 +10,7 @@ import { playStone } from '../sound.ts';
 import { learnProgress } from '../store/index.ts';
 import { useLearnIndex } from './api.ts';
 import { finished } from './OpeningPage.tsx';
-import { LockAsk, lockNamed, useShelf, type LockAt } from './ShelfPages.tsx';
+import { LockAsk, lockNamed, RANK_NAME, useShelf, type LockAt } from './ShelfPages.tsx';
 import { StepBook } from './stepBook.ts';
 import '../pages/kifu.css';
 
@@ -114,13 +114,20 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
     void learnProgress.put({ id, updatedAt: Date.now(), at: 0, done: false, won: next }).catch(() => undefined);
   }, [drill?.over]);
 
-  const top = <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{info?.title}</b></header>;
-  if (!tree || !book) return <div class="page ln">{top}<p class="ln-empty">{indexError || (index && !info ? '这里没有内容' : '加载中…')}</p></div>;
+  const top = (rest?: preact.ComponentChildren) => <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{info?.title}{rest}</b></header>;
+  if (!tree || !book) return <div class="page ln">{top()}<p class="ln-empty">{indexError || (index && !info ? '这里没有内容' : '加载中…')}</p></div>;
 
   const stones = tree.moves(cur);
   const black = tree.nextStone(cur) === 'black';
   const side = (here && book.winner(cur)) || 'black';
-  const labels = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
+  // 开局指南里这个白 4 的打点：选黑 5 时按指南标第几打，颜色是指南的结论；下了黑 5 写在标题上
+  const same = (a: Point | undefined, b: Point) => a?.x === b.x && a.y === b.y;
+  const four = shelf?.find((o) => o.title === info?.title)?.fours.find((f) => same(stones[3], f.at));
+  const guide = stones.length === 4 && here && !drill ? (four?.points.filter((p) => p.state === 'open' && p.rank && !p.extra) ?? []) : [];
+  const five = four?.points.find((p) => same(stones[4], p.at));
+  const grade = five && gradeOf(five, site.openingGrades);
+  const marks = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
+  const labels = [...marks.filter((m) => !guide.some((p) => same(p.at, m))), ...guide.map((p) => ({ ...p.at, text: rankText(p), tone: 'plain' as const, fill: gradeOf(p, site.openingGrades).color }))];
   const walk = (p: Point) => {
     if (!here || over || soon) return;
     const c = tree.moveAt(cur, p);
@@ -132,8 +139,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
       if (o && key) setLocked(lockNamed(o, key));
       return;
     }
-    const same = (m: Point) => m.x === p.x && m.y === p.y;
-    if (c < 0 && (stones.some(same) || (black && forbiddenOf(stones).some(same)))) return;
+    if (c < 0 && (stones.some((m) => same(m, p)) || (black && forbiddenOf(stones).some((m) => same(m, p))))) return;
     playStone();
     setCur(c >= 0 ? c : tree.addMove(cur, p, KifuFlag.User));
   };
@@ -144,7 +150,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   const note = drill || !site.web.features.learnNotes || !book.note(cur) ? null : splitComment(book.note(cur));
   return (
     <div class="page ln">
-      {top}
+      {top(four ? <> · {four.name}{five && grade ? <> {five.rank ? `${RANK_NAME[five.rank] ?? five.rank}打${five.prime ? '′' : ''} ` : ''}<i class="ln-verdict" style={{ background: grade.color, color: inkOn(grade.color) }}>{grade.name}</i></> : null}</> : null)}
       <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} /></div>
       <div class="ln-status" aria-live="polite">
         {error ? <span class="grow">{error}</span> : drill ? (
@@ -153,7 +159,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
             <span class={`grow kifu-drill-text ${drill.tone}`}>{drill.text}</span>
             <span class="muted">✓ {drill.hit}　✗ {drill.miss}</span>
           </>
-        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : book.hint(cur)}</span>}
+        ) : <span class="grow">{soon ? '后面的变化敬请期待' : !here || compute ? '…' : guide.length ? '数字是第几打，点一个看结论' : book.hint(cur)}</span>}
         {error ? <button type="button" class="btn btn-sm" onClick={() => setRetry((n) => n + 1)}>重试</button> : null}
       </div>
       {note && (note.title || note.body) ? <div class="card kifu-comment ln-note">{note.title ? <div class="bold">{note.title}</div> : null}{note.body ? <div class="kifu-comment-body">{note.body}</div> : null}</div> : null}

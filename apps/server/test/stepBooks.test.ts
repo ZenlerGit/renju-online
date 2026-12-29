@@ -33,7 +33,7 @@ function make(file: string, note = '黑占住要点') {
   const db = new DatabaseSync(file);
   db.exec('CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT); CREATE TABLE pos(k INTEGER PRIMARY KEY, v BLOB); CREATE TABLE note(k INTEGER PRIMARY KEY, t TEXT)');
   const entries = [`${STONES} G7 F8`, `${STONES} J8 G8`].map((s, i) => ({ w4: '甲乙'[i], rank: 1, cells: cells(s), state: 'ok' }));
-  db.prepare("INSERT INTO meta VALUES('book',?)").run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries }));
+  db.prepare("INSERT INTO meta VALUES('book',?)").run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries, count: { fives: 2, positions: 12 } }));
   /** s 结论，mv 该走的一手 */
   const put = (c: string, s: number, moves: StepMove[], mv = '') => {
     const { key, turns } = stepKey(cells(c));
@@ -98,6 +98,9 @@ describe('一步一问', () => {
     const picks = new Set(['花月/甲/F8']);
     for (const p of ['C3', 'C3 D3', 'G7 F3']) expect(books.askStarter('花月', cells(`${STONES} ${p}`), picks)).toBeNull();
     expect(books.extras()[0]!.fours.map((x) => x.at)).toEqual([pt('G7'), pt('J8')]);
+    // 结论照谱里写的，谱里没写胜败的就是未定，不替作者说胜
+    expect(books.extras()[0]!.fours.map((x) => x.points[0]!.verdict)).toEqual(['win', 'unknown']);
+    expect(books.count('花月')).toEqual({ fives: 2, positions: 12 });
   });
 
   it('锁着的、隐藏的、敬请期待的问不出来，换次序也不行；解锁了才给', () => {

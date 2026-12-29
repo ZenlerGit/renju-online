@@ -114,7 +114,7 @@ function headOf(tree: KifuTree): number {
 /** 一步一问的谱库里，骨架没有的白 4 和它的打点 */
 export interface ShelfExtra {
   stones: Point[];
-  fours: { at: Point; points: { at: Point; rank: number }[] }[];
+  fours: { at: Point; points: { at: Point; rank: number; verdict: BookVerdict }[] }[];
 }
 
 /** 整个目录（隐藏的也在），books 是传上来的开局谱，同一个开局有几份时用前面的 */
@@ -174,7 +174,7 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
       const points = f.points.map((p): ShelfPoint => {
         const [dx, dy] = back(ex!.map, p.at);
         const pk = `${key}/${dx},${dy}`;
-        return { key: pk, at: maps[0]!(dx, dy), rank: p.rank, prime: false, verdict: 'win', state: shelfState(states, pk), extra: true };
+        return { key: pk, at: maps[0]!(dx, dy), rank: p.rank, prime: false, verdict: p.verdict, state: shelfState(states, pk), extra: true };
       });
       fours.push({ key, name, at, state: shelfState(states, key), points, extra: true });
     }

@@ -76,10 +76,17 @@ describe('开局知识库', () => {
   const texts = (pts: Parameters<typeof countGrades>[0]) => countGrades(pts, G).map((x) => `${x.grade.name} ${x.n}`);
 
   it('没有原词的按大类写', () => {
-    const v = book.openings.find((o) => o.name === '寒星')!.variants.find((x) => x.name === '寒期')!;
+    const { grades: _, ...plain } = raw;
+    const v = parseOpeningBook(plain).openings.find((o) => o.name === '寒星')!.variants.find((x) => x.name === '寒期')!;
     expect(texts(v.points)).toEqual(['黑胜 7', '平衡 1', '黑败 8']);
     expect(ranksText(v.points, G)).toBe('1–7 打黑胜，8 打平衡，9–16 打黑败');
     expect(pointText({ x: 0, y: 0, rank: 3, verdict: 'lose', uncertain: true, prime: true }, G)).toBe('第 3′ 打 · 黑败（存疑）');
+  });
+
+  it('自带的开局库每个打点都有指南原词', () => {
+    const v = book.openings.find((o) => o.name === '花月')!.variants.find((x) => x.name === '花缅')!;
+    expect(ranksText(v.points, G)).toBe('1–5 打黑胜，6 打偏白，7–8 打白小优');
+    expect(book.openings.every((o) => o.variants.every((x) => x.points.every((p) => p.grade)))).toBe(true);
   });
 
   it('有原词的照原词写，改名、改归类跟着变，没设置的词照样显示', () => {
@@ -110,13 +117,14 @@ describe('开局知识库', () => {
     const bad = structuredClone(raw);
     bad.openings.pop();
     bad.openings[0]!.vars[0]!.pts.push([...bad.openings[0]!.vars[0]!.pts[0]!]);
-    bad.openings[1]!.vars[0]!.pts[0]![5] = 9;
+    bad.openings[1]!.vars[0]!.pts[0]![5] = 99;
     const errors = checkOpeningBook(bad);
     expect(errors).toHaveLength(3);
     expect(errors[2]).toBe('缺开局：i13');
   });
 
   it('改、加、删一个打点，不动原来那份', () => {
+    const before = structuredClone(raw);
     const o = raw.openings[0]!, v = o.vars[0]!, [x, y] = v.pts[1]!;
     const set = { rank: 2, grade: '偏黑', uncertain: true, prime: false };
     const pts = (f: OpeningBookFile | null) => parseOpeningBook(f).openings[0]!.variants[0]!.points;
@@ -126,7 +134,7 @@ describe('开局知识库', () => {
     expect(pts(editBookPoint(raw, o.code, v.name, 6, 6, set, G))).toHaveLength(v.pts.length + 1);
     expect(pts(editBookPoint(raw, o.code, v.name, x!, y!, null, G))).toHaveLength(v.pts.length - 1);
     expect(editBookPoint(raw, o.code, v.name, 0, 0, set, G)).toBeNull();
-    expect(raw.grades).toBeUndefined();
+    expect(raw).toEqual(before);
   });
 });
 

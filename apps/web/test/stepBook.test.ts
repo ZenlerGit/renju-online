@@ -27,5 +27,7 @@ it('一步一问：骗招下完说应在哪会上当，标了胜败又有蓝点�
   book.put(trap, [{ at: 2, mark: StepMark.Lose }, { at: 3, mark: StepMark.None }]);
   expect(book.hint(trap)).toContain('上当');
   book.put(tree.moveAt(top, { x: 1, y: 0 }), [{ at: 4, mark: StepMark.None }]);
-  expect(book.hint(tree.moveAt(top, { x: 1, y: 0 }))).toBe('');
+  expect(book.hint(tree.moveAt(top, { x: 1, y: 0 }))).toBe('蓝点是能走的点，还没分出胜负');
+  book.put(tree.moveAt(tree.moveAt(top, { x: 1, y: 0 }), { x: 4, y: 0 }), [{ at: 5, mark: StepMark.Win }]);
+  expect(book.hint(tree.find([...tree.moves(top), { x: 1, y: 0 }, { x: 4, y: 0 }]))).toBe('');
 });

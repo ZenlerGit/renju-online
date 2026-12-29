@@ -44,6 +44,14 @@ export interface StepOpening {
   key?: string;
   /** 目录里哪些打点有谱库的内容（ShelfPoint 的键）；新手必学的不写 */
   points?: string[];
+  /** 谱库收了多少，没数过不写；新手必学的不写 */
+  count?: StepCount;
+}
+
+/** 一个开局的谱库收了多少：黑 5 有几种，局面有几个（几个开局都有的只记在一个头上，加起来不重复） */
+export interface StepCount {
+  fives: number;
+  positions: number;
 }
 
 /** 谱库里一个打点的结论：验证过、只是作者标的、有的分支没算出来、没有必胜打法（没有内容） */

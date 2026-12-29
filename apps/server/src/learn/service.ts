@@ -111,7 +111,8 @@ export class LearnService {
       const picks = this.starterPicks();
       const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
         const points = this.steps.points(o);
-        return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points }] : [];
+        const count = this.steps.count(o.title);
+        return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points, ...(count ? { count } : {}) }] : [];
       });
       const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), this.shelfOrder()).map((o) => o.title);
       const starterSteps = this.steps

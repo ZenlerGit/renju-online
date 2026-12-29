@@ -11,7 +11,7 @@ import { getJson, myUnlocks, useLearnIndex } from './api.ts';
 
 /** 结论的颜色（对黑棋说）：绿 = 必胜，蓝 = 平衡，红 = 必败 */
 export const VERDICT_TONE = { win: 'good', balance: 'plain', lose: 'bad', unknown: 'plain' } as const;
-const RANK_NAME = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+export const RANK_NAME = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
 let cached: { file: string; shelf: ShelfOpening[] } | null = null;
 let known = new Set<string>();
@@ -150,10 +150,19 @@ function Shell({ title, back, children, onRefresh }: { title: string; back: stri
   );
 }
 
+/** 谱里旋转、镜像的只记一个，玩家从 8 个方向摆都查得到；过了 10 亿就写「10 亿+」，不到的往下舍 */
+const covered = (positions: number) => {
+  const n = positions * 8;
+  return n >= 1e9 ? '10 亿+' : n >= 1e8 ? `${Math.floor(n / 1e8)} 亿+` : `${Math.floor(n / 1e4)} 万+`;
+};
+
 /** 第一级：开局 */
 export function ShelfPage() {
   const { shelf, error, refresh } = useShelf();
-  const starter = useLearnIndex().index?.starterSteps;
+  const { index } = useLearnIndex();
+  const starter = index?.starterSteps;
+  const counts = index?.steps?.flatMap((s) => s.count ?? []) ?? [];
+  const sum = (k: 'fives' | 'positions') => counts.reduce((n, c) => n + c[k], 0);
   const { guard, ask } = useLock(refresh);
   const last = recent();
   const list = shelf ? [...shelf].sort((a, b) => Number(b.key === last) - Number(a.key === last)) : null;
@@ -168,6 +177,7 @@ export function ShelfPage() {
         </Link>
       ) : null}
       {starter && shelf?.length ? <h2>全部棋谱</h2> : null}
+      {shelf?.length && counts.length ? <p class="ln-total">收录 <b>{shelf.length}</b> 个开局、<b>{shelf.reduce((n, o) => n + o.fours.length, 0)}</b> 个白 4、<b>{sum('fives')}</b> 种第五手变化，覆盖 <b>{covered(sum('positions'))}</b> 个局面</p> : null}
       <div class="ln-grid">
         {list?.map((o) => (
           <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`} onClick={guard(openingLocked(o), lockAt(o))}>

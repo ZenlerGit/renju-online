@@ -3,11 +3,11 @@ import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
-import { cellToPoint, lockKeyOf, pointToCell, stepBack, stepKey, StepMark, stepTurns, toCoord, type ShelfExtra, type ShelfOpening, type ShelfState, type StepBookRow, type StepMove, type StepState } from '@renju/core';
+import { type BookVerdict, cellToPoint, lockKeyOf, pointToCell, stepBack, stepKey, StepMark, stepTurns, toCoord, type ShelfExtra, type ShelfOpening, type ShelfState, type StepBookRow, type StepCount, type StepMove, type StepState } from '@renju/core';
 
 /**
  * 一步一问的谱库：数据目录 learn/step/<开局>.<时间>.db，一个开局一份，只读。
- *   meta book：{ title, stones 前三手, made 导出时间, entries 每个白 4 的打点 }
+ *   meta book：{ title, stones 前三手, made 导出时间, entries 每个白 4 的打点, count 收了多少（可以没有） }
  *   pos：局面键 → 结论（0 不知道、1 黑胜、2 白胜）、该走的一手（225 没有）、谱里的下一手（每个 2 字节：点、标记，研究多的在前）
  *   note：局面键 → 注释
  * 黑白两边的点都在里面。能不能问，看盘面上有哪些打点的五个子、哪些白 4 的四个子，它们开没开放；换次序也绕不过锁。
@@ -25,6 +25,9 @@ interface Book {
   stones: number[];
   made: number;
   entries: Entry[];
+  count?: StepCount;
+  /** 每个打点谱里写的胜败，用到时才查 */
+  verdicts?: BookVerdict[];
   ids: string[];
   /** 每个打点的五个子在 8 个方向上的位置 */
   turned: number[][][];
@@ -101,20 +104,28 @@ export class StepBooks {
 
   /** 每个开局的白 4 和打点，目录拿去补上骨架里没有的 */
   extras(): ShelfExtra[] {
-    return this.rows().map((r) => {
+    return [...this.books.values()].map((b) => {
+      const verdicts = (b.verdicts ??= b.entries.map((e) => {
+        const mark = this.row(b, e.cells.slice(0, 4)).get(e.cells[4]!);
+        return mark === StepMark.Win ? 'win' : mark === StepMark.Lose || mark === StepMark.Strong ? 'lose' : 'unknown';
+      }));
       const fours = new Map<string, ShelfExtra['fours'][number]>();
-      for (const e of r.entries) {
-        const f = fours.get(e.w4) ?? { at: e.at4, points: [] };
+      b.entries.forEach((e, i) => {
+        const f = fours.get(e.w4) ?? { at: cellToPoint(e.cells[3]!), points: [] };
         fours.set(e.w4, f);
-        f.points.push({ at: e.at5, rank: e.rank });
-      }
-      return { stones: r.stones, fours: [...fours.values()] };
+        f.points.push({ at: cellToPoint(e.cells[4]!), rank: e.rank, verdict: verdicts[i]! });
+      });
+      return { stones: b.stones.map(cellToPoint), fours: [...fours.values()] };
     });
   }
 
   /** 目录里这个开局的哪些打点能点进去：有谱库就都能，谱里没有后续的由玩家那边算 */
   points(o: ShelfOpening): string[] {
     return this.books.has(o.title) ? o.fours.flatMap((f) => f.points.flatMap((p) => (p.state === 'open' || p.state === 'lock' ? [p.key] : []))) : [];
+  }
+
+  count(title: string): StepCount | undefined {
+    return this.books.get(title)?.count;
   }
 
   /** 按棋谱学习的目录问一步。unlocked 要用到时才查 */
@@ -295,11 +306,11 @@ function open(file: string): Book {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const meta = db.prepare("SELECT v FROM meta WHERE k='book'").get() as { v: string };
-    const { title, stones, made, entries } = JSON.parse(meta.v) as Pick<Book, 'title' | 'stones' | 'made' | 'entries'>;
+    const { title, stones, made, entries, count } = JSON.parse(meta.v) as Pick<Book, 'title' | 'stones' | 'made' | 'entries' | 'count'>;
     const states: StepState[] = ['ok', 'author', 'gap', 'none'];
     if (!TITLE.test(title) || stones.length !== 3 || !entries.length || !entries.every((e) => e.cells.length === 5 && e.cells.every((c) => c >= 0 && c < 225) && states.includes(e.state))) throw new Error('格式不对');
     const pos = db.prepare('SELECT v FROM pos WHERE k=?');
-    return { title, stones, made, entries, ids: entries.map((e) => `${title}/${e.w4}/${toCoord(cellToPoint(e.cells[4]!))}`), turned: entries.map((e) => stepTurns(e.cells)), fours: [...new Map(entries.map((e) => [stepKey(e.cells.slice(0, 4)).key, stepTurns(e.cells.slice(0, 4))])).values()], pos, note: db.prepare('SELECT t FROM note WHERE k=?'), db, file, bytes: statSync(file).size };
+    return { title, stones, made, entries, ...(count ? { count } : {}), ids: entries.map((e) => `${title}/${e.w4}/${toCoord(cellToPoint(e.cells[4]!))}`), turned: entries.map((e) => stepTurns(e.cells)), fours: [...new Map(entries.map((e) => [stepKey(e.cells.slice(0, 4)).key, stepTurns(e.cells.slice(0, 4))])).values()], pos, note: db.prepare('SELECT t FROM note WHERE k=?'), db, file, bytes: statSync(file).size };
   } catch (e) {
     db.close();
     throw e;
