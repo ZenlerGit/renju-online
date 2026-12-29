@@ -363,8 +363,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
-          {page.id === 'feedback' ? <FeedbackList /> : null}
-          {page.id === 'recognize' ? <RecognizeReports /> : null}
+          {page.id === 'feedback' ? (tab === 'recognize' ? <RecognizeReports /> : <FeedbackList />) : null}
           {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
           {page.id === 'transfer' ? <SiteTransfer /> : null}

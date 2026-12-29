@@ -3,7 +3,7 @@ import { RECOGNIZE_REASONS, RECOGNIZE_STATUS, type RecognizeGrid, type Recognize
 import { call, fmtTime } from './kit.tsx';
 
 /**
- * 后台「识谱上报」：玩家点「识别不准」传上来的图。原图上叠识别结果（或玩家改的、后台标的），
+ * 后台「意见反馈」页的「识谱上报」栏：玩家点「识别不准」传上来的图。原图上叠识别结果（或玩家改的、后台标的），
  * 标采用 / 误报 / 丢弃；认歪了就点两个角重新对网格，点格子摆正确盘面，按顺序点给子标手数。采用的一键导出成训练集。
  */
 
