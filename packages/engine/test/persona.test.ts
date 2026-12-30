@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { getRule, otherStone, positionToBoard, type Position, type Stone } from '@renju/core';
 import { bookKey, bookMoves } from '../src/persona/book.ts';
 import { Kill } from '../src/persona/kill.ts';
-import { DIM } from '../src/persona/net.ts';
 import { personaMove, readPersonaModel, type PersonaModel } from '../src/persona/play.ts';
 import { Vcf } from '../src/vcf.ts';
+
+const DIM = 16;
 
 /** 每次跑都一样的随机数 */
 const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x80000000);
@@ -76,5 +77,41 @@ describe('分身', () => {
     expect(readPersonaModel(null)).toBeNull();
     expect(readPersonaModel({ black: side, white: { ...side, vec: nums(3) }, book: {} })).toBeNull();
     expect(readPersonaModel({ black: side, white: side, book: { a: [1, 2] } })).toBeNull();
+  });
+
+  it('冲四活三的杀看得见：两个活二交在一点下成双活三', () => {
+    const pos = at('freestyle', [[5, 7], [0, 0], [6, 7], [0, 2], [7, 5], [0, 4], [7, 6], [14, 14]]);
+    const kill = new Kill(pos);
+    expect(kill.find('black', 7, 1e5)).toBeNull();
+    expect(kill.findThreat('black', 4, 1e5, 1e4)).not.toBeNull();
+    expect(kill.forcing(7 * 15 + 7, 'black')).toEqual({ four: false, three: true });
+    const one = new Kill(at('freestyle', [[5, 7], [0, 0], [6, 7], [0, 2], [14, 10], [14, 14]]));
+    expect(one.findThreat('black', 4, 1e5, 1e4)).toBeNull();
+  });
+
+  it('爱下的开局多下；冲四习惯越大越爱白冲四', () => {
+    const m = model();
+    const count = (pos: Position, style: { openings?: string[]; four?: number }, hit: (x: number, y: number) => boolean) => {
+      const random = seeded(11);
+      let n = 0;
+      for (let i = 0; i < 200; i++) {
+        const { move } = personaMove(pos, m, { level: 5, tricky: 0, ...style }, random)!;
+        if (hit(move.x, move.y)) n++;
+      }
+      return n;
+    };
+    // 黑 1 天元、白 2 在正上方：黑 3 斜贴黑 1、紧贴白 2 是花月
+    const start = at('freestyle', [[7, 7], [7, 6]]);
+    const flower = (x: number, y: number) => y === 6 && Math.abs(x - 7) === 1;
+    expect(count(start, { openings: ['花月'] }, flower)).toBeGreaterThan(count(start, {}, flower) * 2);
+    // 黑三连一头被挡：在 (6,7) 或 (7,7) 就是冲四
+    const three = at('freestyle', [[3, 7], [2, 7], [4, 7], [4, 9], [5, 7], [6, 9]]);
+    const four = (x: number, y: number) => y === 7 && (x === 6 || x === 7);
+    expect(count(three, { four: 3 }, four)).toBeGreaterThan(count(three, { four: 0 }, four) + 20);
+  });
+
+  it('模型文件里的强弱表格式不对不收', () => {
+    expect(readPersonaModel({ black: side, white: side, book: {}, levels: [{}] })).toBeNull();
+    expect(readPersonaModel({ black: side, white: side, book: {} })!.levels).toHaveLength(9);
   });
 });
