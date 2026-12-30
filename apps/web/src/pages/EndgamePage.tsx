@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
+import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, toCoord, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { applyPuzzleSolved, applyPuzzleWrong, dropFromWrongBook, loadPuzzleProgress, normalizePuzzleDay, putInWrongBook, savePuzzleProgress, type PuzzleInfo } from '../endgame/progress.ts';
 import { Board, type AnswerStep, type BoardStone } from '../components/Board.tsx';
@@ -29,6 +29,7 @@ import {
 import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
 import { Blank, VcfMap, vcfUrl, VctMap } from '../endgame/map/Maps.tsx';
 import { useTip } from '../custom/Tip.tsx';
+import { claimPuzzle } from '../economy/api.ts';
 import { lockedTip, mustDoFirst, rememberPuzzle, setJustLit } from '../endgame/map/trail.ts';
 import { SanshouView } from '../endgame/SanshouView.tsx';
 import { loadVctTotal } from '../endgame/vct.ts';
@@ -865,6 +866,7 @@ export function EndgamePage() {
       setBoardResult('win');
       clearTimer();
       markSolved(curPuzzle.id);
+      void claimPuzzle({ kind: 'vcf', id: curPuzzle.id, line: afterAtk.slice(curPuzzle.stones.length).map((p) => toCoord(p)) });
       const earnRule = getAnswerRule(curPuzzle.level);
       if (earnRule.answerEarnEvery > 0) {
         const lvlKey = String(curPuzzle.level);

@@ -11,7 +11,7 @@ export const learnPerm = (key: string): string => `learn:${key}`;
 /** 采纳了、但不是为了解锁的意见：只记采纳，不开任何东西 */
 export const ADOPTED_PERM = 'adopted';
 
-export type GrantSource = 'feedback';
+export type GrantSource = 'feedback' | 'shop';
 
 export class Perms {
   private readonly db: DatabaseSync;

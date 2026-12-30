@@ -423,6 +423,11 @@ export class SanshouPool {
   }
 
   /** /sanshou/<name> 的内容（只含开着的题集），没有返回 null */
+  /** 按题号找 */
+  find(id: string): SanshouPuzzle | null {
+    return this.all.find((p) => p.id === id) ?? null;
+  }
+
   file(name: string): string | null {
     return this.files.get(name) ?? null;
   }

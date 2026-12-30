@@ -6,6 +6,8 @@ import { authHeaders, ensureAccount, getLogin } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
 import { useBadges } from '../../custom/api.ts';
+import { loadWallet, useWallet } from '../../economy/api.ts';
+import { Coin } from '../../economy/parts.tsx';
 import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
@@ -65,6 +67,12 @@ export function MeTab({
     });
   }, []);
 
+  const wallet = useWallet();
+  const shop = site.economy.enabled;
+  useEffect(() => {
+    if (shop) void loadWallet().catch(() => {});
+  }, [shop]);
+
   const { toReview, newResults } = useBadges();
   const news = [toReview ? `${toReview} 份待批改` : '', newResults ? `${newResults} 份新批回` : ''].filter(Boolean).join(' · ');
   /** 有动静时直接打开对应的一栏 */
@@ -90,7 +98,7 @@ export function MeTab({
           aria-label="更换头像"
           onClick={() => setProfileOpen(true)}
         >
-          <AvatarCircle avatar={avatar} name={name} size={64} />
+          <AvatarCircle avatar={avatar} name={name} size={64} frame={wallet?.wear.frame} />
         </button>
         <div class="stack grow" style={{ gap: '4px', minWidth: 0 }}>
           <button
@@ -107,6 +115,17 @@ export function MeTab({
           <RankBadge />
         </div>
       </div>
+
+      {shop ? (
+        <div class="card me-list">
+          <a href={subPath('shop')} class="me-list-row" onClick={(e) => navSub(e, 'shop')}>
+            <Coin size={20} />
+            <span class="grow">商城 {wallet && !wallet.sign.today ? <i class="red-dot" aria-label="今天还没签到" /> : null}</span>
+            {wallet ? <span class="bold num">{wallet.coins}</span> : null}
+            <span class="me-list-arrow" aria-hidden="true">›</span>
+          </a>
+        </div>
+      ) : null}
 
       {canLogin ? (
         <div class="card me-list">

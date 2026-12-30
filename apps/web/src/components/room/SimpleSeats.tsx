@@ -1,3 +1,4 @@
+import { Frame } from '../../economy/parts.tsx';
 import { avatarImage, type SeatView, type TeamId } from '@renju/core';
 
 /** 四角座位里的一个人 */
@@ -51,6 +52,7 @@ function Corner({ c, stone, right, onTap, onRemove, onChoose }: { c: CornerSeat;
           style={st ? { background: st.bot ? '#4a453d' : st.avatar ? '#fff7e6' : stone === 'black' ? '#2b2a28' : '#c9b58c' } : undefined}
         >
           {!st ? '+' : st.bot ? '机' : img ? <img class="avatar-img" src={img} alt="" draggable={false} /> : st.avatar ? <span class="sv-emoji">{st.avatar}</span> : Array.from(st.nickname)[0]}
+          <Frame id={st?.frame} />
           <i class={`sc-stone ${stone}`} aria-hidden="true" />
           {c.host ? <span class="sv-badge host">主</span> : null}
           {c.auto ? <span class="sv-badge auto">托管</span> : null}

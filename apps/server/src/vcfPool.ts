@@ -471,6 +471,11 @@ export class VcfPool {
   }
 
   /** /vcf/<name> 的内容，没有返回 null */
+  /** 按题号找 */
+  find(id: string): VcfPuzzle | null {
+    return this.base.find((p) => p.id === id) ?? this.uploads.find((p) => p.id === id) ?? null;
+  }
+
   file(name: string): string | null {
     return this.files.get(name) ?? null;
   }

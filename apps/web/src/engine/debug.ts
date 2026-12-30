@@ -19,6 +19,7 @@ export const DEBUG_ITEMS = {
   compare: { name: '对比', hint: '复盘单步分析时服务器也算一遍' },
   net: { name: '连接', hint: '房间连上、进房、断开、超时、重连、延迟' },
   match: { name: '匹配', hint: '排队时服务器回了什么、配到哪个房间' },
+  economy: { name: '金币', hint: '签到、买东西、领金币时服务器回了什么' },
   input: { name: '手势和识图', hint: '双指点棋盘、往图片识谱里拖和粘贴时收到了什么，识别不准上报发没发出去' },
   splash: { name: '开屏', hint: '开屏每一步和怎么结束的（刷新后记）' },
   load: { name: '打开速度', hint: '每个文件耗时、缓存、存储空间（刷新后记）' },

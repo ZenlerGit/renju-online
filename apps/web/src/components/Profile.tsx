@@ -1,9 +1,10 @@
+import { Frame } from '../economy/parts.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import { AVATARS, NICKNAME_MAX, avatarImage, sanitizeNickname } from '@renju/core';
 import { PROFILE_EVENT, ensureAccount, getAvatar, getNickname, setAvatar, setNickname, syncProfile } from '../identity.ts';
 
 /** 头像圆：选了头像显示头像，没选显示名字的第一个字 */
-export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' }: { avatar?: string; name: string; size?: number; color?: string }) {
+export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)', frame }: { avatar?: string; name: string; size?: number; color?: string; /** 头像框（商品编号） */ frame?: string }) {
   return (
     <span
       class="avatar-circle"
@@ -11,6 +12,7 @@ export function AvatarCircle({ avatar, name, size = 34, color = 'var(--accent)' 
       aria-hidden="true"
     >
       {avatarImage(avatar) ? <img class="avatar-img" src={avatarImage(avatar)!} alt="" draggable={false} /> : avatar || Array.from(name)[0] || '?'}
+      {frame ? <Frame id={frame} width={Math.max(2, Math.round(size * 0.08))} /> : null}
     </span>
   );
 }

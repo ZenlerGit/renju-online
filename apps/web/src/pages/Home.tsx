@@ -43,6 +43,7 @@ import { usePathname } from 'wouter-preact/use-browser-location';
 import { loadBadges, useBadges } from '../custom/api.ts';
 
 const AccountPage = lazy(() => import('./home/AccountPage.tsx').then((m) => m.AccountPage));
+const ShopPage = lazy(() => import('../economy/ShopPage.tsx').then((m) => m.ShopPage));
 const PuzzlesPage = lazy(() => import('./home/PuzzlesPage.tsx').then((m) => m.PuzzlesPage));
 
 const ANNOUNCE_KEY = 'renju.announce.seen';
@@ -216,6 +217,7 @@ export function Home() {
     const back = () => up(tabPath('me'));
     if (route.page === 'records') return <RecordsPage onBack={back} />;
     if (route.page === 'account') return <AccountPage onBack={back} />;
+    if (route.page === 'shop') return site.economy.enabled ? <ShopPage onBack={back} /> : null;
     if (route.page === 'puzzles') return <PuzzlesPage onBack={back} />;
     if (route.page === 'games') return <MyGamesPage key={synced} onBack={back} />;
     return <FavoritesPage key={synced} onBack={back} />;

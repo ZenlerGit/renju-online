@@ -58,6 +58,7 @@ import { OPEN_GAME_EVENT } from '../components/AnalysisBadge.tsx';
 import { Presence, lastTapRect } from '../components/Presence.tsx';
 import { NicknameGate } from '../components/NicknameGate.tsx';
 import { PickMode, usePicking } from '../components/PickMode.tsx';
+import { GameCoins } from '../economy/parts.tsx';
 import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
 import { isEmoteKind, propPicks, propSoundOf } from '../props/packs.ts';
@@ -2217,7 +2218,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : <>{room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : null}{room.match?.fair?.[me] ? <FairLine note={room.match.fair[me]} /> : null}</>}
+            extra={<><GameCoins gameId={game.id} />{game.duo ? <DuoResult game={game} nameOf={nameOf} /> : <>{room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : null}{room.match?.fair?.[me] ? <FairLine note={room.match.fair[me]} /> : null}</>}</>}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备

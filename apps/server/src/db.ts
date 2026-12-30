@@ -11,6 +11,7 @@ import { MatchStore } from './match/store.ts';
 import { PersonaStore } from './match/personaStore.ts';
 import { FairPlay } from './fairPlay.ts';
 import { RecognizeStore } from './recognizeReports.ts';
+import { EconomyStore } from './economy/store.ts';
 import { migrate } from './migrations/index.ts';
 
 /**
@@ -57,6 +58,10 @@ export class Store {
   readonly fair: FairPlay;
   /** 图片识谱的「识别不准」上报 */
   readonly recognize: RecognizeStore;
+  /** 金币账本、外观、充值订单 */
+  readonly economy: EconomyStore;
+  /** 一局刚有结果、存好以后调用 */
+  onGameEnd: ((g: GameRecord) => void) | null = null;
 
   private constructor(db: DatabaseSync) {
     this.db = db;
@@ -69,6 +74,7 @@ export class Store {
     this.personas = new PersonaStore(db);
     this.fair = new FairPlay(db);
     this.recognize = new RecognizeStore(db);
+    this.economy = new EconomyStore(db);
   }
 
   /** 打开数据库，把表结构升到最新（见 migrations/） */
@@ -334,6 +340,7 @@ export class Store {
         ua: null,
         at: g.endedAt ?? Date.now(),
       });
+      this.onGameEnd?.(g);
     }
   }
 

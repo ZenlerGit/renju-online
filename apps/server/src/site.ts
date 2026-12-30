@@ -9,6 +9,7 @@ import {
   type CreatePreset,
   DEFAULT_SITE_CONFIG,
   fixDuoConfig,
+  normalizeEconomy,
   normalizeFair,
   normalizeMatch,
   MAX_CLOCK_VALUE,
@@ -612,7 +613,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, gif: normalizeGifTiming(raw.gif), match: normalizeMatch(raw.match), packs: normalizePacks(raw.packs), startSfx: fixStartSfx(raw.startSfx), fair: normalizeFair(raw.fair), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), pickPresets: fixPickPresets(raw.pickPresets), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, gif: normalizeGifTiming(raw.gif), match: normalizeMatch(raw.match), packs: normalizePacks(raw.packs), startSfx: fixStartSfx(raw.startSfx), fair: normalizeFair(raw.fair), economy: normalizeEconomy(raw.economy), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), pickPresets: fixPickPresets(raw.pickPresets), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -659,6 +660,7 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
   if (!same(before.match, after.match)) parts.push('匹配');
   if (!same(before.fair, after.fair)) parts.push('排位防刷');
+  if (!same(before.economy, after.economy)) parts.push('金币和商城');
   if (!same(before.duo, after.duo)) parts.push('搅局');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');

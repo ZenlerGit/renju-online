@@ -1,0 +1,26 @@
+.shop-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+.shop-coins { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ink); font-size: 16px; font-weight: 800; padding: 4px 0; }
+.shop-add { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 18px; line-height: 23px; text-align: center; }
+.sign-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(38px, 1fr)); gap: 6px; }
+.sign-day { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 6px; border-radius: 10px; background: var(--chip); font-size: 13px; font-weight: 700; border: 2px solid transparent; }
+.sign-day.done { opacity: 0.45; }
+.sign-day.now { border-color: var(--accent); }
+.shop-task { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.shop-task + .shop-task { border-top: 1px solid var(--line); }
+.shop-task .ok { color: #2f9e62; font-weight: 800; }
+.shop-tabs { display: flex; gap: 8px; overflow-x: auto; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.shop-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; }
+.shop-item.on { border-color: var(--accent); }
+.shop-price { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; min-height: 20px; }
+.shop-look { display: block; border-radius: 10px; }
+.shop-face { display: flex; align-items: center; justify-content: center; }
+.shop-face svg { width: 100%; height: 100%; }
+.shop-dialog { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.shop-packs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.shop-pack { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--card); color: var(--ink); font-size: 16px; font-weight: 800; }
+.shop-pack small { color: #b8791a; font-weight: 700; min-height: 16px; }
+.shop-log { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.shop-log + .shop-log { border-top: 1px solid var(--line); }
+.shop-log b.plus { color: #2f9e62; }
+.shop-body .card { padding: 14px; }

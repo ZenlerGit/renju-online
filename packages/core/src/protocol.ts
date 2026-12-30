@@ -127,6 +127,8 @@ export interface MemberView {
   nickname: string;
   /** 头像（AVATARS 里的一个）；没选为 undefined，显示名字首字 */
   avatar?: string;
+  /** 用着的头像框（商品编号） */
+  frame?: string;
   online: boolean;
   /** 掉线时刻（服务端时间），在线为 null */
   offlineSince: number | null;

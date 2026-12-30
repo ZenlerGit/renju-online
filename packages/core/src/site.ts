@@ -34,6 +34,7 @@ import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
 import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
+import { DEFAULT_ECONOMY, normalizeEconomy, type EconomyConfig } from './economy.ts';
 import { DEFAULT_FAIR_CONFIG, normalizeFair, type FairConfig } from './fairPlay.ts';
 import { DEFAULT_MATCH_CONFIG, normalizeMatch, type MatchConfig } from './match.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
@@ -220,6 +221,8 @@ export interface SiteConfig {
   match: MatchConfig;
   /** 排位防刷；不发给网页 */
   fair: FairConfig;
+  /** 金币和商城 */
+  economy: EconomyConfig;
   /** 素材包（表情 / 道具 / 语音）：后台上传，检查通过才存 */
   packs: PackFile[];
   /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
@@ -804,6 +807,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   gif: DEFAULT_GIF_TIMING,
   match: DEFAULT_MATCH_CONFIG,
   fair: DEFAULT_FAIR_CONFIG,
+  economy: DEFAULT_ECONOMY,
   duo: DEFAULT_DUO_CONFIG,
   texts: {
     slogan: '点开链接就能下，多人组队也行',
@@ -858,6 +862,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
     fair: normalizeFair(r.fair),
+    economy: normalizeEconomy(r.economy),
     packs: normalizePacks(r.packs),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },

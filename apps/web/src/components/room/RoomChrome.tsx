@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { avatarImage, type SeatView, type TeamId } from '@renju/core';
+import { Frame } from '../../economy/parts.tsx';
 import { AvatarCircle } from '../Profile.tsx';
 import { GearIcon } from '../Settings.tsx';
 import {
@@ -249,7 +250,7 @@ export function RoomSpecFloat({
 }: {
   specOpen: boolean;
   onToggle: (open: boolean) => void;
-  spectators: readonly { userId: string; nickname: string; avatar?: string; online: boolean }[];
+  spectators: readonly { userId: string; nickname: string; avatar?: string; frame?: string; online: boolean }[];
   hostId: string;
   mutedIds: readonly string[];
   isHost: boolean;
@@ -274,7 +275,7 @@ export function RoomSpecFloat({
               }}
             >
               <span class="spec-avatar">
-                <AvatarCircle avatar={sp.avatar} name={sp.nickname} size={36} color="#8a7f6c" />
+                <AvatarCircle avatar={sp.avatar} name={sp.nickname} frame={sp.frame} size={36} color="#8a7f6c" />
                 {sp.userId === hostId ? <span class="spec-tag">主</span> : null}
               </span>
               <span class="spec-name">{sp.nickname}</span>
@@ -348,6 +349,7 @@ export function SeatAvatar({
             </svg>
           ) : null}
           {!seat ? '+' : seat.bot ? '机' : avatarImage(seat.avatar) ? <img class="avatar-img" src={avatarImage(seat.avatar)!} alt="" draggable={false} /> : seat.avatar ? <span class="sv-emoji">{seat.avatar}</span> : Array.from(seat.nickname)[0]}
+          <Frame id={seat?.frame} />
           {ready ? (
             <span class="sv-ready" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">

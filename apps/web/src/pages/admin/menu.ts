@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，每页里再分几栏（tabs，只有一栏的不显示栏目条）。当前在哪一页、哪一栏记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一栏不跟着走的标 own。
  */
-export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'players' | 'feedback' | 'config' | 'logs';
+export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'economy' | 'players' | 'feedback' | 'config' | 'logs';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -72,6 +72,15 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '运行',
     pages: [
+      {
+        id: 'economy', name: '金币和商城', desc: '金币怎么得、卖什么、充值', saves: true,
+        tabs: [
+          { id: 'earn', name: '得金币', desc: '开关，签到、对局、残局、每日任务各给多少' },
+          { id: 'items', name: '商品', desc: '外观、价格、上下架、顺序' },
+          { id: 'recharge', name: '充值', desc: '哪端能充、兑换比例、档位、未成年人限额' },
+          { id: 'ledger', name: '账本', desc: '近 30 天进出，查玩家明细，手动加减，充值订单', own: true },
+        ],
+      },
       {
         id: 'players', name: '玩家行为', desc: '玩家在做什么、做过什么',
         tabs: [

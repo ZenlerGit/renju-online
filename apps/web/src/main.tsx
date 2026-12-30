@@ -7,6 +7,7 @@ import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
 import { startPresence } from './presence.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
+import { applyWear, loadWallet } from './economy/api.ts';
 import { installAppShare } from './appShare.ts';
 
 // 安卓 App 里分享走系统分享面板：先装好 navigator.share，各处分享按钮照常用
@@ -14,6 +15,14 @@ installAppShare();
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
+
+// 商城买的棋盘、棋子：先按本机记的用上，再和服务器对一遍
+if (!/^\/(manage|debug)\b/.test(location.pathname)) {
+  void applyWear();
+  void loadSite().then((s) => {
+    if (s.economy.enabled) loadWallet().catch(() => {});
+  });
+}
 
 webSplash();
 

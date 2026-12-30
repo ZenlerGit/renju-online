@@ -1,0 +1,7 @@
+.coin { display: inline-block; flex: none; vertical-align: -0.15em; }
+.coin-float { position: fixed; z-index: 1200; top: calc(64px + env(safe-area-inset-top)); left: 50%; padding: 8px 18px; border-radius: 999px; background: #3b2a12; color: #ffd76a; font-weight: 800; font-size: 16px; pointer-events: none; animation: coin-float 1.8s ease-out forwards; }
+@keyframes coin-float { 0% { transform: translate(-50%, 14px); opacity: 0; } 15%, 70% { transform: translate(-50%, 0); opacity: 1; } 100% { transform: translate(-50%, -18px); opacity: 0; } }
+.coin-won { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 800; color: #b8791a; }
+/* 头像框：贴着头像边的一圈两色环 */
+.av-frame { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--fa), var(--fb), var(--fa), var(--fb), var(--fa)); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--fw, 3px)), #000 calc(100% - var(--fw, 3px) + 0.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - var(--fw, 3px)), #000 calc(100% - var(--fw, 3px) + 0.5px)); }
+.avatar-circle { position: relative; }

@@ -1,5 +1,6 @@
 import { emotePicks } from '../props/packs.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useWallet } from '../economy/api.ts';
 import { useSite } from '../site.ts';
 import {
   CHAT_MAX_LENGTH,
@@ -7,6 +8,7 @@ import {
   channelName,
   EMOTES,
   EMOTE_KINDS,
+  lockedEmotes,
   type EmoteKind,
   writableChannels,
   type ChatChannel,
@@ -62,7 +64,9 @@ export function splitMentions(text: string, names: readonly string[]): string[] 
 
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
 export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare, members, myName }: Props) {
-  const phrases = useSite().chat.phrases;
+  const site = useSite();
+  const phrases = site.chat.phrases;
+  const wallet = useWallet();
   const muted = mutedByHost || !!silenced;
   const channels = writableChannels(mode, role, playing);
   const [channel, setChannel] = useState<ChatChannel>(channels[0]!);
@@ -186,7 +190,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           </button>
           {view === 'emote' && onEmote ? (
             <div class="emote-grid" role="group" aria-label="发表情">
-              {emotePicks().map((k) => (
+              {emotePicks().filter((k) => !lockedEmotes(site.economy, wallet?.owned ?? []).has(k.k)).map((k) => (
                 <button key={k.k} type="button" class="emote-pick" disabled={muted} onClick={() => { setView('chat'); onEmote(k.k as EmoteKind); }}>
                   <span class="emote-pick-icon">{k.icon}</span>
                   {k.name}

@@ -51,6 +51,7 @@ import { UnlockList } from './admin/UnlockList.tsx';
 import { RecognizeReports } from './admin/RecognizeReports.tsx';
 import { OnlineList } from './admin/OnlineList.tsx';
 import { MailForm } from './admin/MailForm.tsx';
+import { EconomyEarnForm, EconomyItemsForm, EconomyLedger, EconomyRechargeForm } from './admin/EconomyForm.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
@@ -250,6 +251,9 @@ function Console({ onOut }: { onOut: () => void }) {
   const settings = (p: PageId, t: string) => {
     switch (`${p}/${t}`) {
       case 'room/match': return <MatchForm {...form} onOut={onOut} />;
+      case 'economy/earn': return <EconomyEarnForm {...form} />;
+      case 'economy/items': return <EconomyItemsForm {...form} onOut={onOut} />;
+      case 'economy/recharge': return <EconomyRechargeForm {...form} onOut={onOut} />;
       case 'room/full': return <FullModeForm {...form} />;
       case 'room/simple': return <SimpleForm {...form} />;
       case 'room/away': return <AwayForm {...form} />;
@@ -376,6 +380,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {at === 'feedback/text' ? <FeedbackList /> : null}
           {at === 'feedback/recognize' ? <RecognizeReports /> : null}
           {at === 'feedback/unlock' ? <UnlockList /> : null}
+          {at === 'economy/ledger' ? <EconomyLedger {...notices} /> : null}
           {at === 'config/tg' ? <TelegramForm {...notices} /> : null}
           {at === 'config/mail' ? <MailForm {...notices} /> : null}
           {at === 'config/transfer' ? <SiteTransfer /> : null}

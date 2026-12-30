@@ -49,6 +49,7 @@ import {
   DUO_NAMES,
   ruleChoiceOf,
   isBotId,
+  lockedEmotes,
   HUMAN_BOT_LEVEL,
   positionFromMoves,
   makeBotId,
@@ -126,6 +127,8 @@ interface Member {
   userId: string;
   nickname: string;
   avatar: string;
+  /** 用着的头像框，进房时读一次 */
+  frame?: string;
   conn: Conn | null;
   joinedAt: number;
   offlineSince: number | null;
@@ -372,10 +375,11 @@ export class Room {
       existing.offlineSince = null;
       existing.nickname = nickname;
       existing.avatar = avatar;
+      existing.frame = this.frameOf(userId);
     } else {
       if (this.banned.has(userId)) return 'banned';
       if (this.members.size >= MAX_MEMBERS) return 'room-full';
-      this.members.set(userId, { userId, nickname, avatar, conn, joinedAt: Date.now(), offlineSince: null, rapfi, multi });
+      this.members.set(userId, { userId, nickname, avatar, frame: this.frameOf(userId), conn, joinedAt: Date.now(), offlineSince: null, rapfi, multi });
       this.system(`${nickname} 进入了房间`);
     }
     // 房主首次进房时把默认房间名固化为「房主名+的房间」，后续除非手动改名，否则不随座位/换房主变化
@@ -1937,12 +1941,17 @@ export class Room {
     return undefined;
   }
 
+  private frameOf(userId: string): string | undefined {
+    return currentSite().economy.enabled ? this.store.economy.wear(userId).frame : undefined;
+  }
+
   /** 发表情：自己的头像变成表情动画。和扔道具共用 3 秒间隔，禁言的不能发 */
   emote(userId: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noEmotes || !currentSite().fx.emote) return 'emotes-off';
     const custom = (EMOTE_KINDS as readonly string[]).includes(kind) ? null : customEmoteOf(currentSite().packs, kind);
     if (!(EMOTE_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
+    if (custom && lockedEmotes(currentSite().economy, this.store.perms.held(userId).map((p) => p.replace(/^item:/, ''))).has(kind)) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
@@ -2049,6 +2058,7 @@ export class Room {
         online: !!m?.conn,
         offlineSince: m ? m.offlineSince : null,
         ...(m?.avatar ? { avatar: m.avatar } : {}),
+        ...(m?.frame ? { frame: m.frame } : {}),
         ready: this.ready.has(id),
         ...(this.auto.has(id) ? { auto: this.auto.get(id)!.kind } : {}),
       };
@@ -2057,7 +2067,7 @@ export class Room {
     const spectators: MemberView[] = [...this.members.values()]
       .filter((m) => !seatedIds.has(m.userId))
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map((m) => ({ userId: m.userId, nickname: m.nickname, ...(m.avatar ? { avatar: m.avatar } : {}), online: !!m.conn, offlineSince: m.offlineSince }));
+      .map((m) => ({ userId: m.userId, nickname: m.nickname, ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.frame ? { frame: m.frame } : {}), online: !!m.conn, offlineSince: m.offlineSince }));
     return {
       id: this.id,
       hostId: this.hostId,

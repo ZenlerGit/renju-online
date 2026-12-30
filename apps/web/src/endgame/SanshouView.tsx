@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { SingleTip } from '../components/SingleTip.tsx';
 import { go, up, useSearch } from '../nav.ts';
 import { useDoing } from '../presence.ts';
-import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type SanshouQuiz, type Stone } from '@renju/core';
+import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, toCoord, type Point, type RuleId, type SanshouQuiz, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
@@ -10,6 +10,7 @@ import { playBlocked, playResult, playStone } from '../sound.ts';
 import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
 import { useTip } from '../custom/Tip.tsx';
+import { claimPuzzle } from '../economy/api.ts';
 import { lockedTip, mustDoFirst, rememberPuzzle } from './map/trail.ts';
 import { QuizPlay } from './QuizPlay.tsx';
 import { loadVctIndex, loadVctSet, vctUrl, type VctIndex } from './vct.ts';
@@ -211,6 +212,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, o
       playResult('win');
       track('endgame_right', { kind: 'sanshou' });
       onSolved();
+      void claimPuzzle({ kind: 'vct', id: puzzle.id, line: next.map((p) => toCoord(p)) });
       return;
     }
     const run = ++runRef.current;
