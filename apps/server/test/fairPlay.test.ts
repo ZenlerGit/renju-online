@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, type FairConfig, type GameResult, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
+import { EconomyService } from '../src/economy/service.ts';
 import { Store } from '../src/db.ts';
 import { PersonaService } from '../src/match/personas.ts';
 import { MatchService } from '../src/match/service.ts';
@@ -65,7 +66,8 @@ describe('排位接上防刷', () => {
   const rank = (fair: Partial<FairConfig>, rounds: number) => {
     setCurrentSite({ ...structuredClone(DEFAULT_SITE_CONFIG), match: { ...structuredClone(DEFAULT_MATCH_CONFIG), enabled: true, range: { ...DEFAULT_MATCH_CONFIG.range, start: 3000, max: 3000 } }, fair: { ...DEFAULT_FAIR_CONFIG, placementGames: 0, ...fair } }, 1);
     const rooms = new RoomManager(store);
-    const match = new MatchService(store, rooms, new AccountService(store), new PersonaService(store, rooms));
+    const account = new AccountService(store);
+    const match = new MatchService(store, rooms, account, new PersonaService(store, rooms), new EconomyService(store, account));
     const score = (id: string) => store.match.ratings(id)['1']?.score ?? 1200;
     const ups: number[] = [];
     const notes: RoomView['match'][] = [];

@@ -221,7 +221,13 @@ function botOpeningAction(s: OpeningState, rule: RuleId, level: BotLevel): Openi
 /** 匹配的一局下完：记结果，算分的返回每人分数变化和打折提示 */
 export type MatchDone = (game: { id: string; roster: Roster; result: GameResult; moves: number }) => Pick<RoomMatchView, 'changes' | 'fair'> | undefined;
 
-const matchView = ({ done: _done, ...view }: RoomMatchView & { done: MatchDone }): RoomMatchView => view;
+/** 匹配的对局开始、下完时叫一声 */
+interface MatchHooks {
+  begin: () => void;
+  done: MatchDone;
+}
+
+const matchView = ({ begin: _begin, done: _done, ...view }: RoomMatchView & MatchHooks): RoomMatchView => view;
 
 export class Room {
   readonly id: string;
@@ -294,7 +300,7 @@ export class Room {
   /** 搅局正在走的这一手 */
   private readonly duo: DuoFlow;
   /** 匹配配出来的这一局 */
-  private match: (RoomMatchView & { done: MatchDone }) | null = null;
+  private match: (RoomMatchView & MatchHooks) | null = null;
   private matchTimer: NodeJS.Timeout | null = null;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
@@ -437,9 +443,9 @@ export class Room {
 
   /**
    * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局。
-   * 到 joinMs 还没到齐就算有人没来。下完一局 done 记结果，之后就是普通房间。
+   * 到 joinMs 还没到齐就算有人没来。开局时叫 begin，下完一局 done 记结果，之后就是普通房间。
    */
-  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { joinMs: number; done: MatchDone }): void {
+  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { joinMs: number } & MatchHooks): void {
     const now = Date.now();
     const seats = ([0, 1] as const).flatMap((t) => teams[t].map((p, i) => ({ t, i, p })));
     const ranks: Record<string, string> = {};
@@ -449,7 +455,7 @@ export class Room {
       this.ready.add(p.userId);
       if (p.rank) ranks[p.userId] = p.rank;
     }
-    this.match = { stage: 'gather', ranks, until: now + opt.joinMs, done: opt.done };
+    this.match = { stage: 'gather', ranks, until: now + opt.joinMs, begin: opt.begin, done: opt.done };
     this.matchTimer = setTimeout(() => {
       // 都到了、正在倒计时开局的不管
       if (this.match?.stage !== 'gather' || this.canAutoBegin()) return;
@@ -979,6 +985,7 @@ export class Room {
     this.clearCountdown();
     if (this.matchTimer) clearTimeout(this.matchTimer);
     this.match = this.match?.stage === 'gather' ? { ...this.match, stage: 'play' } : null;
+    this.match?.begin();
     if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];

@@ -36,6 +36,7 @@ import { QUICK_PHRASES } from './chat.ts';
 import { DEFAULT_DUO_CONFIG, DUO_NAMES, DUO_OPTION_NAMES, duoDesc, fixDuoConfig, type DuoConfig, type DuoMode } from './duo/index.ts';
 import { DEFAULT_FAIR_CONFIG, normalizeFair, type FairConfig } from './fairPlay.ts';
 import { DEFAULT_MATCH_CONFIG, normalizeMatch, type MatchConfig } from './match.ts';
+import { DEFAULT_ECONOMY_CONFIG, normalizeEconomy, type EconomyConfig } from './economy.ts';
 import { DEFAULT_CUSTOM_PUZZLE_CONFIG, type CustomPuzzleConfig } from './customPuzzle.ts';
 import { DEFAULT_GIF_TIMING, normalizeGifTiming, type GifTiming } from './gif.ts';
 import { DEFAULT_HOME_CONFIG, normalizeHome, type HomeConfig } from './home.ts';
@@ -218,6 +219,8 @@ export interface SiteConfig {
   gif: GifTiming;
   /** 匹配：开不开、用哪种做法 */
   match: MatchConfig;
+  /** 金币和体力 */
+  economy: EconomyConfig;
   /** 排位防刷；不发给网页 */
   fair: FairConfig;
   /** 素材包（表情 / 道具 / 语音）：后台上传，检查通过才存 */
@@ -803,6 +806,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   gif: DEFAULT_GIF_TIMING,
   match: DEFAULT_MATCH_CONFIG,
+  economy: DEFAULT_ECONOMY_CONFIG,
   fair: DEFAULT_FAIR_CONFIG,
   duo: DEFAULT_DUO_CONFIG,
   texts: {
@@ -857,6 +861,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     customPuzzle: { ...d.customPuzzle, ...r.customPuzzle },
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
+    economy: normalizeEconomy(r.economy),
     fair: normalizeFair(r.fair),
     packs: normalizePacks(r.packs),
     duo: fixDuoConfig(r.duo),

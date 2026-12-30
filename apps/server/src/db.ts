@@ -7,6 +7,7 @@ import { LearnStore } from './learn/store.ts';
 import { Perms } from './perms.ts';
 import { LoginStore } from './account/loginStore.ts';
 import { NewsStore } from './newsStore.ts';
+import { EconomyStore } from './economy/store.ts';
 import { MatchStore } from './match/store.ts';
 import { PersonaStore } from './match/personaStore.ts';
 import { FairPlay } from './fairPlay.ts';
@@ -52,6 +53,7 @@ export class Store {
   readonly news: NewsStore;
   /** 匹配记录和段位分 */
   readonly match: MatchStore;
+  readonly economy: EconomyStore;
   readonly personas: PersonaStore;
   /** 排位防刷 */
   readonly fair: FairPlay;
@@ -66,6 +68,7 @@ export class Store {
     this.login = new LoginStore(db);
     this.news = new NewsStore(db);
     this.match = new MatchStore(db);
+    this.economy = new EconomyStore(db);
     this.personas = new PersonaStore(db);
     this.fair = new FairPlay(db);
     this.recognize = new RecognizeStore(db);

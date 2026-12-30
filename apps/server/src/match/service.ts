@@ -23,6 +23,7 @@ import {
 import { balancedCounts } from '../balancedPool.ts';
 import type { AccountService } from '../account/routes.ts';
 import type { Store } from '../db.ts';
+import type { EconomyService } from '../economy/service.ts';
 import { readJson, router, send, type Ctx } from '../http.ts';
 import type { MatchDone } from '../room.ts';
 import type { RoomManager } from '../rooms.ts';
@@ -56,14 +57,16 @@ export class MatchService {
   private readonly manager: RoomManager;
   private readonly account: AccountService;
   private readonly personas: PersonaService;
+  private readonly economy: EconomyService;
   /** 每个人上次遇到的分身 */
   private readonly met = new Map<string, string>();
 
-  constructor(store: Store, manager: RoomManager, account: AccountService, personas: PersonaService) {
+  constructor(store: Store, manager: RoomManager, account: AccountService, personas: PersonaService, economy: EconomyService) {
     this.store = store;
     this.manager = manager;
     this.account = account;
     this.personas = personas;
+    this.economy = economy;
     this.timer = setInterval(() => this.tick(), 1_000);
     this.timer.unref();
   }
@@ -204,9 +207,16 @@ export class MatchService {
     );
     room.seatMatch(splitTeams(everyone, g.size, cfg), {
       joinMs: cfg.joinSeconds * 1000,
+      begin: () => g.players.forEach((p) => this.economy.start(p.userId, g.mode, String(matchId), true)),
       done: (game) => {
         this.store.match.finish(matchId, game.id);
-        return g.mode === 'rank' ? this.rate(g, game) : undefined;
+        const rated = g.mode === 'rank' ? this.rate(g, game) : undefined;
+        const { result, roster } = game;
+        // 防刷判了不算分的局也不给金币
+        if (result.kind === 'win' && game.moves >= currentSite().economy.minMoves) {
+          for (const p of g.players) if (roster[result.winner].includes(p.userId) && (!rated || rated.changes?.[p.userId])) this.economy.win(p.userId, g.mode, String(matchId));
+        }
+        return rated;
       },
     });
     for (const p of g.players) {
@@ -259,6 +269,8 @@ export class MatchService {
         return send(c, 200, { ok: true });
       }
       if (!currentSite().match.enabled || !this.rules().length) return send(c, 403, { error: '匹配现在没开' });
+      const mode = what === 'take' ? 'casual' : this.want(body.want).mode;
+      if (!this.held(userId) && !this.economy.canPlay(userId, mode)) return send(c, 402, { error: '体力不够' });
       if (what === 'take') {
         const roomId = this.held(userId) ?? this.take(userId, String(body.userId), body);
         return roomId ? send(c, 200, { state: 'found', roomId }) : send(c, 409, { error: '他已经下上了' });

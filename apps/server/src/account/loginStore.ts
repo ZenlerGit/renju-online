@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { EconomyStore } from '../economy/store.ts';
 
 /** 存到账号里的东西和各自最多几条 */
 export const SYNC_LIMITS: Record<string, number> = { myGames: 200, favorites: 500, puzzleProgress: 1, learnProgress: 1000 };
@@ -99,7 +100,7 @@ export class LoginStore {
   }
 
   /**
-   * from 并进 to：对局、出的题、答案、解锁、反馈、设备都归 to。
+   * from 并进 to：对局、出的题、答案、解锁、金币和外观、反馈、设备都归 to。
    * 两边都有的（名字、头像、段位分）以 to 为准，to 没有才用 from 的。
    */
   merge(from: string, to: string): void {
@@ -112,6 +113,7 @@ export class LoginStore {
       run('UPDATE puzzle_answers SET account_id = ? WHERE account_id = ?', to, from);
       run('UPDATE grants SET user_id = ? WHERE user_id = ?', to, from);
       run('UPDATE OR IGNORE ratings SET account_id = ? WHERE account_id = ?', to, from);
+      new EconomyStore(this.db).merge(from, to);
       run('UPDATE feedback SET user_id = ? WHERE user_id = ?', to, from);
       for (const col of ['nickname', 'avatar']) run(`UPDATE accounts SET ${col} = (SELECT ${col} FROM accounts WHERE id = ?) WHERE id = ? AND ${col} = ''`, from, to);
       run('UPDATE accounts SET merged_into = ? WHERE id = ?', to, from);

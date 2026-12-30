@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_ECONOMY_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
+import { EconomyService } from '../src/economy/service.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
 import { rateGame, rateSamples } from '../src/match/rate.ts';
@@ -96,13 +97,16 @@ describe('排队到开局', () => {
   let rooms: RoomManager;
   let match: MatchService;
   let personas: PersonaService;
+  let economy: EconomyService;
   const me = { nickname: '甲' };
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     store = await Store.open(':memory:');
     rooms = new RoomManager(store);
     personas = new PersonaService(store, rooms);
-    match = new MatchService(store, rooms, new AccountService(store), personas);
+    const account = new AccountService(store);
+    economy = new EconomyService(store, account);
+    match = new MatchService(store, rooms, account, personas, economy);
   });
   afterEach(() => {
     match.stop();
@@ -156,6 +160,35 @@ describe('排队到开局', () => {
     await vi.advanceTimersByTimeAsync(3_100);
     expect(a.view()).toMatchObject({ status: 'playing' });
     expect(a.view().match).toBeUndefined();
+  });
+
+  it('排位开局时才扣体力，没来的不扣；赢了退体力给金币，走得太少的不给', async () => {
+    const e = { ...structuredClone(DEFAULT_ECONOMY_CONFIG), enabled: true };
+    setCurrentSite({ ...structuredClone(DEFAULT_SITE_CONFIG), match: cfg({ range: { start: 1000, step: 0, everySeconds: 5, max: 3000 } }), economy: e }, 1);
+    const at = (id: string) => economy.view(id, 'web');
+    const start = async () => {
+      const id = pair('rank');
+      enter('aaaaaaaa', id);
+      expect(at('aaaaaaaa').energy.value).toBe(before);
+      enter('bbbbbbbb', id);
+      await vi.advanceTimersByTimeAsync(3_100);
+      return rooms.get(id)!;
+    };
+    let before = 20;
+    (await start()).resign('aaaaaaaa');
+    expect(at('aaaaaaaa')).toMatchObject({ coins: 0, energy: { value: 17 } });
+    expect(at('bbbbbbbb')).toMatchObject({ coins: 0, energy: { value: 17 } });
+    e.minMoves = 0;
+    before = 17;
+    (await start()).resign('aaaaaaaa');
+    expect(at('aaaaaaaa')).toMatchObject({ coins: 0, energy: { value: 14 } });
+    expect(at('bbbbbbbb')).toMatchObject({ coins: 10, energy: { value: 15 } });
+    pair('rank');
+    await vi.advanceTimersByTimeAsync(20_100);
+    expect(at('bbbbbbbb').energy.value).toBe(15);
+    store.economy.add('aaaaaaaa', 'energy', { delta: -12, reason: 'admin', ref: 'x' }, e.energy, Date.now());
+    expect(economy.canPlay('aaaaaaaa', 'rank')).toBe(false);
+    expect(economy.canPlay('aaaaaaaa', 'casual')).toBe(true);
   });
 
   it('等人时断线重连照样开局；有人一直没来，来了的人留在普通房间', async () => {
