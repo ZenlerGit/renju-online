@@ -238,14 +238,13 @@ function fivePoints(stones: BoardStone[], stone: Stone, ruleId: RuleId): Point[]
  * AI（防守方）走一步。自己能连五就连；对方冲四只有一个挡点就直接挡（黑棋挡点是禁手时交给引擎）；
  * 其余用 Rapfi 按后台三手胜防守的计算量和最长秒数找最佳点（反四、抓禁、挡哪头都由引擎算，要输时挑杀路最长的），用不了 Rapfi 就用简易算法。
  * usedMs：这道题这一轮里引擎已经用了多久，按「大师」的一盘总时间算剩余时间交给引擎分配。
- * escaped：引擎算出防守方不会输了（必胜，或胜率到 ESCAPED 以上），说明进攻方刚才那步走错了。
  */
-async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { nodes: number; seconds: number }, usedMs: number, onProgress: (p: AnalyzeProgress) => void): Promise<{ move: Point; escaped: boolean } | null> {
+async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { nodes: number; seconds: number }, usedMs: number, onProgress: (p: AnalyzeProgress) => void): Promise<Point | null> {
   const toMove: Stone = stones.filter((s) => s.stone === 'black').length > stones.filter((s) => s.stone === 'white').length ? 'white' : 'black';
   const win = fivePoints(stones, toMove, ruleId);
-  if (win[0]) return { move: win[0], escaped: false };
+  if (win[0]) return win[0];
   const block = fivePoints(stones, otherStone(toMove), ruleId);
-  if (block.length === 1 && !(toMove === 'black' && getRule(ruleId).forbidden(ruleBoard(stones), block[0]!.x, block[0]!.y, 'black'))) return { move: block[0]!, escaped: false };
+  if (block.length === 1 && !(toMove === 'black' && getRule(ruleId).forbidden(ruleBoard(stones), block[0]!.x, block[0]!.y, 'black'))) return block[0]!;
   const moves = asMoves(stones);
   if (!moves) return null;
   if (engineUsable(ruleId)) {
@@ -254,14 +253,11 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { node
     const match = matchSeconds ? { totalMs: matchSeconds * 1000, leftMs: Math.max(1, matchSeconds * 1000 - usedMs) } : undefined;
     const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, stopWhen: 'win', tag: '三手胜·防守', source: 'room' }, onProgress);
     const c = cands[0];
-    if (c) return { move: c.move, escaped: c.mate !== undefined ? c.mate > 0 : c.winrate >= ESCAPED };
+    if (c) return c.move;
   }
   const local = localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);
-  return local ? { move: local, escaped: false } : null;
+  return local ?? null;
 }
-
-/** 防守方胜率到这么多，就算进攻方走错了 */
-const ESCAPED = 0.3;
 
 type Result = 'win' | 'lose' | null;
 
@@ -340,18 +336,12 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, o
         setTip('这道题 AI 应对不了，自己摆两边吧');
         return;
       }
-      if (reply.escaped) {
-        // 这步之后赢不下来了：退回去重下
-        setMoves(moves);
-        flashTip('不对，再想想');
-        return;
-      }
       const ai = otherStone(me);
-      const theirs: BoardStone = { ...reply.move, stone: ai };
-      board.place(reply.move.x, reply.move.y, ai);
+      const theirs: BoardStone = { ...reply, stone: ai };
+      board.place(reply.x, reply.y, ai);
       playStone();
       setMoves([...next, theirs]);
-      if (rule.isWin(board, reply.move.x, reply.move.y, ai)) {
+      if (rule.isWin(board, reply.x, reply.y, ai)) {
         setResult('lose');
         playResult('lose');
         track('endgame_wrong', { kind: 'sanshou' });
