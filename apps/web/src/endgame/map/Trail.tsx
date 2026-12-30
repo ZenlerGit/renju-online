@@ -1,8 +1,9 @@
 import type { Stone } from '@renju/core';
 import { useState } from 'preact/hooks';
+import { useTip } from '../../custom/Tip.tsx';
 import { hutX, trailArt, trailHeight, trailSegment, trailSpots } from './art.ts';
 import { Scene, Seal } from './Scene.tsx';
-import { chaptersOf, countSolved, resumeAt, takeJustLit, type PuzzleSet } from './trail.ts';
+import { chaptersOf, countSolved, lockedTip, mustDoFirst, nextUp, takeJustLit, takeOpened, type PuzzleSet } from './trail.ts';
 
 /** 困难模式才有：题号写在先走那方颜色的棋子上，做对了旁边写几手 */
 export type HardInfo = Map<string, { side: Stone; moves: number }>;
@@ -10,13 +11,16 @@ export type HardInfo = Map<string, { side: Stone; moves: number }>;
 /** 里面：一章一条爬山的路，做对的题点亮灯笼，路接到下一题 */
 export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpen }: { seal: string; name: string; moves: string; sets: PuzzleSet[]; solved: ReadonlySet<string>; last?: string; seed: number; hard?: HardInfo; onOpen: (set: PuzzleSet, index: number) => void }) {
   const chapters = chaptersOf(sets);
-  const current = resumeAt(sets.flatMap((s) => s.ids), solved, last);
   const [lit] = useState(takeJustLit);
+  const [back] = useState(takeOpened);
+  const [tip, showTip] = useTip();
   const [at, setAt] = useState(() => {
     const has = (id: string | null | undefined) => (id ? chapters.findIndex((c) => c.ids.includes(id)) : -1);
-    // 刚做对一章最后一题时先停在这一章，看着灯笼点亮，再从路牌去下一章
-    const i = has(lit);
-    return Math.max(0, i >= 0 ? i : has(current ?? last));
+    // 从题里退出来停在那一章（刚做对一章最后一题时看着灯笼点亮，再从路牌去下一章）；从外面进来停在上次那串题该做的那一章
+    const from = has(lit ?? back);
+    if (from >= 0) return from;
+    const set = sets.find((s) => last && s.ids.includes(last)) ?? sets.find((s) => s.ids.length)!;
+    return Math.max(0, has(set.ids[nextUp(set.ids, solved)] ?? last));
   });
   const [picking, setPicking] = useState(false);
   const ch = chapters[at]!;
@@ -24,7 +28,12 @@ export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpe
   const next = chapters[at + 1];
   const done = countSolved(ch.ids, solved);
   const title = (c: typeof ch) => `第 ${c.no} 章`;
-  const cur = ch.ids.indexOf(current ?? '');
+  const cur = ch.ids.indexOf(ch.set.ids[nextUp(ch.set.ids, solved)] ?? '');
+  const enter = (i: number) => {
+    const first = mustDoFirst(ch.set.ids, solved, i);
+    if (first) showTip(lockedTip(first));
+    else onOpen(ch.set, i);
+  };
   const open = (i: number) => {
     setAt(i);
     setPicking(false);
@@ -38,7 +47,7 @@ export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpe
         layout={(screenH) => {
           const height = trailHeight(n, screenH);
           const spots = trailSpots(n, height);
-          const focus = cur >= 0 ? cur : lit ? ch.ids.indexOf(lit) : 0;
+          const focus = !lit && back && ch.ids.includes(back) ? ch.ids.indexOf(back) : cur >= 0 ? cur : lit ? ch.ids.indexOf(lit) : 0;
           return { height, svg: trailArt(spots, height, seed + at, !!hard), focusY: spots[Math.max(0, focus)]![1] };
         }}
         head={
@@ -69,10 +78,10 @@ export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpe
                 const info = hard?.get(id);
                 return (
                   <div key={id}>
-                    <button type="button" data-fade aria-label={`第 ${ch.from + i + 1} 题${ok ? '，做对了' : ''}`} class={`em-node${ok ? ' ok' : info ? ` ${info.side}` : ''}${i === cur ? ' cur' : ''}${id === lit ? ' now' : ''}`} style={{ left: `${x}px`, top: `${y}px` }} onClick={() => onOpen(ch.set, ch.from + i)}>
+                    <button type="button" data-fade aria-label={`第 ${ch.from + i + 1} 题${ok ? '，做对了' : ''}`} class={`em-node${ok ? ' ok' : info ? ` ${info.side}` : ''}${i === cur ? ' cur' : ''}${id === lit ? ' now' : ''}`} style={{ left: `${x}px`, top: `${y}px` }} onClick={() => enter(ch.from + i)}>
                       {ok ? '✓' : ch.from + i + 1}
                     </button>
-                    {i === cur ? <button type="button" data-fade class="em-start" style={{ left: `${x}px`, top: `${y + 56}px` }} onClick={() => onOpen(ch.set, ch.from + i)}>开始</button> : null}
+                    {i === cur ? <button type="button" data-fade class="em-start" style={{ left: `${x}px`, top: `${y + 56}px` }} onClick={() => enter(ch.from + i)}>开始</button> : null}
                     {ok && info ? <span data-fade class="em-moves" style={{ top: `${y}px`, ...(x > 187 ? { right: `${375 - x + 36}px` } : { left: `${x + 36}px` }) }}>{info.moves} 手</span> : null}
                   </div>
                 );
@@ -86,6 +95,7 @@ export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpe
           );
         }}
       </Scene>
+      {tip}
       {picking ? (
         <div class="overlay" onClick={() => setPicking(false)}>
           <div class="sheet em-sheet" onClick={(e) => e.stopPropagation()}>

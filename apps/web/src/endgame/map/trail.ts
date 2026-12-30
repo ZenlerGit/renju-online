@@ -28,11 +28,17 @@ export function chaptersOf(sets: PuzzleSet[]): Chapter[] {
   });
 }
 
-/** 该做哪一题：上次打开的那题，做对了就是它后面第一道没做对的；没打开过就是第一道没做对的；都做对了返回 null */
-export function resumeAt(ids: string[], solved: ReadonlySet<string>, last?: string): string | null {
-  const at = Math.max(0, last ? ids.indexOf(last) : 0);
-  return ids.slice(at).find((id) => !solved.has(id)) ?? ids.find((id) => !solved.has(id)) ?? null;
+/** 该做哪一题：一串题按顺序做，第一道没做对的；都做对了是 -1 */
+export const nextUp = (ids: string[], solved: ReadonlySet<string>): number => ids.findIndex((id) => !solved.has(id));
+
+/** 第 i 题能不能打开：做对过的都能，没做对的只能打开该做的那题。不能时返回要先做的是第几题（从 1 起） */
+export function mustDoFirst(ids: string[], solved: ReadonlySet<string>, i: number): number | null {
+  const at = nextUp(ids, solved);
+  return solved.has(ids[i]!) || i <= at ? null : at + 1;
 }
+
+/** 点了还不能做的题时的提示；here：现在就在第几题 */
+export const lockedTip = (no: number, here?: number) => ({ title: no === here ? '先做对这一题' : `先做第 ${no} 题`, text: '做对了才能往后' });
 
 export const countSolved = (ids: string[], solved: ReadonlySet<string>): number => ids.reduce((n, id) => n + Number(solved.has(id)), 0);
 
@@ -63,11 +69,20 @@ function readPlaces(): Record<string, string> {
 export const lastFloor = (kind: MapKind): string | undefined => readPlaces()[kind];
 export const lastPuzzle = (kind: MapKind, floor: string): string | undefined => readPlaces()[`${kind}-${floor}`];
 export function rememberPuzzle(kind: MapKind, floor: string, id: string): void {
+  opened = id;
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...readPlaces(), [kind]: floor, [`${kind}-${floor}`]: id }));
   } catch {
     /* 存不了就下次从头找没做对的 */
   }
+}
+
+let opened: string | null = null;
+/** 刚从哪道题退出来：地图停在它那里 */
+export function takeOpened(): string | null {
+  const id = opened;
+  opened = null;
+  return id;
 }
 
 let lit: string | null = null;

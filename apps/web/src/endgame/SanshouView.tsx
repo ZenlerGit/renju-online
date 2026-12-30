@@ -9,7 +9,8 @@ import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from
 import { playBlocked, playResult, playStone } from '../sound.ts';
 import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
-import { rememberPuzzle } from './map/trail.ts';
+import { useTip } from '../custom/Tip.tsx';
+import { lockedTip, mustDoFirst, rememberPuzzle } from './map/trail.ts';
 import { QuizPlay } from './QuizPlay.tsx';
 import { loadVctIndex, loadVctSet, vctUrl, type VctIndex } from './vct.ts';
 
@@ -51,10 +52,11 @@ export function initialStones(p: SanshouPuzzle): BoardStone[] {
 
 export const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
 
-/** VCT 做题，题集和第几题在网址里。seen：今天看过答案的题；onSee：记下看了这题的答案；onSolved：做对了 */
-export function SanshouView({ seen, onSee, onSolved }: { seen: string[]; onSee: (id: string) => void; onSolved: (id: string) => void }) {
+/** VCT 做题，题集和第几题在网址里。solved：做对过的题；seen：今天看过答案的题；onSee：记下看了这题的答案；onSolved：做对了 */
+export function SanshouView({ solved, seen, onSee, onSolved }: { solved: ReadonlySet<string>; seen: string[]; onSee: (id: string) => void; onSolved: (id: string) => void }) {
   const [index, setIndex] = useState<VctIndex | null>(null);
   const [err, setErr] = useState(false);
+  const [tip, showTip] = useTip();
   const [list, setList] = useState<SanshouPuzzle[] | null>(null);
   const q = new URLSearchParams(useSearch());
   const setKey = q.get('set') ?? '';
@@ -76,9 +78,22 @@ export function SanshouView({ seen, onSee, onSolved }: { seen: string[]; onSee: 
   if (!index || !list) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
   if (!puzzle) return <p class="muted center" style={{ padding: '40px 16px' }}>没有这道题</p>;
 
-  const common = { puzzle, index: idx, total: list.length, onBack: () => up(vctUrl(setKey)), onGo: (i: number) => go(vctUrl(setKey, i), true), onSolved: () => onSolved(puzzle.id) };
-  if (puzzle.quiz) return <QuizPlay key={puzzle.id} {...common} quiz={puzzle.quiz} />;
-  return <SanshouPlay key={puzzle.id} {...common} answersLeft={Math.max(0, index.answersPerDay - seen.length)} defend={{ nodes: index.defendNodes, seconds: index.defendSeconds }} seen={seen.includes(puzzle.id)} onSee={onSee} />;
+  const onGo = (i: number) => {
+    const first = i > idx ? mustDoFirst(list.map((p) => p.id), solved, i) : null;
+    if (first) showTip(lockedTip(first, idx + 1));
+    else go(vctUrl(setKey, i), true);
+  };
+  const common = { puzzle, index: idx, total: list.length, onBack: () => up(vctUrl(setKey)), onGo, onSolved: () => onSolved(puzzle.id) };
+  return (
+    <>
+      {tip}
+      {puzzle.quiz ? (
+        <QuizPlay key={puzzle.id} {...common} quiz={puzzle.quiz} />
+      ) : (
+        <SanshouPlay key={puzzle.id} {...common} answersLeft={Math.max(0, index.answersPerDay - seen.length)} defend={{ nodes: index.defendNodes, seconds: index.defendSeconds }} seen={seen.includes(puzzle.id)} onSee={onSee} />
+      )}
+    </>
+  );
 }
 
 /** 盘面上的子排成一串着法（黑白交替），给引擎用；子数不是正常对局的返回 null */

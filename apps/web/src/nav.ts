@@ -30,7 +30,8 @@ type ViewTransitionDoc = Document & { startViewTransition?: (cb: () => Promise<v
 
 let queue: Promise<void> = Promise.resolve();
 
-/** 排队做一次跳转，播原生过渡：往里走和回来方向相反；浏览器不支持就直接换 */
+/** 排队做一次跳转，播原生过渡：往里走和回来方向相反；浏览器不支持就直接换。
+ *  过渡播完前整页不收点击，机器忙时要一两秒，所以要连着点的残局页直接换 */
 function run(dir: 'in' | 'out', change: () => void | Promise<void>): void {
   queue = queue.then(
     () =>
@@ -38,7 +39,7 @@ function run(dir: 'in' | 'out', change: () => void | Promise<void>): void {
         const doc = document as ViewTransitionDoc;
         // 等 Preact 把新页面画上
         const apply = () => Promise.resolve(change()).then(() => new Promise<void>((r) => setTimeout(r, 30)));
-        if (!doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!doc.startViewTransition || location.pathname === '/endgame' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
           void apply().then(done, done);
           return;
         }

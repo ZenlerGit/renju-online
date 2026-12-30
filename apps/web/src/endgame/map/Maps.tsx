@@ -6,11 +6,12 @@ import { HARD_LEVEL, loadHardPuzzles, loadVcfIds, type VcfIds } from '../puzzles
 import { loadVctIds, loadVctIndex, vctFloors, vctUrl, type VctFloor } from '../vct.ts';
 import { Tower, type Floor } from './Tower.tsx';
 import { Trail, type HardInfo } from './Trail.tsx';
-import { countSolved, floorName, lastFloor, lastPuzzle, resumeAt, shortMoves, type PuzzleSet } from './trail.ts';
+import { countSolved, floorName, lastFloor, lastPuzzle, nextUp, shortMoves, type PuzzleSet } from './trail.ts';
 
 export const vcfUrl = (level: number, no?: number): string => `/endgame?s=vcf_practice&lv=${level}${no ? `&p=${no}` : ''}`;
 
-function Blank({ kind, children }: { kind: string; children?: ComponentChildren }) {
+/** 还没读好、读不到时的空画面 */
+export function Blank({ kind, children }: { kind: string; children?: ComponentChildren }) {
   return (
     <div class={`em-scene ${kind}`}>
       <div class="em-head"><button type="button" class="em-back" onClick={() => up()} aria-label="返回">‹</button></div>
@@ -82,8 +83,9 @@ export function VctMap({ setKey, solved }: { setKey: string | null; solved: Read
     });
     const open = (name: string) => {
       const sets = setsOf(data.floors.find((f) => f.name === name)!);
-      const id = resumeAt(sets.flatMap((s) => s.ids), solved, lastPuzzle('vct', name));
-      go(vctUrl((sets.find((s) => id && s.ids.includes(id)) ?? sets[0]!).key));
+      const last = lastPuzzle('vct', name);
+      const left = (s: PuzzleSet) => nextUp(s.ids, solved) >= 0;
+      go(vctUrl((sets.find((s) => last && s.ids.includes(last) && left(s)) ?? sets.find(left) ?? sets[0]!).key));
     };
     return <Tower floors={floors} last={lastFloor('vct')} onOpen={open} />;
   }

@@ -59,11 +59,6 @@
 .em-scene .em-start { position: absolute; transform: translate(-50%, -100%); padding: 7px 14px; border-radius: 14px; background: #d8432a; font-weight: 800; font-size: 14px; line-height: 1; }
 .em-moves { position: absolute; transform: translateY(-50%); padding: 3px 9px; border-radius: 9px; background: #0b1130c0; color: #ffd98a; font-weight: 800; font-size: 14px; }
 .em-scene .em-next { position: absolute; transform: translate(-50%, 0); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 9px 16px; border-radius: 10px; background: #fff8e8; color: #4a2412; font: 900 16px var(--serif); box-shadow: 0 3px 8px #0004; }
-/* 返回到地图时直接换，不播换页动画：动画播着的时候点什么都没反应 */
-html[data-nav='out']:has(.em-scene)::view-transition-group(root),
-html[data-nav='out']:has(.em-scene)::view-transition-old(root),
-html[data-nav='out']:has(.em-scene)::view-transition-new(root) { animation: none; }
-
 @keyframes em-road { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes em-light { from { filter: grayscale(1) brightness(0.8); scale: 0.8; } 60% { scale: 1.18; } }
 

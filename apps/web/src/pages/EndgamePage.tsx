@@ -27,8 +27,9 @@ import {
 } from '../endgame/puzzles.ts';
 
 import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, unlockAudio } from '../sound.ts';
-import { VcfMap, vcfUrl, VctMap } from '../endgame/map/Maps.tsx';
-import { rememberPuzzle, setJustLit } from '../endgame/map/trail.ts';
+import { Blank, VcfMap, vcfUrl, VctMap } from '../endgame/map/Maps.tsx';
+import { useTip } from '../custom/Tip.tsx';
+import { lockedTip, mustDoFirst, rememberPuzzle, setJustLit } from '../endgame/map/trail.ts';
 import { SanshouView } from '../endgame/SanshouView.tsx';
 import { loadVctTotal } from '../endgame/vct.ts';
 import { loadSiteExtra } from '../site.ts';
@@ -206,6 +207,8 @@ export function EndgamePage() {
   /** 在错题本里的题 */
   const [bookIds, setBookIds] = useState<Set<string>>(new Set());
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
+  const [progressReady, setProgressReady] = useState(false);
+  const [tip, showTip] = useTip();
 
   const persistProgress = (updater: (cur: PuzzleProgress) => PuzzleProgress) => {
     const next = updater(progressRef.current);
@@ -235,7 +238,7 @@ export function EndgamePage() {
       setBestLevel(Math.max(1, Math.min(CHALLENGE_MAX_LEVEL, p.bestLevel)) as EndgameLevelMeta['level']);
       setBestScore(p.bestScore);
       setSanshouSeen(p.sanshouSeenToday ?? []);
-    });
+    }).finally(() => setProgressReady(true));
   }, []);
 
   const recordSolved = (id: string) => {
@@ -820,7 +823,11 @@ export function EndgamePage() {
   };
 
   /** 求助链接、错题本里不在练习题里的题，下一题去它那一级的地图 */
-  const openNextPracticePuzzle = () => go(lv !== null && no < practicePool.length ? vcfUrl(lv, no + 1) : vcfUrl(curPuzzle.level), true);
+  const openNextPracticePuzzle = () => {
+    const first = lv === null ? null : mustDoFirst(practicePool.map((p) => p.id), solvedIds, no);
+    if (first) return showTip(lockedTip(first, no));
+    go(lv !== null && no < practicePool.length ? vcfUrl(lv, no + 1) : vcfUrl(curPuzzle.level), true);
+  };
 
   const onBoardPick = (pt: Point) => {
     if (replyBusy) return;
@@ -1014,11 +1021,14 @@ export function EndgamePage() {
     pk_result: 'PK 排名',
   };
 
+  // 先知道做过哪些题，地图才知道停在哪一章
+  if (!progressReady && (screen === 'vcf_practice' || (screen === 'sanshou' && !q.has('p')))) return <Blank kind={lv === null && !q.has('set') ? 'tower' : lv === HARD_LEVEL ? 'night' : 'day'} />;
   if (screen === 'vcf_practice') return <VcfMap key={lv ?? 'tower'} level={lv} levels={displayLevels} solved={solvedIds} />;
   if (screen === 'sanshou' && !q.has('p')) return <VctMap key={q.get('set') ?? 'tower'} setKey={q.get('set')} solved={solvedIds} />;
 
   return (
     <div class="eg-page">
+      {tip}
       <div class="topbar">
         <button class="icon-btn" type="button" onClick={() => up('/practice')} aria-label="返回">
           <BackIcon />
@@ -1120,7 +1130,7 @@ export function EndgamePage() {
         </>
       )}
 
-      {screen === 'sanshou' && <SanshouView seen={sanshouSeen} onSee={seeSanshouAnswer} onSolved={recordSolved} />}
+      {screen === 'sanshou' && <SanshouView solved={solvedIds} seen={sanshouSeen} onSee={seeSanshouAnswer} onSolved={recordSolved} />}
 
       {/* 第 2 屏：限时挑战 */}
       {screen === 'challenge' && (

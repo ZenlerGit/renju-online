@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chaptersOf, countSolved, floorName, resumeAt, shortMoves } from '../src/endgame/map/trail.ts';
+import { chaptersOf, countSolved, floorName, mustDoFirst, nextUp, shortMoves } from '../src/endgame/map/trail.ts';
 import { vctFloors } from '../src/endgame/vct.ts';
 
 const ids = (n: number, k = 'q') => Array.from({ length: n }, (_, i) => `${k}${i}`);
@@ -9,14 +9,14 @@ describe('残局地图', () => {
     const list = chaptersOf([{ key: 'a', name: '甲', ids: ids(45, 'a') }, { key: 'n', name: '空', ids: [] }, { key: 'b', name: '乙', ids: ids(20, 'b') }]);
     expect(list.map((c) => [c.set.key, c.no, c.from, c.ids.length])).toEqual([['a', 1, 0, 20], ['a', 2, 20, 20], ['a', 3, 40, 5], ['b', 1, 0, 20]]);
   });
-  it('停在上次那题；做对了往后找没做对的，后面都做对了从头找，全做对没有', () => {
+  it('按顺序做：做对过的随时能打开，没做对的只能打开第一道', () => {
     const q = ids(5);
-    expect(resumeAt(q, new Set(), undefined)).toBe('q0');
-    expect(resumeAt(q, new Set(['q0']), 'q3')).toBe('q3');
-    expect(resumeAt(q, new Set(['q2', 'q3']), 'q2')).toBe('q4');
-    expect(resumeAt(q, new Set(['q3', 'q4']), 'q3')).toBe('q0');
-    expect(resumeAt(q, new Set(['q0']), '下架了的题')).toBe('q1');
-    expect(resumeAt(q, new Set(q), 'q1')).toBeNull();
+    const open = (...solved: string[]) => q.map((_, i) => mustDoFirst(q, new Set(solved), i));
+    expect(open()).toEqual([null, 1, 1, 1, 1]);
+    expect(open('q0', 'q1')).toEqual([null, null, null, 3, 3]);
+    expect(open('q0', 'q3')).toEqual([null, null, 2, null, 2]);
+    expect(open(...q)).toEqual([null, null, null, null, null]);
+    expect([nextUp(q, new Set(['q0'])), nextUp(q, new Set(q))]).toEqual([1, -1]);
     expect(countSolved(q, new Set(['q1', 'q9']))).toBe(1);
   });
   it('层号大写、手数从等级说明里取', () => {
