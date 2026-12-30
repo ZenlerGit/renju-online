@@ -5,7 +5,7 @@ import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { loadSite, siteNow } from '../site.ts';
-import { costOf, useEconomy } from '../economy/api.ts';
+import { costOf, loadEconomy, useEconomy } from '../economy/api.ts';
 import { Cost, MyFrame, Purse } from '../economy/parts.tsx';
 import { askEnergy } from '../economy/play.ts';
 import { cancelMatch, lastWant, MatchError, pollMatch, saveWant, takeMatch, useMatchInfo } from './api.ts';
@@ -141,6 +141,10 @@ function Waiting() {
       } catch (e) {
         if (!alive) return;
         debugNote('match', `没问到：${(e as Error).message}`);
+        if ((e as MatchError).status === 402) {
+          await loadEconomy().catch(() => {});
+          return void (alive && ((await askEnergy(want.mode ?? 'casual')) ? ask() : leave()));
+        }
         setError(e as MatchError);
         if ((e as MatchError).status) return;
       }
