@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isBotLevel, type BotLevel } from './bot.ts';
 import type { ConfigPatch } from './config.ts';
 import type { OpeningAction } from './opening.ts';
-import { EMOTE_KINDS, PROP_KINDS, type FreeOp } from './protocol.ts';
+import { PROP_KINDS, type FreeOp } from './protocol.ts';
 
 /**
  * 客户端 → 服务端的 WebSocket 消息。`ClientMessage` 类型由这里的 schema 推出，protocol.ts 只转出类型，网页不会打包 zod。
@@ -84,7 +84,7 @@ export const clientMessageSchema = z.discriminatedUnion('t', [
   /** 互动道具：扔给房间里的某个人（座位上的人、机器人或观众） */
   z.object({ t: z.literal('prop'), to: z.string(), kind: z.enum(PROP_KINDS) }),
   /** 发表情：自己的头像变成表情动画 */
-  z.object({ t: z.literal('emote'), kind: z.enum(EMOTE_KINDS as [(typeof EMOTE_KINDS)[number], ...(typeof EMOTE_KINDS)[number][]]) }),
+  z.object({ t: z.literal('emote'), kind: z.string().max(40) }),
   /** 房主：禁言 / 解除禁言 */
   z.object({ t: z.literal('mute'), userId: z.string(), muted: z.boolean() }),
   z.object({ t: z.literal('transferHost'), userId: z.string() }),

@@ -31,6 +31,10 @@ describe('客户端消息校验', () => {
     expect(parseClientMessage({ t: 'opening', action: { type: 'pick', point: { x: 1, y: 1, z: 9 }, junk: 1 } })).toEqual({ t: 'opening', action: { type: 'pick', point: { x: 1, y: 1 } } });
   });
 
+  it('素材包里的表情能过，认不认识、买没买过由房间查', () => {
+    expect(parseClientMessage({ t: 'emote', kind: 'wink-1' })).toEqual({ t: 'emote', kind: 'wink-1' });
+  });
+
   it('格式不对的整条丢掉', () => {
     const bad: unknown[] = [
       null,
@@ -54,7 +58,7 @@ describe('客户端消息校验', () => {
       { t: 'addBot', team: 0, seat: 0, level: '5' },
       { t: 'chat', channel: 'all', text: 'hi' },
       { t: 'prop', to: 'x', kind: 'bomb' },
-      { t: 'emote', kind: 'dance' },
+      { t: 'emote', kind: 1 },
       { t: 'aiControl', op: 'explode' },
       { t: 'botResult', id: 1, x: 1, y: 1 },
       { t: 'hello', v: PROTOCOL_VERSION, userId: 123, nickname: '甲' },
