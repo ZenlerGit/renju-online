@@ -4,7 +4,10 @@ import { AvatarCircle } from '../components/Profile.tsx';
 import { debugNote } from '../engine/debug.ts';
 import { getAvatar, getNickname } from '../identity.ts';
 import { go, up, useSearch } from '../nav.ts';
-import { loadSite } from '../site.ts';
+import { loadSite, siteNow } from '../site.ts';
+import { costOf, useEconomy } from '../economy/api.ts';
+import { Cost, MyFrame, Purse } from '../economy/parts.tsx';
+import { askEnergy } from '../economy/play.ts';
 import { cancelMatch, lastWant, MatchError, pollMatch, saveWant, takeMatch, useMatchInfo } from './api.ts';
 import { RankBadge, Versus } from './parts.tsx';
 
@@ -46,7 +49,9 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
   const [tip, setTip] = useState('');
   const info = useMatchInfo(true, 2_000);
   const rank = want.mode === 'rank';
-  const start = () => {
+  const economy = useEconomy();
+  const start = async () => {
+    if ((economy?.energy.value ?? Infinity) < costOf(siteNow().economy, economy, want.mode) && !(await askEnergy(want.mode))) return;
     saveWant(want);
     go('/match?go=1');
   };
@@ -57,12 +62,13 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
       <header class="mt-head">
         <button class="mt-back" aria-label="返回" onClick={leave}>‹</button>
         <Tabs<MatchMode> label="玩法" all={['casual', 'rank']} on={want.mode} name={(m) => MATCH_MODES[m]} onPick={(mode) => setWant({ ...want, mode })} />
+        <Purse />
       </header>
       <Tabs<MatchSize> label="人数" all={[1, 2]} on={want.size} name={(n) => `${n} 对 ${n}`} onPick={(size) => setWant({ ...want, size })} />
       {rules.length > 1 ? <Rules all={rules} on={want.rules} onChange={(v) => setWant({ ...want, rules: v })} /> : null}
       {rank ? (
         <div class="mt-mine">
-          <AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" />
+          <MyFrame><AvatarCircle avatar={getAvatar()} name={getNickname()} size={84} color="#c58b3a" /></MyFrame>
           <RankBadge rating={info?.ratings[ratingMode(want.size)] ?? newRating(cfg.rating)} cfg={cfg.rating} />
         </div>
       ) : (
@@ -77,7 +83,7 @@ function Setup({ cfg, rules }: { cfg: MatchConfig; rules: SiteRule[] }) {
         </div>
       )}
       <div class="mt-foot">
-        <button class="mt-main" onClick={start}>{rank ? '开始排位' : '开始匹配'}</button>
+        <button class="mt-main" onClick={() => void start()}>{rank ? '开始排位' : '开始匹配'}<Cost play={want.mode} /></button>
         <small>每方 {cfg.clock.minutes} 分钟，每步 {cfg.clock.moveSeconds} 秒</small>
       </div>
       {tip ? <div class="mt-tip" role="alert" onClick={() => setTip('')}><b>换一个吧</b><span>{tip}</span></div> : null}

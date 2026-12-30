@@ -72,6 +72,7 @@ import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
 import { AGAIN_URL, MatchCover } from '../match/MatchCover.tsx';
 import { PlayerRecord } from '../match/parts.tsx';
+import { MatchGain } from '../economy/parts.tsx';
 import { FairLine, RankChange } from '../match/parts.tsx';
 import { GearIcon, SettingsMenu } from '../components/Settings.tsx';
 import { usePrefs } from '../prefs.ts';
@@ -2217,7 +2218,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 : undefined
             }
             onMatch={mySeat && room.match?.stage === 'over' ? () => leaveRoom(AGAIN_URL) : undefined}
-            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : <>{room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : null}{room.match?.fair?.[me] ? <FairLine note={room.match.fair[me]} /> : null}</>}
+            extra={game.duo ? <DuoResult game={game} nameOf={nameOf} /> : <>{room.match?.changes?.[me] ? <RankChange {...room.match.changes[me]} /> : null}{room.match?.fair?.[me] ? <FairLine note={room.match.fair[me]} /> : null}{room.match ? <MatchGain /> : null}</>}
             onReview={simple ? undefined : () => (setResultFor(null), openHistory(game.id))}
             onClose={() => {
               // 关掉就是留在座位上、不准备

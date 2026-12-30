@@ -50,6 +50,7 @@ import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { RecognizeReports } from './admin/RecognizeReports.tsx';
 import { OnlineList } from './admin/OnlineList.tsx';
+import { CoinForm, EconomyPlayers, EnergyForm, PayForm, ShopForm } from './admin/EconomyForms.tsx';
 import { MailForm } from './admin/MailForm.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
@@ -256,6 +257,10 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'endgame/puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
       case 'show/chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><StartSfxForm {...form} /><PackForm {...form} /></>;
       case 'show/texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
+      case 'economy/energy': return <EnergyForm {...form} />;
+      case 'economy/coin': return <CoinForm {...form} />;
+      case 'economy/shop': return <ShopForm {...form} />;
+      case 'economy/pay': return <PayForm {...form} />;
       case 'show/features': return <FeaturesForm {...form} />;
       case 'home/carousel': return <HomeCarouselForm {...form} notices={notices} />;
       case 'home/quick': return <HomeQuickForm {...form} notices={notices} />;
@@ -377,6 +382,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {at === 'feedback/recognize' ? <RecognizeReports /> : null}
           {at === 'feedback/unlock' ? <UnlockList /> : null}
           {at === 'config/tg' ? <TelegramForm {...notices} /> : null}
+          {at === 'economy/player' ? <EconomyPlayers {...notices} /> : null}
           {at === 'config/mail' ? <MailForm {...notices} /> : null}
           {at === 'config/transfer' ? <SiteTransfer /> : null}
         </div>

@@ -10,6 +10,7 @@ import { playBlocked, playResult, playStone } from '../sound.ts';
 import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
 import { useTip } from '../custom/Tip.tsx';
+import { usePuzzleGate } from '../economy/gate.ts';
 import { lockedTip, mustDoFirst, rememberPuzzle } from './map/trail.ts';
 import { QuizPlay } from './QuizPlay.tsx';
 import { loadVctIndex, loadVctSet, vctUrl, type VctIndex } from './vct.ts';
@@ -74,9 +75,13 @@ export function SanshouView({ solved, seen, onSee, onSolved }: { solved: Readonl
     if (open && puzzle) rememberPuzzle('vct', open.group, puzzle.id);
   }, [open, puzzle]);
 
+  const may = usePuzzleGate(puzzle?.id, !!puzzle && solved.has(puzzle.id), () => up(vctUrl(setKey)));
+
   if (err) return <p class="muted center" style={{ padding: '40px 16px' }}>题库读不到，稍后再试</p>;
   if (!index || !list) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
   if (!puzzle) return <p class="muted center" style={{ padding: '40px 16px' }}>没有这道题</p>;
+
+  if (!may) return null;
 
   const onGo = (i: number) => {
     const first = i > idx ? mustDoFirst(list.map((p) => p.id), solved, i) : null;

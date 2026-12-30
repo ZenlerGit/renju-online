@@ -1,3 +1,4 @@
+import { Purse } from '../../economy/parts.tsx';
 import { ART_W, FLOOR_H, floorTop, floorWidth, towerArt, towerHeight } from './art.ts';
 import { Scene, Seal } from './Scene.tsx';
 
@@ -26,7 +27,7 @@ export function Tower({ floors, last, onOpen }: { floors: Floor[]; last?: string
         const height = towerHeight(n, screenH);
         return { height, svg: towerArt(n, height, !!floors[n - 1]?.hard), focusY: floorTop(at, height) };
       }}
-      head={<b class="em-title">残局</b>}
+      head={<><b class="em-title">残局</b><span class="grow" /><Purse /></>}
     >
       {(height) =>
         floors.map((f, i) => {

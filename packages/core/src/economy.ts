@@ -258,7 +258,7 @@ export interface TaskView {
   got: boolean;
 }
 
-/** GET /api/economy：我的金币、体力和今天还能领什么 */
+/** GET /api/rooms/economy：我的金币、体力和今天还能领什么 */
 export interface EconomyView {
   coins: number;
   /** nextMs 是离下 1 点还有多久，满了是 0；freeUntil 之前不扣体力 */

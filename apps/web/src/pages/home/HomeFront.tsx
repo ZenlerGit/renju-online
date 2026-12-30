@@ -9,6 +9,7 @@ import { Link } from 'wouter-preact';
 import { HomeCarousel } from './HomeCarousel.tsx';
 import { QuickEntries } from './QuickEntries.tsx';
 import { NewsRow } from './NewsList.tsx';
+import { MyFrame, Purse } from '../../economy/parts.tsx';
 import './home.css';
 
 /** 首页最新几条资讯（不带正文） */
@@ -49,13 +50,16 @@ export function HomeFront({ site }: { site: SiteConfig }) {
         <ModePlate mode="full" />
         <HomeSettings />
       </header>
+      <div class="home-me-row">
       <button type="button" class="home-me" aria-label={`我的名字：${me.name}，点击修改`} onClick={() => setProfile(true)}>
-        <AvatarCircle avatar={me.avatar} name={me.name} size={28} />
+        <MyFrame><AvatarCircle avatar={me.avatar} name={me.name} size={28} /></MyFrame>
         <span>{me.name}</span>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
           <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
         </svg>
       </button>
+      <Purse />
+      </div>
       <HomeCarousel items={slides} intervalSeconds={h.carousel.intervalSeconds} />
       <QuickEntries items={quick} />
       {news && news.length ? (

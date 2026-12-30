@@ -132,12 +132,12 @@ export function Board({ size = FULL, stones, onPick, onBack, preview, showNumber
           <stop offset="100%" stop-color="var(--board-fill, #e6c08a)" />
         </linearGradient>
         <radialGradient id="g-black" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stop-color="#5a5650" />
-          <stop offset="100%" stop-color="#141311" />
+          <stop offset="0%" stop-color="var(--black-hi, #5a5650)" />
+          <stop offset="100%" stop-color="var(--black-lo, #141311)" />
         </radialGradient>
         <radialGradient id="g-white" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stop-color="#ffffff" />
-          <stop offset="100%" stop-color="#dad5cb" />
+          <stop offset="0%" stop-color="var(--white-hi, #ffffff)" />
+          <stop offset="100%" stop-color="var(--white-lo, #dad5cb)" />
         </radialGradient>
       </defs>
       <rect class="board-surface" width={width} height={height} fill="url(#g-board)" />

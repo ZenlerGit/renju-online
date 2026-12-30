@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { reportSolved } from '../economy/api.ts';
+import { Cost, Purse } from '../economy/parts.tsx';
+import { startPlay } from '../economy/play.ts';
 import { emptyPuzzleProgress, FORBIDDEN_NAMES, otherStone, positionCode, VcfJudge, type Point, type PuzzleProgress } from '@renju/core';
 import { Link } from 'wouter-preact';
 import { applyPuzzleSolved, applyPuzzleWrong, dropFromWrongBook, loadPuzzleProgress, normalizePuzzleDay, putInWrongBook, savePuzzleProgress, type PuzzleInfo } from '../endgame/progress.ts';
@@ -245,6 +248,7 @@ export function EndgamePage() {
     setSolvedIds((prev) => new Set(prev).add(id));
     setJustLit(id);
     persistProgress((cur) => applyPuzzleSolved(cur, id));
+    reportSolved(id);
   };
 
   const markSolved = (id: string) => {
@@ -485,6 +489,9 @@ export function EndgamePage() {
       const p = list[no - 1];
       if (left) return;
       if (!p) return go(vcfUrl(lv!), true);
+      const free = (await loadPuzzleProgress()).solved.includes(p.id) || (await startPlay('puzzle', p.id));
+      if (left) return;
+      if (!free) return up(vcfUrl(lv!));
       setPracticePool(list);
       rememberPuzzle('vcf', String(lv), p.id);
       loadBoardForPuzzle(p, 'practice', 0);
@@ -810,6 +817,7 @@ export function EndgamePage() {
   };
 
   const startChallenge = async () => {
+    if (!(await startPlay('challenge'))) return;
     setHearts(3);
     setScore(0);
     setChallengeCorrect(0);
@@ -1034,6 +1042,7 @@ export function EndgamePage() {
           <BackIcon />
         </button>
         <div class="grow bold" style={{ fontSize: '16px' }}>{titles[screen]}</div>
+        <Purse />
       </div>
 
       <div class="eg-view" key={screen}>
@@ -1084,6 +1093,7 @@ export function EndgamePage() {
               {poolLoading
                 ? '题库加载中…'
                 : `开始挑战（烧心3次就嘎 · ${manifest ? `${manifest.challengeCount}题` : `${SAMPLE_PUZZLES.length}题`}）`}
+              <Cost play="challenge" />
             </button>
           </section>
 

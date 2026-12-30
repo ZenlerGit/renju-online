@@ -228,7 +228,7 @@ export class EconomyService {
 
   // ---------- 接口 ----------
 
-  /** /api/economy：GET 看，POST /api/economy/<做什么>，做完都返回最新的样子 */
+  /** /api/rooms/economy：GET 看，POST /api/rooms/economy/<做什么>，做完都返回最新的样子 */
   routes() {
     const r = router();
     const who = (c: Ctx) => {
@@ -241,15 +241,15 @@ export class EconomyService {
       if (typeof v !== 'string' || !/^[\w:.-]{1,80}$/.test(v)) throw new Refuse(400, '请求不对');
       return v;
     };
-    r.get('/api/economy', (c) => {
+    r.get('/api/rooms/economy', (c) => {
       const { id, channel } = who(c);
       return send(c, 200, this.view(id, channel));
     });
-    r.get('/api/economy/ledger', (c) => {
+    r.get('/api/rooms/economy/ledger', (c) => {
       const { id } = who(c);
       return send(c, 200, { rows: this.db.ledger(id, 50, Number(c.req.query('before')) || undefined) });
     });
-    r.post('/api/economy/:what', async (c) => {
+    r.post('/api/rooms/economy/:what', async (c) => {
       const { id, channel } = who(c);
       const b = (await readJson(c)) as Record<string, unknown>;
       const what = c.req.param('what');

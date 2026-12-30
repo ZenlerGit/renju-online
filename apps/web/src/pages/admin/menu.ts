@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，每页里再分几栏（tabs，只有一栏的不显示栏目条）。当前在哪一页、哪一栏记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一栏不跟着走的标 own。
  */
-export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'players' | 'feedback' | 'config' | 'logs';
+export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'economy' | 'players' | 'feedback' | 'config' | 'logs';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -65,6 +65,16 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
           { id: 'chat', name: '聊天与特效', desc: '新玩家选的游玩方式，特效总开关，快捷短语和语音，讲解和房间聊天朗读' },
           { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报' },
           { id: 'features', name: '功能开关', desc: '网页版和小游戏显示哪些入口' },
+        ],
+      },
+      {
+        id: 'economy', name: '金币与体力', desc: '体力、金币、商城、充值', saves: true,
+        tabs: [
+          { id: 'energy', name: '体力', desc: '总开关、上限、恢复、各玩法扣多少，金币和广告补体力' },
+          { id: 'coin', name: '金币', desc: '签到、每日任务、赢棋和做题给多少' },
+          { id: 'shop', name: '商城', desc: '棋盘、棋子、头像框的价格、颜色、上下架' },
+          { id: 'pay', name: '充值', desc: '哪些端能充、兑换比例、档位、假支付、未成年人限额' },
+          { id: 'player', name: '玩家', desc: '找人看流水，加减金币和体力，收回充值，全站进出', own: true },
         ],
       },
     ],

@@ -6,6 +6,7 @@ import { authHeaders, ensureAccount, getLogin } from '../../identity.ts';
 import { loadPuzzleProgress } from '../../endgame/progress.ts';
 import { getStore } from '../../store/index.ts';
 import { useBadges } from '../../custom/api.ts';
+import { MyFrame, Purse } from '../../economy/parts.tsx';
 import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { Presence } from '../../components/Presence.tsx';
@@ -79,7 +80,8 @@ export function MeTab({
 
   return (
     <div class="tab-pane stack" style={{ gap: '12px' }}>
-      <header class="row" style={{ justifyContent: 'flex-end', minHeight: '44px' }}>
+      <header class="row" style={{ justifyContent: 'flex-end', minHeight: '44px', gap: '8px' }}>
+        <Purse />
         <HomeSettings />
       </header>
 
@@ -90,7 +92,7 @@ export function MeTab({
           aria-label="更换头像"
           onClick={() => setProfileOpen(true)}
         >
-          <AvatarCircle avatar={avatar} name={name} size={64} />
+          <MyFrame><AvatarCircle avatar={avatar} name={name} size={64} /></MyFrame>
         </button>
         <div class="stack grow" style={{ gap: '4px', minWidth: 0 }}>
           <button

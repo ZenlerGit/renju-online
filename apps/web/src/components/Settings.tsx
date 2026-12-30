@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { BOARD_SKINS, PREF_ITEMS, type BoardSkinId, type FxSwitch, type GameConfig, type PrefKey, type PrefSwitch } from '@renju/core';
 import { Presence } from './Presence.tsx';
 import { AvatarCircle, ProfileDialog, useProfile } from './Profile.tsx';
+import { takeOffBoard } from '../economy/api.ts';
 import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBlocked, type BlockedUser } from '../identity.ts';
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
@@ -119,7 +120,7 @@ export function SettingsMenu(p: SettingsMenuProps) {
             ) : sub === 'board' ? (
               <>
                 {back('棋盘与界面')}
-                {board.includes('skin') ? <SkinPicker value={prefs.get('skin')} onPick={(v) => prefs.set('skin', v)} /> : null}
+                {board.includes('skin') ? <SkinPicker value={prefs.get('skin')} onPick={(v) => { prefs.set('skin', v); takeOffBoard(); }} /> : null}
                 {board.filter((k) => k !== 'skin').map((k) => sw(k as PrefSwitch))}
               </>
             ) : sub === 'blocked' ? (

@@ -211,11 +211,11 @@ describe('接口', () => {
   afterEach(() => void server.close());
 
   it('要登录、要开着；网页不能自己报排位，不能用没开的假支付', async () => {
-    expect((await fetch(`${base}/api/economy`)).status).toBe(401);
+    expect((await fetch(`${base}/api/rooms/economy`)).status).toBe(401);
     const { userId, key } = (await (await fetch(`${base}/api/account/register`, { method: 'POST', body: '{}' })).json()) as { userId: string; key: string };
     const headers = { 'x-user-id': userId, 'x-device-key': key };
     const post = async (what: string, body: object) => {
-      const r = await fetch(`${base}/api/economy/${what}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      const r = await fetch(`${base}/api/rooms/economy/${what}`, { method: 'POST', headers, body: JSON.stringify(body) });
       return { status: r.status, d: (await r.json()) as EconomyView & { error?: string } };
     };
     expect((await post('sign', {})).d).toMatchObject({ coins: 20, sign: { today: true } });

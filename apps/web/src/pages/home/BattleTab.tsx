@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { decodeBoard, DUO_NAMES, getRule, type OpenRoomSummary, type SiteConfig } from '@renju/core';
 import { getRecentRooms } from '../../identity.ts';
 import { APP_VERSION } from '../../version.ts';
+import { Purse } from '../../economy/parts.tsx';
 import { HomeSettings } from '../../components/Settings.tsx';
 import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profile.tsx';
 import { MiniBoard } from '../../components/MiniBoard.tsx';
@@ -138,6 +139,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
         <header class="bt-head">
           <h1 class="bt-title">好友对战</h1>
           <span class="grow" />
+          <Purse />
           <span class="bt-gear"><HomeSettings /></span>
         </header>
       )}

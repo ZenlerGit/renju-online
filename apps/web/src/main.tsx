@@ -8,12 +8,15 @@ import { trackedMode } from './track.ts';
 import { startPresence } from './presence.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
+import { paintSaved } from './economy/api.ts';
+import { EconomyHost } from './economy/parts.tsx';
 
 // 安卓 App 里分享走系统分享面板：先装好 navigator.share，各处分享按钮照常用
 installAppShare();
 
 // 棋盘主题先按本机存的显示（没存过用暖木），取到站点配置后由 usePrefSync 按模式和后台默认值换上
 document.documentElement.dataset.skin = localStorage.getItem('renju.board-skin') ?? 'pine';
+paintSaved();
 
 webSplash();
 
@@ -48,6 +51,7 @@ const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.E
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
 const MatchPage = lazy(() => import('./match/MatchPage.tsx').then((m) => m.MatchPage));
+const ShopPage = lazy(() => import('./economy/ShopPage.tsx').then((m) => m.ShopPage));
 const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPage));
 
 function App() {
@@ -72,6 +76,8 @@ function App() {
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 匹配 */}
           <Route path="/match" component={MatchPage} />
+          {/* 商城：每日领取、外观、充值、明细 */}
+          <Route path="/shop" component={ShopPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间 */}
@@ -82,6 +88,7 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    <EconomyHost />
     {/* 房间页自己弹，见 Room.tsx */}
     {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NewPlayerGate />}
     </AppUpdateGate>

@@ -22,6 +22,7 @@ const PAGES: [RegExp, string, string | ((m: RegExpMatchArray, q: URLSearchParams
   [/^\/$/, '首页', '看首页'],
   [/^\/battle$/, '好友对战', '看房间列表'],
   [/^\/match$/, '匹配', (_, q) => (q.get('go') === '1' ? '等对手' : '选规则')],
+  [/^\/shop$/, '商城', '逛商城'],
   [/^\/practice$/, '练习', '选练什么'],
   [/^\/(?:endgame|vcf)$/, '残局', (_, q) => ENDGAME[q.get('s') ?? (q.has('puzzle') ? 'vcf_practice' : q.has('pk') ? 'pk_room' : q.get('tab') === 'pk' ? 'pk_lobby' : '')] ?? '残局主页'],
   [/^\/study$/, '复盘推演', (_, q) => (q.has('my') ? '看存的棋谱' : q.has('code') ? '看一局棋' : '自己摆棋')],
