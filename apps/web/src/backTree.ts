@@ -17,6 +17,7 @@ export function parentOf(url: string): string | null {
   const u = new URL(url, 'http://local');
   const path = u.pathname.replace(/\/+$/, '') || '/';
   if (/^\/r\/\d{6}$/.test(path)) return '/';
+  if (path === '/study') return '/practice';
   const keys = [...new Set([...u.searchParams.keys()])];
   if (keys.length) {
     const left = new URLSearchParams(u.searchParams);

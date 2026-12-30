@@ -27,4 +27,8 @@ describe('返回层级', () => {
   it('首页没有上一层', () => {
     expect(parentOf('/')).toBeNull();
   });
+  it('复盘推演不按参数一个个退，直接回练习', () => {
+    expect(parentOf('/study?code=hh&rule=freestyle&at=2&size=13')).toBe('/practice');
+    expect(parentOf('/study?rule=freestyle')).toBe('/practice');
+  });
 });
