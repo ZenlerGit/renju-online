@@ -26,7 +26,9 @@ import android.webkit.DownloadListener;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
@@ -45,6 +47,7 @@ public class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION_REQUEST_CODE = 1002;
 
     private WebView webView;
+    private AssetStore assets;
     private EngineBridge engine;
     private Splash splash;
     private SpeechBridge speech;
@@ -74,7 +77,15 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " RenjuApp/" + appVersionCode()); // 网页靠它认出在 App 里，不显示「下载到本地」；后面的数字是版本号，网页据此要求旧版更新
         s.setAllowFileAccess(true);
 
+        assets = new AssetStore(this);
         webView.setWebViewClient(new WebViewClient() {
+            /** 资源清单里的文件从手机上给，不走网络 */
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                return "GET".equals(request.getMethod()) && HOST.equals(uri.getHost()) ? assets.respond(uri.getPath()) : null;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -93,12 +104,15 @@ public class MainActivity extends Activity {
             }
         });
 
-        engine = EngineBridge.create(this, webView);
+        engine = EngineBridge.create(this, webView, assets);
         if (engine != null) webView.addJavascriptInterface(engine, "RenjuEngine");
         share = new ShareBridge(this, webView);
         webView.addJavascriptInterface(share, "RenjuShare");
-        speech = SpeechBridge.create(this, webView);
+        webView.addJavascriptInterface(new BackBridge(), "renjuBack");
+        speech = SpeechBridge.create(this, webView, assets);
         if (speech != null) webView.addJavascriptInterface(speech, "RenjuSpeech");
+
+        DropBridge.install(this, webView);
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -154,7 +168,7 @@ public class MainActivity extends Activity {
 
         // 系统回收后恢复的不算重新打开
         if (savedInstanceState == null) {
-            splash = new Splash(this);
+            splash = new Splash(this, assets);
             splash.show();
         }
     }
@@ -292,18 +306,29 @@ public class MainActivity extends Activity {
     /** 退不回去时第一下返回的时间：两秒内再按一下才退出 */
     private long backAt;
 
+    /** 网页当前页有上一层（网页每次换页时告诉这里） */
+    private volatile boolean canUp;
+
+    /** 网页的层级返回：有上一层就让网页往上跳，不看浏览历史 */
+    private final class BackBridge {
+        @JavascriptInterface
+        public void setCanUp(boolean v) {
+            canUp = v;
+        }
+    }
+
     /**
-     * 网页能后退就后退。退到头了：后台开着「按两次返回退出后放开屏」时，提示再按一次，两秒内再按就关掉页面，
-     * 下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
+     * 有上一层就让网页往上跳（页面层级见 apps/web/src/backTree.ts）。已经到最外层：后台开着「按两次返回退出后放开屏」时，
+     * 提示再按一次，两秒内再按就关掉页面，下次打开从头来、放开屏；关着就和按 Home 一样只切到后台，下次打开接着看，不放开屏。
      */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event);
-        if (webView.canGoBack()) {
-            webView.goBack();
+        if (canUp) {
+            webView.evaluateJavascript("window.__renjuUp && window.__renjuUp()", null);
             return true;
         }
-        if (!new SplashStore(this).backExit()) {
+        if (!assets.backExit()) {
             moveTaskToBack(true);
             return true;
         }

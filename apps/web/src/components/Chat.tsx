@@ -1,3 +1,4 @@
+import { emotePicks } from '../props/packs.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSite } from '../site.ts';
 import {
@@ -34,6 +35,10 @@ interface Props {
   bare?: boolean;
   /** 发表情（不传就不显示表情按钮） */
   onEmote?: (kind: EmoteKind) => void;
+  /** 能 @ 的人：房间里其他人的昵称 */
+  members: readonly string[];
+  /** 我的昵称：别人 @ 到我的消息整条高亮 */
+  myName: string;
 }
 
 const CHANNEL_COLOR: Record<ChatChannel, string> = {
@@ -48,8 +53,15 @@ function time(at: number): string {
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** 按 @昵称 切开一条消息：奇数位是被 @ 的昵称。长的昵称先认，「@小明明」不会当成「@小明」 */
+export function splitMentions(text: string, names: readonly string[]): string[] {
+  const list = [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!list.length) return [text];
+  return text.split(new RegExp(`@(${list.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`));
+}
+
 /** 聊天面板：消息列表 + 频道选择 + 输入框 + 快捷语。可见性由服务端过滤，这里只负责展示。 */
-export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare }: Props) {
+export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHost, silenced, gameId, onSend, onModeChange, onEmote, bare, members, myName }: Props) {
   const phrases = useSite().chat.phrases;
   const muted = mutedByHost || !!silenced;
   const channels = writableChannels(mode, role, playing);
@@ -105,6 +117,14 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
     setView('chat');
   };
 
+  // 输入框末尾是 @ 加几个字：列出昵称这样开头的人，点一下补全
+  const at = /@([^\s@]*)$/.exec(text);
+  const candidates = at ? members.filter((n) => n.startsWith(at[1]!) && at.index + n.length + 2 <= CHAT_MAX_LENGTH) : [];
+  const pickMention = (n: string) => {
+    setText(`${text.slice(0, at!.index)}@${n} `);
+    input.current?.focus();
+  };
+
   return (
     <section class={bare ? 'stack' : 'card stack'} style={bare ? { gap: '8px' } : { margin: '0 16px 16px', padding: '12px', gap: '8px' }} aria-label="聊天">
       <div class="row" style={{ justifyContent: 'space-between' }}>
@@ -136,13 +156,15 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
       {view === 'chat' ? (
         <div ref={list} class="stack" style={{ gap: '6px', maxHeight: bare ? '50dvh' : '240px', minHeight: bare ? '160px' : '80px', overflowY: 'auto', fontSize: '14px', lineHeight: 1.45 }}>
           {messages.length === 0 ? <span class="small muted">还没有消息，打个招呼吧</span> : null}
-          {messages.map((m) =>
-            m.userId === null ? (
+          {messages.map((m) => {
+            const parts = m.userId === null ? [] : splitMentions(m.text, [...members, myName]);
+            const toMe = m.userId !== me && parts.some((p, i) => i % 2 === 1 && p === myName);
+            return m.userId === null ? (
               <div key={m.id} class="tiny" style={{ color: 'var(--faint)', textAlign: 'center' }}>
                 {m.text} · {time(m.at)}
               </div>
             ) : (
-              <div key={m.id} style={{ wordBreak: 'break-word' }}>
+              <div key={m.id} class={toMe ? 'chat-to-me' : undefined} style={{ wordBreak: 'break-word' }}>
                 {showTags || m.channel !== 'public' ? (
                   <span class="tiny" style={{ color: CHANNEL_COLOR[m.channel], border: '1px solid currentColor', borderRadius: '6px', padding: '0 4px', marginRight: '4px' }}>
                     {channelName(m.channel, mode, playing && !!gameId && m.gameId === gameId)}
@@ -152,10 +174,10 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                   {m.userId === me ? `${m.nickname}（我）` : m.nickname}
                 </span>
                 <span class="muted">：</span>
-                {m.text}
+                <span class="chat-text">{parts.map((p, i) => (i % 2 ? <b key={i} class="chat-at">@{p}</b> : p))}</span>
               </div>
-            ),
-          )}
+            );
+          })}
         </div>
       ) : (
         <div class="chat-sub" style={{ minHeight: bare ? '160px' : '80px', maxHeight: bare ? '50dvh' : '240px' }}>
@@ -164,10 +186,10 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           </button>
           {view === 'emote' && onEmote ? (
             <div class="emote-grid" role="group" aria-label="发表情">
-              {EMOTE_KINDS.map((k) => (
-                <button key={k} type="button" class="emote-pick" disabled={muted} onClick={() => { setView('chat'); onEmote(k); }}>
-                  <span class="emote-pick-icon">{EMOTES[k].icon}</span>
-                  {EMOTES[k].name}
+              {emotePicks().map((k) => (
+                <button key={k.k} type="button" class="emote-pick" disabled={muted} onClick={() => { setView('chat'); onEmote(k.k as EmoteKind); }}>
+                  <span class="emote-pick-icon">{k.icon}</span>
+                  {k.name}
                 </button>
               ))}
             </div>
@@ -182,6 +204,17 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           {channels.map((c) => (
             <button key={c} role="radio" aria-checked={c === channel} class={`chip btn-sm${c === channel ? ' on' : ''}`} style={{ minHeight: '30px' }} onClick={() => setChannel(c)}>
               {channelName(c, mode, playing)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {candidates.length ? (
+        <div class="row" style={{ flexWrap: 'wrap', gap: '6px', maxHeight: '120px', overflowY: 'auto' }} role="group" aria-label="选要 @ 的人">
+          {candidates.map((n) => (
+            // 按下时不抢走输入框的焦点，手机键盘不收起
+            <button key={n} type="button" class="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => pickMention(n)}>
+              @{n}
             </button>
           ))}
         </div>

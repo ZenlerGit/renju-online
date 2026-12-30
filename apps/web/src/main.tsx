@@ -1,11 +1,11 @@
 import { render } from 'preact';
 import './styles.css';
 import { loadSite, useSite } from './site.ts';
-import { preloadWhenIdle } from './engine/files.ts';
-import { ensureAccount, getLogin } from './identity.ts';
+import { checkAccount, ensureAccount, getLogin } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
+import { startPresence } from './presence.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
 
@@ -20,14 +20,11 @@ webSplash();
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）；登录了的看登录还算不算数，再同步
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
-  else void ensureAccount();
+  else void checkAccount();
 }
-/** 残局和自己出题：做题要快，不在后台补下引擎、不接着跑整盘分析（三手胜做题时自己按需下引擎） */
-const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
-// AI 在玩家自己的设备上算：页面加载完、空闲以后在后台把引擎和全部权重下好，不提示
-if (!quietPage) preloadWhenIdle();
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
+import { NewPlayerGate } from './components/PickMode.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -50,6 +47,7 @@ const LearnPages = lazy(() => import('./learn/pages.tsx').then((m) => m.LearnPag
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
 const RoomDebugPage = lazy(() => import('./pages/RoomDebug.tsx').then((m) => m.RoomDebugPage));
+const MatchPage = lazy(() => import('./match/MatchPage.tsx').then((m) => m.MatchPage));
 const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPage));
 
 function App() {
@@ -72,6 +70,8 @@ function App() {
           <Route path={/^\/(plaza|p\/(new|\d{8}(\/.*)?))\/?$/} component={CustomPages} />
           {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
+          {/* 匹配 */}
+          <Route path="/match" component={MatchPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />
           {/* 房间 */}
@@ -82,19 +82,30 @@ function App() {
         </Switch>
       </Suspense>
     </Router>
+    {/* 房间页自己弹，见 Room.tsx */}
+    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NewPlayerGate />}
     </AppUpdateGate>
   );
 }
 
 const root = document.getElementById('app')!;
 
+// 手指长按不弹浏览器菜单；输入框、聊天消息正文、管理后台和 .selectable（要长按保存的海报、分享图）照旧，鼠标右键也照旧
+document.addEventListener('contextmenu', (e) => {
+  if ((e as PointerEvent).pointerType !== 'touch') return;
+  if ((e.target as Element).closest?.('input, textarea, [contenteditable]:not([contenteditable="false"]), .chat-text, .selectable, .adm')) return;
+  e.preventDefault();
+});
+
+/** 残局和自己出题：做题要快，不接着跑整盘分析 */
+const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (!quietPage) resumeGameAnalysis();
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
-  // 微信里提示在浏览器打开、浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
+  // 浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
   const bar = document.createElement('div');
   document.body.insertBefore(bar, root);
   render(<OpenBar />, bar);
@@ -110,6 +121,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   });
 }
 render(<App />, root);
+if (!/^\/(manage|debug)\b/.test(location.pathname)) startPresence();
 
 // 进站访问日志：每个浏览器会话上报一次（不统计管理后台和调试台）
 if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {

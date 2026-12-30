@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
+import { ShareSheet } from '../components/ShareSheet.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
 import { getNickname } from '../identity.ts';
+import { encodeGameGif } from '../gameGif.ts';
 import { go, up, setSearch, useSearch } from '../nav.ts';
 import { useSite } from '../site.ts';
 import { Link } from 'wouter-preact';
 import { publishPuzzle, PuzzleError } from './api.ts';
 import { CodeButton } from './CodeButton.tsx';
+import { useTip } from './Tip.tsx';
 import { FunMake } from './FunMake.tsx';
 import { PageHead } from './parts.tsx';
 
@@ -53,7 +56,8 @@ export function MakePage() {
 
 /** 自己摆局面出题：选先手，发布到广场。VCF 做题人只摆自己一方、系统判；VCT 做题人摆整棵树（含对方的防法）、出题人批 */
 function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
-  const limits = useSite().customPuzzle;
+  const site = useSite();
+  const limits = site.customPuzzle;
   /** 摆子的每一步都留着，at 是现在停在哪一步 */
   const [hist, setHist] = useState<{ steps: BoardStone[][]; at: number }>({ steps: [[]], at: 0 });
   /** alt：黑白交替落子；黑/白：连续下这个颜色；擦除：点子就拿掉 */
@@ -62,20 +66,18 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const [side, setSide] = useState<Stone>('black');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [image, setImage] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 动图的分享页开着 */
+  const [gif, setGif] = useState(false);
   const [err, setErr] = useState<{ text: string; sameId?: string } | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const [tip, showTip] = useTip();
   const stones = hist.steps[hist.at]!;
 
   const put = (next: BoardStone[]) => {
-    setErr(null);
     setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), next], at: h.at + 1 }));
   };
-  const jump = (at: number) => {
-    setErr(null);
-    setHist((h) => ({ ...h, at }));
-  };
+  const jump = (at: number) => setHist((h) => ({ ...h, at }));
   /** 按导入的局面从空棋盘重新摆，黑白交替一颗颗下，每颗都是一步 */
   const importPos = (pos: { black: Point[]; white: Point[] }) => {
     const steps: BoardStone[][] = [];
@@ -88,7 +90,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
       if (b) add(b, 'black');
       if (w) add(w, 'white');
     }
-    setErr(null);
     setHist((h) => ({ steps: [...h.steps.slice(0, h.at + 1), ...steps], at: h.at + steps.length }));
   };
   const pick = (p: Point) => {
@@ -111,15 +112,14 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const code = positionCode(posOf(stones));
   const publish = async () => {
     const bad = checkPuzzlePosition(posOf(stones));
-    if (bad) return setErr({ text: bad });
+    if (bad) return showTip({ title: bad });
     setBusy(true);
-    setErr(null);
     try {
       const { id } = await publishPuzzle({ rule, side, kind, code, title, note });
       go(`/p/${id}/answers`, true);
     } catch (e) {
       if (!(e instanceof PuzzleError)) throw e;
-      setErr({ text: e.message, sameId: e.sameId });
+      showTip({ title: e.message, text: e.hint, action: e.sameId ? <Link href={`/p/${e.sameId}`}>去看那道题 ›</Link> : undefined });
       setBusy(false);
     }
   };
@@ -139,21 +139,18 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
             else put([]);
           }}
         />
-        <IconAction label="图片识谱" onClick={() => file.current?.click()} icon={<CameraIcon />} />
+        <IconAction label="图片识谱" onClick={() => setImporting(true)} icon={<CameraIcon />} />
+        <IconAction label="动图" title="把摆好的子做成动图" disabled={!stones.length} onClick={() => setGif(true)} icon={<span class="tiny" style={{ fontWeight: 700 }}>GIF</span>} />
         <IconAction label="清空" disabled={!stones.length} onClick={() => put([])} icon={<TrashIcon />} />
         <IconAction label={tool === 'alt' ? '擦除/改色' : TOOL_NAME[tool]} title="擦除、改色" on={tool !== 'alt'} onClick={() => setToolOpen((v) => !v)} icon={<EraserIcon />} />
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const el = e.currentTarget as HTMLInputElement;
-            const f = el.files?.[0];
-            el.value = '';
-            if (f) setImage(f);
-          }}
-        />
+        {gif ? (
+          <ShareSheet
+            title="五子棋动图"
+            fileBase={`自定义题-${stones.length}子`}
+            gif={() => encodeGameGif({ moves: stones }, site.gif)}
+            onClose={() => setGif(false)}
+          />
+        ) : null}
       </div>
       {toolOpen ? (
         <div class="pz-row">
@@ -164,7 +161,7 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
           ))}
         </div>
       ) : null}
-      <Board stones={stones} onPick={pick} hideLastMark />
+      <Board stones={stones} onPick={pick} onBack={hist.at ? () => jump(hist.at - 1) : undefined} hideLastMark />
       <div class="pz-row">
         <button type="button" class="btn" aria-label="回到开头" disabled={hist.at === 0} onClick={() => jump(0)}>⏮</button>
         <button type="button" class="btn" aria-label="撤回一步" disabled={hist.at === 0} onClick={() => jump(hist.at - 1)}>‹</button>
@@ -179,29 +176,20 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
       </div>
       <input class="input" aria-label="标题（选填）" maxLength={limits.titleMax} placeholder={`${getNickname()}出的题`} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
       <textarea class="input pz-note-input" aria-label="描述（选填）" rows={2} maxLength={limits.noteMax} placeholder="可以写本局考点或提示，玩家能看到" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
-      {err ? (
-        <div class="pz-err" role="alert">
-          {err.text}
-          {err.sameId ? <> <Link href={`/p/${err.sameId}`}>去看那道题 ›</Link></> : null}
-        </div>
-      ) : null}
+      {tip}
       <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
-        {busy ? '正在发布…' : '发布到广场'}
+        {busy ? (kind === 'vcf' ? '正在校验…' : '正在发布…') : '发布到广场'}
       </button>
-      <Presence show={!!image}>
-        {() =>
-          image && (
-            <ImageImportDialog
-              file={image}
-              onRetry={() => file.current?.click()}
-              onClose={() => setImage(null)}
-              onPosition={(pos) => {
-                importPos(pos);
-                setImage(null);
-              }}
-            />
-          )
-        }
+      <Presence show={importing}>
+        {() => (
+          <ImageImportDialog
+            onClose={() => setImporting(false)}
+            onPosition={(pos) => {
+              importPos(pos);
+              setImporting(false);
+            }}
+          />
+        )}
       </Presence>
     </>
   );

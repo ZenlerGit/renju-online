@@ -7,7 +7,9 @@ import { AvatarCircle, ProfileDialog, useProfile } from '../../components/Profil
 import { MiniBoard } from '../../components/MiniBoard.tsx';
 import { ModePlate } from '../../components/ModePlate.tsx';
 import { Presence } from '../../components/Presence.tsx';
+import { useTip } from '../../custom/Tip.tsx';
 import { useMode } from '../../mode.ts';
+import { MatchCard } from '../../match/MatchCard.tsx';
 import './battle.css';
 
 function greeting(h = new Date().getHours()): string {
@@ -64,12 +66,24 @@ function RoomCard({ r }: { r: OpenRoomSummary }) {
   );
 }
 
-/** 输房间号加入 */
+/** 输房间号加入：先问服务器房间还在不在，不在就在这里说，不跳走 */
 function JoinDialog({ onClose, onJoin }: { onClose: () => void; onJoin: (id: string) => void }) {
   const [no, setNo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tipView, setTip] = useTip();
   const ok = /^\d{6}$/.test(no);
+  const join = async () => {
+    setBusy(true);
+    const alive = await fetch(`/api/rooms/${no}`)
+      .then((r) => r.json() as Promise<{ alive: boolean }>)
+      .then((d) => d.alive, () => true);
+    setBusy(false);
+    if (alive) onJoin(no);
+    else setTip({ title: '房间不存在', text: `${no} 没有开着的房间，看看号码对不对` });
+  };
   return (
     <div class="overlay" onClick={onClose}>
+      {tipView ? <div onClick={(e) => e.stopPropagation()}>{tipView}</div> : null}
       <form
         class="dialog"
         role="dialog"
@@ -77,7 +91,7 @@ function JoinDialog({ onClose, onJoin }: { onClose: () => void; onJoin: (id: str
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ok) onJoin(no);
+          if (ok && !busy) void join();
         }}
       >
         <span class="bold" style={{ fontSize: '18px' }}>加入房间</span>
@@ -151,6 +165,7 @@ export function BattleTab({ site, creating, error, joinAsk, onOpenCreate, onOpen
           </span>
         </button>
       </div>
+      <MatchCard site={site} />
       {site.duo.modes.length ? (
         <button class="bt-duo" onClick={onOpenDuo} disabled={creating}>
           <span aria-hidden="true">👥</span>

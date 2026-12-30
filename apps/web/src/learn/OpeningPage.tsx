@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Board as Grid, getRule, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
+import { Board as Grid, getRule, gradeOf, isSoon, KIFU_ROOT, KifuFlag, labelTone, movesFromString, type KifuTree, rankText, splitComment, verdictOf, type LearnCard, type Point, type ShelfPoint, type Stone } from '@renju/core';
 import { Board } from '../components/Board.tsx';
 import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, type LocalAnalysis } from '../engine/analyze.ts';
 import { useDrill } from '../kifu/useDrill.ts';
 import { up, useSearch } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
 import { loadIndex, lockOf, openBook, opened, type OpeningBook } from './api.ts';
@@ -12,7 +13,7 @@ import { LockAsk, lockNamed, useShelf, VERDICT_TONE, type LockAt } from './Shelf
 import '../pages/kifu.css';
 
 /** 有一方连成五了 */
-function finished(tree: KifuTree, n: number): boolean {
+export function finished(tree: KifuTree, n: number): boolean {
   const moves = tree.moves(n).filter((m) => !m.virtual);
   const last = moves.at(-1);
   if (!last) return false;
@@ -21,7 +22,7 @@ function finished(tree: KifuTree, n: number): boolean {
   return getRule('renju').isWin(board, last.x, last.y, last.stone);
 }
 
-/** 谱里没有下一手了（谱没算完、引擎判过的收尾没存、或者自己走到谱外），由本机引擎接着算 */
+/** 谱里没有下一手了（谱没算完、引擎判过的收尾没存、或者自己走到谱外），由本机引擎接着算，页面上不提 */
 const beyondBook = (tree: KifuTree, n: number) => n !== KIFU_ROOT && !tree.moveChildren(n).some((c) => !tree.isUser(c)) && !isSoon(tree, n) && !finished(tree, n);
 
 /** 开局（/learn/o/<开局>?at=<着法串>）：从目录点进来停在那个四或打点；点棋盘上的分支往里走，点「练」就从这里下，对方按谱应，谱外由本机 AI 应。黑 5 的打点标第几打 */
@@ -29,6 +30,8 @@ export function OpeningPage({ id }: { id: string }) {
   const site = useSite();
   const notesOn = site.web.features.learnNotes;
   const [card, setCard] = useState<LearnCard | null>(null);
+  /** 从「新手必学」来的 */
+  const [starter, setStarter] = useState(false);
   const [side, setSide] = useState<Stone | null>(null);
   const [book, setBook] = useState<OpeningBook | null>(null);
   const [cur, setCur] = useState(KIFU_ROOT);
@@ -39,6 +42,7 @@ export function OpeningPage({ id }: { id: string }) {
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
+  useDoing(card?.title);
   const start0 = new URLSearchParams(useSearch()).get('at') ?? '';
   /** 目录里的打点：着法串 → 第几打 */
   const { shelf, keys, refresh } = useShelf();
@@ -51,6 +55,7 @@ export function OpeningPage({ id }: { id: string }) {
     here.current = '';
     used.current = null;
   }, [id]);
+  const grades = useSite().openingGrades;
   const ranks = new Map<string, ShelfPoint>((shelf?.find((o) => o.id === id)?.fours ?? []).flatMap((f) => f.points.flatMap((p) => (p.move ? [[p.move, p] as const] : []))));
   const tree = book?.tree ?? null;
   const practice = useDrill(tree, cur, setCur, site.bots.strength[4], ready);
@@ -65,7 +70,7 @@ export function OpeningPage({ id }: { id: string }) {
     const moves = tree.moves(node).filter((m) => !m.virtual);
     analyzeHere('renju', moves, { nodes: site.bots.analysisNodes, maxSeconds: site.bots.analysisMaxSeconds }, () => undefined, ctrl.signal, site.bots.analysisNbest ?? 3)
       .then((result) => !ctrl.signal.aborted && setAi({ node, result }))
-      .catch((e: unknown) => !ctrl.signal.aborted && setAi({ node, result: null, error: e instanceof Error ? e.message : 'AI 没有下载下来' }));
+      .catch((e: unknown) => !ctrl.signal.aborted && setAi({ node, result: null, error: '网络不通，退一步再试' }));
     return () => ctrl.abort();
   }, [tree, cur, beyond]);
 
@@ -73,8 +78,10 @@ export function OpeningPage({ id }: { id: string }) {
     if (used.current === mine && card) return;
     let alive = true;
     void (async () => {
-      const c = (await loadIndex()).openings.find((o) => o.id === id);
+      const index = await loadIndex();
+      const c = [...index.openings, ...(index.starters ?? [])].find((o) => o.id === id);
       if (!c) throw new Error('没有这个开局');
+      setStarter(!index.openings.includes(c));
       const tag = opened(c, keys).join();
       if (used.current === tag) return setCard(c);
       used.current = tag;
@@ -130,7 +137,7 @@ export function OpeningPage({ id }: { id: string }) {
   }, [drill?.over]);
 
   const top = (
-    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{card?.title}</b></header>
+    <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up(starter ? '/learn/starter' : '/learn/book')}>‹</button><b class="grow">{card?.title}</b></header>
   );
   if (!tree || error) return <div class="page ln">{top}<p class="ln-empty">{error}</p></div>;
 
@@ -148,7 +155,7 @@ export function OpeningPage({ id }: { id: string }) {
     const verdict = verdictOf(tree, c);
     const rank = ranks.get(tree.moveKey(c));
     if (drill && !rank && !(drill.hint && practice.yours)) return [];
-    if (rank) return [{ ...p, text: rankText(rank), tone: drill ? ('plain' as const) : VERDICT_TONE[rank.verdict] }];
+    if (rank) return [{ ...p, text: rankText(rank), tone: 'plain' as const, ...(drill ? {} : { fill: gradeOf(rank, grades).color }) }];
     if (!drill && won.includes(tree.moveKey(c))) return [{ ...p, text: '✓', tone: 'good' as const }];
     return [{ ...p, text: text || undefined, tone: verdict ? VERDICT_TONE[verdict] : text ? labelTone(text) : ('good' as const) }];
   });
@@ -161,7 +168,7 @@ export function OpeningPage({ id }: { id: string }) {
   const best = aiHere?.result?.points[0];
   const aiText = !aiHere
     ? ''
-    : aiHere.error ?? (!aiHere.result ? '谱里没有了，引擎在算…' : (aiHere.result.note ? `谱里没有了，${aiHere.result.note}` : `谱里没有了，下面是引擎算的${best?.mate && best.mate > 0 ? `，第 ${stones.length + best.mate} 手赢` : ''}`));
+    : aiHere.error ?? (!aiHere.result ? '…' : aiHere.result.note ?? (best?.mate && best.mate > 0 ? `第 ${stones.length + best.mate} 手赢` : ''));
   const walk = (p: Point) => {
     if (!ready) return;
     const c = tree.moveAt(cur, p);
@@ -189,7 +196,7 @@ export function OpeningPage({ id }: { id: string }) {
   return (
     <div class="page ln">
       {top}
-      <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} /></div>
+      <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} onBack={drill ? (drill.back.length ? practice.undo : undefined) : cur === KIFU_ROOT ? undefined : () => setCur(tree.parent(cur))} /></div>
       <div class="ln-status" aria-live="polite">
         {drill ? (
           <>

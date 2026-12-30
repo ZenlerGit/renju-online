@@ -1,4 +1,7 @@
+import { useMemo } from 'preact/hooks';
 import { BOARD_SIZE, canUnban, columnName, type BoardSize, type DuoBanView, type DuoMark, type Point, type Stone } from '@renju/core';
+import { debugNote } from '../engine/debug.ts';
+import { twoFingerTap } from '../twoFingerTap.ts';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -11,6 +14,8 @@ export interface AnswerStep extends Point {
 }
 
 interface Props {
+  /** 鼠标右键、手机双指点一下：退一步；不能退时不传 */
+  onBack?: () => void;
   /** 棋盘宽高，默认 15 路；只有趣味 VCF 会不一样 */
   size?: BoardSize;
   stones: readonly BoardStone[];
@@ -47,13 +52,19 @@ interface Props {
   /** 练习看答案覆盖层：不污染 stones，黑白用不同颜色序号区分 */
   answerSteps?: readonly AnswerStep[];
   /** 打谱：空点上的字（谱里的棋盘文字），没有字就画一个小圆点（下一步可走的点）；tone 决定颜色 */
-  labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain' })[];
+  labels?: readonly (Point & { text?: string; tone?: 'good' | 'bad' | 'plain'; /** 写在这种颜色的圆底上 */ fill?: string })[];
   /** 搅局：? 待猜、好点、干扰点、♥ 猜中 */
   duoMarks?: readonly DuoMark[];
   /** 搅局的禁点：红色禁止圈，中间是不能下的颜色（双方都不能下就没有），角上是还剩几回合 */
   bans?: readonly DuoBanView[];
   /** 正在挑一个禁点消除：禁点闪动 */
   bansPick?: boolean;
+}
+
+/** 这种底色上用黑字还是白字看得清 */
+export function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? '#1c1b19' : '#fff';
 }
 
 const LABEL_COLOR = { good: '#15803d', bad: '#c2272d', plain: '#1d4ed8' } as const;
@@ -72,10 +83,11 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, bans, bansPick, labels }: Props) {
+export function Board({ size = FULL, stones, onPick, onBack, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, bans, bansPick, labels }: Props) {
   const { w, h } = size;
   const width = M * 2 + G * (w - 1);
   const height = M * 2 + G * (h - 1);
+  const tap = useMemo(twoFingerTap, []);
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -100,6 +112,18 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
       role="img"
       aria-label={`棋盘，已下 ${stones.length} 手`}
       onClick={handleClick}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        tap.down(e);
+        if (e.pointerType === 'mouse' && e.button === 2) onBack?.();
+      }}
+      onPointerMove={tap.move}
+      onPointerUp={(e) => {
+        if (!tap.up(e)) return;
+        debugNote('input', `双指点一下${onBack ? '，退一步' : '，这里不能退'}`);
+        onBack?.();
+      }}
+      onPointerCancel={tap.cancel}
       style={{ cursor: onPick ? 'pointer' : 'default' }}
     >
       <defs>
@@ -150,8 +174,8 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
         const color = LABEL_COLOR[l.tone ?? 'plain'];
         return l.text ? (
           <g key={`l${l.x}-${l.y}`} style={{ pointerEvents: 'none' }}>
-            <circle cx={at(l.x)} cy={at(l.y)} r={9} fill="url(#g-board)" />
-            <text x={at(l.x)} y={at(l.y) + 4} font-size={l.text.length > 2 ? 8 : 11} font-weight="800" text-anchor="middle" fill={color}>
+            <circle cx={at(l.x)} cy={at(l.y)} r={9} fill={l.fill ?? 'url(#g-board)'} stroke={l.fill ? '#1c1b19' : 'none'} stroke-width={0.7} />
+            <text x={at(l.x)} y={at(l.y) + 4} font-size={l.text.length > 2 ? 8 : 11} font-weight="800" text-anchor="middle" fill={l.fill ? inkOn(l.fill) : color}>
               {l.text.slice(0, 4)}
             </text>
           </g>

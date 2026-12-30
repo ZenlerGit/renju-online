@@ -1,15 +1,22 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cutBook, KIFU_ROOT, KifuTree, movesFromString, movesToString, packBook, saysOf, unpackBook, voiceKey, type LearnAdmin, type LearnIndex, type LessonFile, type OpeningFile, type ShelfOpening, type ShelfStates } from '@renju/core';
 import { Store } from '../src/db.ts';
 import { learnPerm } from '../src/perms.ts';
 import type { Analyze } from '../src/learn/selfCheck.ts';
+import { onError, router } from '../src/http.ts';
 import { LearnService } from '../src/learn/service.ts';
+import { setOpeningBookFile } from '../src/openingBook.ts';
+
+// 开局库不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BOOK = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'opening-book/sxg-v1.json');
+const HAS_BOOK = existsSync(BOOK);
 
 /** 学习模块：传 → 选目录 → 发布 → 玩家读到 → 退回 */
 
@@ -26,18 +33,15 @@ let dir = '';
 beforeEach(async () => {
   engine = null;
   dir = mkdtempSync(join(tmpdir(), 'renju-learn-'));
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
+  if (HAS_BOOK) copyFileSync(BOOK, join(dir, 'opening-book.json'));
+  setOpeningBookFile(join(dir, 'opening-book.json'));
   const learn = new LearnService(store, dir, (req) => (req.headers['x-user-id'] as string | undefined) ?? null, () => engine);
-  http = createServer((req, res) => {
-    const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
-    const body = async () => {
-      let s = '';
-      for await (const c of req) s += c;
-      return s ? JSON.parse(s) : {};
-    };
-    const url = new URL(req.url!, 'http://x');
-    void (async () => (await learn.handle(req, res, url, json)) || (await learn.manage(req, res, url, json, body)) || json(res, 404, {}))();
-  });
+  const app = router();
+  app.onError(onError);
+  app.route('/', learn.routes());
+  app.route('/', learn.manageRoutes());
+  http = createAdaptorServer({ fetch: app.fetch }) as Server;
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 });
@@ -144,7 +148,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect((await index()).sections).toEqual([]);
   });
 
-  it('棋谱学习目录：漱星阁的开局、四、打点都在，谱按前三手对上；默认不给看，选哪级给哪级，隐藏的不发', async () => {
+  it.skipIf(!HAS_BOOK)('棋谱学习目录：漱星阁的开局、四、打点都在，谱按前三手对上；默认不给看，选哪级给哪级，隐藏的不发', async () => {
     const before = await get<LearnAdmin>('/api/manage/learn');
     expect(before.shelf).toHaveLength(26);
     expect(before.shelf.every((o) => !o.id && o.state === 'hide')).toBe(true);
@@ -174,7 +178,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect(f2.points.length).toBeGreaterThan(0);
   });
 
-  it('骨架文件：加四、换打点，坏的写出来；换回漱星阁的', async () => {
+  it.skipIf(!HAS_BOOK)('骨架文件：加四、换打点，坏的写出来；换回漱星阁的', async () => {
     const data = { format: 'renju-skeleton', openings: [{ name: '花月', fours: [{ name: '花缅', moves: 'H8H9G9G8', points: [{ at: 'F7', rank: 1, verdict: 'win' }] }, { moves: 'H8H9G9G7', points: [] }, { moves: 'H8' }] }] };
     const r = await post('/skeleton', { data });
     expect(r.body).toMatchObject({ saved: 2, warns: ['花月：2 个四'] });
@@ -190,7 +194,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect(a.shelf.find((o) => o.title === '花月')!.fours).toHaveLength(2);
   });
 
-  it('锁哪个解哪个：解了四只开这个四，解了打点只开这个打点，别人看不到，收回就看不到', async () => {
+  it.skipIf(!HAS_BOOK)('锁哪个解哪个：解了四只开这个四，解了打点只开这个打点，别人看不到，收回就看不到', async () => {
     await upload();
     const { o, f1, p3, lines } = await picks();
     await shelve({ [o.key]: 'open', [f1.key]: 'lock', [p3.key]: 'lock' });
@@ -234,7 +238,7 @@ describe('学习模块', { timeout: 20_000 }, () => {
     expect(store.listFeedback().map((f) => f.unlock)).toEqual([undefined, 'd4/花欲']);
   });
 
-  it('整个开局锁定：前三手照样看得到，锁在每个四上', async () => {
+  it.skipIf(!HAS_BOOK)('整个开局锁定：前三手照样看得到，锁在每个四上', async () => {
     await upload();
     const { o, f1, f2, four } = await picks();
     await shelve({ [o.key]: 'lock' });
@@ -263,5 +267,19 @@ describe('学习模块', { timeout: 20_000 }, () => {
     engine = async (pos) => ({ engine: 'rapfi', timeMs: 1, candidates: [win({ x: 7, y: 8 }, pos.toMove === 'black' ? 3 : pos.stones.some((s) => s.x === 7 && s.y === 4) ? 2 : -2)] });
     await post('/items', { items: [{ ...lesson, title: '测试二' }] });
     expect((await wait()).items[0]!.check![0]).toEqual({ step: 1, level: 'bad', text: 'H11 写成对的，但是下了会输' });
+  });
+
+  it.skipIf(!HAS_BOOK)('新手谱：单独一栏，不占开局目录，后台关掉就不给', async () => {
+    await upload();
+    const items = [{ kind: 'opening', id: 'o-new', title: '花月', starter: true, cover: 'h8h9i9', side: 'black', segs: [{ at: '', file: SEG, nodes: 4 }], source: [{ from: 'own', name: '测试', use: 'ok' }] }];
+    expect((await post('/items', { items })).status).toBe(200);
+    expect((await huayue()).id).toBe('o-huayue');
+    await post('/publish');
+    expect((await index()).openings.map((o) => o.id)).not.toContain('o-new');
+    expect((await index()).starters!.map((o) => o.id)).toEqual(['o-new']);
+    const { outline } = await get<LearnAdmin>('/api/manage/learn');
+    await post('/outline', { ...outline, off: ['o-new'] });
+    await post('/publish');
+    expect((await index()).starters).toBeUndefined();
   });
 });

@@ -1,12 +1,19 @@
 package je.qd.herzking.renju;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -16,6 +23,7 @@ import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 
 /**
  * 网页用的系统分享：网页上叫 window.RenjuShare，弹出安卓自己的分享面板（微信、QQ、保存图片都在里面）。
@@ -30,6 +38,10 @@ final class ShareBridge {
     private static final String AUTHORITY_SUFFIX = ".share";
     /** 海报和对局图都在 1MB 上下，留足余量；再大就是出错了 */
     private static final int MAX_IMAGE_BASE64 = 12 * 1024 * 1024;
+    /** 相册里的文件夹名 */
+    private static final String ALBUM_DIR = "群弈五子棋";
+    /** Android 9 及以下申请存储权限用的编号 */
+    static final int SAVE_PERMISSION_REQUEST_CODE = 7301;
 
     private final Activity activity;
     private final WebView webView;
@@ -98,6 +110,81 @@ final class ShareBridge {
         return true;
     }
 
+    /**
+     * 把一张图片原样存进相册（Pictures/群弈五子棋），不经过别的 App 重新编码，动图还是动图。
+     * 网页叫 window.RenjuShare.saveImage(编号, base64, mime, 文件名)，结果通过 window.__renjuSave(编号, 结果) 交回：
+     * saved 存好了；error 出错；denied 还没有存储权限（Android 9 及以下），已弹出授权，再点一次保存。
+     */
+    @JavascriptInterface
+    public void saveImage(final int id, final String base64, final String mime, final String name) {
+        final String ext = extensionOf(mime);
+        if (ext == null || base64 == null || base64.isEmpty() || base64.length() > MAX_IMAGE_BASE64) {
+            replySave(id, "error");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, SAVE_PERMISSION_REQUEST_CODE);
+            replySave(id, "denied");
+            return;
+        }
+        final String fileName = (name == null || name.isEmpty() ? "qunyi" : name) + "-" + System.currentTimeMillis() + "." + ext;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String result = writeToAlbum(base64, mime, fileName);
+                replySave(id, result);
+            }
+        }).start();
+    }
+
+    private String writeToAlbum(String base64, String mime, String fileName) {
+        byte[] bytes;
+        try {
+            bytes = Base64.decode(base64, Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            return "error";
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + ALBUM_DIR);
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                Uri uri = activity.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return "error";
+                try (OutputStream out = activity.getContentResolver().openOutputStream(uri)) {
+                    if (out == null) return "error";
+                    out.write(bytes);
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                activity.getContentResolver().update(uri, done, null, null);
+                return "saved";
+            }
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), ALBUM_DIR);
+            if (!dir.isDirectory() && !dir.mkdirs()) return "error";
+            File file = new File(dir, fileName);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(bytes);
+            }
+            MediaScannerConnection.scanFile(activity, new String[]{file.getAbsolutePath()}, new String[]{mime}, null);
+            return "saved";
+        } catch (IOException | SecurityException e) {
+            return "error";
+        }
+    }
+
+    private void replySave(final int id, final String result) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript("window.__renjuSave&&window.__renjuSave(" + id + ",'" + result + "')", null);
+            }
+        });
+    }
+
     /** MainActivity.onResume 调：分享面板关掉、回到 App 了 */
     void onResume() {
         if (pending == 0) return;
@@ -131,6 +218,7 @@ final class ShareBridge {
         if ("image/png".equals(mime)) return "png";
         if ("image/jpeg".equals(mime)) return "jpg";
         if ("image/webp".equals(mime)) return "webp";
+        if ("image/gif".equals(mime)) return "gif";
         return null;
     }
 }

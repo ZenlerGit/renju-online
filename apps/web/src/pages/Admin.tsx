@@ -1,6 +1,8 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
+import { BaseFileCard } from './admin/BaseFile.tsx';
+import { OpeningBookCards } from './admin/OpeningBookForm.tsx';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
 import {
@@ -19,6 +21,7 @@ import {
   type StepBoard,
   type OpeningLabel,
   type RuleGroupItem,
+  type OpeningMethodItem,
   ruleGroupName,
   COMMON_PHRASE_GROUP,
   parseCoord,
@@ -32,7 +35,7 @@ import { Board, type BoardStone } from '../components/Board.tsx';
 import { invalidateSite } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
-import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
+import { FeaturesForm, GifTimingCard, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
 import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
@@ -41,10 +44,16 @@ import { DuoCard, DuoTextCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { SiteTransfer } from './admin/SiteTransfer.tsx';
 import { SpeechForm } from './admin/SpeechForm.tsx';
+import { StartSfxForm } from './admin/StartSfxForm.tsx';
+import { PackForm } from './admin/PackForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
+import { RecognizeReports } from './admin/RecognizeReports.tsx';
+import { OnlineList } from './admin/OnlineList.tsx';
+import { MailForm } from './admin/MailForm.tsx';
+import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
-import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
+import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
 import '../admin.css';
 
@@ -156,6 +165,8 @@ function Console({ onOut }: { onOut: () => void }) {
       const box = label?.closest<HTMLElement>('.adm-field, tr') ?? card;
       setTarget(null);
       if (!box) return;
+      const fold = box.closest('details');
+      if (fold) fold.open = true;
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
       box.classList.add('adm-flash');
       window.setTimeout(() => box.classList.remove('adm-flash'), 1800);
@@ -237,20 +248,23 @@ function Console({ onOut }: { onOut: () => void }) {
   };
   /** 跟着「保存」走的设置；其余的页在下面单独画 */
   const settings = (p: PageId, t: string) => {
-    switch (p) {
-      case 'full': return <FullModeForm {...form} />;
-      case 'simple': return <SimpleForm {...form} />;
-      case 'away': return <AwayForm {...form} />;
-      case 'ai': return <AiForm {...form} tab={t as AiTab} />;
-      case 'puzzles': return <PuzzleLimitsCard {...form} />;
-      case 'chat': return <><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
-      case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
-      case 'features': return <FeaturesForm {...form} />;
-      case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
-      case 'splash': return <SplashForm {...form} notices={notices} />;
-      default: return null;
+    switch (`${p}/${t}`) {
+      case 'room/match': return <MatchForm {...form} onOut={onOut} />;
+      case 'room/full': return <FullModeForm {...form} />;
+      case 'room/simple': return <SimpleForm {...form} />;
+      case 'room/away': return <AwayForm {...form} />;
+      case 'endgame/puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
+      case 'show/chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><StartSfxForm {...form} /><PackForm {...form} /></>;
+      case 'show/texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
+      case 'show/features': return <FeaturesForm {...form} />;
+      case 'home/carousel': return <HomeCarouselForm {...form} notices={notices} />;
+      case 'home/quick': return <HomeQuickForm {...form} notices={notices} />;
+      case 'home/news': return <HomeNewsForm {...form} notices={notices} />;
+      case 'home/splash': return <SplashForm {...form} notices={notices} />;
+      default: return p === 'ai' ? <AiForm {...form} tab={t as AiTab} /> : null;
     }
   };
+  const at = `${page.id}/${tab}`;
 
   return (
     <div class="adm">
@@ -285,7 +299,7 @@ function Console({ onOut }: { onOut: () => void }) {
         <header class="adm-top">
           <div class="adm-top-text">
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : page.name}</h1>
-            <p class="adm-muted">{editingRule ? '改完记得点「保存」' : page.desc}</p>
+            <p class="adm-muted">{editingRule ? '改完记得点「保存」' : (page.tabs.find((t) => t.id === tab)?.desc ?? page.desc)}</p>
           </div>
           <SearchBox
             draw={settings}
@@ -294,7 +308,7 @@ function Console({ onOut }: { onOut: () => void }) {
               go(placeUrl(h.page, { tab: h.tab }));
             }}
           />
-          {dirty || (page.saves && !page.tabs?.find((t) => t.id === tab)?.own) ? (
+          {dirty || (page.saves && !page.tabs.find((t) => t.id === tab)?.own) ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <>
@@ -319,28 +333,32 @@ function Console({ onOut }: { onOut: () => void }) {
           </div>
         ) : null}
         <div class="adm-body adm-stack">
-          {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
-          {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
-          {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
-          {page.id === 'rules' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
+          {page.tabs.length > 1 && !editingRule ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
+          {at === 'rules/list' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
+          {at === 'rules/list' && !editingRule ? <EdgePointsCard {...form} /> : null}
+          {at === 'rules/list' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}
               groups={draft.ruleGroups}
+              methods={draft.openingMethods}
               isDefault={draft.defaults.ruleKey === editingRule.key}
               onChange={(r) => set((c) => (c.rules = c.rules.map((x) => (x.key === r.key ? r : x))))}
               onBack={() => up(placeUrl('rules'))}
             />
           ) : null}
-          {page.id === 'openings' ? <OpeningLabelsForm {...form} /> : null}
+          {at === 'rules/book' ? <OpeningBookCards {...form} {...notices} /> : null}
+          {at === 'rules/names' ? <OpeningLabelsForm {...form} /> : null}
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
-          {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
+          {at === 'endgame/vcf' ? <VcfPoolManager {...notices} /> : null}
+          {at === 'endgame/sanshou' ? <SanshouManager {...notices} /> : null}
           {page.id === 'learn' ? <LearnManager {...notices} /> : null}
-          {page.id === 'puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
-          {page.id === 'logs' && tab === 'users' ? <UserEventsList /> : null}
-          {page.id === 'logs' && tab === 'debug' ? <DebugLog {...form} /> : null}
-          {page.id === 'logs' && tab === 'changes' ? (
+          {at === 'endgame/puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
+          {at === 'players/online' ? <OnlineList onOut={onOut} /> : null}
+          {at === 'players/events' ? <UserEventsList /> : null}
+          {at === 'logs/debug' ? <DebugLog {...form} /> : null}
+          {at === 'logs/changes' ? (
             <LogList
               tick={logTick}
               dirty={dirty}
@@ -355,10 +373,12 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
-          {page.id === 'feedback' ? <FeedbackList /> : null}
-          {page.id === 'unlock' ? <UnlockList /> : null}
-          {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
-          {page.id === 'transfer' ? <SiteTransfer /> : null}
+          {at === 'feedback/text' ? <FeedbackList /> : null}
+          {at === 'feedback/recognize' ? <RecognizeReports /> : null}
+          {at === 'feedback/unlock' ? <UnlockList /> : null}
+          {at === 'config/tg' ? <TelegramForm {...notices} /> : null}
+          {at === 'config/mail' ? <MailForm {...notices} /> : null}
+          {at === 'config/transfer' ? <SiteTransfer /> : null}
         </div>
       </main>
     </div>
@@ -883,7 +903,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
     do key = `custom-${Math.random().toString(36).slice(2, 7)}`;
     while (c.rules.some((r) => r.key === key));
     set((c) =>
-      c.rules.push({ key, group: c.ruleGroups[0]?.key ?? '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', desc: '', enabled: false, steps: [], showForbidden: false }),
+      c.rules.push({ key, group: c.ruleGroups[0]?.key ?? '无禁手', name: '新规则', rule: 'freestyle', opening: 'none', method: c.openingMethods[0]?.key ?? 'free', level: 3, desc: '', enabled: false, steps: [], showForbidden: false }),
     );
     onEdit(key);
   };
@@ -916,6 +936,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
                 <td>
                   <div class="adm-rname">
                     <span class={`adm-tag${r.group === '有禁手' ? ' renju' : ''}`}>{ruleGroupName(c, r.group)}</span>
+                    <span class="adm-tag">{c.openingMethods.find((m) => m.key === r.method)?.name ?? r.method}</span>
                     <b>{r.name}</b>
                     {c.defaults.ruleKey === r.key ? <span class="adm-tag def">默认</span> : null}
                   </div>
@@ -946,6 +967,7 @@ function RulesTable({ c, set, onEdit }: { c: SiteConfig; set: (f: (c: SiteConfig
         <span class="adm-hint">按住 ≡ 拖动排序。开局流程只能从已有的 7 种里选；新的玩法需要改程序。</span>
       </div>
       <RuleGroupsEditor c={c} set={set} />
+      <OpeningMethodsEditor c={c} set={set} />
     </div>
   );
 }
@@ -984,9 +1006,44 @@ function RuleGroupsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) 
   );
 }
 
+/** 开局方式：建房规则的第二个框。三层规则显示它的名字，两层规则显示规则自己的名称；可以改名、拖动排序、新增、删除（还有规则的不能删） */
+function OpeningMethodsEditor({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig) => void) => void }) {
+  const add = () =>
+    set((c) => {
+      let n = c.openingMethods.length + 1;
+      while (c.openingMethods.some((m) => m.key === `方式${n}`)) n++;
+      c.openingMethods.push({ key: `方式${n}`, name: `新方式${n}`, sub: '' });
+    });
+  return (
+    <div class="adm-pad">
+      <h2 class="adm-h2">开局方式</h2>
+      <div class="adm-groups">
+        {c.openingMethods.map((m, i) => {
+          const used = c.rules.filter((r) => r.method === m.key).length;
+          return (
+            <div key={m.key} class="adm-group-row" data-sort-row>
+              <DragHandle index={i} onMove={(a, b) => set((c) => moveItem(c.openingMethods, a, b))} label={m.name} />
+              <input class="adm-input" style={{ maxWidth: '180px' }} maxLength={10} value={m.name} aria-label="开局方式名" onInput={(e) => set((c) => (c.openingMethods[i]!.name = (e.target as HTMLInputElement).value))} />
+              <input class="adm-input" style={{ maxWidth: '110px' }} maxLength={6} value={m.sub} placeholder="第三个框标签" aria-label="第三个框标签" onInput={(e) => set((c) => (c.openingMethods[i]!.sub = (e.target as HTMLInputElement).value))} />
+              <span class="adm-hint">{used} 条规则</span>
+              <button class="adm-btn adm-btn-sm adm-btn-danger" disabled={used > 0 || c.openingMethods.length <= 1} title={used ? '先把这一类的规则改到别的开局方式' : undefined} onClick={() => set((c) => c.openingMethods.splice(i, 1))}>
+                删除
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div class="adm-card-foot" style={{ padding: '10px 0 0' }}>
+        <button class="adm-btn" onClick={add} disabled={c.openingMethods.length >= 20}>＋ 添加开局方式</button>
+        <span class="adm-hint">规则属于哪个开局方式、两层还是三层，在「编辑」里选。</span>
+      </div>
+    </div>
+  );
+}
+
 // ---------- 编辑规则 ----------
 
-function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
+function RuleEditor({ rule, groups, methods, isDefault, onChange, onBack }: { rule: SiteRule; groups: RuleGroupItem[]; methods: OpeningMethodItem[]; isDefault: boolean; onChange: (r: SiteRule) => void; onBack: () => void }) {
   const [sel, setSel] = useState(0);
   const [preview, setPreview] = useState(false);
   const steps = rule.steps;
@@ -1041,6 +1098,12 @@ function RuleEditor({ rule, groups, isDefault, onChange, onBack }: { rule: SiteR
                   options={[...groups.map((g) => [g.key, g.name] as [string, string]), ...(groups.some((g) => g.key === rule.group) ? [] : [[rule.group, rule.group] as [string, string]])]}
                   onChange={(v) => up((r) => (r.group = v))}
                 />
+              </Field>
+              <Field label="开局方式" hint="建房第二个框；三层规则时显示它的名字">
+                <Select label="开局方式" value={rule.method} options={methods.map((m) => [m.key, m.name] as [string, string])} onChange={(v) => up((r) => (r.method = v))} />
+              </Field>
+              <Field label="层级" hint="二层：第二个框直接显示本规则的名称；三层：第二个框显示开局方式，第三个框显示本规则的名称。同一分类同一开局方式下有多条规则时都要三层">
+                <Select<string> label="层级" value={String(rule.level)} options={[['2', '二层'], ['3', '三层']]} onChange={(v) => up((r) => (r.level = v === '2' ? 2 : 3))} />
               </Field>
               <Field label="底层规则" hint="决定胜负判定和黑棋禁手">
                 <Select
@@ -1413,11 +1476,11 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
   const remove = (id: string) => set((site) => (site.openingLabels = site.openingLabels.filter((x) => x.id !== id)));
   return (
     <div class="adm-stack">
-      <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></div>
+      <details class="adm-card adm-pad adm-fold">
+        <summary><h2 class="adm-h2">标准开局（{standards.length}）</h2><span class="adm-hint">按前三手的形状识别，旋转、镜像都认</span></summary>
         <div class="adm-form"><Field label="黑 1 不在天元也识别" hint={standardsAnywhere ? '打开：黑 1 下在棋盘任何位置都认（平移也认）' : '关着：黑 1 必须下在天元才认'}><Toggle on={standardsAnywhere} label="黑 1 不在天元也识别" onChange={(v) => set((site) => site.openingLabels.forEach((x) => { if (x.kind !== 'standard') return; if (v) x.anywhere = true; else delete x.anywhere; }))} /></Field></div>
         <p class="adm-hint">对局第 3 手落下时，棋盘中间浮出开局名，之后停在棋盘左下角，点开能看介绍。复盘、复盘推演、历史对局、分享页也显示。</p>
-        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示《漱星阁开局指南》的胜负统计；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、黑胜还是黑败，角标上也跟着写。知识库不能在后台改，机器人开局（交换、打点、选点）也按它走。</p>
+        <p class="adm-hint">「显示知识库」：有禁手对局里，点开角标时在介绍下面显示开局库里的结论：对黑最不利的白 4、每种结论几个；下到第 4 手显示白 4 变例和它的打点，第 5 手显示是第几打、什么结论，角标上也跟着写。胜负不用写进介绍，开局库在「打点和结论」里改。</p>
         {([['direct-', '直指开局', '白 2 贴在黑 1 正上方'], ['indirect-', '斜指开局', '白 2 斜贴在黑 1 右上']] as const).map(([prefix, title, sub]) => (
           <div key={prefix} class="op-group">
             <div class="op-group-head"><b>{title}</b><span class="adm-hint">{sub} · 13 种</span></div>
@@ -1477,9 +1540,10 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
             })}
           </div>
         ))}
-      </section>
-      <section class="adm-card adm-pad">
-        <div class="adm-row-between"><h2 class="adm-h2">自定义开局（{customs.length}）</h2><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
+      </details>
+      <details class="adm-card adm-pad adm-fold">
+        <summary><h2 class="adm-h2">自定义开局（{customs.length}）</h2></summary>
+        <div class="adm-row-between"><button class="adm-btn adm-btn-sm" onClick={add}>＋ 新增开局</button></div>
         <p class="adm-hint">中间那颗是黑 1。在小棋盘上按顺序点出白 2、黑 3……最多 8 手，点已有的子可以拿掉。旋转、镜像后的同一形状都会认出来，你只要摆其中一种。</p>
         {customs.length === 0 ? <p class="adm-muted">还没有自定义开局。</p> : null}
         {customs.map((label) => (
@@ -1494,7 +1558,7 @@ function OpeningLabelsForm({ c, set }: { c: SiteConfig; set: (f: (c: SiteConfig)
             <button class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => remove(label.id)}>删除</button>
           </div>
         ))}
-      </section>
+      </details>
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">平衡开局库</h2>
         <p class="adm-hint">用服务器上的 Rapfi 试下前 3 手或 5 手（全盘 15×15 不限落子范围），按胜率范围筛出平衡局面，给「AI 随机」用。每次生成 5 条（单次最长 25 秒），可多次点击叠加。建房时从对应规则、手数的库里随机抽，执黑方随机；库里没有的那种不出现在建房里。先保存胜率范围，再点生成。</p>
@@ -1871,7 +1935,7 @@ interface VcfPoolResponse {
   uploadCount?: number;
   levelDefs?: VcfLevelDef[];
   maxLevel?: number;
-  manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number };
+  manifest: { levels: Record<string, { challenge: number; practice: number }>; challengeCount: number; practiceCount: number; hardCount: number };
   baseDropped: { id: string; reason: string }[];
   pkCountOptions: number[];
 }
@@ -1943,6 +2007,8 @@ function buildFallbackLevelDefs(labels: Record<string, string>): VcfLevelDef[] {
 
 /** 拆成小块发，单次请求不超过服务器的大小限制 */
 const UPLOAD_CHUNK = 150;
+/** 困难模式每道要检测约 0.3 秒 */
+const HARD_CHUNK = 10;
 
 interface UploadCheck {
   id: string;
@@ -1954,9 +2020,14 @@ interface UploadCheck {
   ply?: number;
   bucket?: string;
   defaultLevel?: number;
+  side?: 'black' | 'white';
+  /** 普通题库里已有，会移到困难模式 */
+  move?: boolean;
 }
 
 interface UploadState {
+  /** 整份放进困难模式 */
+  hard: boolean;
   fileName: string;
   items: Record<string, unknown>[];
   results: UploadCheck[];
@@ -1984,6 +2055,7 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const [progress, setProgress] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [toHard, setToHard] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
   const [showDropped, setShowDropped] = useState(false);
 
@@ -2097,9 +2169,9 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     onOk(`${tip}：练习 ${r.data.manifest.practiceCount} 题，挑战 ${r.data.manifest.challengeCount} 题，玩家刷新后生效`);
   };
 
-  const clearUploads = async (target: { source?: string; bucketKey?: string }, label: string) => {
+  const clearUploads = async (target: { source?: string; bucketKey?: string; hard?: true }, label: string) => {
     if (busy || !stats) return;
-    if (!window.confirm(`确定要清理「${label}」吗？\n只会删除手动上传的题，不会影响内置基础题库（${stats.baseSource ?? '五子棋冒险'}）。`)) return;
+    if (!window.confirm(target.hard ? '确定要清空困难模式吗？\n直接传进困难模式的题会删掉，从普通题库移来的放回原来的等级。' : `确定要清理「${label}」吗？\n只会删除手动上传的题，不会影响内置基础题库（${stats.baseSource ?? '五子棋冒险'}）。`)) return;
     setBusy('clear');
     const r = await call<VcfPoolResponse & { removed: number; remaining: number }>('POST', '/api/manage/vcf/upload/clear', target);
     setBusy(null);
@@ -2149,9 +2221,10 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     const fileName = f.name.replace(/\.json$/i, '');
     setBusy('check');
     const results: UploadCheck[] = [];
-    for (let i = 0; i < items.length; i += UPLOAD_CHUNK) {
-      setProgress(`校验中 ${i} / ${items.length}`);
-      const r = await call<{ results: UploadCheck[] }>('POST', '/api/manage/vcf/upload/check', { fileName, items: items.slice(i, i + UPLOAD_CHUNK) });
+    const size = toHard ? HARD_CHUNK : UPLOAD_CHUNK;
+    for (let i = 0; i < items.length; i += size) {
+      setProgress(`${toHard ? '检测难度' : '校验中'} ${i} / ${items.length}`);
+      const r = await call<{ results: UploadCheck[] }>('POST', '/api/manage/vcf/upload/check', { fileName, items: items.slice(i, i + size), hard: toHard });
       if (r.status === 401) {
         setBusy(null);
         return onOut();
@@ -2176,7 +2249,40 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     for (const x of results) if (x.status === 'ok' && x.bucket && !pick[x.bucket]) pick[x.bucket] = { on: (x.defaultLevel ?? 0) > 0, level: x.defaultLevel ?? 0 };
     setBusy(null);
     setProgress('');
-    setUpload({ fileName, items, results, pick });
+    setUpload({ hard: toHard, fileName, items, results, pick });
+  };
+
+  const addHardUpload = async () => {
+    if (!upload || busy) return;
+    setUploadErr('');
+    const send = upload.items.filter((_, i) => upload.results[i]!.status === 'ok');
+    setBusy('add');
+    const sum = { added: 0, moved: 0, skipped: 0 };
+    let err = '';
+    for (let i = 0; i < send.length && !err; i += HARD_CHUNK) {
+      setProgress(`加入中 ${i} / ${send.length}`);
+      const r = await call<{ added: number; moved: number; skipped: number }>('POST', '/api/manage/vcf/upload/add', { fileName: upload.fileName, items: send.slice(i, i + HARD_CHUNK), hard: true });
+      if (r.status === 401) {
+        setBusy(null);
+        return onOut();
+      }
+      if (!r.ok) err = r.data.error ?? `加入失败（HTTP ${r.status}）`;
+      else {
+        sum.added += r.data.added;
+        sum.moved += r.data.moved;
+        sum.skipped += r.data.skipped;
+      }
+    }
+    setBusy(null);
+    setProgress('');
+    const tip = `困难模式新加 ${sum.added} 题，从普通题库移来 ${sum.moved} 题${sum.skipped ? `，跳过 ${sum.skipped} 题` : ''}`;
+    if (err) {
+      setUploadErr(`${err}（${tip}）`);
+      return onError(err);
+    }
+    setUpload(null);
+    await load();
+    onOk(tip);
   };
 
   const addUpload = async () => {
@@ -2284,16 +2390,29 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <div class="adm-stack">
+      <BaseFileCard
+        note={`基础题库在服务器上，不在代码仓库里。整份换用求解器出的结果文件（有 problems 列表）。现在收了 ${stats.buckets.filter((b) => b.source === stats.baseSource).reduce((n, b) => n + b.count, 0)} 题。`}
+        path="/api/manage/vcf/base"
+        onDone={() => void load()}
+        onOk={onOk}
+        onError={onError}
+        onOut={onOut}
+      />
       <section class="adm-card adm-pad">
         <div class="adm-row-between" style={{ gap: '10px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
             <h2 class="adm-h2">题库总览</h2>
-            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
+            <p class="adm-hint">练习 {totalP} 题 · 挑战 {totalC} 题 · 困难模式 {stats.manifest.hardCount} 题（两边不重复，挑战和 PK 默认用 1–{stats.challengeMaxLevel ?? 6} 级，后台可配）{dirty ? ' · 有改动还没保存' : ''}</p>
           </div>
           <div class="adm-row" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             {(stats.uploadCount ?? 0) > 0 ? (
               <button class="adm-btn" disabled={busy !== null} onClick={() => void clearUploads({}, `全部上传题（${stats.uploadCount} 题）`)}>
                 {busy === 'clear' ? '清理中…' : `清空上传题（${stats.uploadCount}）`}
+              </button>
+            ) : null}
+            {stats.manifest.hardCount > 0 ? (
+              <button class="adm-btn" disabled={busy !== null} onClick={() => void clearUploads({ hard: true }, '困难模式')}>
+                清空困难模式（{stats.manifest.hardCount}）
               </button>
             ) : null}
             <label class="adm-row" style={{ gap: '6px', alignItems: 'center', fontSize: '13px', whiteSpace: 'nowrap' }}>
@@ -2577,6 +2696,13 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
       <section class="adm-card adm-pad">
         <h2 class="adm-h2">上传求解结果</h2>
         <p class="adm-hint">选求解器跑出来的结果文件（和 gomoku_quest_solved.json 同格式，有 problems 列表）。每道题会用游戏的判题把答案走一遍，再和题库按旋转 / 镜像去重；你选好哪些组加入、放进几级，加入后默认只进练习。</p>
+        <label class="adm-row" style={{ gap: '6px', marginTop: '10px', alignItems: 'center' }}>
+          <input type="checkbox" checked={toHard} disabled={busy !== null || !!upload} onChange={(e) => setToHard((e.target as HTMLInputElement).checked)} />
+          <span>整份放进困难模式</span>
+        </label>
+        {toHard ? (
+          <p class="adm-hint">先勾再选文件。每道自动检测，不合格的不收：15～29 手、每步只有一个赢点、答案最短、走错后最多还能冲 5 手以上、深错路 4 条以上、平均每步乱冲对率不超过 45%。普通题库里已有的会移过来。</p>
+        ) : null}
         <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
           <input type="file" accept=".json,application/json" disabled={busy !== null} onChange={(e) => void pickFile((e.target as HTMLInputElement).files?.[0])} />
           {progress ? <span class="adm-hint">{progress}</span> : null}
@@ -2584,8 +2710,13 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
         {upload ? (
           <div style={{ marginTop: '12px' }}>
             <p class="adm-hint">
-              「{upload.fileName}」共 {upload.results.length} 题：可加入 {upOk.length}，重复 {upDup.length}（题库已有或文件里重复），没解出 / 判题不过 {upBad.length}
+              「{upload.fileName}」共 {upload.results.length} 题：可加入 {upOk.length}，重复 {upDup.length}（题库已有或文件里重复），{upload.hard ? '不合格' : '没解出 / 判题不过'} {upBad.length}
             </p>
+            {upload.hard && upOk.length > 0 ? (
+              <p class="adm-hint">
+                黑先 {upOk.filter((x) => x.side === 'black').length} 题，白先 {upOk.filter((x) => x.side === 'white').length} 题；其中 {upOk.filter((x) => x.move).length} 题从普通题库移过来
+              </p>
+            ) : null}
             {upGroups.length > 0 ? (
               <div class="adm-table-wrap" style={{ marginTop: '8px' }}>
                 <table class="adm-table">
@@ -2616,15 +2747,15 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
             ) : null}
             {upBad.length > 0 ? (
               <details style={{ marginTop: '8px' }}>
-                <summary class="adm-hint">没解出 / 判题不过的 {upBad.length} 题</summary>
+                <summary class="adm-hint">{upload.hard ? '不合格' : '没解出 / 判题不过'}的 {upBad.length} 题</summary>
                 <ul class="adm-hint" style={{ margin: '6px 0 0 18px', maxHeight: '240px', overflow: 'auto' }}>
                   {upBad.map((x, i) => <li key={`${x.id}-${i}`}>{x.id}：{x.reason}</li>)}
                 </ul>
               </details>
             ) : null}
             <div class="adm-row" style={{ gap: '8px', marginTop: '10px', alignItems: 'center' }}>
-              <button class="adm-btn adm-btn-primary" disabled={busy !== null || upGroups.every((g) => !upload.pick[g.key]!.on)} onClick={() => void addUpload()}>
-                {busy === 'add' ? (progress || '加入中…') : '加入练习'}
+              <button class="adm-btn adm-btn-primary" disabled={busy !== null || (upload.hard ? upOk.length === 0 : upGroups.every((g) => !upload.pick[g.key]!.on))} onClick={() => void (upload.hard ? addHardUpload() : addUpload())}>
+                {busy === 'add' ? (progress || '加入中…') : upload.hard ? '放进困难模式' : '加入练习'}
               </button>
               <button class="adm-btn" disabled={busy !== null} onClick={() => { setUpload(null); setUploadErr(''); }}>取消</button>
               {busy === 'add' && progress ? <span class="adm-hint">{progress}</span> : null}
@@ -2858,7 +2989,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
   const load = async () => {
     const r = await call<SanshouStats>('GET', '/api/manage/sanshou');
     if (r.status === 401) return onOut();
-    if (!r.ok) return onError(r.data.error ?? '读取三手胜题库失败');
+    if (!r.ok) return onError(r.data.error ?? '读取 VCT 题库失败');
     take(r.data);
   };
   useEffect(() => {
@@ -2877,7 +3008,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
     if (r.status === 401) return onOut();
     if (!r.ok) return onError(r.data.error ?? '保存失败');
     take(r.data);
-    onOk('三手胜题集设置已保存');
+    onOk('VCT 题集设置已保存');
   };
 
   const toggleSet = async (name: string) => {
@@ -2951,10 +3082,11 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <>
+      <BaseFileCard note="基础题库在服务器上，不在代码仓库里。整份换用标准格式的题集文件（和讲题面板读的 sanshou/puzzles.json 一样）。" path="/api/manage/sanshou/base" onDone={() => void load()} onOk={onOk} onError={onError} onOut={onOut} />
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <div>
-            <h2 class="adm-h2">三手胜题集</h2>
+            <h2 class="adm-h2">VCT 题集</h2>
             <Field label="每人每天能看几道题的答案">
               <Num label="每人每天能看几道题的答案" value={answersPerDay} lo={0} hi={999} unit="道" onChange={setAnswersPerDay} />
             </Field>
@@ -3078,7 +3210,13 @@ const SANSHOU_FORMAT_DOC = `{
       "tags": ["反三", "造禁"],      // 题型标签
       "answer": ["H10", "H11", "G10"], // 答案主变化，攻守交替
       "explain": "讲解文字",
-      "note": "备注"
+      "note": "备注",
+      "quiz": {                      // 只有做棋题才写：先判断再下一手，正解是 answer 的第一手，讲解是 explain
+        "judge": "build",            // kill 该杀 / guard 该守 / build 该做棋
+        "options": [{ "at": "H10", "score": 100 }], // 只能从这几个点里选；不写就全盘随便点
+        "lines": [{ "title": "H10 之后", "moves": ["H10", "H11"] }], // 变化演示，"-" 是这一手不下
+        "bad": [{ "at": "G8", "text": "点错这里说的话" }]
+      }
     }
   ]
 }

@@ -38,8 +38,8 @@ describe('identity account helpers', () => {
       'x-user-id': 'u-server-12345',
       'x-device-key': 'k-secret-12345678',
     });
-    // 只注册一次，注册完把默认名字也存到账号
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/account/register', '/api/account/profile']);
+    // 只注册一次
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/account/register')).toHaveLength(1);
   });
 
   it('ensureAccount(true) 带着本机编号重新注册，以服务端给的编号为准', async () => {
@@ -58,7 +58,7 @@ describe('identity account helpers', () => {
     expect(getUserId()).toBe('new-user-67890');
     expect(getDeviceKey()).toBe('new-key-87654321');
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
-    expect(body).toEqual({ userId: 'old-user-12345' });
+    expect(body).toEqual({ userId: 'old-user-12345', key: expect.stringMatching(/^[\w-]{32,128}$/) });
   });
 
   it('syncProfile posts nickname and avatar when deviceKey exists', async () => {
@@ -78,10 +78,57 @@ describe('identity account helpers', () => {
     expect(JSON.parse(String(init.body))).toEqual({ nickname: '测试棋手', avatar: 'fox' });
   });
 
-  it('没起过名字就给一个默认名字，以后不变', async () => {
-    const { getNickname } = await import('../src/identity.ts');
-    const name = getNickname();
-    expect(name).toMatch(/^[\u4e00-\u9fa5]{4,5}\d{2}$/);
-    expect(getNickname()).toBe(name);
+  it('注册没收到回信，下次带着同样的编号和钥匙再来', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('断网'));
+    vi.stubGlobal('fetch', fetchMock);
+    const { ensureAccount } = await import('../src/identity.ts');
+    expect(await ensureAccount()).toBeNull();
+    expect(await ensureAccount()).toBeNull();
+    const [a, b] = fetchMock.mock.calls.map((c) => String(c[1].body));
+    expect(JSON.parse(a!).userId).toBeTruthy();
+    expect(b).toBe(a);
+  });
+
+  /** 本机存着 local，服务器说名字是 server */
+  const check = async (local: string, server: unknown, during?: (set: (n: string) => void) => void) => {
+    store.set('renju.userId', 'user-12345678');
+    store.set('renju.deviceKey', 'key-1234567890');
+    if (local) store.set('renju.nickname', local);
+    const { checkAccount, getNickname, setNickname } = await import('../src/identity.ts');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => (during?.(setNickname), server)));
+    const changed = vi.fn();
+    vi.stubGlobal('dispatchEvent', changed);
+    await checkAccount();
+    return { name: getNickname(), changed: changed.mock.calls.length };
+  };
+  const says = (nickname: string) => ({ ok: true, json: async () => ({ nickname }) });
+
+  it('名字以服务器上的为准：有就拿回来，没有就是还没起过名', async () => {
+    expect(await check('', says('老张'))).toEqual({ name: '老张', changed: 1 });
+    vi.resetModules();
+    expect(await check('老张', says('老张'))).toEqual({ name: '老张', changed: 0 });
+    vi.resetModules();
+    expect(await check('老张', says(''))).toEqual({ name: '', changed: 1 });
+  });
+
+  it('服务器没答上来、等回信时自己刚起了名，都不动', async () => {
+    expect(await check('老张', { ok: false })).toEqual({ name: '老张', changed: 0 });
+    vi.resetModules();
+    expect(await check('', says(''), (set) => set('小李'))).toEqual({ name: '小李', changed: 0 });
+  });
+
+  it('第一次注册时本机已有名字，先存到服务器再核对', async () => {
+    store.set('renju.nickname', '老张');
+    let saved = '';
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: { body: string }) => {
+      if (url.endsWith('/register')) return { ok: true, json: async () => ({ userId: 'user-12345678', key: 'key-1234567890', nickname: '' }) };
+      if (url.endsWith('/profile')) saved = (JSON.parse(init!.body) as { nickname: string }).nickname;
+      return says(saved);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { checkAccount, getNickname } = await import('../src/identity.ts');
+    await checkAccount();
+    expect(getNickname()).toBe('老张');
+    expect(saved).toBe('老张');
   });
 });

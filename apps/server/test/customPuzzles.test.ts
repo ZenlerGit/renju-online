@@ -1,12 +1,12 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SITE_CONFIG } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { CustomPuzzleService } from '../src/customPuzzles.ts';
 import { Store } from '../src/db.ts';
-import { PuzzleStore } from '../src/puzzleStore.ts';
+import { onError, router } from '../src/http.ts';
 import * as site from '../src/site.ts';
 
 /** 自己出题：起一个只有这组接口的小服务，用真的账号和内存数据库 */
@@ -16,12 +16,6 @@ let base = '';
 let store: Store;
 let service: CustomPuzzleService;
 let limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
-
-const body = async (req: IncomingMessage) => {
-  let s = '';
-  for await (const c of req) s += c;
-  return s ? JSON.parse(s) : {};
-};
 
 type User = Record<string, string>;
 let account: AccountService;
@@ -36,19 +30,21 @@ async function call(who: User | null, path: string, data?: unknown): Promise<{ s
   return { status: r.status, body: await r.json() };
 }
 
-const QUIZ = { rule: 'renju', side: 'black', code: 'b:h8i9;w:j8', title: '', note: '考点\n四三' };
+const QUIZ = { rule: 'renju', side: 'black', kind: 'vct', code: 'b:h8i9;w:j8', title: '', note: '考点\n四三' };
+/** 黑 K8 成活四就赢 */
+const VCF = { kind: 'vcf', code: 'b:h8i8j8;w:a1', proof: [{ x: 10, y: 7 }] };
 const publish = async (who: User, extra: object = {}) => (await call(who, '/api/puzzles', { ...QUIZ, ...extra })).body.id as string;
 
 beforeEach(async () => {
   limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
   vi.spyOn(site, 'currentSite').mockImplementation(() => ({ ...DEFAULT_SITE_CONFIG, customPuzzle: limits }));
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   account = new AccountService(store);
   service = new CustomPuzzleService(store, account);
-  http = createServer((req, res) => {
-    const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
-    void service.handle(req, res, new URL(req.url!, 'http://x'), '1.1.1.1', json, () => body(req)).then((ok) => ok || json(res, 404, {}));
-  });
+  const app = router();
+  app.onError(onError);
+  app.route('/', service.routes());
+  http = createAdaptorServer({ fetch: app.fetch }) as Server;
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 });
@@ -91,7 +87,7 @@ describe('自己出题', () => {
     expect(dup.status).toBe(409);
     expect(dup.body.sameId).toBe(id);
     expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle', kind: 'vct' })).status).toBe(200);
-    expect((await call(b, '/api/puzzles', { ...QUIZ, rule: 'freestyle' })).status).toBe(400);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, ...VCF, rule: 'freestyle' })).status).toBe(400);
     expect((await call(b, `/api/puzzles/${id}/delete`, {})).status).toBe(403);
     expect((await call(a, `/api/puzzles/${id}/delete`, {})).status).toBe(200);
     expect((await call(a, `/api/puzzles/${id}`)).status).toBe(404);
@@ -177,7 +173,7 @@ describe('自己出题', () => {
   it('VCF 题交上来当场判：每手要冲四、对方自动挡，赢了算对；不算待批改', async () => {
     const a = user('甲');
     const b = user('乙');
-    const id = await publish(a, { code: 'b:h8i8j8;w:a1' });
+    const id = await publish(a, VCF);
     const bad = await call(b, `/api/puzzles/${id}/answers`, { moves: 'a15' });
     expect((await call(b, `/api/puzzles/answers/${bad.body.id}`)).body.answer).toMatchObject({ verdict: 'wrong', seen: true, note: '第 1 手 A15：不是冲四' });
     const good = await call(b, `/api/puzzles/${id}/answers`, { moves: 'k8' });
@@ -187,10 +183,20 @@ describe('自己出题', () => {
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'k8' })).status).toBe(409);
   });
 
+  it('VCF 题要带一条走得通的杀法才能发布；VCT 不用', async () => {
+    const a = user('甲');
+    const send = async (extra: object) => (await call(a, '/api/puzzles', { ...QUIZ, ...VCF, ...extra })).body;
+    for (const proof of [undefined, [], 'k8', [null], [{ x: 10.5, y: 7 }], [{ x: 99, y: 7 }], [{ x: 0, y: 0 }]]) expect((await send({ proof })).error).toContain('没有 VCF');
+    expect((await send({ code: 'b:h8i8;w:a1' })).error).toContain('没有 VCF');
+    expect((await send({ side: 'white' })).error).toContain('没有 VCF');
+    expect((await send({ kind: 'vct', proof: undefined })).id).toBeTruthy();
+    expect((await send({})).error).toContain('已经有这个局面');
+  });
+
   it('判错可以再交，到次数上限为止；答对就不用再交', async () => {
     const a = user('甲');
     const b = user('乙');
-    const id = await publish(a);
+    const id = await publish(a, VCF);
     for (let i = 0; i < 3; i++) expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'g7' })).status).toBe(200);
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'g7' })).body.error).toContain('最多交 3 次');
   });
@@ -214,30 +220,22 @@ describe('自己出题', () => {
   it('趣味题：带棋盘大小发布，广场能单独筛，同样的不能重复发，不收答案', async () => {
     const a = user('甲');
     const b = user('乙');
-    const plain = await publish(a);
+    const plain = await publish(a, VCF);
     const vct = await publish(a, { kind: 'vct', code: 'b:h8i9;w:j9' });
-    const code = '24x13;b:a1x13;w:b1';
-    const id = await publish(a, { code });
+    const proof = [{ x: 10, y: 5 }];
+    const id = await publish(a, { kind: 'vcf', code: '24x13;b:h8i8j8x13;w:a1', proof });
     const fun = (await call(null, '/api/puzzles?kind=vcf&style=fun')).body.puzzles;
     expect(fun).toHaveLength(1);
-    expect(fun[0]).toMatchObject({ id, board: '24x13', black: 'x13a1', white: 'b1' });
+    expect(fun[0]).toMatchObject({ id, board: '24x13', black: 'x13h8i8j8', white: 'a1' });
     const ids = async (query: string) => ((await call(null, `/api/puzzles${query}`)).body.puzzles as { id: string }[]).map((p) => p.id).sort();
     expect(await ids('')).toEqual([plain, vct, id].sort());
     expect(await ids('?kind=vcf')).toEqual([plain, id].sort());
     expect(await ids('?kind=vcf&style=plain')).toEqual([plain]);
     expect(await ids('?kind=vct')).toEqual([vct]);
-    expect((await call(b, '/api/puzzles', { ...QUIZ, code: '24x13;b:x13a1;w:b1' })).body.sameId).toBe(id);
-    expect((await call(b, '/api/puzzles', { ...QUIZ, code: '25x13;b:x13a1;w:b1' })).status).toBe(200);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, kind: 'vcf', code: '24x13;b:x13h8i8j8;w:a1', proof })).body.sameId).toBe(id);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, kind: 'vcf', code: '25x13;b:x13h8i8j8;w:a1', proof })).status).toBe(200);
+    expect((await call(b, '/api/puzzles', { ...QUIZ, kind: 'vcf', code: '26x13;b:x13h8;w:a1', proof })).body.error).toContain('没有 VCF');
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'c1' })).status).toBe(400);
-  });
-
-  it('老数据库没有棋盘大小、题型这几列：补上，原来的题还是 15 路、算 VCF', () => {
-    const db = new DatabaseSync(':memory:');
-    new PuzzleStore(db);
-    db.exec('ALTER TABLE custom_puzzles DROP COLUMN board; ALTER TABLE custom_puzzles DROP COLUMN kind; ALTER TABLE puzzle_answers DROP COLUMN opened_at; CREATE TABLE accounts (id TEXT, nickname TEXT, avatar TEXT)');
-    db.exec(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, status, created_at, published_at) VALUES ('10000000', 'a', 'renju', 'black', 'h8', 'i9', 'k', 'open', 1, 1)`);
-    expect(new PuzzleStore(db).get('10000000')).toMatchObject({ board: '', kind: 'vcf', black: 'h8' });
-    db.close();
   });
 
   it('点赞同一人只算一次，不能给自己点', async () => {

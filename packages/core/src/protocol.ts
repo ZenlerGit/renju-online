@@ -1,14 +1,15 @@
-import type { ConfigPatch, GameConfig, TeamId } from './config.ts';
+import type { GameConfig, TeamId } from './config.ts';
 import type { GameResult, PlacedMove, Roster, Turn } from './game.ts';
 import type { Point, Stone } from './board.ts';
 import type { DuoBanView, DuoMode, DuoStats, DuoView } from './duo/index.ts';
 import type { Position } from './position.ts';
 import type { RuleId } from './rules/index.ts';
-import type { ChatChannel, ChatMessage } from './chat.ts';
+import type { ChatMessage } from './chat.ts';
 import type { OpeningId } from './config.ts';
 import type { BotLevel } from './bot.ts';
 import type { HumanProfile } from './human.ts';
-import type { OpeningAction, OpeningErrorCode } from './opening.ts';
+import type { RoomMatchView } from './match.ts';
+import type { OpeningErrorCode } from './opening.ts';
 
 /**
  * 客户端与服务端的 WebSocket 消息（JSON）。
@@ -16,70 +17,8 @@ import type { OpeningAction, OpeningErrorCode } from './opening.ts';
  */
 export const PROTOCOL_VERSION = 18;
 
-export type ClientMessage =
-  /** avatar：头像（AVATARS 里的一个，空 = 默认的名字首字）；rapfi：这台设备能跑 Rapfi 网页版（能帮机器人算困难、大师）；key：设备钥匙 */
-  | { t: 'hello'; v: number; userId: string; nickname: string; avatar?: string; rapfi?: boolean; multi?: boolean; key?: string }
-  | { t: 'join'; roomId: string; uiMode?: 'simple' | 'full' }
-  | { t: 'rename'; nickname: string; avatar?: string }
-  | { t: 'sit'; team: TeamId; seat: number }
-  | { t: 'stand' }
-  | { t: 'ready'; ready: boolean }
-  | { t: 'config'; patch: ConfigPatch }
-  /** 座位上的非房主：提议改规则（不能改人数），发起投票 */
-  | { t: 'propose'; patch: ConfigPatch }
-  /** 回应改规则投票：座位上的真人投票；房主不论在不在座，同意直接通过、拒绝直接否决 */
-  | { t: 'vote'; accept: boolean }
-  | { t: 'start' }
-  | { t: 'move'; x: number; y: number }
-  /** 搅局：点一个位置（选好点、放干扰点、猜点，由现在的步骤决定）。key 是 DuoView.key */
-  | { t: 'duoPoint'; key: string; x: number; y: number }
-  /** 搅局：棋盘遮着时点了「放置」（开始想），或「不放置」（放弃这一步） */
-  | { t: 'duoReady'; key: string; place: boolean }
-  /** 搅局：放干扰点时先点了哪里（还没确定），只给队友看 */
-  | { t: 'duoAim'; key: string; x: number; y: number }
-  /** 搅局：用 🛡️ 消除 (x, y) 的禁点 */
-  | { t: 'duoPower'; key: string; x?: number; y?: number }
-  /** 认输：单人队立即生效，多人队需要同队在线队员都同意 */
-  | { t: 'resign' }
-  /** 托管：on 开 / 关；premium 用高级托管（后台开了才有） */
-  | { t: 'auto'; on: boolean; premium?: boolean }
-  /** 请求悔棋 / 提和：任意回合都行（悔棋撤回到本队最近一手），对方任意一人同意即可 */
-  | { t: 'undo' }
-  | { t: 'draw' }
-  /** 回应当前的请求 */
-  | { t: 'answer'; accept: boolean }
-  /** 开局阶段的操作（摆子、选颜色、Swap2 选择、打点、选点），由轮到的队员发出 */
-  | { t: 'opening'; action: OpeningAction }
-  /**
-   * 局后摆棋（只在没有对局时，只有座位上的人）：见 FreeOp。
-   * rev 是自己看到的自由棋盘版本号；和服务器当前版本不一样说明别人先动了，这次操作丢掉（错误码 stale）。
-   */
-  | { t: 'free'; op: FreeOp; rev: number }
-  /** 房主或该队队长（1 号位）：在空座位上添加机器人（只能在对局开始前） */
-  | { t: 'addBot'; team: TeamId; seat: number; level: BotLevel }
-  /** 房主或该队队长：移除座位上的机器人 */
-  | { t: 'removeBot'; team: TeamId; seat: number }
-  | { t: 'kick'; userId: string }
-  /** 房主或该队队长：把座位上的真人请回观战席（只在没有对局时） */
-  | { t: 'unseat'; userId: string }
-  /** 房主：对局中掉线超过 60 秒的队员由一位在线观众接替 */
-  | { t: 'substitute'; userId: string; by: string }
-  | { t: 'chat'; channel: ChatChannel; text: string }
-  /** 互动道具：扔给房间里的某个人（座位上的人、机器人或观众） */
-  | { t: 'prop'; to: string; kind: PropKind }
-  /** 发表情：自己的头像变成表情动画 */
-  | { t: 'emote'; kind: EmoteKind }
-  /** 房主：禁言 / 解除禁言 */
-  | { t: 'mute'; userId: string; muted: boolean }
-  | { t: 'transferHost'; userId: string }
-  | { t: 'leave' }
-  /** 房主：纯 AI 对局（赛博斗蛐蛐）控制：暂停 / 继续 / 停止 / 后退 / 前进 / 暂停时摆子 */
-  | { t: 'aiControl'; op: 'pause' | 'resume' | 'stop' | 'back' | 'forward' | 'play' | 'enterCyber' | 'exitCyber'; x?: number; y?: number }
-  /** 点“我还在”：房间闲置解散预告时续期 */
-  | { t: 'alive' }
-  /** 替机器人算好的一步（回应 botJob）；winrate 是机器人一方的胜率，speed 是这台设备每秒算多少步；ease 是拟人机器人这手有多显然（0–1），服务器按它定想多久 */
-  | { t: 'botResult'; id: string; x: number; y: number; winrate?: number; speed?: number; ease?: number }
-  | { t: 'ping' };
+/** 客户端 → 服务端的消息，schema 和每条的说明在 clientMessage.ts */
+export type { ClientMessage } from './clientMessage.ts';
 
 export type ErrorCode =
   | 'bad-request'
@@ -138,6 +77,8 @@ export type ErrorCode =
   | 'no-vote'
   | 'no-change'
   | 'auth'
+  /** 匹配的对局：座位和规则是定好的 */
+  | 'match-locked'
   | OpeningErrorCode;
 
 export type ServerMessage =
@@ -327,6 +268,8 @@ export interface RoomView {
   cyberMode?: boolean;
   /** 搅局正在走的这一手（每个人看到的不同） */
   duo?: DuoView;
+  /** 匹配配出来的房间 */
+  match?: RoomMatchView;
   /** 服务端发出快照的时刻，客户端据此校正倒计时 */
   now: number;
 }

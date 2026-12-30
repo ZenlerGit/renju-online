@@ -1,6 +1,6 @@
 /**
  * 首页（完整模式）的三块：轮播大图、快捷入口、资讯。轮播和快捷入口存在站点配置 `home` 里，资讯存在服务端的 news 表。
- * 每条都能设上下架时间、给谁看、点了去哪；后台「内容 → 首页」里改。规格见 docs/规划-首页推广位.md。
+ * 每条都能设上下架时间、给谁看、点了去哪；后台「内容 → 首页与开屏」里改。规格见 docs/规划-首页推广位.md。
  */
 
 /** 条目给谁看（界面模式） */
@@ -25,7 +25,7 @@ export const HOME_TARGETS = {
   join: { name: '加入房间（输房间号）', path: '/battle?join=1', params: [] },
   endgame: { name: '残局主页', path: '/endgame', params: [] },
   vcf: { name: '残局 · VCF 练习', path: '/endgame?s=vcf_practice', params: [] },
-  sanshou: { name: '残局 · 三手胜', path: '/endgame?s=sanshou', params: [] },
+  sanshou: { name: '残局 · VCT', path: '/endgame?s=sanshou', params: [] },
   plaza: { name: '题目广场', path: '/plaza', params: [] },
   customPuzzle: { name: '自己出题', path: '/p/new', params: [] },
   textPuzzle: { name: '自己出题 · 根据文字出题', path: '/p/new?kind=vcf&style=fun', params: [] },

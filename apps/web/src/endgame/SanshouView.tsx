@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SingleTip } from '../components/SingleTip.tsx';
 import { go, up, useSearch } from '../nav.ts';
-import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type Stone } from '@renju/core';
+import { useDoing } from '../presence.ts';
+import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type SanshouQuiz, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
-import { BoardThumb } from '../components/BoardThumb.tsx';
 import { engineCandidates, engineUsable, warmEngine, type AnalyzeProgress } from '../engine/analyze.ts';
 import { playBlocked, playResult, playStone } from '../sound.ts';
 import { loadSite } from '../site.ts';
 import { track } from '../track.ts';
+import { useTip } from '../custom/Tip.tsx';
+import { lockedTip, mustDoFirst, rememberPuzzle } from './map/trail.ts';
+import { QuizPlay } from './QuizPlay.tsx';
+import { loadVctIndex, loadVctSet, vctUrl, type VctIndex } from './vct.ts';
 
 /** 三手胜题（/sanshou/set-<key>.json 里的一道，字段同服务端 SanshouPuzzle） */
 export interface SanshouPuzzle {
@@ -31,36 +35,11 @@ export interface SanshouPuzzle {
   note: string;
   link: string;
   alsoIn: string[];
+  /** 做棋题才有：先判断再下一手 */
+  quiz?: SanshouQuiz;
 }
 
-interface SanshouSet {
-  name: string;
-  key: string;
-  count: number;
-  black: number;
-  white: number;
-  goals: string[];
-  /** 分类：玩家端按它分组 */
-  group: string;
-  difficulties: string[];
-}
-
-const cache = new Map<string, Promise<unknown>>();
-/** 读 /sanshou/ 下的文件，同一个只读一次，失败了下次重读 */
-function loadJson<T>(name: string): Promise<T> {
-  let p = cache.get(name) as Promise<T> | undefined;
-  if (!p) {
-    p = fetch(`/sanshou/${name}`, { cache: 'no-cache' }).then((r) => {
-      if (!r.ok) throw new Error(String(r.status));
-      return r.json() as Promise<T>;
-    });
-    p.catch(() => cache.delete(name));
-    cache.set(name, p);
-  }
-  return p;
-}
-
-function initialStones(p: SanshouPuzzle): BoardStone[] {
+export function initialStones(p: SanshouPuzzle): BoardStone[] {
   const out: BoardStone[] = [];
   for (const [list, stone] of [[p.black, 'black'], [p.white, 'white']] as const) {
     for (const c of list) {
@@ -71,127 +50,49 @@ function initialStones(p: SanshouPuzzle): BoardStone[] {
   return out;
 }
 
-const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
+export const sideName = (s: Stone) => (s === 'black' ? '黑先' : '白先');
 
-/** 残局页的「三手胜」tab：题集 → 题目列表 → 做题 */
-/** 三手胜题目总数（残局主页横条上显示） */
-export function loadSanshouTotal(): Promise<number> {
-  return loadJson<SanshouIndex>('index.json').then((d) => d.sets.reduce((n, x) => n + x.count, 0));
-}
-
-/** 三手胜里的三层（题集列表 → 题集 → 做题）记在网址里：?s=sanshou&set=题集&p=第几题 */
-function sanshouUrl(set?: string | null, p?: number | null): string {
-  return `/endgame?s=sanshou${set ? `&set=${set}` : ''}${set && p != null ? `&p=${p}` : ''}`;
-}
-
-/** 三手胜里的上一层：做题 → 题集 → 题集列表；已经在题集列表返回 null */
-export function sanshouParent(search: string): string | null {
-  const q = new URLSearchParams(search);
-  const set = q.get('set');
-  if (!set) return null;
-  return q.has('p') ? sanshouUrl(set) : sanshouUrl();
-}
-
-interface SanshouIndex {
-  sets: SanshouSet[];
-  /** 每人每天能看几道题的答案 */
-  answersPerDay: number;
-  /** 防守方现场算的节点数和最长秒数 */
-  defendNodes: number;
-  defendSeconds: number;
-}
-
-/** seen：今天看过答案的题；onSee：记下看了这题的答案 */
-export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: string) => void }) {
-  const [answersPerDay, setAnswersPerDay] = useState(0);
-  const [defend, setDefend] = useState<{ nodes: number; seconds: number }>({ nodes: 1_700_000, seconds: 8 });
-  const [sets, setSets] = useState<SanshouSet[] | null>(null);
+/** VCT 做题，题集和第几题在网址里。solved：做对过的题；seen：今天看过答案的题；onSee：记下看了这题的答案；onSolved：做对了 */
+export function SanshouView({ solved, seen, onSee, onSolved }: { solved: ReadonlySet<string>; seen: string[]; onSee: (id: string) => void; onSolved: (id: string) => void }) {
+  const [index, setIndex] = useState<VctIndex | null>(null);
   const [err, setErr] = useState(false);
-  /** 黑先的题按不按禁手下；换题时保留，离开三手胜再进来又是勾上的 */
-  const [renju, setRenju] = useState(true);
+  const [tip, showTip] = useTip();
   const [list, setList] = useState<SanshouPuzzle[] | null>(null);
   const q = new URLSearchParams(useSearch());
-  const setKey = q.get('set');
-  const pNo = q.get('p');
-  const idx = pNo && /^\d+$/.test(pNo) ? Number(pNo) : null;
-  const open = sets?.find((x) => x.key === setKey) ?? null;
+  const setKey = q.get('set') ?? '';
+  const idx = Number(q.get('p'));
+  const open = index?.sets.find((x) => x.key === setKey);
+  const puzzle = list?.[idx];
+  useDoing(open && `${open.name} 第 ${idx + 1} 题`);
 
-  useEffect(() => {
-    loadJson<SanshouIndex>('index.json').then((d) => {
-      setSets(d.sets);
-      setAnswersPerDay(d.answersPerDay);
-      setDefend({ nodes: d.defendNodes, seconds: d.defendSeconds });
-    }, () => setErr(true));
-  }, []);
+  useEffect(() => void loadVctIndex().then(setIndex, () => setErr(true)), []);
   useEffect(() => {
     setList(null);
-    if (setKey) loadJson<{ puzzles: SanshouPuzzle[] }>(`set-${setKey}.json`).then((d) => setList(d.puzzles), () => setErr(true));
+    void loadVctSet(setKey).then(setList, () => setErr(true));
   }, [setKey]);
-
-  const openSet = (s: SanshouSet) => go(sanshouUrl(s.key));
-  const setIdx = (i: number | null) => (i === null ? up(sanshouUrl(setKey)) : go(sanshouUrl(setKey, i)));
+  useEffect(() => {
+    if (open && puzzle) rememberPuzzle('vct', open.group, puzzle.id);
+  }, [open, puzzle]);
 
   if (err) return <p class="muted center" style={{ padding: '40px 16px' }}>题库读不到，稍后再试</p>;
-  if (!sets) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
-  if (sets.length === 0) return <p class="muted center" style={{ padding: '40px 16px' }}>还没有题</p>;
+  if (!index || !list) return <p class="muted center" style={{ padding: '40px 16px' }}>加载中…</p>;
+  if (!puzzle) return <p class="muted center" style={{ padding: '40px 16px' }}>没有这道题</p>;
 
-  if (open && list && idx !== null && list[idx]) {
-    return <SanshouPlay key={list[idx].id} puzzle={list[idx]} index={idx} total={list.length} answersLeft={Math.max(0, answersPerDay - seen.length)} defend={defend} renju={renju} onRenju={setRenju} seen={seen.includes(list[idx].id)} onSee={onSee} onBack={() => setIdx(null)} onGo={(i) => go(sanshouUrl(setKey, i), true)} />;
-  }
-  if (open) {
-    return (
-      <div class="ss-wrap">
-        <button type="button" class="ss-back" onClick={() => up(sanshouUrl())}>‹ {open.name}</button>
-        {!list ? (
-          <p class="muted center" style={{ padding: '30px 0' }}>加载中…</p>
-        ) : (
-          <div class="ss-grid">
-            {list.map((p, i) => (
-              <button type="button" class="ss-cell" key={p.id} onClick={() => setIdx(i)}>
-                <BoardThumb stones={initialStones(p)} />
-                <span class="ss-cell-foot">
-                  <span class="num bold">{p.no}</span>
-                  <span class="tiny muted">{sideName(p.side)}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-  // 按分类分组：组的先后按组里第一个题集在后台排的位置，超难题总在最后
-  const groups: { name: string; sets: SanshouSet[] }[] = [];
-  for (const x of sets) {
-    const g = groups.find((y) => y.name === x.group);
-    if (g) g.sets.push(x);
-    else groups.push({ name: x.group, sets: [x] });
-  }
-  groups.sort((a, b) => Number(a.name === '超难题') - Number(b.name === '超难题'));
+  const onGo = (i: number) => {
+    const first = i > idx ? mustDoFirst(list.map((p) => p.id), solved, i) : null;
+    if (first) showTip(lockedTip(first, idx + 1));
+    else go(vctUrl(setKey, i), true);
+  };
+  const common = { puzzle, index: idx, total: list.length, onBack: () => up(vctUrl(setKey)), onGo, onSolved: () => onSolved(puzzle.id) };
   return (
-    <div class="ss-wrap">
-      {groups.map((g) => (
-        <section class="ss-group" key={g.name}>
-          <div class="ss-group-head">
-            <span class="ss-group-name">{g.name}</span>
-            <span class="tiny muted">{g.sets.length} 个题集 · {g.sets.reduce((n, x) => n + x.count, 0)} 题</span>
-          </div>
-          {g.sets.map((s) => (
-            <button type="button" class="ss-set" key={s.key} onClick={() => openSet(s)}>
-              <div class="ss-set-top">
-                <span class="ss-set-name">{s.name}</span>
-                <span class="ss-set-count num">{s.count} 题</span>
-              </div>
-              <div class="ss-chips">
-                {[...s.goals, ...s.difficulties].map((t) => <span class="ss-chip" key={t}>{t}</span>)}
-                {s.black ? <span class="ss-chip">黑先 {s.black}</span> : null}
-                {s.white ? <span class="ss-chip">白先 {s.white}</span> : null}
-              </div>
-            </button>
-          ))}
-        </section>
-      ))}
-    </div>
+    <>
+      {tip}
+      {puzzle.quiz ? (
+        <QuizPlay key={puzzle.id} {...common} quiz={puzzle.quiz} />
+      ) : (
+        <SanshouPlay key={puzzle.id} {...common} answersLeft={Math.max(0, index.answersPerDay - seen.length)} defend={{ nodes: index.defendNodes, seconds: index.defendSeconds }} seen={seen.includes(puzzle.id)} onSee={onSee} />
+      )}
+    </>
   );
 }
 
@@ -248,17 +149,19 @@ async function defenderMove(stones: BoardStone[], ruleId: RuleId, defend: { node
     const matchSeconds = (await loadSite()).bots.strength[5].matchSeconds;
     const match = matchSeconds ? { totalMs: matchSeconds * 1000, leftMs: Math.max(1, matchSeconds * 1000 - usedMs) } : undefined;
     const cands = await engineCandidates(ruleId, moves, { nodes: defend.nodes, maxSeconds: defend.seconds, match, nbest: 1, stopWhen: 'win', tag: '三手胜·防守', source: 'room' }, onProgress);
-    if (cands[0]) return cands[0].move;
+    const c = cands[0];
+    if (c) return c.move;
   }
-  return localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);
+  const local = localMove({ rule: ruleId, stones: stones.map((s) => ({ ...s })), toMove }, 3);
+  return local ?? null;
 }
 
 type Result = 'win' | 'lose' | null;
 
-function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju, seen, onSee, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; defend: { nodes: number; seconds: number }; renju: boolean; onRenju: (on: boolean) => void; seen: boolean; onSee: (id: string) => void; onBack: () => void; onGo: (i: number) => void }) {
+function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, onSolved, onBack, onGo }: { puzzle: SanshouPuzzle; index: number; total: number; answersLeft: number; defend: { nodes: number; seconds: number }; seen: boolean; onSee: (id: string) => void; onSolved: () => void; onBack: () => void; onGo: (i: number) => void }) {
   const me = puzzle.side;
-  // 白先的题常靠抓黑棋禁手取胜，一律有禁手
-  const ruleId: RuleId = me === 'white' || renju ? 'renju' : 'freestyle';
+  // 题库里的题都按有禁手出
+  const ruleId: RuleId = 'renju';
   // 对方的子排在最后：开局时对方的一颗子上带红色三角，一眼看出轮到谁下
   const base = initialStones(puzzle).sort((a, b) => Number(a.stone !== me) - Number(b.stone !== me));
   const [moves, setMoves] = useState<BoardStone[]>([]);
@@ -306,6 +209,8 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
     if (rule.isWin(board, p.x, p.y, me)) {
       setResult('win');
       playResult('win');
+      track('endgame_right', { kind: 'sanshou' });
+      onSolved();
       return;
     }
     const run = ++runRef.current;
@@ -337,6 +242,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
       if (rule.isWin(board, reply.x, reply.y, ai)) {
         setResult('lose');
         playResult('lose');
+        track('endgame_wrong', { kind: 'sanshou' });
       }
     } catch {
       if (run !== runRef.current) return;
@@ -389,15 +295,9 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, renju, onRenju
         {puzzle.difficulty ? <span class="ss-chip">{puzzle.difficulty}</span> : null}
         {puzzle.stars ? <span class="ss-chip">{'★'.repeat(puzzle.stars)}</span> : null}
         <span class="ss-chip">第 {puzzle.no} 题</span>
-        {me === 'black' ? (
-          <label class="ss-rule">
-            <input type="checkbox" checked={renju} onChange={(e) => { restart(); onRenju(e.currentTarget.checked); }} />
-            禁手
-          </label>
-        ) : null}
       </div>
       <div class="ss-board">
-        <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} />
+        <Board stones={shown} onPick={(p) => void pick(p)} onBack={showAnswer || !moves.length ? undefined : undo} showNumbers numberFrom={base.length} />
         {boardTip && (
           <div class="eg-overlay-tip" key={boardTip.key}>
             <span>{boardTip.text}</span>

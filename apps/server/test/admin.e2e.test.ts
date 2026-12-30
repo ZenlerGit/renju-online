@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, PROTOCOL_VERSION, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
+import { BUILTIN_WEB, DEFAULT_SITE_CONFIG, ENGINE_DIR, SPEECH_DIR, type AppAssets, PROTOCOL_VERSION, type OpeningBookFile, type RoomView, type ServerMessage, type SiteConfig } from '@renju/core';
 import { hashPassword } from '../src/admin.ts';
 
 /**
@@ -16,10 +16,15 @@ const PASSWORD = 'test-only-password-123';
 const dirs: string[] = [];
 const servers: ChildProcess[] = [];
 
+// 开局库不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BOOK = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'opening-book/sxg-v1.json');
+const HAS_BOOK = existsSync(BOOK);
+
 async function startServer(env: Record<string, string>): Promise<string> {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const dir = mkdtempSync(join(tmpdir(), 'renju-admin-'));
   dirs.push(dir);
+  if (HAS_BOOK) copyFileSync(BOOK, join(dir, 'opening-book.json'));
   const base: Record<string, string | undefined> = { ...process.env, ADMIN_PASSWORD_HASH: undefined, ADMIN_SECRET: undefined };
   const server = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/index.ts'], {
     cwd: resolve(import.meta.dirname, '..'),
@@ -183,6 +188,9 @@ describe('保存与校验', () => {
     ['悔棋 10 次', (c) => (c.defaults.undoLimit = 10), '悔棋'],
     ['倒计时 31 秒', (c) => (c.defaults.startCountdown = 31), '倒计时'],
     ['开局流程不存在', (c) => ((c.rules[0] as { opening: string }).opening = 'pro'), '开局流程'],
+    ['开局方式不存在', (c) => (c.rules[0]!.method = 'nope'), '开局方式'],
+    ['同一方式下多条规则却设了两层', (c) => (c.rules.find((r) => r.key === 'freeRandom5')!.level = 2), '三层'],
+    ['两条规则四个字段全一样', (c) => { c.rules[0]!.level = 3; c.rules.push({ ...structuredClone(c.rules[0]!), key: 'dup-1', name: '重复' }); }, '都一样'],
     ['底层规则不存在', (c) => ((c.rules[0] as { rule: string }).rule = 'caro'), '底层规则'],
     ['一句话说明超 60 字', (c) => (c.rules[0]!.desc = '字'.repeat(61)), '60'],
     ['图解坐标越界', (c) => (c.rules[0]!.steps = [{ title: 'a', text: '', board: { stones: [[5, 0, 'b']] } }]), '坐标'],
@@ -330,6 +338,11 @@ describe('开屏', () => {
     const saved = await api(BASE, 'PUT', '/api/manage/site', { cookie, body: { config: { ...site, splash } } });
     expect(saved.status).toBe(200);
     expect((await api(BASE, 'GET', '/api/home/splash')).body).toEqual({ items: [{ file, seconds: 2, skippable: false, fit: 'contain', color: '#5C3A1E', startAt: null, endAt: null }], backExit: true });
+    // App 的资源清单：开屏列表一样，开屏文件带完整校验值排在最前（引擎和语音模型在网页打包后才有，见 assets.test.ts）
+    const manifest = (await api(BASE, 'GET', '/api/assets')).body as AppAssets;
+    expect(manifest.splash).toEqual((await api(BASE, 'GET', '/api/home/splash')).body);
+    expect(manifest.files[0]).toEqual({ path: `/api/home/splash/${file}`, sha256: createHash('sha256').update(gif).digest('hex'), size: gif.length });
+    expect(manifest.files.slice(1).every((x) => x.path.startsWith(ENGINE_DIR) || x.path.startsWith(SPEECH_DIR))).toBe(true);
     const got = await fetch(`${BASE}/api/home/splash/${file}`);
     expect(got.headers.get('content-type')).toBe('image/gif');
     expect(Buffer.from(await got.arrayBuffer()).equals(gif)).toBe(true);
@@ -342,5 +355,46 @@ describe('开屏', () => {
     expect(Buffer.from(await tail.arrayBuffer()).equals(gif.subarray(-4))).toBe(true);
     expect((await fetch(`${BASE}/api/home/splash/${file}`, { headers: { range: `bytes=${gif.length}-` } })).status).toBe(416);
     expect((await fetch(`${BASE}/api/home/splash/0000000000000000.gif`)).status).toBe(404);
+  });
+});
+
+describe('开局库', () => {
+  it('改要登录', async () => {
+    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: {} })).status).toBe(401);
+  });
+
+  it.skipIf(!HAS_BOOK)('不登录能读，带 etag 没变就 304', async () => {
+    const res = await fetch(`${BASE}/api/opening-book`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as OpeningBookFile).openings).toHaveLength(26);
+    expect((await fetch(`${BASE}/api/opening-book`, { headers: { 'if-none-match': res.headers.get('etag')! } })).status).toBe(304);
+  });
+
+  it.skipIf(!HAS_BOOK)('整份换、改一个打点，马上生效；坏文件不收', async () => {
+    const cookie = await login();
+    const file = (await api(BASE, 'GET', '/api/opening-book')).body as OpeningBookFile;
+    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, openings: file.openings.slice(1) }, cookie })).body.error).toContain('缺开局：d1');
+    const up = await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, source: '测试版' }, cookie });
+    expect([up.status, up.body.file.source]).toEqual([200, '测试版']);
+    const o = file.openings[0]!, v = o.vars[0]!, [x, y] = v.pts[0]!;
+    const point = (grade: string | null) => api(BASE, 'POST', '/api/manage/opening-book/point', { body: { code: o.code, name: v.name, x, y, rank: 1, grade }, cookie });
+    expect((await point('没有这种')).status).toBe(400);
+    expect((await point('黑小优')).status).toBe(200);
+    const now = (await api(BASE, 'GET', '/api/opening-book')).body as OpeningBookFile;
+    expect(now.grades![now.openings[0]!.vars[0]!.pts.find((p) => p[0] === x && p[1] === y)![5]!]).toBe('黑小优');
+  });
+
+  it('结论类型和第 4 手的显示名能存住，重复的原词不收', async () => {
+    const cookie = await login();
+    const c = clone(await getSite());
+    c.openingGrades.push({ key: '黑稍优', name: '黑稍好', color: '#123456', side: 'balance' });
+    c.openingLabels[0]!.variantNames = { 寒预: '寒预改名' };
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(200);
+    const s = await getSite();
+    expect(s.openingGrades.at(-1)!.name).toBe('黑稍好');
+    expect(s.openingLabels[0]!.variantNames).toEqual({ 寒预: '寒预改名' });
+    c.openingGrades.push({ ...c.openingGrades[0]! });
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: c, cookie })).status).toBe(400);
+    expect((await api(BASE, 'PUT', '/api/manage/site', { body: DEFAULT_SITE_CONFIG, cookie })).status).toBe(200);
   });
 });

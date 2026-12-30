@@ -1,7 +1,16 @@
+import { normalizePacks } from '@renju/core';
 import {
+  fixStartSfx,
+  OPENING_GRADE_MAX,
+  type OpeningGrade,
   BOT_LEVELS,
+  CREATE_PRESET_MAX,
+  CREATE_PRESET_NAME_MAX,
+  type CreatePreset,
   DEFAULT_SITE_CONFIG,
   fixDuoConfig,
+  normalizeFair,
+  normalizeMatch,
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
@@ -17,12 +26,15 @@ import {
   OPENINGS,
   RULE_IDS,
   DEFAULT_RULE_GROUPS,
+  DEFAULT_OPENING_METHODS,
+  type OpeningMethodItem,
   COMMON_PHRASE_GROUP,
   type RuleGroupItem,
   type HumanProfile,
   defaultConfig,
   normalizeSiteConfig,
   normalizeHome,
+  fixPickPresets,
   fixRoomBar,
   fixViewDefaults,
   fixSimpleConfig,
@@ -38,6 +50,7 @@ import {
   type StepBoard,
   type MinigameEntry,
   normalizeSplash,
+  normalizeGifTiming,
 } from '@renju/core';
 import type { Store } from './db.ts';
 
@@ -169,6 +182,8 @@ function checkRule(r: unknown, i: number): SiteRule {
   need(typeof r.group === 'string' && r.group.trim() !== '', `${at}：没有选分类`);
   need(RULE_IDS.includes(r.rule as RuleId), `${at}：底层规则只能是 ${RULE_IDS.join('、')}`);
   need(OPENING_IDS.includes(r.opening as OpeningId), `${at}：开局流程不在可选列表中`);
+  need(typeof r.method === 'string' && r.method.trim() !== '', `${at}：没有选开局方式`);
+  need(r.level === 2 || r.level === 3, `${at}：层级只能是二层或三层`);
   need(isStr(r.desc, 60), `${at}：一句话说明最多 60 字`);
   need(typeof r.enabled === 'boolean', `${at}：启用开关不对`);
   need(typeof r.showForbidden === 'boolean', `${at}：禁手图开关不对`);
@@ -180,6 +195,8 @@ function checkRule(r: unknown, i: number): SiteRule {
     group: r.group as string,
     rule: r.rule as RuleId,
     opening: r.opening as OpeningId,
+    method: r.method as string,
+    level: r.level as 2 | 3,
     desc: r.desc,
     enabled: r.enabled,
     showForbidden: r.showForbidden,
@@ -263,8 +280,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       need(new Set(pattern.map((p) => `${p[0]},${p[1]}`)).size === pattern.length, `${at}有两颗子摆在了同一个点`);
       need(item.anywhere === undefined || typeof item.anywhere === 'boolean', `${at}位置设置不对`);
       need(item.book === undefined || typeof item.book === 'boolean', `${at}知识库开关不对`);
-      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(item.anywhere ? { anywhere: true } : {}), ...(item.book && item.kind === 'standard' ? { book: true } : {}) };
+      const names = item.variantNames;
+      need(names === undefined || (isObj(names) && Object.keys(names).length <= 100 && Object.entries(names).every(([k, v]) => k.length <= 12 && isStr(v, 24))), `${at}第 4 手的显示名不对，最多 24 字`);
+      return { id: item.id, kind: item.kind, name: item.name.trim(), intro: item.intro, enabled: item.enabled, pattern, ...(names && Object.keys(names).length ? { variantNames: names as Record<string, string> } : {}), ...(item.anywhere ? { anywhere: true } : {}), ...(item.book && item.kind === 'standard' ? { book: true } : {}) };
     });
+    const rawGrades = raw.openingGrades ?? DEFAULT_SITE_CONFIG.openingGrades;
+    need(Array.isArray(rawGrades) && rawGrades.length >= 1 && rawGrades.length <= OPENING_GRADE_MAX, `结论类型要有 1～${OPENING_GRADE_MAX} 种`);
+    const openingGrades: OpeningGrade[] = rawGrades.map((g, i) => {
+      const at = `第 ${i + 1} 种结论`;
+      need(isObj(g) && isStr(g.key, 10) && g.key.trim(), `${at}的原词不能为空，最多 10 字`);
+      need(isStr(g.name, 10) && g.name.trim(), `${at}的名字不能为空，最多 10 字`);
+      need(typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color), `${at}的颜色不对`);
+      need(g.side === 'win' || g.side === 'balance' || g.side === 'lose' || g.side === 'unknown', `${at}归哪一边不对`);
+      return { key: g.key.trim(), name: g.name.trim(), color: g.color, side: g.side };
+    });
+    need(new Set(openingGrades.map((g) => g.key)).size === openingGrades.length, '结论的原词有重复');
     const bw = raw.balancedWinrate ?? DEFAULT_SITE_CONFIG.balancedWinrate;
     need(isObj(bw) && typeof bw.min === 'number' && Number.isFinite(bw.min) && bw.min >= 0 && bw.min < 1 && typeof bw.max === 'number' && Number.isFinite(bw.max) && bw.max > 0 && bw.max <= 1 && bw.min < bw.max, '平衡开局胜率范围不正确');
     const balancedWinrate: SiteConfig['balancedWinrate'] = { min: bw.min, max: bw.max };
@@ -294,6 +324,34 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       return { key, name: gname };
     });
     for (const r of rules) need(groupKeys.has(r.group), `规则“${r.name}”的分类不在分类列表里`);
+
+    const rawMethods = raw.openingMethods ?? DEFAULT_OPENING_METHODS;
+    need(Array.isArray(rawMethods) && rawMethods.length >= 1 && rawMethods.length <= 20, '开局方式至少 1 个，最多 20 个');
+    const methodKeys = new Set<string>();
+    const openingMethods: OpeningMethodItem[] = rawMethods.map((m, i) => {
+      const at = `第 ${i + 1} 个开局方式`;
+      need(isObj(m) && typeof m.key === 'string' && typeof m.name === 'string' && (m.sub === undefined || typeof m.sub === 'string'), `${at}格式不对`);
+      const key = m.key.trim();
+      const mname = m.name.trim();
+      const sub = (m.sub ?? '').trim();
+      need(/^[\w-]{1,20}$/.test(key), `${at}的 key 只能用字母、数字、下划线、横线（1–20 个）`);
+      need(mname && [...mname].length <= 10, `${at}的名字不能为空，最多 10 字`);
+      need([...sub].length <= 6, `${at}的第三个框标签最多 6 字`);
+      need(!methodKeys.has(key), `开局方式“${mname}”重复了`);
+      methodKeys.add(key);
+      return { key, name: mname, sub };
+    });
+    for (const r of rules) need(r.duo || methodKeys.has(r.method), `规则“${r.name}”的开局方式不在开局方式列表里`);
+    const sameSlot = new Map<string, SiteRule[]>();
+    for (const r of rules) sameSlot.set(`${r.group}|${r.method}`, [...(sameSlot.get(`${r.group}|${r.method}`) ?? []), r]);
+    for (const list of sameSlot.values()) if (list.length > 1) for (const r of list) need(r.level === 3, `规则“${r.name}”的分类和开局方式下有 ${list.length} 条规则，都要设成三层`);
+    const combos = new Map<string, SiteRule>();
+    for (const r of rules) {
+      const k = `${r.group}|${r.method}|${r.rule}|${r.opening}`;
+      const other = combos.get(k);
+      need(!other, `规则“${r.name}”和“${other?.name}”的分类、开局方式、底层规则、开局流程都一样`);
+      combos.set(k, r);
+    }
 
     need(isObj(raw.options), '可选项格式不对');
     const o = raw.options;
@@ -335,6 +393,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(d.voteSeconds === undefined || isInt(d.voteSeconds, 5, 60), '改规则投票时限只能是 5–60 秒');
     need(typeof d.forbiddenHints === 'boolean', '禁手点提示开关不对');
     for (const k of ['showNumbers', 'showCoords', 'sound'] as const) need(d[k] === undefined || typeof d[k] === 'boolean', '显示默认值开关不对');
+    const rawPresets = d.presets ?? DEFAULT_SITE_CONFIG.defaults.presets;
+    need(Array.isArray(rawPresets) && rawPresets.length <= CREATE_PRESET_MAX, `建房预设最多 ${CREATE_PRESET_MAX} 个`);
+    const presets: CreatePreset[] = rawPresets.map((p, i) => {
+      const at = `第 ${i + 1} 个建房预设`;
+      need(isObj(p) && typeof p.name === 'string', `${at}格式不对`);
+      const name = p.name.trim();
+      need(name && [...name].length <= CREATE_PRESET_NAME_MAX, `${at}的名字不能为空，最多 ${CREATE_PRESET_NAME_MAX} 字`);
+      const rule = rules.find((r) => r.key === p.ruleKey);
+      need(rule, `预设“${name}”的规则不存在`);
+      need(rule.enabled, `预设“${name}”的规则“${rule.name}”没有启用`);
+      need(isInt(p.minutes, 1, MAX_CLOCK_VALUE), `预设“${name}”的局时只能是 1–${MAX_CLOCK_VALUE} 分`);
+      need(p.moveSeconds === 0 || isInt(p.moveSeconds, 5, MAX_CLOCK_VALUE), `预设“${name}”的步时只能是不限或 5–${MAX_CLOCK_VALUE} 秒`);
+      need(isInt(p.incrementSeconds, 0, MAX_CLOCK_VALUE), `预设“${name}”的加时只能是 0–${MAX_CLOCK_VALUE} 秒`);
+      return { name, ruleKey: rule.key, minutes: p.minutes as number, moveSeconds: p.moveSeconds as number, incrementSeconds: p.incrementSeconds as number };
+    });
     const defaults: SiteConfig['defaults'] = {
       ...(d as object),
       teamSizes: [d.teamSizes[0] as number, d.teamSizes[1] as number],
@@ -348,6 +421,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       autoStartInvite: d.autoStartInvite,
       startCountdown: d.startCountdown,
       voteSeconds: (d.voteSeconds as number | undefined) ?? DEFAULT_SITE_CONFIG.defaults.voteSeconds,
+      presets,
       forbiddenHints: d.forbiddenHints,
       showNumbers: d.showNumbers !== false,
       showCoords: d.showCoords !== false,
@@ -538,7 +612,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, balancedWinrate, rules, ruleGroups, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, gif: normalizeGifTiming(raw.gif), match: normalizeMatch(raw.match), packs: normalizePacks(raw.packs), startSfx: fixStartSfx(raw.startSfx), fair: normalizeFair(raw.fair), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), pickPresets: fixPickPresets(raw.pickPresets), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -563,7 +637,9 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
     parts.push(`规则${bits.length ? '（' + bits.join('；') + '）' : '（调整顺序）'}`);
   }
   if (!same(before.ruleGroups, after.ruleGroups)) parts.push('规则分类');
+  if (!same(before.openingMethods, after.openingMethods)) parts.push('开局方式');
   if (!same(before.openingLabels, after.openingLabels)) parts.push('开局标注');
+  if (!same(before.openingGrades, after.openingGrades)) parts.push('开局结论类型');
   if (!same(before.balancedWinrate, after.balancedWinrate)) parts.push('平衡开局胜率范围');
   const { roomIdleMinutes: idle0, posterThemes: poster0, ...options0 } = before.options;
   const { roomIdleMinutes: idle1, posterThemes: poster1, ...options1 } = after.options;
@@ -581,12 +657,15 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same([before.away, idle0], [after.away, idle1])) parts.push('掉线与托管');
   if (!same(poster0, poster1)) parts.push('邀请海报');
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
+  if (!same(before.match, after.match)) parts.push('匹配');
+  if (!same(before.fair, after.fair)) parts.push('排位防刷');
   if (!same(before.duo, after.duo)) parts.push('搅局');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');
   if (!same(before.home, after.home)) parts.push('首页');
   if (!same(before.splash, after.splash)) parts.push('开屏');
+  if (!same(before.gif, after.gif)) parts.push('整盘动图');
   if (!same(before.roomLayout, after.roomLayout)) parts.push(after.roomLayout ? '房间布局（调试台发布）' : '房间布局恢复默认');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -6,7 +6,9 @@ import { Board, getRule, parseCoord, otherStone } from '@renju/core';
 import { SanshouPool, recognize, setKey } from '../src/sanshouPool.ts';
 import type { Store } from '../src/db.ts';
 
-const BASE = resolve(import.meta.dirname, '../../../data/sanshou/puzzles.json');
+// 内容不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BASE = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'sanshou/puzzles.json');
+const HAS_BASE = existsSync(BASE);
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -63,14 +65,14 @@ describe('三手胜题库', () => {
     expect(r.items.map((i) => i.error)).toEqual(['有认不出的内容', '坐标不对或有重复的点', '盘面上已经有五连']);
   });
 
-  it('基础题库全部读进来，没有坏题', () => {
+  it.skipIf(!HAS_BASE)('基础题库全部读进来，没有坏题', () => {
     const s = pool().stats();
     expect(s.baseDropped).toEqual([]);
     expect(s.total).toBeGreaterThan(2600);
     expect(s.sets[0]).toMatchObject({ name: '三手胜1-入门题', count: 30, on: true, goals: ['三手胜'], difficulties: ['入门'] });
   });
 
-  it('基础题库的答案每手都合法，最后进攻方连五，或者冲四后黑棋只剩禁手点能挡', () => {
+  it.skipIf(!HAS_BASE)('基础题库的答案每手都合法，最后进攻方连五，或者冲四后黑棋只剩禁手点能挡', () => {
     const rule = getRule('renju');
     const bad: string[] = [];
     for (const p of pub(pool()).puzzles as { id: string; side: 'black' | 'white'; black: string[]; white: string[]; answer: string[] }[]) {
@@ -103,7 +105,7 @@ describe('三手胜题库', () => {
     expect(bad).toEqual([]);
   });
 
-  it('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {
+  it.skipIf(!HAS_BASE)('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {
     const p = pool();
     const first = p.setPuzzles('三手胜1-入门题')[0]!;
     const flip = (c: string) => 'ABCDEFGHIJKLMNO'[14 - 'ABCDEFGHIJKLMNO'.indexOf(c[0]!)]! + c.slice(1);
@@ -131,7 +133,7 @@ describe('三手胜题库', () => {
     expect(p.setPuzzles('三手胜1-入门题')[0]!.explain).toBe('先活三');
   });
 
-  it('后台关掉的题集玩家端看不到，顺序按后台排', () => {
+  it.skipIf(!HAS_BASE)('后台关掉的题集玩家端看不到，顺序按后台排', () => {
     const p = pool();
     p.apply({ sets: { '三手胜1-入门题': { on: false } }, order: ['三手胜2-初级题', '三手胜3-中级题'] });
     const view = pub(p) as { sets: { name: string }[]; puzzles: { set: string }[] };
@@ -151,7 +153,7 @@ describe('三手胜题库', () => {
     expect(() => p.apply({ answersPerDay: -1 })).toThrow();
   });
 
-  it('题集分类：没填自动分，后台填了按填的，只改开关不丢分类', () => {
+  it.skipIf(!HAS_BASE)('题集分类：没填自动分，后台填了按填的，只改开关不丢分类', () => {
     const p = pool();
     const group = (name: string) => (pub(p) as unknown as { sets: { name: string; group: string }[] }).sets.find((s) => s.name === name)!.group;
     expect(group('三手胜1-入门题')).toBe('三手胜');
@@ -162,5 +164,27 @@ describe('三手胜题库', () => {
     expect(group('棋谱控高级题')).toBe('高难题');
     p.apply({ sets: { 棋谱控高级题: { on: true } } });
     expect(group('棋谱控高级题')).toBe('高难题');
+  });
+
+  it('做棋题：收下判断、选点和变化，和同一局面的三手胜题分开算，内容不对的不收', async () => {
+    const p = pool();
+    const pos = { black: ['H8', 'I8'], white: ['H9', 'J8'] };
+    const quiz = { judge: 'build', options: [{ at: 'H7', score: 100 }, { at: 'G7', score: 40 }], lines: [{ title: '对方不理会', moves: ['h7', '-', 'H6'] }], bad: [{ at: 'G7', text: '慢了' }] };
+    const file = (q: unknown, answer = ['H7']) => ({ set: '做棋', goal: '做棋', puzzles: [{ ...pos, answer, explain: '成活二', quiz: q }] });
+    await p.add({ set: '普通', puzzles: [pos] }, 'a.json');
+    expect(await p.add(file(quiz), 'b.json')).toMatchObject({ added: 1, updated: 0 });
+    const old = pub(p).puzzles as { set: string; quiz?: unknown }[];
+    expect(old.find((x) => x.set === '普通')!.quiz).toBeUndefined();
+    expect(old.find((x) => x.set === '做棋')!.quiz).toMatchObject({ judge: 'build', lines: [{ moves: ['H7', '-', 'H6'] }] });
+    expect(p.stats().sets.find((x) => x.name === '做棋')!.group).toBe('做棋');
+    // 再传一次改过的，换成新的内容
+    expect(await p.add(file({ ...quiz, judge: 'guard' }), 'b.json')).toMatchObject({ added: 0, updated: 1 });
+    expect((pub(p).puzzles as { set: string; quiz?: unknown }[]).find((x) => x.set === '做棋')!.quiz).toMatchObject({ judge: 'guard' });
+    const status = (q: unknown, answer?: string[]) => (p.check(file(q, answer), 'c.json') as { items: { status: string }[] }).items[0]!.status;
+    expect(status({ ...quiz, judge: 'x' })).toBe('bad');
+    expect(status(quiz, [])).toBe('bad');
+    expect(status(quiz, ['H8'])).toBe('bad');
+    expect(status({ ...quiz, options: [{ at: 'G7', score: 100 }] })).toBe('bad');
+    expect(status({ ...quiz, lines: [{ title: '', moves: ['H7', 'H7'] }] })).toBe('bad');
   });
 });

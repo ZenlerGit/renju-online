@@ -3,7 +3,7 @@
  *
  *   node --experimental-strip-types scripts/build-sanshou.ts [开宝题集目录] [小工具题集目录]
  *
- * 输出 data/sanshou/puzzles.json。同一局面（含旋转/镜像）只留第一次出现的，后面的记进 alsoIn；已有的答案照旧保留。
+ * 输出到仓库外的内容目录 sanshou/puzzles.json（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），再到后台「VCT 残局」换基础题库。同一局面（含旋转/镜像）只留第一次出现的，后面的记进 alsoIn；已有的答案照旧保留。
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { recognize, winInOf, type SanshouPuzzle, type SetMeta } from '../apps/se
 
 const KAIBAO = process.argv[2] ?? 'D:/zProject/gomoku-lab/public/puzzles/kaibao';
 const TOOL = process.argv[3] ?? 'D:/zProject/renjutool-puzzles';
-const OUT = resolve(import.meta.dirname, '../data/sanshou/puzzles.json');
+const OUT = resolve(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../renju-content'), 'sanshou/puzzles.json');
 
 /** answerBy：engine 是引擎下赢的，proof 是对手每种防法都证明过的（见 scripts/solve-sanshou.mjs） */
 type Puzzle = SanshouPuzzle & { answerBy?: 'engine' | 'proof' };

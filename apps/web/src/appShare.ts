@@ -6,12 +6,17 @@
  */
 interface ShareBridge {
   share(id: number, title: string, text: string, url: string): boolean;
+  /** 存进相册；较旧的 App 没有 */
+  saveImage?(id: number, base64: string, mime: string, name: string): void;
   shareImage(id: number, base64: string, mime: string, title: string, text: string): boolean;
 }
 
-type Win = { RenjuShare?: ShareBridge; __renjuShare?: (id: number, result: string) => void };
+type Win = { RenjuShare?: ShareBridge; __renjuShare?: (id: number, result: string) => void; __renjuSave?: (id: number, result: SaveResult) => void };
 
-const IMAGE = /^image\/(png|jpeg|webp)$/;
+/** saved 存好了；denied 还没有存储权限，已弹出授权；error 出错 */
+export type SaveResult = 'saved' | 'denied' | 'error';
+
+const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
 
 function base64Of(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -19,6 +24,23 @@ function base64Of(file: Blob): Promise<string> {
     r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
     r.onerror = () => reject(r.error);
     r.readAsDataURL(file);
+  });
+}
+
+/** 这个 App 能把图片直接存进相册（浏览器和较旧的 App 不能） */
+export const canSaveToAlbum = (): boolean => typeof (globalThis as unknown as Win).RenjuShare?.saveImage === 'function';
+
+let saving = 0;
+/** 把图片原样存进相册。App 的 WebView 下不了 blob: 地址，保存图片都走这里 */
+export async function saveToAlbum(image: Blob, name: string): Promise<SaveResult> {
+  const win = globalThis as unknown as Win;
+  const data = await base64Of(image);
+  return new Promise((resolve) => {
+    const id = ++saving;
+    win.__renjuSave = (done, result) => {
+      if (done === id) resolve(result);
+    };
+    win.RenjuShare!.saveImage!(id, data, image.type, name);
   });
 }
 

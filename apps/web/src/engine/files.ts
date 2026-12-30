@@ -1,11 +1,11 @@
-import type { RuleId } from '@renju/core';
-import { ENGINE_VERSION, nativeCores, nativeFile } from './native.ts';
+import { ENGINE_DIR, ENGINE_VERSION, type RuleId } from '@renju/core';
+import { nativeCores, nativeFile } from './native.ts';
 
 /**
  * 浏览器里的 AI 引擎（Rapfi 网页版）用到的文件，放在 public/rapfi/<版本>/（见 scripts/rapfi-wasm/build.sh）。
- * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 native.ts 的 ENGINE_VERSION，目录和缓存名一起换；同目录重编改 ENGINE_REV。
+ * 下载过的文件存进浏览器的 Cache Storage，以后不再下载；换版本时改 core 的 ENGINE_VERSION（assets.ts），目录和缓存名一起换；同目录重编改 ENGINE_REV。
  */
-export const ENGINE_DIR = `/rapfi/${ENGINE_VERSION}/`;
+export { ENGINE_DIR };
 /** 同一目录里的文件重新编译过就加 1：缓存名和多线程脚本的地址跟着换，旧缓存不会再被用到 */
 export const ENGINE_REV = 2;
 const CACHE_NAME = `rapfi-${ENGINE_VERSION}-${ENGINE_REV}`;
@@ -34,15 +34,70 @@ export function recommendedThreads(): number {
   return Math.max(1, Math.min(8, cores - 1));
 }
 
+/** 下载时这么久一点数据都没来，就断开重下 */
+export const STALL_MS = 10_000;
+/** 一个文件最多下几次 */
+export const TRIES = 3;
+
+/** 取一个文件：半路没动静、断了都从头再取，几次都不行才报错。onBytes 报告已下了多少字节 */
+async function download(url: string, init: RequestInit = {}, onBytes?: (loaded: number) => void): Promise<{ res: Response; buf: ArrayBuffer }> {
+  for (let i = 1; ; i++) {
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), STALL_MS);
+    };
+    try {
+      alive();
+      const res = await fetch(url, { ...init, signal: stop.signal });
+      const parts: Uint8Array[] = [];
+      let loaded = 0;
+      const reader = res.body?.getReader();
+      while (reader) {
+        alive();
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        loaded += value.length;
+        onBytes?.(loaded);
+      }
+      const all = new Uint8Array(loaded);
+      let at = 0;
+      for (const p of parts) {
+        all.set(p, at);
+        at += p.length;
+      }
+      return { res, buf: all.buffer };
+    } catch (e) {
+      if (i >= TRIES) throw new Error(`下载 ${url.split('/').pop()} 失败，网络不通（${e instanceof Error ? e.message : String(e)}）`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 let multiProbe: Promise<boolean> | null = null;
-/** 检测服务器上是否已部署多线程版 rapfi-multi.wasm（只探测一次） */
+/** 有没有多线程版 rapfi-multi.wasm：本机下过就有，没下过问服务器。问到了就记住，网络不通没问到的下次再问 */
 export function hasMultiEngine(): Promise<boolean> {
   if (!threadsSupported()) return Promise.resolve(false);
-  if (multiProbe) return multiProbe;
-  multiProbe = fetch(ENGINE_DIR + MULTI_WASM, { method: 'HEAD' })
-    .then((r) => r.ok && (r.headers.get('content-type') ?? '').includes('wasm'))
-    .catch(() => false);
+  const isWasm = (r: Response) => r.ok && (r.headers.get('content-type') ?? '').includes('wasm');
+  const probe = async () => {
+    const hit = await (await openCache())?.match(ENGINE_DIR + MULTI_WASM).catch(() => undefined);
+    return (!!hit && isWasm(hit)) || isWasm((await download(ENGINE_DIR + MULTI_WASM, { method: 'HEAD' })).res);
+  };
+  multiProbe ??= probe().catch(
+    () => {
+      multiProbe = null;
+      return false;
+    },
+  );
   return multiProbe;
+}
+
+/** 多线程的胶水脚本要用 <script> 加载，子线程还会各取一次：先下进浏览器自己的缓存 */
+export async function fetchScript(url: string): Promise<void> {
+  await download(url);
 }
 
 /** 每种规则要的神经网络权重；不在这里的规则（反向、六子等）引擎不会下，用简易算法 */
@@ -118,33 +173,13 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
     }
     await cache?.delete(url).catch(() => undefined);
   }
-  const res = await fetch(url, { priority } as RequestInit);
+  const got = await download(url, { priority } as RequestInit, onBytes);
+  const res = got.res;
+  let buf = got.buf;
   if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`下载 ${name} 失败（${res.status}）`);
-  let buf: ArrayBuffer;
-  if (onBytes && res.body) {
-    const reader = res.body.getReader();
-    const parts: Uint8Array[] = [];
-    let loaded = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      loaded += value.length;
-      onBytes(loaded);
-    }
-    const all = new Uint8Array(loaded);
-    let at = 0;
-    for (const p of parts) {
-      all.set(p, at);
-      at += p.length;
-    }
-    buf = all.buffer;
-  } else {
-    buf = await res.arrayBuffer();
-  }
   if (badWasm(name, buf)) {
     // 浏览器或微信自己的缓存里可能是坏的：绕过缓存再下一次
-    buf = await (await fetch(url, { cache: 'reload' })).arrayBuffer();
+    buf = (await download(url, { cache: 'reload' })).buf;
     if (badWasm(name, buf)) throw new Error(`${name} 下回来不是 wasm（开头 ${headHex(buf)}），请刷新重试`);
   }
   await cache?.put(url, new Response(buf.slice(0), { headers: { 'content-type': res.headers.get('content-type') ?? 'application/octet-stream' } })).catch(() => undefined);
@@ -153,10 +188,9 @@ export async function fetchEngineFile(name: string, onBytes?: (loaded: number) =
 
 /** 不管什么规则都要的文件：安卓 App 里引擎在 App 里，只缺一个经典模型 */
 const BASE = nativeCores() ? ['model210901.bin'] : COMMON;
-/** 还没下的文件，按顺序一个一个下：引擎 → 无禁权重 → 有禁手权重 */
-const queue: string[] = [...new Set([...BASE, ...(RULE_WEIGHTS.freestyle ?? []), ...(RULE_WEIGHTS.renju ?? [])])];
+/** 还没下的文件，按顺序一个一个下：引擎 → 这个规则的权重 */
+const queue: string[] = [];
 let running = false;
-let started = false;
 
 async function drain(): Promise<void> {
   if (running) return;
@@ -175,22 +209,21 @@ async function drain(): Promise<void> {
   running = false;
 }
 
+/** 在用流量：浏览器开了省流量，或当前是移动网络 */
+function onMeteredNetwork(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection;
+  return !!c?.saveData || c?.type === 'cellular';
+}
+
 /**
- * 页面加载完、浏览器空闲以后，在后台把引擎和所有规则的权重下好（不提示），存进 Cache Storage（安卓 App 里由 App 存），下过的跳过。
+ * 进了房间、打开复盘这类要用 AI 的页面以后，浏览器空闲时在后台把这个规则要的引擎和权重下好（不提示），存进 Cache Storage（安卓 App 里由 App 存），下过的跳过。
  * 一个文件下完再下下一个，请求标低优先级，不和页面本身抢网速。
- * 传了规则（进了有禁手的房间、打开有禁手的复盘）：这个规则要的文件提到最前面先下。
+ * 在用流量时不预下（allowMetered 为真才下），用到 AI 时再下。
  */
-export function preloadWhenIdle(rule?: RuleId): void {
+export function preloadWhenIdle(rule: RuleId, allowMetered = false): void {
   if (!simdSupported() && !nativeCores()) return;
-  if (rule && RULE_WEIGHTS[rule]) {
-    const need = [...BASE, ...RULE_WEIGHTS[rule]!].filter((n) => queue.includes(n));
-    for (const n of need.reverse()) {
-      queue.splice(queue.indexOf(n), 1);
-      queue.unshift(n);
-    }
-  }
-  if (started) return;
-  started = true;
+  if (!allowMetered && onMeteredNetwork()) return;
+  for (const n of [...BASE, ...(RULE_WEIGHTS[rule] ?? [])]) if (!queue.includes(n)) queue.push(n);
   const start = () => {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
     if (idle) idle(() => void drain(), { timeout: 5000 });

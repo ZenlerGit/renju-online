@@ -8,7 +8,7 @@ import { verdictOf, type BranchStates } from './book.ts';
  * 棋谱学习的三级目录：开局 → 白 4（「四」）→ 黑 5 的打点。骨架是开局知识库（漱星阁）的 26 个开局，
  * 传上来的开局谱按前三手自动对上；后台给每一级选状态，没选的跟上一级，最上面没选就是隐藏。
  * 键：开局是书里编号（d1），四是「d1/寒预」，打点是「d1/寒预/1,-1」（书里坐标）。
- * 传上来的谱里有、知识库里没有的四和打点也列上（extra）：四用标准朝向的坐标当名字（「d4/I10」），打点不分第几打（rank 0），结论按谱里写的。
+ * 传上来的谱和一步一问的谱库里有、知识库里没有的四和打点也列上（extra）：四用标准朝向的坐标当名字（「d4/I10」），打点不分第几打（rank 0），结论按谱里写的。
  */
 
 export type ShelfState = 'open' | 'lock' | 'soon' | 'hide';
@@ -25,6 +25,8 @@ export interface ShelfPoint {
   /** 补充打点（书里带 ′） */
   prime: boolean;
   verdict: BookVerdict;
+  /** 开局库里的原词 */
+  grade?: string;
   state: ShelfState;
   /** 对上的谱里这一点的着法串 */
   move?: string;
@@ -109,8 +111,14 @@ function headOf(tree: KifuTree): number {
   return at;
 }
 
+/** 一步一问的谱库里，骨架没有的白 4 和它的打点 */
+export interface ShelfExtra {
+  stones: Point[];
+  fours: { at: Point; points: { at: Point; rank: number; verdict: BookVerdict }[] }[];
+}
+
 /** 整个目录（隐藏的也在），books 是传上来的开局谱，同一个开局有几份时用前面的 */
-export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly { id: string; tree: KifuTree }[]): ShelfOpening[] {
+export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly { id: string; tree: KifuTree }[], extras: readonly ShelfExtra[] = []): ShelfOpening[] {
   const bound = new Map<string, { id: string; tree: KifuTree; top: number; maps: BookMapper[] }>();
   for (const b of books) {
     const top = headOf(b.tree);
@@ -118,6 +126,10 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
     const hit = lookupOpeningBook(kb, b.tree.moves(top));
     if (hit && !bound.has(hit.opening.code)) bound.set(hit.opening.code, { ...b, top, maps: hit.maps });
   }
+  const more = new Map(extras.flatMap((e) => {
+    const hit = lookupOpeningBook(kb, e.stones.map((p, i) => ({ ...p, stone: i % 2 ? ('white' as const) : ('black' as const) })));
+    return hit ? [[hit.opening.code, { ...e, map: hit.maps[0]! }] as const] : [];
+  }));
   return STANDARD_OPENING_LABELS.flatMap((label): ShelfOpening[] => {
     const code = bookCodeOf(label.id);
     const o = kb.openings.find((x) => x.code === code);
@@ -136,7 +148,7 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
         const pk = `${key}/${p.x},${p.y}`;
         const at = map(p.x, p.y);
         const node = b && w4 >= 0 ? b.tree.moveAt(w4, at) : -1;
-        return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
+        return { key: pk, at, rank: p.rank, prime: p.prime, verdict: p.verdict, ...(p.grade !== undefined ? { grade: p.grade } : {}), state: shelfState(states, pk), ...(node >= 0 ? { move: b!.tree.moveKey(node), more: b!.tree.moveChildren(node).length > 0 } : {}) };
       });
       if (b && w4 >= 0) points.push(...extraPoints(b.tree, w4, key, map, points.map((x) => x.at), states));
       return { key, name: v.name, at: map(...v.w4), state: shelfState(states, key), ...(w4 >= 0 ? { move: b!.tree.moveKey(w4) } : {}), points };
@@ -151,6 +163,20 @@ export function buildShelf(kb: OpeningBook, states: ShelfStates, books: readonly
         const key = `${code}/${name}`;
         fours.push({ key, name, at, state: shelfState(states, key), move: b.tree.moveKey(c), points: extraPoints(b.tree, c, key, maps[0]!, [], states), extra: true });
       }
+    }
+    const ex = more.get(code);
+    for (const f of ex?.fours ?? []) {
+      const book = back(ex!.map, f.at);
+      const at = maps[0]!(...book);
+      if (o.variants.some((v) => maps.some((m) => same(m(...v.w4), at))) || fours.some((x) => maps.some((m) => same(m(...book), x.at)))) continue;
+      const name = toCoord((named[0] ?? maps[0]!)(...book));
+      const key = `${code}/${name}`;
+      const points = f.points.map((p): ShelfPoint => {
+        const [dx, dy] = back(ex!.map, p.at);
+        const pk = `${key}/${dx},${dy}`;
+        return { key: pk, at: maps[0]!(dx, dy), rank: p.rank, prime: false, verdict: p.verdict, state: shelfState(states, pk), extra: true };
+      });
+      fours.push({ key, name, at, state: shelfState(states, key), points, extra: true });
     }
     return [{ key: code, title: label.name, stones: o.stones.map(([x, y]) => maps[0]!(x, y)), state: shelfState(states, code), ...(b ? { id: b.id } : {}), fours }];
   });
@@ -226,8 +252,8 @@ export function shelfBranches(o: ShelfOpening): BranchStates {
 export const canEnter = (p: Pick<ShelfPoint, 'state' | 'more'>): boolean => !!p.more && (p.state === 'open' || p.state === 'lock');
 
 /** 后台排的开局顺序：排过的在前，按排的；没排过的跟在后面，按原来的顺序 */
-export function sortShelf(shelf: readonly ShelfOpening[], order: readonly string[]): ShelfOpening[] {
-  const at = (o: ShelfOpening) => {
+export function sortShelf<T extends Pick<ShelfOpening, 'key'>>(shelf: readonly T[], order: readonly string[]): T[] {
+  const at = (o: T) => {
     const i = order.indexOf(o.key);
     return i < 0 ? order.length : i;
   };

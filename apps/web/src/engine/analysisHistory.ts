@@ -1,4 +1,4 @@
-import { movesFromString, movesToString, packAnalysis, unpackAnalysis, type GameAnalysis, type PackedAnalysis, type Point, type RuleId } from '@renju/core';
+import { BOARD_SIZE, movesFromString, movesToString, packAnalysis, unpackAnalysis, wallsToString, type GameAnalysis, type PackedAnalysis, type Point, type RuleId } from '@renju/core';
 import { canonicalPositionKey, transformGameAnalysis, transformPoint } from './symmetry.ts';
 
 const DB_NAME = 'renju_analysis_history';
@@ -14,6 +14,10 @@ export interface SavedAnalysisEntry {
   canonCode: string;
   /** 最初保存时的手顺代码（用于列表缩略图与默认打开） */
   code: string;
+  /** 禁点，方向和 code 一样；没有就不写 */
+  walls?: string;
+  /** 几路棋盘，不写就是 15 */
+  size?: number;
   /** 手数 */
   count: number;
   /** 按 canonCode 方向打包的整盘分析 */
@@ -94,18 +98,20 @@ export async function listAnalysisHistory(): Promise<SavedAnalysisEntry[]> {
   return all.sort((a, b) => b.savedAt - a.savedAt);
 }
 
-export async function saveAnalysisHistory(rule: RuleId, moves: readonly Point[], analysis: GameAnalysis): Promise<void> {
+export async function saveAnalysisHistory(rule: RuleId, moves: readonly Point[], analysis: GameAnalysis, walls: readonly Point[] = [], size = BOARD_SIZE): Promise<void> {
   if (!moves.length) return;
-  const ck = canonicalPositionKey(rule, moves);
+  const ck = canonicalPositionKey(rule, moves, walls, size);
   const canonCode = ck.key.slice(rule.length + 1);
-  const canonAnalysis = transformGameAnalysis(analysis, ck.transform);
+  const canonAnalysis = transformGameAnalysis(analysis, ck.transform, false, size);
   const entry: SavedAnalysisEntry = {
     id: ck.key,
     rule,
     canonCode,
-    code: movesToString(moves),
+    code: movesToString(moves, size),
+    ...(walls.length ? { walls: wallsToString(walls, size) } : {}),
+    ...(size === BOARD_SIZE ? {} : { size }),
     count: moves.length,
-    analysis: packAnalysis(canonAnalysis),
+    analysis: packAnalysis(canonAnalysis, size),
     savedAt: Date.now(),
   };
   await writeEntryRaw(entry);
@@ -123,9 +129,11 @@ export async function deleteAnalysisHistory(id: string): Promise<void> {
 export async function findAnalysisHistory(
   rule: RuleId,
   moves: readonly Point[],
+  walls: readonly Point[] = [],
+  size = BOARD_SIZE,
 ): Promise<{ entry: SavedAnalysisEntry; analysis: GameAnalysis } | null> {
   if (!moves.length) return null;
-  const ck = canonicalPositionKey(rule, moves);
+  const ck = canonicalPositionKey(rule, moves, walls, size);
   let entry: SavedAnalysisEntry | null = memFallback.get(ck.key) ?? null;
   if (!entry) {
     const db = await openDb();
@@ -143,24 +151,26 @@ export async function findAnalysisHistory(
     }
   }
   if (!entry) return null;
-  const canonMoves = moves.map((m) => transformPoint(m, ck.transform));
-  const unpacked = unpackAnalysis(rule, canonMoves, entry.analysis);
+  const canonMoves = moves.map((m) => transformPoint(m, ck.transform, size));
+  const unpacked = unpackAnalysis(rule, canonMoves, entry.analysis, size);
   if (!unpacked) return null;
   return {
     entry,
-    analysis: transformGameAnalysis(unpacked, ck.transform, true),
+    analysis: transformGameAnalysis(unpacked, ck.transform, true, size),
   };
 }
 
 /** 将保存记录的规范分析转换到其自身 code 对应的方向 */
-export function unpackEntryAnalysis(entry: SavedAnalysisEntry): { moves: Point[]; analysis: GameAnalysis } | null {
+export function unpackEntryAnalysis(entry: SavedAnalysisEntry): { moves: Point[]; walls: Point[]; size: number; analysis: GameAnalysis } | null {
   try {
-    const moves = movesFromString(entry.code);
-    const ck = canonicalPositionKey(entry.rule, moves);
-    const canonMoves = moves.map((m) => transformPoint(m, ck.transform));
-    const unpacked = unpackAnalysis(entry.rule, canonMoves, entry.analysis);
+    const size = entry.size ?? BOARD_SIZE;
+    const moves = movesFromString(entry.code, size);
+    const walls = movesFromString(entry.walls ?? '', size);
+    const ck = canonicalPositionKey(entry.rule, moves, walls, size);
+    const canonMoves = moves.map((m) => transformPoint(m, ck.transform, size));
+    const unpacked = unpackAnalysis(entry.rule, canonMoves, entry.analysis, size);
     if (!unpacked) return null;
-    return { moves, analysis: transformGameAnalysis(unpacked, ck.transform, true) };
+    return { moves, walls, size, analysis: transformGameAnalysis(unpacked, ck.transform, true, size) };
   } catch {
     return null;
   }

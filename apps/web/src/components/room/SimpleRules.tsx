@@ -14,7 +14,7 @@ export function SimpleRulesSheet({ config, host, hostTeam, onClose, onSave }: { 
   const s = site.simple;
   const [duo, setDuo] = useState<DuoMode | null>(config.duo ?? null);
   const [size, setSize] = useState(config.teamSizes[0] === config.teamSizes[1] ? config.teamSizes[0] : 0);
-  const [v, setV] = useState<SimpleRuleValue>({ minutes: Math.round(config.clock.gameSeconds / 60), moveSeconds: config.clock.moveSeconds, hostColor: config.hostColor === 'white' ? 'white' : 'black' });
+  const [v, setV] = useState<SimpleRuleValue>({ minutes: Math.round(config.clock.gameSeconds / 60), moveSeconds: config.clock.moveSeconds, hostColor: config.hostColor === 'white' ? 'white' : 'black', keepFirstTeam: !!config.keepFirstTeam });
   const clock = { gameSeconds: v.minutes * 60, moveSeconds: v.moveSeconds, incrementSeconds: 0 };
   const same = JSON.stringify(clock) === JSON.stringify(config.clock) && (!!config.duo || (config.rule === 'freestyle' && config.opening === 'none'));
   /** 普通玩法和趣味玩法互换时，时间换成那边的默认值 */
@@ -27,7 +27,7 @@ export function SimpleRulesSheet({ config, host, hostTeam, onClose, onSave }: { 
     track('rule_change');
     if (duo) onSave(host ? { duo, clock } : { clock });
     else if (!host) onSave(rule);
-    else onSave({ ...rule, teamSizes: [size, size], hostColor: v.hostColor, firstTeam: firstTeamFor(v.hostColor, hostTeam), ...(config.duo ? { duo: null, undoLimit: s.defaults.undoLimit } : {}) });
+    else onSave({ ...rule, teamSizes: [size, size], hostColor: v.hostColor, keepFirstTeam: v.keepFirstTeam, firstTeam: firstTeamFor(v.hostColor, hostTeam), ...(config.duo ? { duo: null, undoLimit: s.defaults.undoLimit } : {}) });
     onClose();
   };
   return (

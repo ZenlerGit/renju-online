@@ -33,7 +33,7 @@ export class EmailCodes {
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     this.codes.set(email, { code, sentAt: now, tries: 0 });
     try {
-      await this.mail(email, `${code} 是你的登录验证码`, `你的群弈五子棋验证码是 ${code}，5 分钟内有效。\n\n不是你本人操作的话，不用管这封邮件，也不要把数字告诉别人。`);
+      await this.mail(email, `${code} 是你的验证码`, `你的群弈五子棋验证码是 ${code}，5 分钟内有效。\n\n不是你本人操作的话，不用管这封邮件，也不要把数字告诉别人。`);
       return null;
     } catch (e) {
       console.error('[account] 验证码没发出去：', e instanceof Error ? e.message : e);

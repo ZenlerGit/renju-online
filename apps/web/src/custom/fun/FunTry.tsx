@@ -3,6 +3,7 @@ import { funJudge, funSolved, otherStone, type FunPosition, type Point, type Puz
 import { Board, type AnswerStep } from '../../components/Board.tsx';
 import { Presence } from '../../components/Presence.tsx';
 import { stoneName } from '../parts.tsx';
+import { useTip } from '../Tip.tsx';
 import { solveFun } from './maker.ts';
 import { ZoomBoard } from './ZoomBoard.tsx';
 
@@ -26,7 +27,7 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
   /** 正在看答案 */
   const [peek, setPeek] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [tip, showTip] = useTip();
 
   const moves = line.slice(0, at);
   const colorOf = (i: number) => (i % 2 ? otherStone(side) : side);
@@ -38,16 +39,14 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
   const jump = (to: number) => {
     setHist({ line, at: to });
     setAim(null);
-    setMsg('');
   };
   const pick = (p: Point) => {
     if (peek) return;
     const { board, rule: rules } = funJudge(pos, rule, side, moves);
     if (!board.isEmpty(p.x, p.y)) return;
-    setMsg('');
     if (aim?.x !== p.x || aim.y !== p.y) return setAim(p);
     setAim(null);
-    if (next === 'black' && rules.forbidden(board, p.x, p.y, 'black')) return setMsg('这里是禁手');
+    if (next === 'black' && rules.forbidden(board, p.x, p.y, 'black')) return showTip({ title: '这里是禁手' });
     const now = [...moves, p];
     setHist({ line: now, at: now.length });
     if (!answer && funSolved(pos, rule, side, now)) onSolved?.();
@@ -55,11 +54,10 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
   const showAnswer = () => {
     setAsking(false);
     const found = answer ?? solveFun(pos);
-    if (!found) return setMsg('没找到连续冲四的杀法');
+    if (!found) return showTip({ title: '没找到 VCF', text: '没有连续冲四的杀法' });
     setAnswer(found);
     setPeek(true);
     setAim(null);
-    setMsg('');
   };
   const steps: AnswerStep[] | undefined = peek && answer ? answer.map((p, i) => ({ ...p, stone: colorOf(i), step: i + 1, isEnd: i === answer.length - 1 })) : undefined;
 
@@ -72,6 +70,7 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
           size={pos.size}
           stones={peek ? base : [...base, ...moves.map((p, i) => ({ ...p, stone: colorOf(i) }))]}
           onPick={peek || solved || five ? undefined : pick}
+          onBack={peek || !at ? undefined : () => jump(at - 1)}
           preview={aim ? { ...aim, stone: next } : null}
           showNumbers={!peek && at > 0}
           numberFrom={base.length}
@@ -79,8 +78,9 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
           answerSteps={steps}
         />
       </ZoomBoard>
+      {tip}
       <div class="pz-note" aria-live="polite">
-        {msg || (peek && answer ? <b>答案：黑棋 {Math.ceil(answer.length / 2)} 手连五</b> : solved ? <b>解对了！共 {count} 手</b> : five ? <b>{stoneName(colorOf(at - 1))}棋连五</b> : `轮到${stoneName(next)}棋`)}
+        {peek && answer ? <b>答案：黑棋 {Math.ceil(answer.length / 2)} 手连五</b> : solved ? <b>解对了！共 {count} 手</b> : five ? <b>{stoneName(colorOf(at - 1))}棋连五</b> : `轮到${stoneName(next)}棋`}
       </div>
       <div class="pz-row">
         {peek ? (

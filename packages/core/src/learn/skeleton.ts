@@ -1,5 +1,5 @@
 import { parseCoord, toCoord, type Point } from '../board.ts';
-import { bookCodeOf, lookupOpeningBook, type BookMapper, type BookPoint, type BookVerdict, type BookVariant, type OpeningBook } from '../opening-book.ts';
+import { bookCodeOf, DEFAULT_OPENING_GRADES, lookupOpeningBook, type BookMapper, type BookPoint, type BookVerdict, type BookVariant, type OpeningBook } from '../opening-book.ts';
 import { STANDARD_OPENING_LABELS } from '../openings-label.ts';
 
 /**
@@ -18,7 +18,7 @@ import { STANDARD_OPENING_LABELS } from '../openings-label.ts';
  * }
  *
  * 打点的 at 和 moves 同一个朝向，也可以写 "moves": 黑 1 到黑 5。rank 是第几打（不写是 0：不分第几打），
- * verdict 是对黑棋说的：win / balance / lose / unknown（也认 胜 / 平 / 负、必胜 / 平衡 / 必败）。
+ * verdict 是对黑棋说的：win / balance / lose / unknown（也认 胜 / 平 / 负、必胜 / 平衡 / 必败，和指南的原词 黑小优 / 偏黑 …）。
  * 一个文件可以只有一个开局，也可以是好几个；也认直接一个开局 { name, fours } 或开局的数组。
  */
 
@@ -32,6 +32,7 @@ export interface SkeletonFour {
 export type Skeletons = Record<string, SkeletonFour[]>;
 
 const VERDICT: Record<string, BookVerdict> = {
+  ...Object.fromEntries(DEFAULT_OPENING_GRADES.map((g) => [g.key, g.side])),
   win: 'win', balance: 'balance', lose: 'lose', unknown: 'unknown',
   胜: 'win', 必胜: 'win', 黑胜: 'win', 平: 'balance', 平衡: 'balance', 负: 'lose', 败: 'lose', 必败: 'lose', 黑败: 'lose', 未定: 'unknown', 不明: 'unknown',
 };
@@ -91,14 +92,15 @@ export function readSkeleton(raw: unknown, kb: OpeningBook): { openings: { code:
       for (const [k, p] of (Array.isArray(f.points) ? (f.points as Record<string, unknown>[]) : []).entries()) {
         const at = typeof p.at === 'string' ? cells(p.at)[0] : typeof p.moves === 'string' ? cells(p.moves)[4] : undefined;
         const q = at && back(pick.m, at);
-        const verdict = VERDICT[String(p.verdict ?? 'unknown')];
+        const word = String(p.verdict ?? 'unknown');
+        const verdict = VERDICT[word];
         if (!q || !verdict || [...moves].some((s) => same(s, at!))) {
           errors.push(`${where} 第 ${k + 1} 个打点：${!q ? 'at 要写坐标，比如 F7' : !verdict ? 'verdict 要写 win / balance / lose / unknown' : '和前面的子重了'}`);
           continue;
         }
         if (points.some((x) => x.x === q[0] && x.y === q[1])) continue;
         const rank = Number(p.rank ?? 0);
-        points.push({ x: q[0], y: q[1], rank: Number.isInteger(rank) && rank >= 0 && rank < 100 ? rank : 0, verdict, uncertain: false, prime: p.prime === true });
+        points.push({ x: q[0], y: q[1], rank: Number.isInteger(rank) && rank >= 0 && rank < 100 ? rank : 0, verdict, ...(DEFAULT_OPENING_GRADES.some((g) => g.key === word) ? { grade: word } : {}), uncertain: false, prime: p.prime === true });
       }
       const nameOf = () => {
         const named = lookupOpeningBook(kb, std ? std.pattern.slice(0, 3).map(([x, y, stone]) => ({ x: 7 + x, y: 7 + y, stone })) : moves.slice(0, 3).map((p, k) => ({ ...p, stone: k % 2 ? ('white' as const) : ('black' as const) })))?.maps[0];

@@ -9,7 +9,7 @@ export function FunPlay({ puzzle, onBack }: { puzzle: CustomPuzzle; onBack: () =
   const code = puzzleCode(puzzle);
   return (
     <div class="page">
-      <PageHead title={puzzle.title} onBack={onBack}>
+      <PageHead title={puzzle.title} kind={puzzle.kind} onBack={onBack}>
         <LikeButton p={puzzle} />
       </PageHead>
       <div class="pz-body">

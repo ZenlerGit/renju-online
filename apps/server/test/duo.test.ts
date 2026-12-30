@@ -74,9 +74,9 @@ async function open(patch: ConfigPatch, seats: [string, 0 | 1, number][]) {
 }
 const four: [string, 0 | 1, number][] = [[A, 0, 0], [B, 0, 1], [C, 1, 0], [D, 1, 1]];
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   store.setMeta('balanced:freestyle', JSON.stringify([{ id: 'seed', name: '平衡', stones: SEED, blackWinrate: 0.5, engine: 'rapfi', createdAt: 0 }]));
   setCurrentSite(DEFAULT_SITE_CONFIG, 1);
   rooms = new RoomManager(store);

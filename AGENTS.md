@@ -22,25 +22,30 @@
 | [docs/规划-简易与完整模式界面.md](docs/规划-简易与完整模式界面.md) | 两种模式的主页、房间、换规则、结束和分享、历史对局、设置菜单后台可配（个人设置在 `apps/web/src/prefs.ts`，菜单项在 core 的 `PREF_ITEMS`）；和规划-简易模式.md 冲突时以它为准 |
 | [docs/规划-安卓原生引擎.md](docs/规划-安卓原生引擎.md) | 安卓 App 里带原生多线程 Rapfi：编译、壳上的桥、网页怎么接、实测和没验证的 |
 | [docs/规划-学习模块.md](docs/规划-学习模块.md) | 学习 tab：页面、题和课的标准格式（本地资料怎么导出成学习包）、语音怎么生成和换声音、开局小库、后台上传和引擎校验、版本退回、挑分支和权限解锁；第一版已写好，开头写了怎么用、哪些没做 |
+| [docs/规划-资源管理.md](docs/规划-资源管理.md) | App 用的文件（开屏、引擎权重、朗读模型，以后的皮肤）一套管：服务器清单 `/api/assets`、安装包里带一份直接读、能指向私有存储的下载地址 |
 | [docs/规划-安卓离线朗读.md](docs/规划-安卓离线朗读.md) | 安卓 App 离线朗读：sherpa-onnx 库进 APK、模型从网站下载、网页 `speech.ts`、候选模型 |
 | [docs/规划-自己出题.md](docs/规划-自己出题.md) | 玩家自己出残局：出题、作答、人工批改、题目广场、「我的 → 残局」；两张表、接口和拆好的任务 |
-| [docs/规划-账号登录.md](docs/规划-账号登录.md) | 邮箱登录、小程序绑微信、多设备、棋谱同步到服务器、名字查重和旧数据清理；等 herz 定，没写代码 |
+| [docs/规划-账号登录.md](docs/规划-账号登录.md) | 绑定邮箱（唯一的换设备办法）、并号、多设备、棋谱同步到服务器；以后小程序绑微信、旧数据清理 |
+| [docs/规划-匹配.md](docs/规划-匹配.md) | 匹配系统：匹配和排位两种玩法、分身（没人时上场的机器人棋手）和它的模型、段位分、和账号的关系 |
+| [docs/防刷模块.md](docs/防刷模块.md) | 排位防刷：重复对局、提前退、机器人局、定级期各算多少分，同邮箱同设备标记；接口、后台参数、别的排位方案怎么接 |
 | [docs/规划-安卓开屏.md](docs/规划-安卓开屏.md) | App 和网页的开屏：后台怎么换、支持的格式、App 打包步骤；微信分享的分析 |
 | [docs/规划-首页推广位.md](docs/规划-首页推广位.md) | 新首页：轮播大图（Embla）、快捷入口、资讯，三块后台可配（站点配置 `home` 和 news 表）；对战挪到「好友对战」tab；全站品牌配色和模式木牌 |
+| [docs/内容资产.md](docs/内容资产.md) | 题库、开局库、开局截图放服务器数据目录、后台传，不进仓库；本机原件在仓库旁边的 `renju-content`；第一次怎么搬过去、备份 |
+| [docs/识谱上报.md](docs/识谱上报.md) | 图片识谱「识别不准」上报：玩家点两下传原图和识别结果，后台看图、标对错、摆正确答案、导出训练集 |
 | [docs/规划-分享与拉起App.md](docs/规划-分享与拉起App.md) | App 里分享走系统分享面板、微信里提示在浏览器打开、浏览器里「在 App 中打开」、App Links 和固定签名；以后接微信 OpenSDK 和开放标签的前提 |
 
 ## 目录地图
 
 | 目录 | 内容 |
 |---|---|
-| `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts` |
+| `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts`（客户端发来的消息格式在 `clientMessage.ts`，zod schema，服务端用它校验，加消息要加在这里） |
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
-| `apps/server` | Node.js 服务：HTTP + WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts` |
+| `apps/server` | Node.js 服务：HTTP（Hono，接口在 `routes/` 和各服务的 `routes()`，共用的在 `http.ts`）+ WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、在线玩家 `online.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
-| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库，`splash/` 自带的开屏动画 |
+| `data` | 只有 `splash/` 自带的开屏动画。题库、开局库这些内容不进仓库，在服务器数据目录、由后台传，见 [docs/内容资产.md](docs/内容资产.md) |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
 | `scripts/learn` | 学习包工具：检查、配语音、把本机开局库导出成学习包（用法见 [规划-学习模块.md](docs/规划-学习模块.md)） |
-| `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
+| `tools/teach` | 本地讲题面板：读仓库外内容目录的 `sanshou/puzzles.json`，讲解存 `sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
 | `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
 | `android-shell` | 安卓套壳 App（直接打开线上网址，自带原生 AI 引擎） |
 | `docs` | 文档 |
@@ -62,8 +67,8 @@ npm run learn:book -- <全谱文件夹> <输出文件夹> 花月   # 导出开�
 
 ## 上线
 
-- 推到 `main` 就是上线。服务器上 `renju-update.timer` 每分钟拉一次 `main`，有新提交就在旁边的目录跑 `npm ci` → `npm test` → `npm run build`，线上不动；构建好了等到没有进行中的对局（有真人在线的对局，房间里准备中不算）再换上、重启，所以推上去不一定马上生效。测试或构建失败就丢掉、线上照旧，这个提交不再重试（`deploy/update.sh`）。成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。
-- 注意：服务器只跑测试不跑类型检查，所以类型报错也会上线，推送前自己跑 `npm run typecheck`。
+- 推到 `main` 就是上线。GitHub Actions（`.github/workflows/package.yml`）跑类型检查、测试、打包，做成发布包；服务器上 `renju-update.timer` 每分钟看一次 `main`，有新提交就下载它的包（`deploy/update.sh`），等到没有进行中的对局（有真人在线的对局，房间里准备中不算）再换上、重启，所以推上去不一定马上生效。GitHub 上没通过就没有包、线上照旧；重跑通过后会自动换上。成功或失败都会发 Telegram 通知（机器人参数存在数据库 meta 表）。细节见 [docs/部署-构建挪出服务器.md](docs/部署-构建挪出服务器.md)。
+- 类型报错或测试不过都不会上线，推送前自己先跑 `npm run typecheck` 和 `npm test`。提交说明里不要写 `[skip ci]`，写了就不会打包。
 - 本机一键上线用 `ship.ps1`（含服务器地址，已在 .gitignore，不提交），模板在 `deploy/ship-template.ps1`。
 - 服务器上的安装和配置写进 `deploy/` 的脚本，不在服务器上手改。
 
@@ -87,6 +92,7 @@ npm run learn:book -- <全谱文件夹> <输出文件夹> 花月   # 导出开�
 1. 符合直觉。
 2. 不要写一堆内容让用户理解。
 3. 不能符合直觉的，尽量用一眼懂的通用符号；用不了符号，就用尽量简洁的文字。
+4. 给玩家看的提示（下错了、不能发布、答对答错）一律放屏幕正中：大字说怎么办，小字说原因，后面压一层遮罩。不要在页面底下放红色小字。出题、做题页用 `apps/web/src/custom/Tip.tsx` 的 `useTip`。
 
 ## 提交和协作
 

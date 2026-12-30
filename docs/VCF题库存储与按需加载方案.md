@@ -2,7 +2,7 @@
 
 ## 1. 题从哪来
 
-- **基础题库**：`data/vcf/gomoku_quest_solved.json`（五子棋冒险 4,200 道，`scripts/solve-gomoku-quest.mjs` 的输出），随仓库部署。
+- **基础题库**：五子棋冒险 4,200 道（`scripts/solve-gomoku-quest.mjs` 的输出），存在服务器数据目录 `vcf/base.json`，后台「换基础题库」整份换，不进仓库（见 [内容资产.md](内容资产.md)）。
 - **上传的题**：后台「残局题库 → 上传求解结果」传进来的题（格式同上，有 `problems` 列表，如 `scripts/solve-other-vcf-packs.mjs` 输出的 `other_vcf_solved.json`），存在服务器数据目录 `<数据库目录>/vcf/uploads.json`（线上是 `/var/lib/renju/vcf/`），部署不会覆盖。
 - **后台设置**（每组题的等级、挑战占比、随机种子）：存数据库 meta `vcf_pool`。
 
@@ -55,6 +55,8 @@
 ## 4. 前端加载
 
 `apps/web/src/endgame/puzzles.ts`：`loadVcfManifest()` 只拉一次 manifest；进某一级练习或挑战时才拉对应分片并缓存；`?puzzle=<id>` 求助链接先查已缓存分片，再逐片查。
+
+闯关地图（`apps/web/src/endgame/map/`）：宝塔一层一级，里面 20 题一章。每层做了多少、停在哪一题只要题号，读 `/vcf/ids.json`（每级练习和困难模式的题号，按做题顺序）；VCT 读 `/sanshou/ids.json`（每个题集的题号）。做对的题号记在 `puzzleProgress.solved`（跟账号同步），上次做到哪一题记在本机 `renju.puzzleMap`。一级（VCT 一个题集）按顺序做：做对过的随时能进，没做对的只能进第一道，点后面的提示先做哪题；做题页的「下一题」同样。
 
 ## 5. 上传接口
 

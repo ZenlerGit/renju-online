@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { applyConfigPatch, type ConfigPatch, type OpenRoomSummary } from '@renju/core';
+import { applyConfigPatch, type ConfigPatch, type OnlineRoom, type OpenRoomSummary } from '@renju/core';
 import { currentSite, isRuleComboEnabled, siteDefaultConfig } from './site.ts';
 import type { Store } from './db.ts';
 import { Room } from './room.ts';
@@ -94,6 +94,11 @@ export class RoomManager {
       .sort((a, b) => (a.s.status === b.s.status ? people(b.s) - people(a.s) : a.s.status === 'playing' ? -1 : 1))
       .slice(0, limit);
     return list.map(({ r, s }, i) => (i < boards ? r.summary(true) : s));
+  }
+
+  /** 所有房间里连着的人，各在做什么（后台「在线玩家」） */
+  people(): { userId: string; nickname: string; room: OnlineRoom }[] {
+    return [...this.rooms.values()].flatMap((r) => r.people());
   }
 
   /** 有真人在线（棋手或观众）的进行中对局数：服务器更新等它为 0 再重启 */

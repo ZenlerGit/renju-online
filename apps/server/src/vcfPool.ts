@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BOARD_SIZE, VcfJudge, getRule, otherStone, parseCoord, positionKey, toCoord, type Point, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
+import { hardProblem } from './vcfExam.ts';
 
 /**
  * 残局题库：基础题库（仓库里求解器跑出的结果文件）+ 后台上传的题，按「来源 × 题型 × 手数」分组，
  * 每组在后台定等级（0 = 不用）和挑战占比，其余进练习。
  *
+ * - 放进困难模式的题单独成库（/vcf/hard.json），不进分组、等级、挑战和 PK；分片里只写谁先走，不写手数和题型。
  * - 上传的题存在服务器数据目录（默认数据库同目录的 vcf/），后台设置存数据库，部署不会覆盖。
- * - 分片（/vcf/manifest.json、/vcf/challenge-N.json、/vcf/practice-N.json）在内存里生成，由服务端直接返回。
+ * - 分片（/vcf/manifest.json、/vcf/ids.json（每级练习和困难模式的题号）、/vcf/challenge-N.json、/vcf/practice-N.json）在内存里生成，由服务端直接返回。
  * - 每道题入库前用游戏自己的判题（VcfJudge）把答案走一遍，走不通的不收；同一局面（含旋转/镜像）只收一次。
  */
 
@@ -26,6 +28,8 @@ export interface VcfPuzzle {
   line: string[];
   black: string[];
   white: string[];
+  /** 直接传进困难模式的，清空困难模式时删掉；没有这项的放回普通题库 */
+  hardOnly?: true;
 }
 
 export interface BucketSetting {
@@ -61,6 +65,8 @@ interface PoolConfig {
   challengeMaxLevel?: number;
   /** 自定义等级定义（末尾永远是一个兜底最高级） */
   levelDefs?: VcfLevelDef[];
+  /** 困难模式的题号 */
+  hard?: string[];
 }
 
 export const BASE_SOURCE = '五子棋冒险';
@@ -286,10 +292,15 @@ function rank(seed: string, id: string): string {
 export class VcfPool {
   private readonly store: Store;
   private readonly uploadsFile: string;
+  private readonly baseFile: string;
   private base: VcfPuzzle[] = [];
   private uploads: VcfPuzzle[] = [];
-  private readonly keys = new Set<string>();
+  /** 局面 → 题库里的那道题 */
+  private readonly keys = new Map<string, VcfPuzzle>();
   private readonly ids = new Set<string>();
+  private hard = new Set<string>();
+  /** 困难检测的结果：局面和答案 → 不够难的原因，null 是够难 */
+  private readonly exams = new Map<string, string | null>();
   private config: PoolConfig = { seed: 'v1', buckets: {} };
   private files = new Map<string, string>();
   /** 基础题库里判题走不通或重复、没收进来的题 */
@@ -298,38 +309,56 @@ export class VcfPool {
   constructor(store: Store, dir: string, baseFile: string) {
     this.store = store;
     this.uploadsFile = join(dir, 'uploads.json');
+    this.baseFile = baseFile;
     try {
       const raw = store.getMeta(META_KEY);
       if (raw) this.config = JSON.parse(raw) as PoolConfig;
     } catch {
       /* 设置坏了就用默认 */
     }
-    if (existsSync(baseFile)) {
-      const data = JSON.parse(readFileSync(baseFile, 'utf8')) as { problems?: unknown[] };
-      for (const item of data.problems ?? []) {
-        const r = readEntry({ ...(item as object), source: BASE_SOURCE }, BASE_SOURCE);
-        if (r.status !== 'ok') {
-          this.baseDropped.push({ id: r.id, reason: r.reason ?? '' });
-        } else if (this.keys.has(r.key!) || this.ids.has(r.id)) {
-          this.baseDropped.push({ id: r.id, reason: '重复局面' });
-        } else {
-          this.keys.add(r.key!);
-          this.ids.add(r.id);
-          this.base.push(r.puzzle!);
-        }
-      }
-    } else {
-      console.warn(`找不到基础题库 ${baseFile}`);
+    this.hard = new Set(this.config.hard);
+    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as VcfPuzzle[];
+    if (existsSync(baseFile)) this.load(JSON.parse(readFileSync(baseFile, 'utf8')) as { problems?: unknown[] });
+    else {
+      console.warn(`找不到基础题库 ${baseFile}，到后台「残局题库」传`);
+      this.load({ problems: [] });
     }
-    if (existsSync(this.uploadsFile)) {
-      const list = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as VcfPuzzle[];
-      for (const p of list) {
-        this.uploads.push(p);
-        this.keys.add(positionKey(p.side, p.black, p.white));
-        this.ids.add(p.id);
+  }
+
+  /** 读基础题库（数据目录里的文件，后台传），再接上上传的题 */
+  private load(data: { problems?: unknown[] }): void {
+    this.base = [];
+    this.baseDropped.length = 0;
+    this.keys.clear();
+    this.ids.clear();
+    for (const item of data.problems ?? []) {
+      const r = readEntry({ ...(item as object), source: BASE_SOURCE }, BASE_SOURCE);
+      if (r.status !== 'ok') {
+        this.baseDropped.push({ id: r.id, reason: r.reason ?? '' });
+      } else if (this.keys.has(r.key!) || this.ids.has(r.id)) {
+        this.baseDropped.push({ id: r.id, reason: '重复局面' });
+      } else {
+        this.keys.set(r.key!, r.puzzle!);
+        this.ids.add(r.id);
+        this.base.push(r.puzzle!);
       }
+    }
+    for (const p of this.uploads) {
+      this.keys.set(positionKey(p.side, p.black, p.white), p);
+      this.ids.add(p.id);
     }
     this.rebuild();
+  }
+
+  /** 整份换掉基础题库（求解器出的 { problems: [...] }）；上传的题和后台设置不动 */
+  async replaceBase(raw: unknown): Promise<{ error: string } | { count: number; dropped: number }> {
+    const problems = (raw as { problems?: unknown } | null)?.problems;
+    if (!Array.isArray(problems) || !problems.length) return { error: '文件里没有 problems 列表' };
+    await mkdir(dirname(this.baseFile), { recursive: true });
+    await writeFile(`${this.baseFile}.tmp`, JSON.stringify({ problems }));
+    await rename(`${this.baseFile}.tmp`, this.baseFile);
+    this.load({ problems });
+    return { count: this.base.length, dropped: this.baseDropped.length };
   }
 
   private get levelDefs(): VcfLevelDef[] {
@@ -359,6 +388,7 @@ export class VcfPool {
   private groups(): Map<string, VcfPuzzle[]> {
     const g = new Map<string, VcfPuzzle[]>();
     for (const p of [...this.base, ...this.uploads]) {
+      if (this.hard.has(p.id)) continue;
       const k = bucketKey(p);
       const list = g.get(k);
       if (list) list.push(p);
@@ -430,10 +460,13 @@ export class VcfPool {
       files.set(`challenge-${l}.json`, shard(c));
       files.set(`practice-${l}.json`, shard(pr));
     }
+    const hard = [...this.base, ...this.uploads].filter((p) => this.hard.has(p.id));
+    files.set('hard.json', JSON.stringify(hard.map((p) => ({ id: p.id, side: p.side, black: p.black, white: p.white, line: p.line }))));
     files.set(
       'manifest.json',
-      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, maxLevel: defs.length, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, levels }),
+      JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, maxLevel: defs.length, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, hardCount: hard.length, levels }),
     );
+    files.set('ids.json', JSON.stringify({ levels: Object.fromEntries(defs.map((d) => [d.level, pools.practice.get(d.level)!.map((p) => p.id)])), hard: hard.map((p) => p.id) }));
     this.files = files;
   }
 
@@ -474,7 +507,7 @@ export class VcfPool {
       maxLevel: defs.length,
       challengeMaxLevel: maxCh,
       baseSource: BASE_SOURCE,
-      uploadCount: this.uploads.length,
+      uploadCount: this.uploads.filter((p) => !this.hard.has(p.id)).length,
       manifest: JSON.parse(this.files.get('manifest.json')!) as unknown,
       baseDropped: this.baseDropped,
     };
@@ -518,6 +551,7 @@ export class VcfPool {
       nextMaxCh = parsed;
     }
     this.config = {
+      ...this.config,
       seed: reshuffle ? randomSeed() : this.config.seed,
       buckets: next,
       challengeMaxLevel: nextMaxCh,
@@ -539,6 +573,88 @@ export class VcfPool {
     });
   }
 
+  /** 够不够格放进困难模式；普通题库里已有的，按题库里那道的答案查 */
+  private async readHard(raw: unknown, fileName: string): Promise<EntryResult & { old?: VcfPuzzle }> {
+    const r = readEntry(raw, fileName);
+    if (r.status !== 'ok') return r;
+    const old = this.keys.get(r.key!);
+    if (old && this.hard.has(old.id)) return { ...r, status: 'dup', reason: '困难模式里已有同一局面' };
+    const p = old ?? r.puzzle!;
+    const k = `${r.key}|${p.line.join('')}`;
+    let reason = this.exams.get(k);
+    if (reason === undefined) this.exams.set(k, (reason = await hardProblem(p)));
+    return reason ? { ...r, status: 'bad', reason } : { ...r, old };
+  }
+
+  /** 困难模式上传预览：逐条检测难度，不改题库；move 是普通题库里已有、会移过来的 */
+  async checkHard(items: unknown[], fileName: string) {
+    const out = [];
+    for (const raw of items) {
+      const r = await this.readHard(raw, fileName);
+      out.push(r.status === 'ok' ? { id: r.id, status: r.status, key: r.key, side: r.puzzle!.side, move: !!r.old } : { id: r.id, status: r.status, reason: r.reason });
+    }
+    return out;
+  }
+
+  /** 够难的加进困难模式，普通题库里已有的移过来 */
+  async addHard(items: unknown[], fileName: string) {
+    let added = 0;
+    let moved = 0;
+    for (const raw of items) {
+      const r = await this.readHard(raw, fileName);
+      if (r.status !== 'ok') continue;
+      const old = this.keys.get(r.key!);
+      const p = old ?? r.puzzle!;
+      if (!old) {
+        if (!this.claim(p, r.key!)) continue;
+        this.uploads.push({ ...p, hardOnly: true });
+        added++;
+      } else moved++;
+      this.hard.add(p.id);
+    }
+    if (added || moved) await this.save();
+    return { added, moved, skipped: items.length - added - moved };
+  }
+
+  /** 清空困难模式：直接传进来的删掉，从普通题库移来的放回去 */
+  async clearHard() {
+    const before = this.uploads.length;
+    this.uploads = this.uploads.filter((p) => !p.hardOnly);
+    this.hard.clear();
+    this.reindex();
+    await this.save();
+    return { removed: before - this.uploads.length, remaining: this.uploads.length };
+  }
+
+  /** 占一个题号，重号的带上局面摘要；占不到返回 false */
+  private claim(p: VcfPuzzle, key: string): boolean {
+    if (this.ids.has(p.id)) p.id = `${p.id}-${createHash('sha1').update(key).digest('hex').slice(0, 6)}`;
+    if (this.ids.has(p.id)) return false;
+    this.keys.set(key, p);
+    this.ids.add(p.id);
+    return true;
+  }
+
+  private reindex(): void {
+    this.keys.clear();
+    this.ids.clear();
+    for (const p of [...this.base, ...this.uploads]) {
+      this.keys.set(positionKey(p.side, p.black, p.white), p);
+      this.ids.add(p.id);
+    }
+  }
+
+  /** 上传的题和设置落盘，重新生成分片 */
+  private async save(): Promise<void> {
+    await mkdir(join(this.uploadsFile, '..'), { recursive: true });
+    const tmp = `${this.uploadsFile}.tmp`;
+    await writeFile(tmp, JSON.stringify(this.uploads));
+    await rename(tmp, this.uploadsFile);
+    this.config.hard = [...this.hard];
+    this.store.setMeta(META_KEY, JSON.stringify(this.config));
+    this.rebuild();
+  }
+
   /** 把选中的组加进题库（默认只进练习）；levels：组 → 等级；flush 为 false 时先攒在内存，最后一块再落盘重建 */
   async add(items: unknown[], fileName: string, levels: Record<string, unknown>, flush = true) {
     const maxLvl = this.maxLevel;
@@ -558,14 +674,11 @@ export class VcfPool {
         skipped++;
         continue;
       }
-      if (this.ids.has(p.id)) p.id = `${p.id}-${createHash('sha1').update(r.key!).digest('hex').slice(0, 6)}`;
-      if (this.ids.has(p.id)) {
+      if (!this.claim(p, r.key!)) {
         skipped++;
         continue;
       }
       if (!this.config.buckets[k]) this.config.buckets[k] = { level, challengePct: 0 };
-      this.keys.add(r.key!);
-      this.ids.add(p.id);
       fresh.push(p);
       added++;
     }
@@ -573,44 +686,25 @@ export class VcfPool {
       this.uploads.push(...fresh);
     }
     if (flush && (fresh.length || this.uploads.length)) {
-      await mkdir(join(this.uploadsFile, '..'), { recursive: true });
-      const tmp = `${this.uploadsFile}.tmp`;
-      await writeFile(tmp, JSON.stringify(this.uploads));
-      await rename(tmp, this.uploadsFile);
-      this.store.setMeta(META_KEY, JSON.stringify(this.config));
-      this.rebuild();
+      await this.save();
     }
     return { added, skipped };
   }
 
-  /** 定向清理上传的题（不影响内置基础题库）：按分组键、来源，或全部上传题 */
+  /** 定向清理上传的题（不影响内置基础题库和困难模式）：按分组键、来源，或全部上传题 */
   async removeUploads(filter: { source?: string; bucketKey?: string }): Promise<{ removed: number; remaining: number }> {
     const before = this.uploads.length;
-    if (filter.bucketKey) {
-      this.uploads = this.uploads.filter((p) => bucketKey(p) !== filter.bucketKey);
-    } else if (filter.source) {
-      this.uploads = this.uploads.filter((p) => p.source !== filter.source);
-    } else {
-      this.uploads = [];
-    }
+    this.uploads = this.uploads.filter(
+      (p) => this.hard.has(p.id) || (filter.bucketKey ? bucketKey(p) !== filter.bucketKey : filter.source ? p.source !== filter.source : false),
+    );
     const removed = before - this.uploads.length;
     if (removed > 0) {
-      this.keys.clear();
-      this.ids.clear();
-      for (const p of [...this.base, ...this.uploads]) {
-        this.keys.add(positionKey(p.side, p.black, p.white));
-        this.ids.add(p.id);
-      }
+      this.reindex();
       const validGroups = this.groups();
       for (const k of Object.keys(this.config.buckets)) {
         if (!validGroups.has(k)) delete this.config.buckets[k];
       }
-      await mkdir(join(this.uploadsFile, '..'), { recursive: true });
-      const tmp = `${this.uploadsFile}.tmp`;
-      await writeFile(tmp, JSON.stringify(this.uploads));
-      await rename(tmp, this.uploadsFile);
-      this.store.setMeta(META_KEY, JSON.stringify(this.config));
-      this.rebuild();
+      await this.save();
     }
     return { removed, remaining: this.uploads.length };
   }

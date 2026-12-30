@@ -15,14 +15,10 @@ def keystoreFile = System.getenv('RENJU_KEYSTORE_FILE')
 def versionCodeOverride = project.hasProperty('versionCodeOverride') ? Integer.parseInt(project.property('versionCodeOverride').toString()) : 6
 
 // 引擎（jniLibs）由 GitHub Actions 打包时现编，见 .github/workflows/build-apk.yml；没有引擎也能打包，App 里就用网页版引擎。
-// 权重从网站下载，这里只带校验表
 def engineAssets = layout.buildDirectory.dir('generated/engineAssets')
 def copyEngineFiles = tasks.register('copyEngineFiles', Copy) {
-    from('../../apps/web/public/rapfi/250615/SHA256SUMS') {
-        into 'engine'
-    }
     // GPL 要求随程序附带许可正文和源码出处
-    from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
+    from(['../../apps/web/public/rapfi/250615/LICENSE-GPL-3.0.txt', '../../apps/web/public/rapfi/250615/LICENSE-networks-CC0.txt', '../../scripts/rapfi-android/NOTICE.txt']) {
         into 'engine-license'
     }
     from('../../scripts/tts-model/NOTICE.txt') {
@@ -50,6 +46,39 @@ if (!sherpaAar.isFile()) {
     part.renameTo(sherpaAar)
 }
 
+// 打进安装包的资源（docs/规划-资源管理.md）：网站上的地址 → 仓库里的文件。只放能直接从安装包里读、不用拷出来的文件。
+// App 先用这些，网站的资源清单（/api/assets）里换了新的再静默下；地址要和网站上的一样才对得上
+def bundledAssets = [
+        '/api/home/splash/4fa89f8db596063f.mp4'           : '../../data/splash/4fa89f8db596063f.mp4',
+        '/api/home/splash/a620851b537f2d9b.mp4'           : '../../data/splash/a620851b537f2d9b.mp4',
+        '/api/home/splash/e8fcf20fd8bafad6.mp4'           : '../../data/splash/e8fcf20fd8bafad6.mp4',
+        '/rapfi/250615/model210901.bin'                   : '../../apps/web/public/rapfi/250615/model210901.bin',
+        '/rapfi/250615/mix9svqfreestyle_bsmix.bin.lz4'    : '../../apps/web/public/rapfi/250615/mix9svqfreestyle_bsmix.bin.lz4',
+        '/rapfi/250615/mix9svqrenju_bs15_black.bin.lz4'   : '../../apps/web/public/rapfi/250615/mix9svqrenju_bs15_black.bin.lz4',
+        '/rapfi/250615/mix9svqrenju_bs15_white.bin.lz4'   : '../../apps/web/public/rapfi/250615/mix9svqrenju_bs15_white.bin.lz4',
+]
+// 一次都没拉到网站清单时放的开屏：和 packages/core/src/splash.ts 的 builtinSplash 一样
+def bundledSplash = [items: [[file: '4fa89f8db596063f.mp4', seconds: 10, skippable: true, fit: 'cover', color: '#1C1B19', startAt: null, endAt: null]], backExit: true]
+def bundleAssetsDir = layout.buildDirectory.dir('generated/bundleAssets')
+def bundleAssets = tasks.register('bundleAssets') {
+    def sources = bundledAssets.collectEntries { path, src -> [path, file(src)] }
+    inputs.files(sources.values())
+    inputs.property('splash', groovy.json.JsonOutput.toJson(bundledSplash))
+    outputs.dir(bundleAssetsDir)
+    doLast {
+        def out = new File(bundleAssetsDir.get().asFile, 'bundle')
+        out.deleteDir()
+        out.mkdirs()
+        def files = sources.collect { path, f ->
+            def sha = java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString()
+            def name = path.substring(path.lastIndexOf('/') + 1)
+            java.nio.file.Files.copy(f.toPath(), new File(out, sha + name.substring(name.indexOf('.'))).toPath())
+            [path: path, sha256: sha, size: f.length()]
+        }
+        new File(out, 'manifest.json').text = groovy.json.JsonOutput.toJson([files: files, splash: bundledSplash])
+    }
+}
+
 android {
     namespace 'je.qd.herzking.renju'
     compileSdk 34
@@ -62,8 +91,8 @@ android {
         versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
         buildConfigField 'String', 'APP_SCHEME', "\"${appScheme}\""
-        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）
-        resValue 'string', 'asset_statements', "[{\\\"include\\\": \\\"${homeUrl}.well-known/assetlinks.json\\\"}]"
+        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）。Chrome 只认直接写明网站的，协议、域名、端口都要一样
+        resValue 'string', 'asset_statements', "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"${homeUrl}\\\"}}]"
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
                 cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
@@ -81,6 +110,11 @@ android {
     }
 
     sourceSets.main.assets.srcDir engineAssets
+    sourceSets.main.assets.srcDir bundleAssetsDir
+    // 打进包的资源不压缩，App 才能拿到它们在安装包里的位置直接读（视频直接放，引擎直接读权重那一段）
+    androidResources {
+        noCompress 'mp4', 'lz4', 'bin', 'zip'
+    }
 
     // 引擎是可执行文件，要解压到磁盘上才能运行
     packagingOptions {
@@ -119,7 +153,7 @@ android {
 }
 
 tasks.named('preBuild') {
-    dependsOn copyEngineFiles
+    dependsOn copyEngineFiles, bundleAssets
 }
 
 // 纯原生 Java WebView 壳：开屏的 Lottie 动画，和分享用的 AndroidX FileProvider

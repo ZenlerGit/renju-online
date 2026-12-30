@@ -6,10 +6,11 @@ import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBloc
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
-import type { Mode } from '../mode.ts';
+import { SIMPLE_MODE_OPEN, type Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
 import { DEBUG_CODE, toggleDeviceDebug } from '../engine/debug.ts';
 import { syncEngineDebugPanel } from './EngineDebug.tsx';
+import { BANS_CODE, toggleDeviceBans } from '../studyBans.ts';
 
 /**
  * 设置菜单（齿轮）：首页和房间共用，项和顺序见 core 的 PREF_ITEMS。
@@ -48,8 +49,8 @@ export interface SettingsMenuProps {
   onClose: () => void;
   blocked: BlockedUser[];
   onUnblock: (u: BlockedUser) => void;
-  /** 在房间里才有：房主的全房间开关 */
-  room?: { config: GameConfig; isHost: boolean; onRoomSwitch: (k: 'noProps' | 'noEmotes' | 'noVoice', on: boolean) => void };
+  /** 在房间里才有：房主改房间名、全房间开关 */
+  room?: { config: GameConfig; isHost: boolean; onRoomSwitch: (k: 'noProps' | 'noEmotes' | 'noVoice', on: boolean) => void; onRename: () => void };
 }
 
 const NAMES: Record<PrefKey, string> = Object.fromEntries(PREF_ITEMS.map((x) => [x.key, x.name])) as Record<PrefKey, string>;
@@ -98,7 +99,7 @@ export function SettingsMenu(p: SettingsMenuProps) {
             {sub === 'mode' ? (
               <>
                 {back('切换模式')}
-                {(['simple', 'full'] as Mode[]).map((m) => (
+                {((SIMPLE_MODE_OPEN ? ['simple', 'full'] : ['full']) as Mode[]).map((m) => (
                   <button key={m} class={`pop-item pref-item pref-mode${prefs.mode === m ? ' on' : ''}`} role="menuitemradio" aria-checked={prefs.mode === m} onClick={() => prefs.mode !== m && (close(), setSwitchTo(m))}>
                     <span class="grow">
                       <b>{MODE_TEXT[m][0]}</b>
@@ -134,6 +135,12 @@ export function SettingsMenu(p: SettingsMenuProps) {
                   <span class="grow">{me.name}</span>
                   <span class="pref-note">改名</span>
                 </button>
+                {p.room?.isHost ? (
+                  <button class="pop-item pref-item" role="menuitem" onClick={() => (close(), p.room!.onRename())}>
+                    <span class="pref-icon" aria-hidden="true">✎</span>
+                    <span class="grow">改房间名</span>
+                  </button>
+                ) : null}
                 {prefs.shown('mode') ? more('⇄', '切换模式', 'mode', MODE_TEXT[prefs.mode][0]) : null}
                 {board.length ? more('🎨', '棋盘与界面', 'board') : null}
                 {fx.length || hostFx ? more('✨', '特效与聊天', 'fx') : null}
@@ -234,6 +241,11 @@ export function FeedbackDialog({ onClose, unlock }: { onClose: () => void; unloc
       const on = toggleDeviceDebug();
       syncEngineDebugPanel();
       return setMsg(on ? '这台设备已打开调试，再输一次关掉' : '这台设备已关掉调试');
+    }
+    if (text.trim() === BANS_CODE) {
+      setText('');
+      if (!site.web.features.studyBans) return setMsg('后台没有打开禁点模式');
+      return setMsg(toggleDeviceBans() ? '这台设备的复盘推演已有禁点，再输一次关掉' : '这台设备已关掉禁点');
     }
     setBusy(true);
     setMsg(null);

@@ -73,6 +73,8 @@ export function WinCurve({ curve, keys, depth, onGo, gray }: { curve: readonly n
 }
 
 export interface KeyBoxProps {
+  /** 几路棋盘 */
+  size?: number;
   /** 停在这一手关键手上（棋盘上已经下了这手） */
   km: KeyMove | null;
   /** 这一手下之前、下之后的黑方胜率 */
@@ -94,7 +96,7 @@ export interface KeyBoxProps {
 }
 
 /** 关键手的说明框（固定高度，翻手数时不跳动） */
-export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, setLineStep, fillLine, filling, hasKeys, fav, onToggleFav }: KeyBoxProps) {
+export function KeyMoveBox({ size, km: k, curve, depth, move, who, line, lineStep, setLineStep, fillLine, filling, hasKeys, fav, onToggleFav }: KeyBoxProps) {
   if (!k || !move) {
     const v = curve[depth];
     return (
@@ -134,7 +136,7 @@ export function KeyMoveBox({ km: k, curve, depth, move, who, line, lineStep, set
         <span class="small grow">
           局面 黑 {pct(before)} → {pct(after)}
           <br />
-          <span class="muted">实战 {toCoord(move)} · AI 选 {toCoord(ai)}</span>
+          <span class="muted">实战 {toCoord(move, size)} · AI 选 {toCoord(ai, size)}</span>
         </span>
         {line && line.length ? (
           <button class="btn btn-sm btn-primary" onClick={() => setLineStep(line && line.length > 0 ? 1 : 0)}>AI 变化</button>

@@ -20,32 +20,34 @@ export interface Hit {
 const ALIAS: [string, string][] = [
   ['看答案', '每人每天能看几道题的答案'],
   ['机器人', 'AI'], ['引擎', 'AI'], ['读秒', '步时'], ['加秒', '加时'], ['皮肤', '主题'], ['手数', '序号'], ['音效', '声音'],
-  ['赛博斗蛐蛐', '每步至少'], ['间隔', '每步至少'], ['记录', '日志'], ['回退', '后台改动'], ['tg', '部署通知'], ['小程序', '小游戏'], ['底栏', '房间布局'], ['记忆表', '内存'], ['空闲', '闲置'], ['思考时间', '每步最长'], ['Telegram', '部署通知'],
+  ['赛博斗蛐蛐', '每步至少'], ['间隔', '每步至少'], ['记录', '日志'], ['回退', '后台改动'], ['tg', '部署通知'], ['小程序', '小游戏'], ['底栏', '房间布局'], ['记忆表', '内存'], ['空闲', '闲置'], ['思考时间', '每步最长'], ['Telegram', '部署通知'], ['SMTP', '发件邮箱'], ['授权码', '发件邮箱'], ['验证码', '发件邮箱'], ['在线人数', '在线玩家'],
 ];
 
 const EXTRA: Omit<Hit, 'hint'>[] = [
-  { page: 'rules', tab: '', heading: '规则分类', label: '' },
-  { page: 'openings', tab: '', heading: '标准开局', label: '' },
-  { page: 'openings', tab: '', heading: '自定义开局', label: '' },
-  { page: 'openings', tab: '', heading: '平衡开局库', label: '' },
-  { page: 'pools', tab: 'vcf', heading: '题库总览', label: '' },
-  { page: 'pools', tab: 'vcf', heading: '上传求解结果', label: '' },
-  { page: 'pools', tab: 'vcf', heading: 'PK 房间可选题数', label: '' },
-  { page: 'pools', tab: 'sanshou', heading: '三手胜题集', label: '每人每天能看几道题的答案' },
-  { page: 'pools', tab: 'sanshou', heading: '上传题集', label: '' },
-  { page: 'puzzles', tab: '', heading: '玩家出的题', label: '' },
-  { page: 'ai', tab: 'endgame', heading: '三手胜的防守方', label: '每步最长' },
-  { page: 'ai', tab: 'endgame', heading: '三手胜的防守方', label: '计算量' },
+  { page: 'rules', tab: 'list', heading: '规则分类', label: '' },
+  { page: 'rules', tab: 'names', heading: '标准开局', label: '' },
+  { page: 'rules', tab: 'names', heading: '自定义开局', label: '' },
+  { page: 'rules', tab: 'names', heading: '平衡开局库', label: '' },
+  { page: 'rules', tab: 'book', heading: '开局库', label: '' },
+  { page: 'rules', tab: 'book', heading: '结论类型', label: '' },
+  { page: 'endgame', tab: 'vcf', heading: '题库总览', label: '' },
+  { page: 'endgame', tab: 'vcf', heading: '上传求解结果', label: '' },
+  { page: 'endgame', tab: 'vcf', heading: 'PK 房间可选题数', label: '' },
+  { page: 'endgame', tab: 'sanshou', heading: 'VCT 题集', label: '每人每天能看几道题的答案' },
+  { page: 'endgame', tab: 'sanshou', heading: '上传题集', label: '' },
+  { page: 'endgame', tab: 'puzzles', heading: '玩家出的题', label: '' },
+  { page: 'ai', tab: 'endgame', heading: 'VCT 的防守方', label: '每步最长' },
+  { page: 'ai', tab: 'endgame', heading: 'VCT 的防守方', label: '计算量' },
   { page: 'logs', tab: 'debug', heading: '调试模式', label: '允许设备打开调试' },
-  { page: 'logs', tab: 'users', heading: '数据报表', label: '' },
-  { page: 'logs', tab: 'users', heading: '明细保留', label: '' },
+  { page: 'players', tab: 'events', heading: '数据报表', label: '' },
+  { page: 'players', tab: 'events', heading: '明细保留', label: '' },
 ];
 
 function collect(draw: (page: PageId, tab: string) => VNode | null): Hit[] {
   const out: Hit[] = [];
   for (const p of PAGES) {
-    for (const t of p.tabs ?? [{ id: '', name: '' }]) {
-      out.push({ page: p.id, tab: t.id, heading: '', label: t.name, hint: t.name ? '' : p.desc });
+    for (const t of p.tabs) {
+      out.push({ page: p.id, tab: t.id, heading: '', label: t.name, hint: t.desc ?? (t.name ? '' : p.desc) });
       const node = draw(p.id, t.id);
       if (!node) continue;
       const box = document.createElement('div');
@@ -68,7 +70,7 @@ const titleOf = (h: Hit) => h.label || h.heading || pageOf(h.page).name;
 export function pathOf(h: Hit): string {
   const p = pageOf(h.page);
   const group = MENU.find((g) => g.pages.includes(p))!.name;
-  const tab = p.tabs?.find((t) => t.id === h.tab)?.name;
+  const tab = p.tabs.find((t) => t.id === h.tab)?.name;
   return [...new Set([group, p.name, tab, h.heading])].filter((x) => x && x !== titleOf(h)).join(' › ');
 }
 

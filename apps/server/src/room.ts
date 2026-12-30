@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { endLine } from './endText.ts';
 import {
   applyAction,
   applyConfigPatch,
@@ -33,14 +34,20 @@ import {
   type GameView,
   type MemberView,
   type RoomView,
+  type RoomMatchView,
+  type MatchPerson,
+  type GameResult,
   type Roster,
   type SeatView,
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  type OnlineRoom,
   type BotJob,
   botLevelOf,
   botNickname,
+  DUO_NAMES,
+  ruleChoiceOf,
   isBotId,
   HUMAN_BOT_LEVEL,
   positionFromMoves,
@@ -63,6 +70,8 @@ import {
   configSummary,
   PROP_KINDS,
   EMOTE_KINDS,
+  customEmoteOf,
+  customPropOf,
   EMOTES,
   type EmoteKind,
   PROP_INTERVAL_MS,
@@ -209,6 +218,11 @@ function botOpeningAction(s: OpeningState, rule: RuleId, level: BotLevel): Openi
   return (book && bookOpeningAction(s, rule, { book, strict: level >= 3 })) || autoOpeningAction(s)!;
 }
 
+/** 匹配的一局下完：记结果，算分的返回每人分数变化和打折提示 */
+export type MatchDone = (game: { id: string; roster: Roster; result: GameResult; moves: number }) => Pick<RoomMatchView, 'changes' | 'fair'> | undefined;
+
+const matchView = ({ done: _done, ...view }: RoomMatchView & { done: MatchDone }): RoomMatchView => view;
+
 export class Room {
   readonly id: string;
   hostId: string;
@@ -279,6 +293,9 @@ export class Room {
   private restoredAt = 0;
   /** 搅局正在走的这一手 */
   private readonly duo: DuoFlow;
+  /** 匹配配出来的这一局 */
+  private match: (RoomMatchView & { done: MatchDone }) | null = null;
+  private matchTimer: NodeJS.Timeout | null = null;
 
   constructor(row: RoomRow, store: Store, latest: GameRecord | null) {
     this.store = store;
@@ -366,6 +383,7 @@ export class Room {
       this.config = { ...this.config, name: `${nickname}的房间` };
       this.store.updateRoom(this.id, { hostId: this.hostId, config: this.config, gamesPlayed: this.gamesPlayed });
     }
+    if (this.match?.stage === 'gather' && this.seatOf(userId)) this.ready.add(userId);
     conn.send({ t: 'chat', messages: this.chatFor(userId), reset: true });
     this.touch();
     // 没人在线时机器人暂停；有人回来就接着下（派过的活没人接时，派给新来的人；他重连前接的活重新派）
@@ -382,6 +400,11 @@ export class Room {
     m.conn = null;
     m.offlineSince = Date.now();
     this.helperGone(userId);
+    // 匹配等人到齐：座位先留着，过了截止时刻才算没来
+    if (this.match?.stage === 'gather') {
+      if (Date.now() >= this.match.until) this.matchAbsent();
+      return this.touch();
+    }
     // 不在对局中：没准备就立刻退回观战席，免得占着座位；已准备则先取消准备，等 sweep 到点再回观战席
     if (!this.game || teamOfUser(this.game, userId) === null) {
       const wasReady = this.ready.delete(userId);
@@ -406,7 +429,62 @@ export class Room {
       this.system(`${m.nickname} 离开了房间`);
     }
     if (this.hostId === userId) this.transferHostAway(userId);
+    if (this.match?.stage === 'gather') this.matchAbsent();
     this.touch();
+  }
+
+  // ---------- 匹配 ----------
+
+  /**
+   * 匹配配好的一局：每个人占好座、算准备好，都连上来就自动开局。
+   * 到 joinMs 还没到齐就算有人没来。下完一局 done 记结果，之后就是普通房间。
+   */
+  seatMatch(teams: [MatchPerson[], MatchPerson[]], opt: { joinMs: number; done: MatchDone }): void {
+    const now = Date.now();
+    const seats = ([0, 1] as const).flatMap((t) => teams[t].map((p, i) => ({ t, i, p })));
+    const ranks: Record<string, string> = {};
+    for (const { t, i, p } of seats) {
+      this.members.set(p.userId, { userId: p.userId, nickname: p.nickname, avatar: p.avatar ?? '', conn: null, joinedAt: now, offlineSince: now, rapfi: false, multi: false });
+      this.seats[t][i] = p.userId;
+      this.ready.add(p.userId);
+      if (p.rank) ranks[p.userId] = p.rank;
+    }
+    this.match = { stage: 'gather', ranks, until: now + opt.joinMs, done: opt.done };
+    this.matchTimer = setTimeout(() => {
+      // 都到了、正在倒计时开局的不管
+      if (this.match?.stage !== 'gather' || this.canAutoBegin()) return;
+      this.matchAbsent();
+      this.broadcast();
+    }, opt.joinMs);
+  }
+
+  /** 匹配的局开始前和对局中，座位、规则、机器人都不能动 */
+  get matchLocked(): boolean {
+    return this.match?.stage === 'gather' || this.match?.stage === 'play';
+  }
+
+  /** 这个人有没下完的匹配局在这里 */
+  matchHolds(userId: string): boolean {
+    return this.matchLocked && !!this.seatOf(userId);
+  }
+
+  /** 分身在开局阶段走一步：和机器人一样按开局库 */
+  openingStep(userId: string): Result {
+    const g = this.game;
+    return g?.opening ? this.openingAction(userId, botOpeningAction(g.opening, g.config.rule, 3)) : 'bad-request';
+  }
+
+  /** 有人没来：没来的让出座位，来了的留在普通房间里 */
+  private matchAbsent(): void {
+    if (this.matchTimer) clearTimeout(this.matchTimer);
+    this.match = { ...this.match!, stage: 'absent' };
+    this.clearCountdown();
+    this.ready.clear();
+    for (const m of [...this.members.values()]) {
+      if (m.conn) continue;
+      this.removeMember(m.userId);
+      if (this.hostId === m.userId) this.transferHostAway(m.userId);
+    }
   }
 
   /**
@@ -495,7 +573,7 @@ export class Room {
     return changed;
   }
 
-  /** 托管难度：趣味规则只有简易算法的几档，取不超过想要难度的最高一档 */
+  /** 托管难度：有的趣味规则没有困难、大师，取不超过想要难度的最高一档 */
   private autoLevel(want: BotLevel): BotLevel {
     const ok = botLevelsForRule(this.config.rule);
     if (ok.includes(want)) return want;
@@ -598,7 +676,7 @@ export class Room {
     } else {
       const site = currentSite();
       if (!site.bots.levels.includes(level) && !site.minigame.botLevels.includes(level)) return 'bot-level-off';
-      // 趣味规则只有简易算法的三档
+      // 有的趣味规则只有前三档
       if (!botLevelsForRule(this.config.rule).includes(level)) return 'bot-level-off';
     }
     if (this.config.duo) return this.setDuoBot(userId, team, level);
@@ -899,6 +977,8 @@ export class Room {
       return 'balanced-pool-empty';
     }
     this.clearCountdown();
+    if (this.matchTimer) clearTimeout(this.matchTimer);
+    this.match = this.match?.stage === 'gather' ? { ...this.match, stage: 'play' } : null;
     if (this.vote) this.endVote(null, '对局开始了，改规则投票取消');
     const picked = pool.length ? pool[Math.floor(Math.random() * pool.length)]! : null;
     const roster: Roster = [this.seats[0].slice() as string[], this.seats[1].slice() as string[]];
@@ -1300,6 +1380,7 @@ export class Room {
         this.timer = null;
       }
       this.game = { ...g, result: { kind: 'draw', reason: 'agreed' } };
+      this.saveGame();
       this.system('房主停止了赛博斗蛐蛐');
       this.endGame();
       return undefined;
@@ -1466,13 +1547,13 @@ export class Room {
       try {
         if (job.human) {
           const d = await decideHuman({ rule: job.rule, moves: job.moves, profile: job.human, maxMs: job.maxMs }, async (rule, moves, o) => {
-            const a = await sharedEngine().analyze('stones' in moves ? moves : positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes });
+            const a = await sharedEngine().analyze('stones' in moves ? moves : positionFromMoves(rule, moves), { timeMs: o.maxMs, nbest: o.nbest, maxNodes: o.nodes, urgent: true });
             if (a.engine === 'simple') throw new Error('服务器上的 Rapfi 用不了');
             return a.candidates;
           });
           if (d) return d;
         }
-        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill });
+        const a = await sharedEngine().analyze(positionFromMoves(job.rule, job.moves), { timeMs: job.maxMs, nbest: 1, maxNodes: job.nodes, match: job.match, skill: job.skill, urgent: true });
         const best = a.candidates[0];
         if (best && a.engine !== 'simple') return { move: best.move, winrate: best.winrate };
       } catch (e) {
@@ -1720,11 +1801,11 @@ export class Room {
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     this.free = null; // 局后自由棋盘从这一局的终局重新开始
     const r = this.game!.result!;
-    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）', away: '对方掉线超时' }[r.reason];
-    const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
+    const endText = endLine(this.meta!.number, r, (t) => this.side(t));
     this.gamesPlayed += 1;
+    if (this.match) this.match = { ...this.match, stage: 'over', ...this.match.done({ id: this.meta!.id, roster: this.game!.roster, result: r, moves: this.game!.moves.length }) };
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
-    this.config = { ...this.config, firstTeam: otherTeam(this.config.firstTeam), autoStart: false };
+    this.config = { ...this.config, firstTeam: this.config.keepFirstTeam ? this.config.firstTeam : otherTeam(this.config.firstTeam), autoStart: false };
     // 一局结束后保留原来的玩家；掉线离开的人在这时让出座位
     for (const t of [0, 1] as const) {
       this.seats[t] = this.seats[t].map((id) => (id && (this.members.has(id) || isBotId(id)) ? id : null));
@@ -1842,7 +1923,8 @@ export class Room {
   throwProp(userId: string, to: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noProps || !currentSite().fx.prop) return 'props-off';
-    if (!(PROP_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (PROP_KINDS as readonly string[]).includes(kind) ? null : customPropOf(currentSite().packs, kind);
+    if (!(PROP_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     const seated = [...this.seats[0], ...this.seats[1]].some((id) => id === to);
     if (to === userId || (!seated && !this.members.has(to))) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
@@ -1850,7 +1932,8 @@ export class Room {
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
     for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
-    this.system(`${this.nick(userId)} ${PROP_VERB[kind as PropKind].replace('{to}', this.nick(to))}`);
+    const verb = custom ? `扔给 {to}：${custom.name}` : PROP_VERB[kind as PropKind];
+    this.system(`${this.nick(userId)} ${verb.replace('{to}', this.nick(to))}`);
     return undefined;
   }
 
@@ -1858,12 +1941,13 @@ export class Room {
   emote(userId: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noEmotes || !currentSite().fx.emote) return 'emotes-off';
-    if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (EMOTE_KINDS as readonly string[]).includes(kind) ? null : customEmoteOf(currentSite().packs, kind);
+    if (!(EMOTE_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
-    const e = EMOTES[kind as EmoteKind];
+    const e = (EMOTES as Record<string, { name: string; icon: string }>)[kind] ?? { name: custom!.name, icon: '' };
     for (const m of this.members.values()) m.conn?.send({ t: 'emote', from: userId, kind: kind as EmoteKind });
     this.system(`${this.nick(userId)} 发了个表情：${e.name}${e.icon}`);
     return undefined;
@@ -1944,6 +2028,7 @@ export class Room {
   dissolve(): void {
     this.clearCountdown();
     this.duo.stop();
+    if (this.matchTimer) clearTimeout(this.matchTimer);
     if (this.voteTimer) clearTimeout(this.voteTimer);
     for (const m of this.members.values()) {
       m.conn?.send({ t: 'closed' });
@@ -1991,6 +2076,7 @@ export class Room {
       aiPaused: this.isAllBotGame() && this.aiPaused,
       aiCanForward: this.isAllBotGame() && this.aiPaused && this.aiRedo.length > 0,
       cyberMode: this.cyberMode,
+      ...(this.match ? { match: matchView(this.match) } : {}),
       now: Date.now(),
     };
   }
@@ -1999,6 +2085,17 @@ export class Room {
     const r = this.request;
     if (!r) return null;
     return { kind: r.kind, by: r.by, team: r.team, answerers: r.answerers, approved: [...r.approved], expiresAt: r.expiresAt };
+  }
+
+  /** 连着的人各在做什么（后台「在线玩家」） */
+  people(): { userId: string; nickname: string; room: OnlineRoom }[] {
+    const c = this.game?.config ?? this.config;
+    const rule = c.duo ? DUO_NAMES[c.duo] : ruleChoiceOf(c).name;
+    return [...this.members.values()].filter((m) => m.conn).map(({ userId, nickname }) => {
+      const at = this.seatOf(userId);
+      const against = at ? this.seats[otherTeam(at.team)].flatMap((id) => (id ? [this.nick(id)] : [])) : [];
+      return { userId, nickname, room: { id: this.id, playing: !!this.game, seated: !!at, rule, moves: this.game?.moves.length ?? 0, against } };
+    });
   }
 
   /** 首页房间列表的一行；withBoard 时带上当前这一局（等待中是上一局终局）的棋盘 */
@@ -2052,7 +2149,8 @@ export class Room {
   }
 
   private viewOfRecord(r: GameRecord): GameView {
-    return this.viewOfGame(replay(r.config, r.roster, r.actions, r.startedAt), {
+    // 房主中途停止的局，结果不在操作记录里，以存的结果为准
+    return this.viewOfGame({ ...replay(r.config, r.roster, r.actions, r.startedAt), result: r.result }, {
       id: r.id,
       number: r.number,
       nicknames: r.nicknames,

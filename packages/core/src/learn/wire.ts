@@ -1,4 +1,4 @@
-import type { Stone } from '../board.ts';
+import type { Point, Stone } from '../board.ts';
 import type { BranchStates } from './book.ts';
 import type { ShelfOpening, ShelfStates } from './shelf.ts';
 import type { LearnKind, Lesson, Theory } from './schema.ts';
@@ -22,12 +22,50 @@ export interface LearnIndex {
   sections: { id: string; name: string; lessons: LearnCard[] }[];
   /** 对上了目录的开局谱 */
   openings: LearnCard[];
+  /** 新手谱，按开局的先后；没有就不写 */
+  starters?: LearnCard[];
+  /** 棋谱学习里有谱库（一步一问）的开局，没有就不写 */
+  steps?: StepOpening[];
+  /** 新手必学：后台挑了分支的开局，一个都没挑就不写 */
+  starterSteps?: StepOpening[];
   /** 棋谱学习的目录（ShelfOpening[]）的文件，几个开局 */
   shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
   theory: string;
   /** 服务器自己用：每个开局谱发布时的分支状态，发给玩家前去掉 */
   plan?: Record<string, BranchStates>;
+}
+
+export interface StepOpening {
+  title: string;
+  /** 黑 1、白 2、黑 3 */
+  stones: Point[];
+  /** 目录里这个开局的键；新手必学的不写 */
+  key?: string;
+  /** 目录里哪些打点有谱库的内容（ShelfPoint 的键）；新手必学的不写 */
+  points?: string[];
+  /** 谱库收了多少，没数过不写；新手必学的不写 */
+  count?: StepCount;
+}
+
+/** 一个开局的谱库收了多少：黑 5 有几种，局面有几个（几个开局都有的只记在一个头上，加起来不重复） */
+export interface StepCount {
+  fives: number;
+  positions: number;
+}
+
+/** 谱库里一个打点的结论：验证过、只是作者标的、有的分支没算出来、没有必胜打法（没有内容） */
+export type StepState = 'ok' | 'author' | 'gap' | 'none';
+
+/** 后台看到的一份谱库 */
+export interface StepBookRow {
+  title: string;
+  stones: Point[];
+  /** 从开局库导出的时间 */
+  made: number;
+  bytes: number;
+  /** id 是「花月/花缅/F7」，换了新的谱库也不变 */
+  entries: { id: string; w4: string; rank: number; at4: Point; at5: Point; state: StepState }[];
 }
 
 export type TheoryCard = Pick<Theory, 'id' | 'type' | 'name' | 'text' | 'when' | 'alias' | 'pos' | 'marks' | 'group'>;
@@ -86,6 +124,8 @@ export interface LearnRow {
   says: number;
   voiced: number;
   nodes: number;
+  /** 新手谱 */
+  starter?: true;
   /** 课的自检结果，还没查就空 */
   check: LearnCheck['issues'] | null;
 }
@@ -106,6 +146,10 @@ export interface LearnAdmin {
   checking: { title: string; done: number; all: number } | null;
   /** 服务器上的引擎能不能用，不能就不自检 */
   engine: boolean;
+  /** 谱库和挑进新手必学的，保存就生效，不用发布 */
+  steps: StepBookRow[];
+  /** 打点的 id */
+  starterPicks: string[];
   /** 有改动还没发布 */
   dirty: boolean;
 }

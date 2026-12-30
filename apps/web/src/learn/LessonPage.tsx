@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { askSide, Board as Rules, FORBIDDEN_NAMES, getRule, learnPoints, type LearnStone, type LessonFile, type Point, type TheoryCard } from '@renju/core';
 import { Board, BOARD_VIEW, boardAt } from '../components/Board.tsx';
 import { go, up } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { playStone, unlockAudio } from '../sound.ts';
 import { learnProgress } from '../store/index.ts';
 import { getJson, loadIndex } from './api.ts';
@@ -17,6 +18,7 @@ export function LessonPage({ id }: { id: string }) {
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState('');
   const draft = new URLSearchParams(location.search).get('draft') === '1';
+  useDoing(file?.title);
   useEffect(unlockAudio, []);
   useEffect(() => {
     let alive = true;
@@ -218,6 +220,8 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
     );
   }
 
+  /** 这句要学员动手：答对以前不能往下翻 */
+  const locked = !!ask && !reply?.ok;
   const hint = asking && ask?.kind === 'point' && misses.current >= 2;
   const parts = file.steps.map((_, i) => slides.filter((s) => s.step === i).length);
   const side = ask && ask.kind !== 'choose' && ask.kind !== 'count' ? askSide(ask, [...main.base, ...main.drops]) : null;
@@ -267,7 +271,7 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
         ) : phase === 'after' && reply && !reply.ok ? (
           <>
             <button type="button" class="btn btn-primary grow" onClick={retry}>再试一次</button>
-            <button type="button" class="btn ln-nav" aria-label="下一句" onClick={() => jump(1)}>›</button>
+            <button type="button" class="btn ln-nav" aria-label="下一句" disabled={locked} onClick={() => jump(1)}>›</button>
           </>
         ) : (
           <>
@@ -279,7 +283,7 @@ function Player({ file, from, next, save }: { file: LessonFile; from: number; ne
             ) : (
               <button type="button" class="btn grow" aria-label={playing ? '暂停' : '播放'} disabled={asking} onClick={toggle}>{asking ? '点棋盘' : playing ? '❚❚' : '▶'}</button>
             )}
-            <button type="button" class="btn ln-nav" aria-label="下一句" onClick={() => jump(1)}>›</button>
+            <button type="button" class="btn ln-nav" aria-label="下一句" disabled={locked} onClick={() => jump(1)}>›</button>
           </>
         )}
       </footer>

@@ -221,7 +221,7 @@ export function EndgameAiCard({ onOk, onError, onOut }: Notices) {
   };
   return (
     <Card
-      title="三手胜的防守方"
+      title="VCT 的防守方"
       note="玩家走一步，AI 只找一个最顽强的应对。一盘的总时间用大师那一档的。"
       right={
         <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" disabled={busy || (nodes === saved.defendNodes && seconds === saved.defendSeconds)} onClick={() => void save()}>

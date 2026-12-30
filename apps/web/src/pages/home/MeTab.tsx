@@ -12,6 +12,7 @@ import { Presence } from '../../components/Presence.tsx';
 import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
+import { SIMPLE_MODE_OPEN } from '../../mode.ts';
 
 /** 段位显示组件（做匹配前固定显示未定级） */
 export function RankBadge({ label = '未定级' }: { label?: string }) {
@@ -21,12 +22,15 @@ export function RankBadge({ label = '未定级' }: { label?: string }) {
 export function MeTab({
   site,
   onOpenSub,
+  onBind,
   onStartGuide,
   onOpenFeedback,
   onOpenDownload,
 }: {
   site: SiteConfig;
   onOpenSub: (page: MeSubPage, query?: string) => void;
+  /** 换设备登录：弹绑邮箱 */
+  onBind: () => void;
   onStartGuide: () => void;
   onOpenFeedback: () => void;
   onOpenDownload: () => void;
@@ -106,12 +110,12 @@ export function MeTab({
 
       {canLogin ? (
         <div class="card me-list">
-          <a href={subPath('account')} class="me-list-row" onClick={(e) => navSub(e, 'account')}>
+          <a href={subPath('account')} class="me-list-row" onClick={(e) => (login ? navSub(e, 'account') : (e.preventDefault(), onBind()))}>
             <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
               <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
             </svg>
-            <span class="grow">{login ? '账号' : '登录'}</span>
-            <span class="tiny muted acct-email">{login ?? '换设备也不丢'}</span>
+            <span class="grow">{login ? '账号' : '换设备登录'}</span>
+            <span class="tiny muted acct-email">{login}</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
           </a>
         </div>
@@ -170,14 +174,14 @@ export function MeTab({
       <div class="stack" style={{ gap: '6px' }}>
         <span class="tiny muted" style={{ paddingLeft: '6px' }}>设置</span>
         <div class="card me-list">
-          <button type="button" class="me-list-row" onClick={() => setModeAsk(true)}>
+          {SIMPLE_MODE_OPEN ? <button type="button" class="me-list-row" onClick={() => setModeAsk(true)}>
             <svg class="me-list-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
               <path d="M7 7h11l-3-3M17 17H6l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <span class="grow" style={{ textAlign: 'left' }}>界面模式</span>
             <span class="tiny muted">完整</span>
             <span class="me-list-arrow" aria-hidden="true">›</span>
-          </button>
+          </button> : null}
         </div>
       </div>
       {modeAsk ? <ModeSwitchDialog to="simple" onClose={() => setModeAsk(false)} /> : null}

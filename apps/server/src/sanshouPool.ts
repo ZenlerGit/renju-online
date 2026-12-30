@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { BOARD_SIZE, parseCoord, positionKey, toCoord, type Stone } from '@renju/core';
+import { dirname, join } from 'node:path';
+import { BOARD_SIZE, parseCoord, parseQuiz, positionKey, toCoord, type SanshouQuiz, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 
 /**
@@ -51,6 +51,8 @@ export interface SanshouPuzzle {
   link: string;
   /** 同一局面在别的题集里也出现过：「题集 第 N 题」 */
   alsoIn: string[];
+  /** 做棋题才有：先判断该杀、该守还是该做棋，再下一手 */
+  quiz?: SanshouQuiz;
 }
 
 /** 一个题集共用的属性（上传时后台可改） */
@@ -130,7 +132,7 @@ export interface Recognized {
 }
 
 /** 校验棋子、定先手方，组装成标准格式 */
-function build(no: number, meta: SetMeta, black: string[], white: string[], side: Stone | null, extra: Partial<SanshouPuzzle>): Recognized {
+function build(no: number, meta: SetMeta, black: string[], white: string[], side: Stone | null, extra: Omit<Partial<SanshouPuzzle>, 'quiz'> & { quiz?: unknown }): Recognized {
   if (black.length + white.length === 0) return { no, error: '空题' };
   const cells = new Map<number, Stone>();
   const norm = (list: string[], stone: Stone): string[] | null => {
@@ -154,7 +156,10 @@ function build(no: number, meta: SetMeta, black: string[], white: string[], side
   if (b.length !== w.length && b.length !== w.length + 1) notes.push(`黑 ${b.length} 子白 ${w.length} 子，子数不是正常对局`);
   else if (side && side !== parity) notes.push('标的先手方和子数对不上');
   const s = side ?? parity;
-  const key = positionKey(s, b, w);
+  const quiz = extra.quiz === undefined ? undefined : parseQuiz(extra.quiz, extra.answer?.[0], [...b, ...w]);
+  if (typeof quiz === 'string') return { no, error: quiz };
+  // 做棋题和同一局面的三手胜题是两道题，各有各的答案
+  const key = `${quiz ? 'quiz:' : ''}${positionKey(s, b, w)}`;
   const puzzle: SanshouPuzzle = {
     id: `ss-${createHash('sha1').update(key).digest('hex').slice(0, 10)}`,
     set: meta.set,
@@ -176,6 +181,7 @@ function build(no: number, meta: SetMeta, black: string[], white: string[], side
     note: notes.filter(Boolean).join('；'),
     link: extra.link || meta.link,
     alsoIn: extra.alsoIn ?? [],
+    ...(quiz ? { quiz } : {}),
   };
   return { no, puzzle, key };
 }
@@ -264,6 +270,7 @@ export function recognize(data: unknown, fileName: string, metaIn?: Partial<SetM
         note: str(r.note, 500),
         link: str(r.link, 300),
         alsoIn: strList(r.alsoIn, 80).slice(0, 10),
+        quiz: r.quiz,
       });
       items.push(rec);
     }
@@ -278,10 +285,10 @@ export interface SetSetting {
   group?: string;
 }
 
-/** 没在后台填分类时：难度是超难的归「超难题」，整套都是三手胜 / 五手胜的按它分，其余「综合」 */
+/** 没在后台填分类时：难度是超难的归「超难题」，整套都是三手胜 / 五手胜 / 做棋的按它分，其余「综合」 */
 export function defaultGroup(goals: string[], difficulties: string[]): string {
   if (difficulties.includes('超难')) return '超难题';
-  return goals.length === 1 && ['三手胜', '五手胜'].includes(goals[0]!) ? goals[0]! : '综合';
+  return goals.length === 1 && ['三手胜', '五手胜', '做棋'].includes(goals[0]!) ? goals[0]! : '综合';
 }
 
 interface PoolConfig {
@@ -308,41 +315,63 @@ export function setKey(set: string): string {
 export class SanshouPool {
   private readonly store: Store;
   private readonly uploadsFile: string;
+  private readonly baseFile: string;
   private base: SanshouPuzzle[] = [];
   /** 上传的题；id 和基础题库相同的是给那道题补的答案 / 讲解 */
   private uploads: SanshouPuzzle[] = [];
   private all: SanshouPuzzle[] = [];
   private config: PoolConfig = DEFAULT_CONFIG;
-  /** 玩家端的文件：index.json（题集列表）和 set-<key>.json（一个题集的题） */
+  /** 玩家端的文件：index.json（题集列表）、ids.json（每个题集的题号）和 set-<key>.json（一个题集的题） */
   private files = new Map<string, string>();
   readonly baseDropped: { set: string; no: number; reason: string }[] = [];
 
   constructor(store: Store, dir: string, baseFile: string) {
     this.store = store;
     this.uploadsFile = join(dir, 'uploads.json');
+    this.baseFile = baseFile;
     try {
       const raw = store.getMeta(META_KEY);
       if (raw) this.config = { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<PoolConfig>) };
     } catch {
       /* 设置坏了就用默认 */
     }
+    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as SanshouPuzzle[];
     if (existsSync(baseFile)) {
       const r = recognize(JSON.parse(readFileSync(baseFile, 'utf8')), 'base');
       if ('error' in r) throw new Error(`三手胜基础题库读不了：${r.error}`);
-      const seen = new Set<string>();
-      for (const it of r.items) {
-        if (!it.puzzle) this.baseDropped.push({ set: '', no: it.no, reason: it.error ?? '' });
-        else if (seen.has(it.puzzle.id)) this.baseDropped.push({ set: it.puzzle.set, no: it.no, reason: '重复局面' });
-        else {
-          seen.add(it.puzzle.id);
-          this.base.push(it.puzzle);
-        }
-      }
+      this.load(r.items);
     } else {
-      console.warn(`找不到三手胜基础题库 ${baseFile}`);
+      console.warn(`找不到三手胜基础题库 ${baseFile}，到后台「VCT 残局」传`);
+      this.load([]);
     }
-    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as SanshouPuzzle[];
+  }
+
+  /** 读基础题库（数据目录里的文件，后台传），再接上上传的题 */
+  private load(items: Recognized[]): void {
+    this.base = [];
+    this.baseDropped.length = 0;
+    const seen = new Set<string>();
+    for (const it of items) {
+      if (!it.puzzle) this.baseDropped.push({ set: '', no: it.no, reason: it.error ?? '' });
+      else if (seen.has(it.puzzle.id)) this.baseDropped.push({ set: it.puzzle.set, no: it.no, reason: '重复局面' });
+      else {
+        seen.add(it.puzzle.id);
+        this.base.push(it.puzzle);
+      }
+    }
     this.rebuild();
+  }
+
+  /** 整份换掉基础题库（标准格式，和仓库外 sanshou/puzzles.json 一样）；上传的题和后台设置不动 */
+  async replaceBase(raw: unknown): Promise<{ error: string } | { count: number; dropped: number }> {
+    const r = recognize(raw, 'base');
+    if ('error' in r) return { error: r.error };
+    if (r.format !== 'standard') return { error: '基础题库要用标准格式' };
+    await mkdir(dirname(this.baseFile), { recursive: true });
+    await writeFile(`${this.baseFile}.tmp`, JSON.stringify(raw));
+    await rename(`${this.baseFile}.tmp`, this.baseFile);
+    this.load(r.items);
+    return { count: this.base.length, dropped: this.baseDropped.length };
   }
 
   private rebuild(): void {
@@ -351,7 +380,7 @@ export class SanshouPool {
     this.all = [
       ...this.base.map((p) => {
         const u = patch.get(p.id);
-        return u ? { ...p, tags: u.tags, answer: u.answer, explain: u.explain } : p;
+        return u ? { ...p, tags: u.tags, answer: u.answer, explain: u.explain, ...(u.quiz ? { quiz: u.quiz } : {}) } : p;
       }),
       ...this.uploads.filter((p) => !baseIds.has(p.id)),
     ];
@@ -359,6 +388,7 @@ export class SanshouPool {
     const sets = this.setNames().filter((s) => this.setting(s).on);
     files.set('index.json', JSON.stringify({ answersPerDay: this.config.answersPerDay, defendNodes: this.config.defendNodes, defendSeconds: this.config.defendSeconds, sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
     for (const s of sets) files.set(`set-${setKey(s)}.json`, JSON.stringify({ puzzles: this.all.filter((p) => p.set === s) }));
+    files.set('ids.json', JSON.stringify(Object.fromEntries(sets.map((s) => [setKey(s), this.all.filter((p) => p.set === s).map((p) => p.id)]))));
     this.files = files;
   }
 
@@ -476,7 +506,7 @@ export class SanshouPool {
         added++;
       } else {
         const target = i >= 0 ? this.uploads[i]! : { ...this.all.find((x) => x.id === p.id)! };
-        const merged = { ...target, tags: p.tags.length ? p.tags : target.tags, answer: p.answer.length ? p.answer : target.answer, explain: p.explain || target.explain };
+        const merged = { ...target, tags: p.tags.length ? p.tags : target.tags, answer: p.answer.length ? p.answer : target.answer, explain: p.explain || target.explain, ...(p.quiz ? { quiz: p.quiz } : {}) };
         if (i >= 0) this.uploads[i] = merged;
         else this.uploads.push(merged);
         updated++;
