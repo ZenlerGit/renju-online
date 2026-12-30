@@ -247,8 +247,6 @@ export interface SiteConfig {
   home: HomeConfig;
   /** 安卓 App 的开屏 */
   splash: SplashConfig;
-  /** 测试站左上角显示「测试」角标；正式站关 */
-  testBadge: boolean;
 }
 
 export type BalancedCounts = Record<'freestyle' | 'renju', { 3: number; 5: number }>;
@@ -801,7 +799,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   edgePoints: DEFAULT_EDGE_POINTS,
   home: DEFAULT_HOME_CONFIG,
   splash: normalizeSplash(undefined),
-  testBadge: false,
   away: { seatSeconds: 60, leaveSeconds: 120, autoSeconds: 60, autoLevel: 3, manual: true, manualLevel: 3, premium: false, premiumLevel: 5, unlimitedLoseSeconds: 60 },
   customPuzzle: DEFAULT_CUSTOM_PUZZLE_CONFIG,
   gif: DEFAULT_GIF_TIMING,
@@ -874,7 +871,6 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     edgePoints: fixEdgePoints(r.edgePoints),
     home: normalizeHome(r.home),
     splash: normalizeSplash(r.splash),
-    testBadge: r.testBadge === true,
   };
   out.ruleGroups = fixRuleGroups(r.ruleGroups, out.rules);
   const filled = fillMethods(out.rules, fixOpeningMethods(r.openingMethods));

@@ -1,6 +1,7 @@
 import { render } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
-import { loadSite, useSite } from './site.ts';
+import { loadSite, loadSiteExtra, useSite } from './site.ts';
 import { checkAccount, ensureAccount, getLogin } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
@@ -52,9 +53,11 @@ const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPag
 function App() {
   const site = useSite();
   usePrefSync(site);
+  const [testBadge, setTestBadge] = useState(false);
+  useEffect(() => void loadSiteExtra().then((x) => setTestBadge(x.testBadge === true)), []);
   return (
     <AppUpdateGate>
-      {site.testBadge ? <div aria-label="测试站" style={{ position: 'fixed', top: '6px', left: '6px', zIndex: 9999, pointerEvents: 'none', background: '#dc2626', color: '#fff', fontSize: '11px', fontWeight: 700, letterSpacing: '1px', padding: '2px 7px', borderRadius: '6px' }}>测试</div> : null}
+      {testBadge ? <div aria-label="测试站" style={{ position: 'fixed', top: '6px', left: '6px', zIndex: 9999, pointerEvents: 'none', background: '#dc2626', color: '#fff', fontSize: '11px', fontWeight: 700, letterSpacing: '1px', padding: '2px 7px', borderRadius: '6px' }}>测试</div> : null}
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>

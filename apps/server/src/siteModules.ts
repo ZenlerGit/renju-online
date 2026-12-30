@@ -24,7 +24,7 @@ export const SITE_MODULES: SiteModule[] = [
   { id: 'bots', name: '机器人', desc: '机器人等级、默认等级、复盘分析开关、最短落子间隔、调试模式', keys: ['bots'] },
   { id: 'duo', name: '双人成棋', desc: '开放的模式、默认局时步时、干扰点和 ♥ 个数、禁点方案', keys: ['duo'] },
   { id: 'chat', name: '聊天', desc: '快捷短语和语音间隔（素材包的语音也在这里）', keys: ['chat'] },
-  { id: 'fx', name: '特效与房间底栏', desc: '特效总开关、房间底栏按钮顺序、房间布局、开局音效、素材包（表情道具）', keys: ['fx', 'roomBar', 'roomLayout', 'startSfx', 'packs', 'testBadge'] },
+  { id: 'fx', name: '特效与房间底栏', desc: '特效总开关、房间底栏按钮顺序、房间布局、开局音效、素材包（表情道具）', keys: ['fx', 'roomBar', 'roomLayout', 'startSfx', 'packs'] },
   { id: 'web', name: '网页功能与首页', desc: '网页版功能开关、首页轮播、快捷入口、资讯', keys: ['web', 'home'] },
   { id: 'simple', name: '简易模式', desc: '简易模式首页建房、房间页显示什么', keys: ['simple'] },
   { id: 'speech', name: '语音朗读', desc: '讲解课和房间聊天用不用 App 里的离线语音念出来；房间聊天朗读默认关', keys: ['speech'] },

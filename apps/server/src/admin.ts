@@ -190,6 +190,8 @@ export class Admin {
       const site = currentSite();
       return send(c, 200, {
         ...site,
+        // 测试站角标：服务器环境变量 TEST_BADGE=1 时显示；不进站点配置，所以不会被导出导入带走
+        testBadge: process.env.TEST_BADGE === '1',
         match: { ...site.match, bot: DEFAULT_MATCH_CONFIG.bot, botAfterSeconds: DEFAULT_MATCH_CONFIG.botAfterSeconds },
         fair: DEFAULT_FAIR_CONFIG,
         home: publicHome(site.home, Date.now()),
