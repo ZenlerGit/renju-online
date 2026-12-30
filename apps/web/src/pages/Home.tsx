@@ -362,8 +362,11 @@ function DownloadAppDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * 建房弹窗（屏幕中间）：三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时）；
- * 不常用的（房主执色、房间名）收在「高级设置」里。搅局的人数是固定的，只选时间。fun：打开时先停在搅局
+ * 建房弹窗（屏幕中间），分两栏：
+ * 「预设」是后台配的几套 1 对 1（规则 + 时间），点一下就建房；
+ * 「完整」三行——规则（分类 + 规则）、人数（黑方 几人 vs 白方 几人）、时间（局时 步时 加时），
+ * 不常用的（房主执色、房间名）收在「高级设置」里。搅局的人数是固定的，只选时间。
+ * 有能用的预设就先停在「预设」；fun（打开时停在搅局）或带了预选规则时停在「完整」
  */
 function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: boolean; fun: boolean; preset: string | null; onClose: () => void; onCreate: (c: ConfigPatch) => void }) {
   const site = useSite();
@@ -371,6 +374,11 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
   const o = site.options;
   const normal = selectableRules(site);
   const rules = [...duoRules(site.duo), ...normal];
+  const presets = d.presets.flatMap((p) => {
+    const r = normal.find((x) => x.key === p.ruleKey);
+    return r ? [{ ...p, rule: r }] : [];
+  });
+  const [tab, setTab] = useState<'preset' | 'full'>(fun || preset || !presets.length ? 'full' : 'preset');
   const [key, setKey] = useState<string>(fun ? (site.duo.modes[0] ?? d.ruleKey) : (preset ?? d.ruleKey));
   const [picks, setPicks] = useState<string[] | undefined>(undefined);
   const duo = isDuoMode(key) ? key : null;
@@ -405,10 +413,23 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
   const withCur = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b));
   const colorName = choice.opening === 'none' ? { random: '随机', black: '执黑', white: '执白' } : { random: '随机', black: '先手', white: '后手' };
   const max = Math.min(MAX_TEAM_SIZE, o.maxTeamSize);
+  const pickFirst = () => (color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1);
+  const createPreset = (p: (typeof presets)[number]) =>
+    onCreate({
+      name: '',
+      teamSizes: [1, 1],
+      rule: p.rule.rule,
+      opening: p.rule.opening,
+      firstTeam: pickFirst(),
+      clock: { gameSeconds: p.minutes * 60, moveSeconds: p.moveSeconds, incrementSeconds: p.incrementSeconds },
+      autoStart: d.autoStartInvite,
+      undoLimit: d.undoLimit,
+      chatMode: d.chatMode,
+    });
   const submit = () => {
     const clock = { gameSeconds: minutes * 60, moveSeconds: step, incrementSeconds: inc };
     if (duo) return onCreate({ name: name.trim(), duo, clock, firstTeam: 0, autoStart: d.autoStartInvite });
-    const firstTeam = color === 'black' ? 0 : color === 'white' ? 1 : Math.random() < 0.5 ? 0 : 1;
+    const firstTeam = pickFirst();
     const teamSizes: [number, number] = firstTeam === 0 ? [sizes[0], sizes[1]] : [sizes[1], sizes[0]];
     onCreate({
       name: name.trim(),
@@ -430,6 +451,23 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
           <span class="bold" style={{ fontSize: '17px' }}>创建房间</span>
           <button class="btn btn-sm" style={{ background: 'var(--chip)', border: 'none' }} onClick={onClose}>取消</button>
         </div>
+        {presets.length ? (
+          <div class="cs-tabs" role="tablist" aria-label="建房方式">
+            <button role="tab" aria-selected={tab === 'preset'} class={tab === 'preset' ? 'on' : ''} onClick={() => setTab('preset')}>预设</button>
+            <button role="tab" aria-selected={tab === 'full'} class={tab === 'full' ? 'on' : ''} onClick={() => setTab('full')}>完整</button>
+          </div>
+        ) : null}
+        {tab === 'preset' ? (
+          <div class="cs-presets">
+            {presets.map((p, i) => (
+              <button key={i} class="cs-preset" disabled={creating} onClick={() => createPreset(p)}>
+                <b>{p.name}</b>
+                <span>{p.rule.name} · {p.minutes}分 · 步时{stepLabel(p.moveSeconds)}{p.incrementSeconds ? ` · 加${shortDuration(p.incrementSeconds)}` : ''}</span>
+              </button>
+            ))}
+            <span class="small muted cs-desc">1 对 1，点一下就建好房间{creating ? '，正在创建…' : ''}</span>
+          </div>
+        ) : <>
         <RulePicker
           site={site}
           rules={rules}
@@ -492,6 +530,7 @@ function CreateSheet({ creating, fun, preset, onClose, onCreate }: { creating: b
         <button class="btn btn-accent" style={{ minHeight: '50px' }} disabled={creating} onClick={submit}>
           {creating ? '正在创建…' : '创建房间'}
         </button>
+        </>}
       </div>
     </div>
   );

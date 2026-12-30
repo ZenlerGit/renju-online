@@ -27,7 +27,7 @@ export function fixStartSfx(raw: unknown): StartSfxConfig {
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
 import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
 import { inBoard, parseCoord, type Point } from './board.ts';
-import { OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import { MAX_CLOCK_VALUE, OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -141,6 +141,8 @@ export interface SiteConfig {
     startCountdown: number;
     /** 改规则投票的时限（秒），超时算拒绝 */
     voteSeconds: number;
+    /** 建房弹窗「预设」一栏（按显示顺序）：一律 1 对 1，点一下就建房 */
+    presets: CreatePreset[];
     /** 新用户默认打开禁手点提示 */
     forbiddenHints: boolean;
     /** 房间里默认显示手数（玩家自己改过就按他的） */
@@ -379,6 +381,34 @@ export function fixPickPresets(raw: unknown): PickPresets {
     return out;
   };
   return { quiet: one('quiet'), lively: one('lively') };
+}
+
+/** 建房的一个预设：名字、规则（SiteRule 的 key）、局时（分）、步时（秒，0 不限）、每步加时（秒） */
+export interface CreatePreset {
+  name: string;
+  ruleKey: string;
+  minutes: number;
+  moveSeconds: number;
+  incrementSeconds: number;
+}
+
+export const CREATE_PRESET_MAX = 8;
+export const CREATE_PRESET_NAME_MAX = 8;
+
+export const DEFAULT_CREATE_PRESETS: CreatePreset[] = [
+  { name: '无禁快棋', ruleKey: 'freestyle', minutes: 5, moveSeconds: 30, incrementSeconds: 3 },
+  { name: '有禁快棋', ruleKey: 'renju', minutes: 5, moveSeconds: 30, incrementSeconds: 3 },
+  { name: '有禁慢棋', ruleKey: 'renju', minutes: 20, moveSeconds: 90, incrementSeconds: 10 },
+];
+
+/** 预设列表：旧配置没有就用出厂的；格式不对的那条丢掉 */
+export function fixCreatePresets(raw: unknown): CreatePreset[] {
+  if (!Array.isArray(raw)) return DEFAULT_CREATE_PRESETS.map((p) => ({ ...p }));
+  const int = (v: unknown, lo: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= MAX_CLOCK_VALUE;
+  return raw
+    .filter((p): p is CreatePreset => !!p && typeof p === 'object' && typeof p.name === 'string' && typeof p.ruleKey === 'string' && int(p.minutes, 1) && int(p.moveSeconds, 0) && int(p.incrementSeconds, 0))
+    .slice(0, CREATE_PRESET_MAX)
+    .map((p) => ({ name: p.name, ruleKey: p.ruleKey, minutes: p.minutes, moveSeconds: p.moveSeconds, incrementSeconds: p.incrementSeconds }));
 }
 
 /** 补齐简易模式配置：缺的字段用出厂值 */
@@ -713,6 +743,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     autoStartInvite: true,
     startCountdown: 3,
     voteSeconds: 10,
+    presets: DEFAULT_CREATE_PRESETS,
     forbiddenHints: true,
     showNumbers: true,
     showCoords: true,
@@ -807,7 +838,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     rules: fixRules(r.rules, r.rulesVersion),
     ruleGroups: [],
     openingMethods: [],
-    defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
+    defaults: { ...d.defaults, ...r.defaults, presets: fixCreatePresets(r.defaults?.presets), view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
