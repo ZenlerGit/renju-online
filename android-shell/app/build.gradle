@@ -91,8 +91,8 @@ android {
         versionName '1.5'
         buildConfigField 'String', 'HOME_URL', "\"${homeUrl}\""
         buildConfigField 'String', 'APP_SCHEME', "\"${appScheme}\""
-        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）
-        resValue 'string', 'asset_statements', "[{\\\"include\\\": \\\"${homeUrl}.well-known/assetlinks.json\\\"}]"
+        // 告诉 Chrome 这个 App 和网站是一家的（getInstalledRelatedApps）。Chrome 只认直接写明网站的，协议、域名、端口都要一样
+        resValue 'string', 'asset_statements', "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"${homeUrl}\\\"}}]"
         if (testUrl) applicationIdSuffix '.test'
         manifestPlaceholders = [
                 cleartext: homeUrl.startsWith('http://') ? 'true' : 'false',
