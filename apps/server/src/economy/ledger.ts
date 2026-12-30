@@ -104,7 +104,7 @@ export class Ledger {
     return r ? Number(r.balance) : 0;
   }
 
-  /** 这个玩家的流水，新的在前 */
+  /** 这个玩家的流水，新的在前；没动钱的只留通行证（领到东西） */
   history(uid: string, opts: { before?: number; limit?: number; kind?: TxKind } = {}): LedgerRow[] {
     const d = userAccount(uid, 'diamond');
     const p = userAccount(uid, 'points');
@@ -115,7 +115,7 @@ export class Ledger {
                 COALESCE(SUM(CASE WHEN e.account = ? THEN e.amount END), 0) AS points
          FROM econ_tx t LEFT JOIN econ_entries e ON e.tx_id = t.id
          WHERE t.user_id = ? AND t.id < ? ${opts.kind ? 'AND t.kind = ?' : ''}
-         GROUP BY t.id HAVING diamond != 0 OR points != 0 ORDER BY t.id DESC LIMIT ?`,
+         GROUP BY t.id HAVING diamond != 0 OR points != 0 OR t.kind = 'pass' ORDER BY t.id DESC LIMIT ?`,
       )
       .all(d, p, uid, opts.before ?? Number.MAX_SAFE_INTEGER, ...(opts.kind ? [opts.kind] : []), opts.limit ?? 50) as Record<string, unknown>[];
     return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), kind: r.kind as TxKind, diamond: Number(r.diamond), points: Number(r.points), note: String(r.note), ref: (r.ref as string | null) ?? null, by: (r.by as string | null) ?? null }));
@@ -134,7 +134,7 @@ export class Ledger {
                 COALESCE(SUM(CASE WHEN e.account LIKE 'u:%:points' THEN e.amount END), 0) AS points
          FROM econ_tx t LEFT JOIN econ_entries e ON e.tx_id = t.id
          ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-         GROUP BY t.id HAVING diamond != 0 OR points != 0 ORDER BY t.id DESC LIMIT ?`,
+         GROUP BY t.id HAVING diamond != 0 OR points != 0 OR t.kind = 'pass' ORDER BY t.id DESC LIMIT ?`,
       )
       .all(...args, opts.limit ?? 200) as Record<string, unknown>[];
     return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), kind: r.kind as TxKind, diamond: Number(r.diamond), points: Number(r.points), note: String(r.note), ref: (r.ref as string | null) ?? null, by: (r.by as string | null) ?? null, userId: (r.user_id as string | null) ?? null }));

@@ -49,6 +49,8 @@ describe('账本', () => {
     expect(v.bad).toEqual([]);
     expect(v.totals.points).toBe(0);
     expect(l.history('alice')).toHaveLength(1);
+    l.post({ kind: 'earn', idem: 'd', userId: 'alice' }, []);
+    expect(l.history('alice')).toHaveLength(1);
   });
 });
 

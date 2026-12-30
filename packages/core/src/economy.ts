@@ -1,3 +1,5 @@
+import { beijingDay } from './mine.ts';
+
 /**
  * 经济系统：双币 + 赛季通行证。
  * - 钻石：只能充值得到（以后接真支付；现在是假支付和后台加币），买外观和付费通行证。
@@ -139,7 +141,7 @@ function defaultLevels(): PassLevel[] {
   return out;
 }
 
-export function defaultEconomy(now = Date.UTC(2027, 0, 1) - 8 * 3_600_000): EconomyConfig {
+export function defaultEconomy(now = Date.parse('2026-12-28T00:00:00+08:00')): EconomyConfig {
   return {
     on: false,
     pay: { web: true, wechat: true, app: true, minigame: false },
@@ -263,17 +265,12 @@ export function passLevel(season: Pick<PassSeason, 'xpPerLevel' | 'levels'>, xp:
 /** 通行证一格奖励的键：f3 是免费线第 3 级，p3 是付费线第 3 级 */
 export type PassSlot = `${'f' | 'p'}${number}`;
 
-/** 按北京时间算的日期，比如 2026-12-31；每日上限按它算 */
-export function econDay(at: number): string {
-  return new Date(at + 8 * 3_600_000).toISOString().slice(0, 10);
-}
-
-/** 北京时间当天 0 点和下个月 1 日 0 点 */
+/** 北京时间当天 0 点和当月 1 日 0 点；每日、每月上限按它算 */
 export function dayStart(at: number): number {
-  return Date.parse(`${econDay(at)}T00:00:00+08:00`);
+  return Date.parse(`${beijingDay(at)}T00:00:00+08:00`);
 }
 export function monthStart(at: number): number {
-  return Date.parse(`${econDay(at).slice(0, 7)}-01T00:00:00+08:00`);
+  return Date.parse(`${beijingDay(at).slice(0, 7)}-01T00:00:00+08:00`);
 }
 
 /** 按 UA（和小游戏带的 x-client 头）判断从哪个端打开 */

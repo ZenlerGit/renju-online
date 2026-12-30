@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import {
+  beijingDay,
   dayStart,
-  econDay,
   monthStart,
   normalizeEconomy,
   passLevel,
@@ -105,7 +105,7 @@ export class EconomyService {
       level: passLevel(s, p.xp),
       paid: p.paid,
       claimed: p.claimed,
-      todayXp: p.day === econDay(now) ? p.dayXp : 0,
+      todayXp: p.day === beijingDay(now) ? p.dayXp : 0,
     };
   }
 
@@ -268,7 +268,7 @@ export class EconomyService {
     if (!c.on || !g.result || g.actions.length < c.earn.minMoves) return;
     const hasBot = [...g.roster[0], ...g.roster[1]].some((id) => !!id && id.startsWith('bot:'));
     const rate = hasBot ? c.earn.botRate : 1;
-    const today = econDay(now);
+    const today = beijingDay(now);
     for (const team of [0, 1] as const) {
       for (const uid of g.roster[team] ?? []) {
         if (!uid || uid.startsWith('bot:')) continue;
