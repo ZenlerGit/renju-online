@@ -402,11 +402,10 @@ export class LearnService {
           voiced: says.filter((s) => have.has(voiceKey(s))).length,
           check: checks.get(r.id)?.hash === hashOf(r.json) ? checks.get(r.id)!.issues : null,
           nodes: item.kind === 'opening' ? item.segs.reduce((n, s) => n + s.nodes, 0) : 0,
-          ...(item.kind === 'opening' && item.starter ? { starter: true as const } : {}),
         };
       });
     const index = this.db.release();
-    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? []), ...(index?.starters ?? [])].some((c) => !rows.some((r) => r.id === c.id));
+    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? [])].some((c) => !rows.some((r) => r.id === c.id));
     return {
       items,
       outline: this.outline(rows),
@@ -440,7 +439,7 @@ export class LearnService {
   private trunks = new Map<string, KifuTree>();
   private async books(): Promise<{ id: string; tree: KifuTree }[]> {
     const out: { id: string; tree: KifuTree }[] = [];
-    for (const o of this.all<Opening>('opening').filter((x) => !x.starter)) {
+    for (const o of this.all<Opening>('opening')) {
       const segs = o.segs.filter((s) => movesFromString(s.at).length <= 4).sort((x, y) => x.at.length - y.at.length);
       if (!segs.length || segs[0]!.at) continue;
       const id = segs.map((s) => s.file).join();
@@ -562,11 +561,8 @@ export class LearnService {
       }
       openings.push(c);
     }
-    const order = shelf.map((x) => x.title);
-    const starters: LearnCard[] = [];
-    for (const o of this.all<Opening>('opening').filter((x) => x.starter && shown(x)).sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title))) starters.push(await card(o, await this.openingFile(o, { '': 'open' })));
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, ...(starters.length ? { starters } : {}), shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan };
   }
 }
 

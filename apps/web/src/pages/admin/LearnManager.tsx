@@ -80,14 +80,13 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         {r.kind === 'lesson' && r.check ? <span class="adm-hint" title="引擎自检">{r.check.some((c) => c.level === 'bad') ? '✗' : '✓'} 自检</span> : null}
         {r.nodes ? <span class="adm-hint">{r.nodes >= 10000 ? `${(r.nodes / 10000).toFixed(0)} 万` : r.nodes} 个局面</span> : null}
         {extra}
-        {r.kind === 'opening' && !r.starter ? <span class="adm-hint">{bound(r.id)}</span> : <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />}
+        {r.kind === 'opening' ? <span class="adm-hint">{bound(r.id)}</span> : <Toggle on={!off} label={`显示 ${r.title}`} onChange={(on) => edit((o) => (o.off = on ? o.off.filter((x) => x !== r.id) : [...o.off, r.id]))} />}
         <button type="button" class="adm-chip-x" aria-label={`删除 ${r.title}`} onClick={() => confirm(`删除「${r.title}」？`) && void send('POST', '/remove', { kind: r.kind, id: r.id })}>×</button>
       </div>
     );
   };
   const theory = data.items.filter((i) => i.kind === 'theory');
-  const openings = data.items.filter((i) => i.kind === 'opening' && !i.starter);
-  const starters = data.items.filter((i) => i.starter);
+  const openings = data.items.filter((i) => i.kind === 'opening');
   /** 这份谱对上了哪个开局 */
   const bound = (id: string) => {
     const o = data.shelf.find((x) => x.id === id);
@@ -152,7 +151,6 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
 
       <ShelfPicker shelf={data.shelf} steps={data.steps} starterPicks={data.starterPicks} skeleton={data.skeleton} states={data.shelfStates} publish={publish} onChange={setShelf} onPicks={setPicks} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
 
-      {starters.length ? <Card title="整份下载的新手谱（前台不再显示）">{starters.map((r, i) => line(r, i, null))}</Card> : null}
       {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
 
       {theory.length ? <Card title="名词">{theory.map((t, i) => line(t, i, null))}</Card> : null}

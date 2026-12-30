@@ -22,8 +22,6 @@ export interface LearnIndex {
   sections: { id: string; name: string; lessons: LearnCard[] }[];
   /** 对上了目录的开局谱 */
   openings: LearnCard[];
-  /** 新手谱，按开局的先后；没有就不写 */
-  starters?: LearnCard[];
   /** 棋谱学习里有谱库（一步一问）的开局，没有就不写 */
   steps?: StepOpening[];
   /** 新手必学：后台挑了分支的开局，一个都没挑就不写 */
@@ -124,8 +122,6 @@ export interface LearnRow {
   says: number;
   voiced: number;
   nodes: number;
-  /** 新手谱 */
-  starter?: true;
   /** 课的自检结果，还没查就空 */
   check: LearnCheck['issues'] | null;
 }
