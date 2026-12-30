@@ -512,7 +512,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
     setLoaded((l) => ({ ...l, tree: reviewBack(tree, back), walls: movedWalls, size: to }));
   };
   /** 换成 to 路要挪多少；选不了是 null */
-  const shiftTo = (to: number) => (isSize(to) ? resizeShift(pieces, size, to) : null);
+  const shiftTo = (to: number) => (isSize(to) ? resizeShift([...pieces, ...walls], size, to) : null);
   const resize = (to: number) => {
     const d = shiftTo(to);
     if (d && to !== size) applyTransform((p) => ({ x: p.x + d.x, y: p.y + d.y }), to);
