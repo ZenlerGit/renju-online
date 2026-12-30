@@ -1,0 +1,9 @@
+[Unit]
+Description=新加坡：把正式站的发布包放给广州下载，每分钟看一次
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=广州：跟着新加坡正式站换新版，每分钟看一次
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

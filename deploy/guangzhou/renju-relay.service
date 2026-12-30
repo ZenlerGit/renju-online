@@ -1,0 +1,8 @@
+[Unit]
+Description=新加坡：把正式站的发布包放给广州下载
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=renju
+ExecStart=/usr/local/sbin/renju-relay
