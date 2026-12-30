@@ -920,7 +920,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
   /** 对局中我这队只有我一个人：退出就认输 */
   const soloInGame = !!(playing && game && mySeat && game.roster[mySeat.team].length === 1);
-  const roomTitle = room.config.name || `${hostName}的房间`;
   const isAllBotSeated = allSeats.length > 0 && allSeats.every((st) => !!st && st.bot !== undefined);
   const isAllBotGame = playing && !!game && [...game.roster[0], ...game.roster[1]].every((id) => id.startsWith('bot:'));
   const cyberMode = !!room.cyberMode || isAllBotGame;
@@ -1145,7 +1144,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   return (
     <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}${corner ? ' corner' : ''}`} ref={pageRef}>
-      {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
+      {/* 顶部悬浮信息栏：返回、房间号和（收起时的）规则胶囊叠成两行、分享、设置。设置全房间只有这一处，房主在里面改房间名 */}
       <header class="room-island glass">
         <a
           class="ri-icon plain"
@@ -1162,30 +1161,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
         <span class="ri-title">
-          {isHost ? (
-            <button class="ri-name" aria-label={`房间名：${roomTitle}，点一下改名`} onClick={() => (setRenameText(room.config.name ?? ''), setSheet('rename'))}>
-              <b>{roomTitle}</b>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          <span class="num">房间 {room.id}{dropped ? ' · 重连中…' : ''}</span>
+          {where === 'top' ? (
+            <button
+              class={`ri-chip${review ? '' : ' q'}`}
+              ref={(el) => void (el && (ruleEl.current = el))}
+              aria-label={review ? `规则：${ruleName(shownConfig)}` : `本局规则：${ruleName(shownConfig)}，点开看详情`}
+              aria-expanded={review ? undefined : ruleTip}
+              onClick={() => !review && setRuleTip(!ruleTip)}
+              data-guide="status"
+            >
+              <span class="ri-chip-t">{ruleName(shownConfig)}</span>
+              {review ? null : <i aria-hidden="true">?</i>}
             </button>
-          ) : (
-            <b>{roomTitle}</b>
-          )}
-          <span class="num">房间号 {room.id}{dropped ? ' · 重连中…' : ''}</span>
+          ) : null}
         </span>
-        <span class="grow" />
-        {where === 'top' ? (
-          <button
-            class={`ri-chip${review ? '' : ' q'}`}
-            ref={(el) => void (el && (ruleEl.current = el))}
-            aria-label={review ? `规则：${ruleName(shownConfig)}` : `本局规则：${ruleName(shownConfig)}，点开看详情`}
-            aria-expanded={review ? undefined : ruleTip}
-            onClick={() => !review && setRuleTip(!ruleTip)}
-            data-guide="status"
-          >
-            <span class="ri-chip-t">{ruleName(shownConfig)}</span>
-            {review ? null : <i aria-hidden="true">?</i>}
-          </button>
-        ) : null}
         {simple ? (
           <button class="s-invite" onClick={() => setSheet('invite')} data-guide="share">
             邀请好友
@@ -1242,7 +1232,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         onClose={() => setPrefsAnchor(null)}
         blocked={blocked}
         onUnblock={toggleBlock}
-        room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }) }}
+        room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }), onRename: () => (setRenameText(room.config.name ?? ''), setSheet('rename')) }}
       />
       {/* 顶栏规则胶囊的详情（对局中、看结果时） */}
       {ruleTip && where === 'top' && !review ? (

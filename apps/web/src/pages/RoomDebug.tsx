@@ -360,19 +360,14 @@ function RoomPreviewFrame({
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </a>
           <span class="ri-title">
-            <button type="button" class="ri-name" onClick={() => onToast('点击：改房间名')}>
-              <b>测试房间</b>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
-            </button>
-            <span class="num">房间号 881234</span>
+            <span class="num">房间 881234</span>
+            {playing ? (
+              <button type="button" class="ri-chip q" onClick={() => onToast('点击：查看规则')}>
+                <span class="ri-chip-t">{sim.teamPreset} · {simple ? '无禁手' : '索索夫-8'}</span>
+                <i aria-hidden="true">?</i>
+              </button>
+            ) : null}
           </span>
-          <span class="grow" />
-          {playing ? (
-            <button type="button" class="ri-chip q" onClick={() => onToast('点击：查看规则')}>
-              <span class="ri-chip-t">{sim.teamPreset} · {simple ? '无禁手' : '索索夫-8'}</span>
-              <i aria-hidden="true">?</i>
-            </button>
-          ) : null}
           {simple ? (
             <button type="button" class="s-invite" onClick={() => onToast('点击：邀请好友')}>邀请好友</button>
           ) : (
