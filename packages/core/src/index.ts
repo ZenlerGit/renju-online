@@ -38,3 +38,4 @@ export * from './sanshouQuiz.ts';
 export * from './funPuzzle.ts';
 export * from './answerTree.ts';
 export * from './recognizeReport.ts';
+export * from './pack.ts';

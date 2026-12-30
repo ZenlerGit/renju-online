@@ -1,3 +1,4 @@
+import { setActivePacks } from './props/packs.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_SITE_CONFIG, normalizeSiteConfig, type SiteConfig } from '@renju/core';
 
@@ -21,6 +22,7 @@ export function loadSite(): Promise<SiteConfig> {
     .catch(() => DEFAULT_SITE_CONFIG)
     .then((s) => {
       cached = s;
+      setActivePacks(s.packs ?? []);
       listeners.forEach((f) => f(s));
       return s;
     });

@@ -67,6 +67,8 @@ import {
   configSummary,
   PROP_KINDS,
   EMOTE_KINDS,
+  customEmoteOf,
+  customPropOf,
   EMOTES,
   type EmoteKind,
   PROP_INTERVAL_MS,
@@ -1918,7 +1920,8 @@ export class Room {
   throwProp(userId: string, to: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noProps || !currentSite().fx.prop) return 'props-off';
-    if (!(PROP_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (PROP_KINDS as readonly string[]).includes(kind) ? null : customPropOf(currentSite().packs, kind);
+    if (!(PROP_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     const seated = [...this.seats[0], ...this.seats[1]].some((id) => id === to);
     if (to === userId || (!seated && !this.members.has(to))) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
@@ -1926,7 +1929,8 @@ export class Room {
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
     for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
-    this.system(`${this.nick(userId)} ${PROP_VERB[kind as PropKind].replace('{to}', this.nick(to))}`);
+    const verb = custom ? `扔给 {to}：${custom.name}` : PROP_VERB[kind as PropKind];
+    this.system(`${this.nick(userId)} ${verb.replace('{to}', this.nick(to))}`);
     return undefined;
   }
 
@@ -1934,12 +1938,13 @@ export class Room {
   emote(userId: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noEmotes || !currentSite().fx.emote) return 'emotes-off';
-    if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (EMOTE_KINDS as readonly string[]).includes(kind) ? null : customEmoteOf(currentSite().packs, kind);
+    if (!(EMOTE_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
-    const e = EMOTES[kind as EmoteKind];
+    const e = (EMOTES as Record<string, { name: string; icon: string }>)[kind] ?? { name: custom!.name, icon: '' };
     for (const m of this.members.values()) m.conn?.send({ t: 'emote', from: userId, kind: kind as EmoteKind });
     this.system(`${this.nick(userId)} 发了个表情：${e.name}${e.icon}`);
     return undefined;
