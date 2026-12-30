@@ -92,13 +92,6 @@ export function LearnTab() {
         <span class="ln-mod-text"><b>基础知识</b><small>{lessons.length ? `${lessons.length} 课` : '敬请期待'}</small></span>
         <BasicsArt />
       </Link>
-      {index?.starters?.length ? (
-        <Link class="ln-now" href="/learn/starter">
-          <span class="ln-thumb"><BoardThumb stones={learnStones(index.starters[0]!.cover)} /></span>
-          <span class="grow"><small>{index.starters.length} 个开局，黑棋最短的必胜路线</small><b>新手必学</b></span>
-          <span class="ln-play" aria-hidden="true">▶</span>
-        </Link>
-      ) : null}
       <Link class="ln-mod ln-mod-book" href="/learn/book">
         <span class="ln-mod-text"><b>棋谱学习</b><small>{books ? `${books} 个开局` : '敬请期待'}</small></span>
         <BookArt />

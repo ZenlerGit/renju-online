@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { readJson, Refuse as HttpRefuse, router, send, type Ctx } from '../http.ts';
+import { clientIp, readJson, Refuse as HttpRefuse, router, send, type Ctx } from '../http.ts';
 import {
   applySkeleton,
   bookRoot,
@@ -15,10 +15,14 @@ import {
   type Skeletons,
   branchSplits,
   buildShelf,
+  encodeAnswer,
+  hexToCells,
   publicShelf,
   SHELF_STATES,
   shelfBranches,
   sortShelf,
+  STANDARD_OPENING_LABELS,
+  bookCodeOf,
   branchView,
   LEARN_PHRASES,
   lockAtFork,
@@ -38,6 +42,7 @@ import {
   type LearnItem,
   type LearnOutline,
   type LearnRow,
+  type StepOpening,
   type Lesson,
   type LessonFile,
   type Opening,
@@ -49,12 +54,17 @@ import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
 import { openingBook } from '../openingBook.ts';
 import { learnPerm } from '../perms.ts';
+import { RateLimiter } from '../ratelimit.ts';
+import { StepBooks } from './stepBooks.ts';
 import { selfCheck, type Analyze } from './selfCheck.ts';
 
 
 /** 单个文件（一句语音、一段开局谱）的上限；线上 nginx 对 /api/manage/ 的单次上限是 600k */
 const FILE_MAX = 590_000;
 const JSON_MAX = 590_000;
+
+/** 一步一问：一个人、一个网络最多问多少次。手机网络常常很多人共用一个地址，按网络的放宽 */
+const STEP_LIMITS = { user: [120, 6000], ip: [2400, 80_000] } as const;
 
 /** 后台传的东西不对：回 400 和原因 */
 class Refuse extends HttpRefuse {
@@ -74,12 +84,22 @@ export class LearnService {
   /** 服务器上的引擎，没有就不自检 */
   private readonly engine: () => Analyze | null;
   private checking: LearnAdmin['checking'] = null;
+  private readonly steps: StepBooks;
+  private readonly stepLimits = {
+    user: [new RateLimiter(STEP_LIMITS.user[0], 60_000), new RateLimiter(STEP_LIMITS.user[1], 24 * 3600_000)],
+    ip: [new RateLimiter(STEP_LIMITS.ip[0], 60_000), new RateLimiter(STEP_LIMITS.ip[1], 24 * 3600_000)],
+  };
 
   constructor(store: Store, dir: string, authUserId: (req: IncomingMessage) => string | null, engine: () => Analyze | null) {
     this.store = store;
     this.dir = dir;
     this.authUserId = authUserId;
     this.engine = engine;
+    this.steps = new StepBooks(join(dir, 'step'));
+  }
+
+  close(): void {
+    this.steps.close();
   }
 
   private get db() {
@@ -92,10 +112,23 @@ export class LearnService {
   routes() {
     const r = router();
     const user = (c: Ctx) => this.authUserId(c.env.incoming);
-    r.get('/learndata/index.json', (c) => {
-      const { plan: _, ...index } = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
-      return send(c, 200, index);
+    r.get('/learndata/index.json', async (c) => {
+      const { plan: _, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
+      const picks = this.starterPicks();
+      const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
+        const points = this.steps.points(o);
+        const count = this.steps.count(o.title);
+        return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points, ...(count ? { count } : {}) }] : [];
+      });
+      const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), this.shelfOrder()).map((o) => o.title);
+      const starterSteps = this.steps
+        .rows()
+        .filter((b) => b.entries.some((e) => e.state !== 'none' && picks.includes(e.id)))
+        .sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title))
+        .map((b): StepOpening => ({ title: b.title, stones: b.stones }));
+      return send(c, 200, { ...index, ...(steps.length ? { steps } : {}), ...(starterSteps.length ? { starterSteps } : {}) } satisfies LearnIndex);
     });
+    r.get('/learndata/step/:title', (c) => this.step(c, c.req.param('title')));
     // 这个人解开了哪些锁（目录的键）
     r.get('/learndata/mine.json', (c) => send(c, 200, { keys: this.unlocked(user(c)) }));
     r.get('/learndata/lock/:id{[\\w-]{1,40}\\.json}', async (c) => {
@@ -113,6 +146,34 @@ export class LearnService {
     );
     r.get('/learndata/*', (c) => send(c, 404, { error: 'not-found' }));
     return r;
+  }
+
+  /** 发布出去的目录（隐藏的不在里面） */
+  private live: { file: string; shelf: ShelfOpening[] } = { file: '', shelf: [] };
+  private async liveShelf(): Promise<ShelfOpening[]> {
+    const file = this.db.release()?.shelf.file ?? '';
+    if (file !== this.live.file) this.live = { file, shelf: file ? (JSON.parse(gunzipSync(await readFile(join(this.dir, 'out', file))).toString()) as ShelfOpening[]) : [] };
+    return this.live.shelf;
+  }
+
+  private starterPicks(): string[] {
+    return ((this.db.get('steps', 'starter') as { picks: string[] } | null) ?? { picks: [] }).picks;
+  }
+
+  /** 一步一问：回这个局面能走的点和标记，只回这一步。带 starter 的按新手必学挑的打点，不带的按棋谱学习的目录 */
+  private async step(c: Ctx, title: string): Promise<Response> {
+    const user = this.authUserId(c.env.incoming);
+    const ip = clientIp(c);
+    const { stepLimits: l } = this;
+    if ((user && !l.user.every((x) => x.hit(user))) || !l.ip.every((x) => x.hit(ip))) return send(c, 429, { error: 'rate-limit' });
+    const cells = hexToCells(c.req.query('p') ?? '');
+    if (!cells) return send(c, 400, { error: 'bad' });
+    const starter = c.req.query('starter') !== undefined;
+    const o = starter ? null : (await this.liveShelf()).find((x) => x.title === title);
+    const got = starter ? this.steps.askStarter(title, cells, new Set(this.starterPicks())) : o ? this.steps.ask(o, cells, () => this.unlocked(user)) : null;
+    if (!got || got === 'lock') return send(c, got ? 403 : 404, { error: got ?? 'not-found' });
+    const body = encodeAnswer(got.moves, got.note);
+    return new Response(body as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(body.length), 'cache-control': 'no-store' } });
   }
 
   private unlocked(userId: string | null): string[] {
@@ -192,6 +253,17 @@ export class LearnService {
         return send(c, 200, { ok: true });
       case 'POST /items':
         return send(c, 200, this.saveItems(await body<{ items: unknown[] }>()));
+      case 'GET /step-part':
+        return send(c, 200, { at: await this.steps.received(readUpload(c.req.query('id'))) });
+      case 'POST /step-part':
+        return send(c, 200, { at: await this.steps.receive(readUpload(c.req.query('id')), Number(c.req.query('at')), await rawBody(c, FILE_MAX)) });
+      case 'POST /step-done': {
+        const b = await body<{ id: string; size: number }>();
+        return send(c, 200, { title: await this.steps.finish(readUpload(b.id), Number(b.size)).catch((e: Error) => { throw new Refuse(e.message); }) });
+      }
+      case 'POST /starter':
+        this.db.put('steps', 'starter', readPicks(await body<{ picks: string[] }>()));
+        break;
       case 'POST /outline':
         this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
         break;
@@ -240,6 +312,7 @@ export class LearnService {
 
   private async saveFile(name: string, bytes: Buffer): Promise<void> {
     const m = /^(voice|book)\/([0-9a-f]{16})\.(webm|bin)$/.exec(name);
+    if (bytes.length < 8) throw new Refuse('文件是空的');
     if (!m || (m[1] === 'voice') !== (m[3] === 'webm')) throw new Refuse(`文件名不对：${name}`);
     if (m[1] === 'voice' && bytes.readUInt32BE(0) !== 0x1a45dfa3) throw new Refuse('语音要是 WebM 格式');
     if (m[1] === 'book') {
@@ -308,11 +381,11 @@ export class LearnService {
     const { checking } = this;
     const all = this.db.items();
     const checks = new Map(all.filter((r) => r.kind === 'check').map((r) => [r.id, JSON.parse(r.json) as LearnCheck]));
-    const rows = all.filter((r) => r.kind !== 'check');
+    const rows = all.filter((r) => r.kind !== 'check' && r.kind !== 'steps');
     const releases = this.db.releases();
     const live = releases[0]?.at ?? 0;
     const have = await this.voices();
-    const newest = await stat(join(this.dir, 'voice')).then((s) => s.mtimeMs, () => 0);
+    const newest = Math.max(...(await Promise.all(['voice', 'step'].map((d) => stat(join(this.dir, d)).then((s) => s.mtimeMs, () => 0)))));
     const items = rows
       .filter((r) => r.kind === 'lesson' || r.kind === 'theory' || r.kind === 'opening')
       .map((r): LearnRow => {
@@ -344,6 +417,8 @@ export class LearnService {
       releases,
       checking,
       engine: !!this.engine(),
+      steps: this.steps.rows(),
+      starterPicks: this.starterPicks(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
   }
@@ -386,7 +461,7 @@ export class LearnService {
   /** 棋谱学习的目录：开局知识库加上后台传的骨架，对上传上来的谱 */
   private async shelf(): Promise<ShelfOpening[]> {
     const kb = openingBook();
-    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books()), this.shelfOrder()) : [];
+    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books(), this.steps.extras()), this.shelfOrder()) : [];
   }
 
   // ---------- 自检 ----------
@@ -512,8 +587,18 @@ async function rawBody(c: Ctx, limit: number): Promise<Buffer> {
       throw new Refuse('文件太大了');
     }
   }
-  if (n < 8) throw new Refuse('文件是空的');
+  if (!n) throw new Refuse('文件是空的');
   return Buffer.concat(parts);
+}
+
+function readUpload(id: unknown): string {
+  if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) throw new Refuse('上传编号不对');
+  return id;
+}
+
+function readPicks(b: { picks?: unknown }): { picks: string[] } {
+  if (!Array.isArray(b.picks) || b.picks.length > 5000 || !b.picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
+  return { picks: [...new Set(b.picks as string[])] };
 }
 
 function readOutline(b: Partial<LearnOutline>): LearnOutline {

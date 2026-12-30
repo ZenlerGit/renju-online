@@ -7,7 +7,7 @@ const TOTAL = Number(process.argv[3] ?? 150);
 const GAP = Number(process.argv[4] ?? 180);
 const SIZE = 15;
 const WS_URL = BASE.replace(/^http/, 'ws') + '/ws';
-const PROTOCOL_VERSION = 7;
+const PROTOCOL_VERSION = 18;
 
 const rid = () => 'lt-' + Math.random().toString(36).slice(2, 12);
 
