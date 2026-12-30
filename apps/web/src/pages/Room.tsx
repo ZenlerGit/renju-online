@@ -64,7 +64,7 @@ import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
+import { playCountdownTick, playStartCue, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
 import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
@@ -944,6 +944,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 全员准备后的开局倒计时（秒）
   const startLeft = room.startAt ? Math.max(0, Math.ceil((room.startAt - serverNow) / 1000)) : null;
+  // 开局音效：倒计时每秒一声，开始那一刻一声（后台可关、可换音色；静音时不响）
+  const prevStartLeft = useRef<number | null>(null);
+  const wasStarting = useRef(false);
+  useEffect(() => {
+    if (startLeft !== null && startLeft > 0 && startLeft !== prevStartLeft.current && site.startSfx.on) playStartCue('tick', site.startSfx.set);
+    prevStartLeft.current = startLeft;
+  }, [startLeft]);
+  useEffect(() => {
+    if (playing && wasStarting.current && site.startSfx.on) playStartCue('go', site.startSfx.set);
+    if (startLeft !== null) wasStarting.current = true;
+    else if (!playing) wasStarting.current = false;
+    if (playing) wasStarting.current = false;
+  }, [playing, startLeft]);
   const tip = playing
     ? ''
     : review

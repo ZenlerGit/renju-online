@@ -1,3 +1,24 @@
+/** 开局音效的四套（音色在网页端 sound.ts 现场合成，没有音频文件） */
+export const START_SFX_SETS = {
+  wood: '木鱼清脆',
+  electronic: '电子提示',
+  stone: '棋子落盘',
+  bell: '轻快钟声',
+} as const;
+export type StartSfxSet = keyof typeof START_SFX_SETS;
+export interface StartSfxConfig {
+  on: boolean;
+  set: StartSfxSet;
+}
+export const DEFAULT_START_SFX: StartSfxConfig = { on: true, set: 'wood' };
+export function fixStartSfx(raw: unknown): StartSfxConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<StartSfxConfig>;
+  return {
+    on: typeof r.on === 'boolean' ? r.on : DEFAULT_START_SFX.on,
+    set: typeof r.set === 'string' && r.set in START_SFX_SETS ? (r.set as StartSfxSet) : DEFAULT_START_SFX.set,
+  };
+}
+
 /**
  * 站点配置：管理后台能改的所有东西（规则列表与图解、建房默认值、下拉选项、机器人、文案）。
  * 服务端存在数据库里，GET /api/site 公开读取；前端拿不到时用 DEFAULT_SITE_CONFIG。
@@ -202,6 +223,8 @@ export interface SiteConfig {
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 朗读：课程和房间聊天念出来用不用 App 里打包的离线语音（模型）；房间聊天朗读默认关 */
   speech: { lesson: boolean; roomChat: boolean };
+  /** 开局音效：准备后的倒计时每秒一声、开始一声；on 关掉就全部静音，set 选哪一套 */
+  startSfx: StartSfxConfig;
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
   fx: Record<FxSwitch, boolean>;
   /** 房间底栏：每种状态下按钮的顺序（后台拖动排序） */
@@ -732,6 +755,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
   speech: { lesson: true, roomChat: false },
+  startSfx: DEFAULT_START_SFX,
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
@@ -801,6 +825,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     fair: normalizeFair(r.fair),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
+    startSfx: fixStartSfx(r.startSfx),
     speech: { lesson: typeof r.speech?.lesson === 'boolean' ? r.speech.lesson : d.speech.lesson, roomChat: typeof r.speech?.roomChat === 'boolean' ? r.speech.roomChat : d.speech.roomChat },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),
