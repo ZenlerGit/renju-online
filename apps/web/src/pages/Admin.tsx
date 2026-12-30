@@ -49,6 +49,7 @@ import { PackForm } from './admin/PackForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { RecognizeReports } from './admin/RecognizeReports.tsx';
+import { OnlineList } from './admin/OnlineList.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
@@ -349,6 +350,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
           {page.id === 'learn' ? <LearnManager {...notices} /> : null}
           {page.id === 'puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
+          {page.id === 'online' ? <OnlineList onOut={onOut} /> : null}
           {page.id === 'logs' && tab === 'users' ? <UserEventsList /> : null}
           {page.id === 'logs' && tab === 'debug' ? <DebugLog {...form} /> : null}
           {page.id === 'logs' && tab === 'changes' ? (

@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，有的页里再分几块（tabs）。当前在哪一页、哪一块记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一块不跟着走的标 own。
  */
-export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'match' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'logs' | 'feedback' | 'deploy' | 'transfer';
+export type PageId = 'home' | 'splash' | 'rules' | 'openings' | 'match' | 'full' | 'simple' | 'away' | 'ai' | 'pools' | 'puzzles' | 'learn' | 'unlock' | 'chat' | 'texts' | 'features' | 'online' | 'logs' | 'feedback' | 'deploy' | 'transfer';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -59,6 +59,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
   {
     name: '运行',
     pages: [
+      { id: 'online', name: '在线玩家', desc: '现在谁在线，在哪一页、在干什么；每 10 秒更新' },
       { id: 'logs', name: '日志', desc: '玩家行为、调试记录、后台改动', saves: true, tabs: [{ id: 'users', name: '玩家行为', own: true }, { id: 'debug', name: '调试' }, { id: 'changes', name: '后台改动', own: true }] },
       { id: 'feedback', name: '意见反馈', desc: '玩家提交的意见和识谱「识别不准」的上报，最新的在前', tabs: [{ id: 'text', name: '意见' }, { id: 'recognize', name: '识谱上报' }] },
       { id: 'deploy', name: '部署通知', desc: '服务器自动部署成功或失败时，发到你的 Telegram' },

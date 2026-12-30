@@ -5,6 +5,7 @@ import { checkAccount, ensureAccount, getLogin } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
+import { startPresence } from './presence.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
 
@@ -120,6 +121,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   });
 }
 render(<App />, root);
+if (!/^\/(manage|debug)\b/.test(location.pathname)) startPresence();
 
 // 进站访问日志：每个浏览器会话上报一次（不统计管理后台和调试台）
 if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {

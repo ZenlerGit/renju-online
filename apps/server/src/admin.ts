@@ -13,6 +13,7 @@ import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, par
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
 import type { RecognizeReports } from './recognizeReports.ts';
+import type { OnlinePlayers } from './online.ts';
 import { animError, videoToAnim } from './splashAnim.ts';
 import { changeBookPoint, openingBookFile, replaceOpeningBook } from './openingBook.ts';
 import type { VcfPool } from './vcfPool.ts';
@@ -130,8 +131,9 @@ export class Admin {
   private readonly personas: PersonaService;
   private readonly openingImages: OpeningImages;
   private readonly recognize: RecognizeReports;
+  private readonly online: OnlinePlayers;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, openingImages: OpeningImages, recognize: RecognizeReports, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, openingImages: OpeningImages, recognize: RecognizeReports, online: OnlinePlayers, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.openingImages = openingImages;
     this.homeImageDir = homeImageDir;
@@ -142,6 +144,7 @@ export class Admin {
     this.learn = learn;
     this.personas = personas;
     this.recognize = recognize;
+    this.online = online;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -234,6 +237,7 @@ export class Admin {
     });
     r.route('/', this.learn.manageRoutes());
     r.route('/', this.recognize.manageRoutes());
+    r.route('/', this.online.manageRoutes());
     r.get('/api/manage/site', async (c) => {
       return send(c, 200, { config: currentSite(), version: currentSiteVersion() });
     });
