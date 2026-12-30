@@ -1,11 +1,12 @@
 import { otherStone, STANDARD_OPENING_LABELS, type Point, type PersonaStyle, type Position } from '@renju/core';
 import { bookMoves, type Book } from './book.ts';
 import { Kill } from './kill.ts';
-import { BACK, FAR, MID, newSpots, readSpots, scoreSpots, type SideNet } from './net.ts';
+import { BACK, FAR, MID, newSpots, readSpots, scoreSpots, valueOf, type SideNet, type ValueNet } from './net.ts';
 
 /**
  * 分身选点，不用引擎：能成五就成五，对方要成五就挡；看得见的连续冲四、冲四活三的杀会走；
- * 开局照真人开局库，之后照棋形模型打分：一份学真人会下哪，一份学 Rapfi 标的好棋，强弱越高越照好棋那份；下之前看一眼对方会不会因此有杀。
+ * 开局照真人开局库，之后照棋形模型打分：一份学真人会下哪，一份学 Rapfi 标的好棋，强弱越高越照好棋那份；
+ * 强的会把前几个点摆上去，用局面分那份看下完自己胜率多少；下之前看一眼对方会不会因此有杀。
  * 强弱由每级一组「看多深、看漏多少、挑得多随便」的数管（模型文件里 levels，用 Rapfi 量着真人各档校准过）；
  * 风格（进攻性、冲四习惯、爱下的开局）在模型给的分上加减。
  */
@@ -27,6 +28,9 @@ export interface PersonaLevel {
   guardThreat: number;
   /** 照好棋那份的比重 0–1，0 全照真人 */
   mix: number;
+  /** 摆上去看局面分的点数（0 不看），局面分（胜率的对数几率）乘多少加进去 */
+  look: number;
+  lookWeight: number;
 }
 
 /** 模型文件里没有 levels 时用的：强弱 1–9 */
@@ -40,6 +44,8 @@ export const DEFAULT_LEVELS: PersonaLevel[] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((l
   guard: 0.5 + 0.05 * l,
   guardThreat: l < 5 ? 0 : 3,
   mix: 0,
+  look: 0,
+  lookWeight: 0,
 }));
 
 export interface PersonaModel {
@@ -49,6 +55,8 @@ export interface PersonaModel {
   levels: PersonaLevel[];
   /** 学 Rapfi 好棋的那份；没有就全照真人 */
   good: { black: SideNet; white: SideNet } | null;
+  /** 局面好坏那份：black 是轮到黑走的局面；没有就不看 */
+  value: { black: ValueNet; white: ValueNet } | null;
 }
 
 export interface PersonaMove {
@@ -164,6 +172,24 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
     if (likedOpening(cells, c.cell, liked)) c.s += OPENING_BONUS;
   }
   near.sort((a, b) => b.s - a.s);
+  if (model.value && L.look > 0 && L.lookWeight > 0) {
+    // 摆上去看对方的胜率；只在看过的点里挑
+    near.length = Math.min(near.length, L.look);
+    const vnet = pos.rule === 'renju' && foe === 'black' ? model.value.black : model.value.white;
+    const flip = new Uint8Array(226);
+    flip[225] = 3;
+    for (let c = 0; c < 225; c++) flip[c] = grid[c] === 1 ? 2 : grid[c] === 2 ? 1 : 0;
+    const after = [...cells, 0];
+    const s2 = newSpots();
+    for (const c of near) {
+      flip[c.cell] = 2;
+      after[cells.length] = c.cell;
+      const wr = clamp(1 - valueOf(vnet, readSpots(flip, after, after.length, s2), after.length), 0.01, 0.99);
+      flip[c.cell] = 0;
+      c.s += L.lookWeight * Math.log(wr / (1 - wr));
+    }
+    near.sort((a, b) => b.s - a.s);
+  }
   const top = near.slice(0, L.top);
   const w = top.map((c) => Math.exp((c.s - top[0]!.s) / L.heat));
   const total = w.reduce((a, b) => a + b, 0);
@@ -213,7 +239,22 @@ function readSide(raw: unknown): SideNet | null {
   return { index, ...(out as Omit<SideNet, 'index'>) };
 }
 
-const LEVEL_KEYS = ['heat', 'top', 'vcf', 'vcfSee', 'threat', 'threatSee', 'guard', 'guardThreat', 'mix'] as const;
+function readValue(raw: unknown): ValueNet | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const codes = r.index;
+  if (!Array.isArray(codes) || codes.length > 60_000 || !codes.every((c) => Number.isInteger(c) && c >= 0 && c < 65536)) return null;
+  const rows = codes.length + 1;
+  const index = new Uint16Array(65536);
+  codes.forEach((c: number, i) => (index[c] = i + 1));
+  const dim = readNums(r.out)?.length ?? 0;
+  if (dim < 1 || dim > 64) return null;
+  const flat = readNums(r.flat), vec = readNums(r.vec), bias = readNums(r.bias), out = readNums(r.out), ply = readNums(r.ply);
+  if (flat?.length !== rows || vec?.length !== rows * dim || bias?.length !== dim || !out || !ply?.length) return null;
+  return { index, flat, vec, bias, out, ply };
+}
+
+const LEVEL_KEYS = ['heat', 'top', 'vcf', 'vcfSee', 'threat', 'threatSee', 'guard', 'guardThreat', 'mix', 'look', 'lookWeight'] as const;
 
 /** 9 级强弱；格式不对返回 null */
 function readLevels(raw: unknown): PersonaLevel[] | null {
@@ -222,10 +263,10 @@ function readLevels(raw: unknown): PersonaLevel[] | null {
   return ok ? raw.map((l) => Object.fromEntries(LEVEL_KEYS.map((k) => [k, l[k]])) as unknown as PersonaLevel) : null;
 }
 
-/** 读模型文件（JSON）；格式不对返回 null。没有 levels 用 DEFAULT_LEVELS，没有 good 就全照真人 */
+/** 读模型文件（JSON）；格式不对返回 null。没有 levels 用 DEFAULT_LEVELS，没有 good 就全照真人，没有 value 就不看局面分 */
 export function readPersonaModel(raw: unknown): PersonaModel | null {
   if (!raw || typeof raw !== 'object') return null;
-  const r = raw as { black?: unknown; white?: unknown; book?: unknown; levels?: unknown; good?: { black?: unknown; white?: unknown } };
+  const r = raw as { black?: unknown; white?: unknown; book?: unknown; levels?: unknown; good?: { black?: unknown; white?: unknown }; value?: { black?: unknown; white?: unknown } };
   const black = readSide(r.black);
   const white = readSide(r.white);
   if (!black || !white || !r.book || typeof r.book !== 'object') return null;
@@ -239,5 +280,12 @@ export function readPersonaModel(raw: unknown): PersonaModel | null {
     if (!gb || !gw) return null;
     good = { black: gb, white: gw };
   }
-  return { black, white, book: r.book as Book, levels, good };
+  let value: PersonaModel['value'] = null;
+  if (r.value !== undefined) {
+    const vb = readValue(r.value?.black);
+    const vw = readValue(r.value?.white);
+    if (!vb || !vw) return null;
+    value = { black: vb, white: vw };
+  }
+  return { black, white, book: r.book as Book, levels, good, value };
 }

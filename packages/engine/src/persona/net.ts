@@ -136,3 +136,31 @@ export function scoreSpots(net: SideNet, s: Spots, skill: number, to: Float32Arr
     to[i] = sum;
   }
 }
+
+/** 局面好坏的权重：棋形编号和 SideNet 一样，按第几手（每 4 手一格）再加一项 */
+export interface ValueNet {
+  index: Uint16Array;
+  flat: Float32Array;
+  vec: Float32Array;
+  bias: Float32Array;
+  out: Float32Array;
+  ply: Float32Array;
+}
+
+/** 轮到走的一方（board 里记 1 的）的胜率 0–1；s 是这个局面的 readSpots，count 是已经下了几手 */
+export function valueOf(net: ValueNet, s: Spots, count: number): number {
+  const dim = net.out.length;
+  const h = new Float32Array(dim);
+  const k = 1 / Math.max(1, s.n);
+  let z = net.ply[Math.min(net.ply.length - 1, count >> 2)]!;
+  for (let i = 0; i < s.n * 4; i++) {
+    const r = net.index[s.shapes[i]!]!;
+    z += net.flat[r]! * k;
+    for (let j = 0; j < dim; j++) h[j] = h[j]! + net.vec[r * dim + j]!;
+  }
+  for (let j = 0; j < dim; j++) {
+    const x = net.bias[j]! + h[j]! * k;
+    if (x > 0) z += net.out[j]! * x;
+  }
+  return 1 / (1 + Math.exp(-z));
+}

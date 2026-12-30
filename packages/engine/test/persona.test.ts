@@ -114,4 +114,15 @@ describe('分身', () => {
     expect(readPersonaModel({ black: side, white: side, book: {}, levels: [{}] })).toBeNull();
     expect(readPersonaModel({ black: side, white: side, book: {} })!.levels).toHaveLength(9);
   });
+
+  it('带局面分那份的模型：格式不对不收；强弱表开了看一步也照样下出合法的点', () => {
+    const value = { index: [], flat: nums(1), vec: nums(DIM), bias: nums(DIM), out: nums(DIM, () => 1), ply: nums(16) };
+    expect(readPersonaModel({ black: side, white: side, book: {}, value: { black: value, white: { ...value, vec: nums(3) } } })).toBeNull();
+    const m = readPersonaModel({ black: side, white: side, book: {}, value: { black: value, white: value } })!;
+    expect(m.value).not.toBeNull();
+    m.levels = m.levels.map((l) => ({ ...l, look: 6, lookWeight: 1 }));
+    const pos = at('renju', [[7, 7], [8, 8], [6, 8], [8, 6], [9, 7]]);
+    const got = personaMove(pos, m, { level: 9, tricky: 0 }, seeded(5))!.move;
+    expect(pos.stones.some((t) => t.x === got.x && t.y === got.y)).toBe(false);
+  });
 });
