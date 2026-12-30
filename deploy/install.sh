@@ -41,20 +41,22 @@ systemctl daemon-reload
 bash $APP/deploy/update.sh --force
 systemctl enable --now renju-online renju-update.timer
 
-# 5. nginx：先只开 80 端口签证书，拿到证书后换成完整配置
+# 5. nginx：先只开 80 端口签证书，两个域名的证书都有了再换成完整配置。以后 update.sh 不改 nginx
 install -d /var/www/letsencrypt
-if [[ ! -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem ]]; then
-  cat > /etc/nginx/sites-enabled/renju-online <<NGINX
+for d in $DOMAIN renju.ccwu.cc; do
+  if [[ ! -f /etc/letsencrypt/live/$d/fullchain.pem ]]; then
+    cat > /etc/nginx/sites-enabled/renju-online <<NGINX
 server {
     listen 80;
     listen [::]:80;
-    server_name $DOMAIN;
+    server_name $d;
     location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
 }
 NGINX
-  nginx -t && systemctl reload nginx
-  certbot certonly --webroot -w /var/www/letsencrypt -d $DOMAIN --non-interactive --keep-until-expiring
-fi
+    nginx -t && systemctl reload nginx
+    certbot certonly --webroot -w /var/www/letsencrypt -d $d --non-interactive --keep-until-expiring
+  fi
+done
 install -m 644 $APP/deploy/nginx-renju.conf /etc/nginx/sites-enabled/renju-online
 nginx -t && systemctl reload nginx
 
