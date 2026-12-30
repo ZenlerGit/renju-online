@@ -50,9 +50,11 @@ const MatchPage = lazy(() => import('./match/MatchPage.tsx').then((m) => m.Match
 const NewsPage = lazy(() => import('./pages/NewsPage.tsx').then((m) => m.NewsPage));
 
 function App() {
-  usePrefSync(useSite());
+  const site = useSite();
+  usePrefSync(site);
   return (
     <AppUpdateGate>
+      {site.testBadge ? <div aria-label="测试站" style={{ position: 'fixed', top: '6px', left: '6px', zIndex: 9999, pointerEvents: 'none', background: '#dc2626', color: '#fff', fontSize: '11px', fontWeight: 700, letterSpacing: '1px', padding: '2px 7px', borderRadius: '6px' }}>测试</div> : null}
     <Router hook={useNavLocation}>
       <Suspense fallback={null}>
         <Switch>
