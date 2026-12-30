@@ -12,6 +12,7 @@ import { PersonaStore } from './match/personaStore.ts';
 import { FairPlay } from './fairPlay.ts';
 import { RecognizeStore } from './recognizeReports.ts';
 import { migrate } from './migrations/index.ts';
+import { EconStore } from './economy/store.ts';
 
 /**
  * 持久化：房间永不删除，每局单独保存（第 1 阶段起就存，供复盘与棋谱使用）。
@@ -57,6 +58,10 @@ export class Store {
   readonly fair: FairPlay;
   /** 图片识谱的「识别不准」上报 */
   readonly recognize: RecognizeStore;
+  /** 钻石、积分、通行证（economy/） */
+  readonly econ: EconStore;
+  /** 一盘刚下完（结果第一次存进来）时调；经济系统在这里给积分和经验 */
+  onGameEnd: ((g: GameRecord) => void) | null = null;
 
   private constructor(db: DatabaseSync) {
     this.db = db;
@@ -69,6 +74,7 @@ export class Store {
     this.personas = new PersonaStore(db);
     this.fair = new FairPlay(db);
     this.recognize = new RecognizeStore(db);
+    this.econ = new EconStore(db);
   }
 
   /** 打开数据库，把表结构升到最新（见 migrations/） */
@@ -82,6 +88,18 @@ export class Store {
 
   hasAccount(id: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(id);
+  }
+
+  /** 玩家 id，或者昵称完全一样且只有一个人叫这个名字 */
+  findUserId(q: string): string | null {
+    if (!q) return null;
+    if (this.hasAccount(q)) return q;
+    const rows = this.db.prepare('SELECT id FROM accounts WHERE nickname = ? LIMIT 2').all(q) as { id: string }[];
+    return rows.length === 1 ? String(rows[0]!.id) : null;
+  }
+
+  nicknameOf(id: string): string | null {
+    return this.getAccount(id)?.nickname ?? null;
   }
 
   getAccount(id: string): { id: string; nickname: string; avatar: string } | null {
@@ -334,6 +352,7 @@ export class Store {
         ua: null,
         at: g.endedAt ?? Date.now(),
       });
+      this.onGameEnd?.(g);
     }
   }
 

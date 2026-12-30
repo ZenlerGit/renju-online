@@ -179,7 +179,7 @@ export class Admin {
     return got.length === want.length && timingSafeEqual(got, want);
   }
 
-  private isAuthed(c: Ctx): boolean {
+  isAuthed(c: Ctx): boolean {
     return this.checkToken(parseCookies(c.req.header('cookie'))[COOKIE]);
   }
 
