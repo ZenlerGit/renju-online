@@ -90,8 +90,8 @@ export function fileRoutes({ store, vcf, sanshou, openingImages, assets, dirs }:
 
   const poolFile = (c: Ctx, body: string | Buffer | null) =>
     body === null ? send(c, 404, { error: 'not-found' }) : compressed(c, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, c.req.path);
-  r.get('/vcf/:file{(?:(?:challenge|practice)-[1-9][0-9]?|hard|manifest)\\.json}', (c) => poolFile(c, vcf.file(c.req.param('file'))));
-  r.get('/sanshou/:file{(?:index|set-[0-9a-f]{8})\\.json}', (c) => poolFile(c, sanshou.file(c.req.param('file'))));
+  r.get('/vcf/:file{(?:(?:challenge|practice)-[1-9][0-9]?|hard|ids|manifest)\\.json}', (c) => poolFile(c, vcf.file(c.req.param('file'))));
+  r.get('/sanshou/:file{(?:index|ids|set-[0-9a-f]{8})\\.json}', (c) => poolFile(c, sanshou.file(c.req.param('file'))));
 
   r.get('/opening-book/imgs/:file', (c) => {
     const got = openingImages.file(c.req.param('file'));

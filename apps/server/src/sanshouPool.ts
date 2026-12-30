@@ -321,7 +321,7 @@ export class SanshouPool {
   private uploads: SanshouPuzzle[] = [];
   private all: SanshouPuzzle[] = [];
   private config: PoolConfig = DEFAULT_CONFIG;
-  /** 玩家端的文件：index.json（题集列表）和 set-<key>.json（一个题集的题） */
+  /** 玩家端的文件：index.json（题集列表）、ids.json（每个题集的题号）和 set-<key>.json（一个题集的题） */
   private files = new Map<string, string>();
   readonly baseDropped: { set: string; no: number; reason: string }[] = [];
 
@@ -388,6 +388,7 @@ export class SanshouPool {
     const sets = this.setNames().filter((s) => this.setting(s).on);
     files.set('index.json', JSON.stringify({ answersPerDay: this.config.answersPerDay, defendNodes: this.config.defendNodes, defendSeconds: this.config.defendSeconds, sets: sets.map((s) => ({ name: s, key: setKey(s), ...this.setSummary(s) })) }));
     for (const s of sets) files.set(`set-${setKey(s)}.json`, JSON.stringify({ puzzles: this.all.filter((p) => p.set === s) }));
+    files.set('ids.json', JSON.stringify(Object.fromEntries(sets.map((s) => [setKey(s), this.all.filter((p) => p.set === s).map((p) => p.id)]))));
     this.files = files;
   }
 
