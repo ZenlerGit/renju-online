@@ -27,11 +27,12 @@ herz 12-24 定：先用系统分享，加「在浏览器打开」的引导；微
 
 ## 3. 浏览器里「在 App 中打开」
 
-- 安卓手机的浏览器里（不在微信、不在 App、不是装到桌面的 PWA）显示「在 App 中打开」，点了拉起 App、打开同一页（同样的路径和参数）。
-- 怎么知道装没装：
-  - Chrome 有 `navigator.getInstalledRelatedApps()`：网站 `manifest.webmanifest` 的 `related_applications` 写了 App 包名，App 的 `asset_statements`（`build.gradle` 里生成）指回网站，两边互相认了才能查。查到装了才显示，用 `intent://open/路径#Intent;scheme=qunyi;package=je.qd.herzking.renju;end` 拉起。
-  - 别的浏览器查不了，照常显示，用 `qunyi://open/路径` 拉起；点了 2.5 秒还没离开页面，多半没装，换成「下载」按钮（`/download/renju.apk`）。
-  - 测试环境（网址带端口）一律照常显示，用 `qunyitest://` 和 `je.qd.herzking.renju.test`。
+- 安卓手机的浏览器里，**查到装了 App 才显示**「在 App 中打开」（herz 12-30 定），点了拉起 App、打开同一页（同样的路径和参数）。微信里、App 里、装到桌面的网页版不显示。
+- 用 Chrome 的 `navigator.getInstalledRelatedApps()` 查，两边互相认才查得到：
+  - 网站：`manifest.webmanifest` 的 `related_applications` 写正式包和测试包的包名。
+  - App：`asset_statements`（`build.gradle` 里生成）直接写明网站地址，协议、域名、端口都要一样。Chrome 不认 `include` 写法（源码 `InstalledAppProviderImpl.java`）。所以 12-30 以前打的包查不到，要装新包。
+- 查不了的浏览器不显示，装了 App 也不显示。
+- 拉起用 `intent://open/路径#Intent;scheme=qunyi;package=je.qd.herzking.renju;end`；测试环境（网址带端口）用 `qunyitest` 和 `je.qd.herzking.renju.test`。
 - App 端 `LinkRouter.java` 处理传进来的链接，只打开本站页面（WebView 里挂着引擎和分享接口，别的网站不能进来）：
   - `qunyi://open/r/123456?g=xx` → `https://herzking.qd.je/r/123456?g=xx`
   - 本站 https 链接（App Links，下一节）原样打开
@@ -61,5 +62,4 @@ herz 12-24 定：先用系统分享，加「在浏览器打开」的引导；微
 
 - 分享页：App 存相册、微信里长按动图转发和保存，都只在电脑上模拟过，没上真机。
 - 都没在真机上试过，云端也编不了安卓包（连不上 Google 的 Maven），也跑不了网页的测试和类型检查（连不上 npm）。
-- `getInstalledRelatedApps` 对不是从应用商店装的 App 能不能查到，要真机确认；查不到的话这一条在 Chrome 里不会出现，可以把 `OpenBar.tsx` 里的检查去掉、改成照常显示。
-- 各家国产浏览器对 `qunyi://` 的处理不一样，有的会先弹「是否打开」，有的直接拦掉。
+- `getInstalledRelatedApps` 查装了新包的手机，还没在真机上试过。
