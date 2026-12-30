@@ -65,7 +65,7 @@ export function ShelfPicker({ shelf, steps, starterPicks, skeleton, states, publ
   };
   const own = (key: string) => Object.keys(states).filter((k) => k.startsWith(`${key}/`)).length;
   const row = (key: string, name: string, extra: preact.ComponentChildren, open?: () => void, drag?: preact.ComponentChildren, label: preact.ComponentChildren = name) => (
-    <div class="adm-branch" key={key}>
+    <div class="adm-branch" key={key} data-sort-row={drag ? '' : undefined}>
       {drag}
       {open ? <button type="button" class="adm-branch-name" onClick={open}><b>{label} ›</b>{extra}</button> : <span class="adm-branch-name"><b>{label}</b>{extra}</span>}
       <Seg name={name} now={shelfState(states, key)} onChange={(s) => onChange(changeShelf(states, key, s))} />
