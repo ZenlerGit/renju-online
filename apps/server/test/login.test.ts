@@ -25,7 +25,7 @@ function accountApp(account: AccountService) {
 
 beforeAll(async () => {
   store = await Store.open(':memory:');
-  const account = new AccountService(store, mail);
+  const account = new AccountService(store, { ready: () => true, send: mail });
   server = createAdaptorServer({ fetch: accountApp(account).fetch }) as Server;
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

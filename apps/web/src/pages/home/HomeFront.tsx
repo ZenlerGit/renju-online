@@ -28,7 +28,7 @@ function useHomeNews(count: number): NewsSummary[] | null {
   return items;
 }
 
-/** 完整模式首页：轮播大图、快捷入口、资讯，三块都在后台「内容 → 首页」里配（docs/规划-首页推广位.md） */
+/** 完整模式首页：轮播大图、快捷入口、资讯，三块都在后台「内容 → 首页与开屏」里配（docs/规划-首页推广位.md） */
 export function HomeFront({ site }: { site: SiteConfig }) {
   const h = site.home;
   const now = Date.now();

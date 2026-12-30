@@ -667,7 +667,7 @@ export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
   learnNotes: '学习：看谱时显示谱的批注',
-  login: '绑定邮箱、换设备登录（先在服务器配好发信邮箱）',
+  login: '绑定邮箱、换设备登录（先在后台「配置 → 发件邮箱」配好）',
   study: '练习页“复盘推演”入口',
   endgame: '练习页“残局挑战”入口',
   plaza: '练习页“题目广场”',

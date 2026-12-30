@@ -26,7 +26,7 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
-import { mailFromEnv } from './account/mail.ts';
+import { Mailer } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { onError, router, send } from './http.ts';
 import { ERROR_TEXT } from './errorText.ts';
@@ -43,6 +43,7 @@ import { AssetManifest } from './assets.ts';
 import { PersonaService } from './match/personas.ts';
 import { MatchService } from './match/service.ts';
 import { RecognizeReports } from './recognizeReports.ts';
+import { OnlinePlayers } from './online.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -84,7 +85,9 @@ const vcfPool = new VcfPool(store, VCF_DIR, join(VCF_DIR, 'base.json'));
 const sanshouPool = new SanshouPool(store, SANSHOU_DIR, join(SANSHOU_DIR, 'base.json'));
 /** 开局指南截图，后台「开局」页传 zip */
 const openingImages = new OpeningImages(OPENING_IMG_DIR);
-const account = new AccountService(store, mailFromEnv());
+/** 发验证码的邮箱，后台「配置」里填 */
+const mailer = new Mailer(store);
+const account = new AccountService(store, mailer);
 const customPuzzles = new CustomPuzzleService(store, account);
 const personas = new PersonaService(store, rooms);
 const match = new MatchService(store, rooms, account, personas);
@@ -103,7 +106,8 @@ const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
 /** 图片识谱「识别不准」上报的原图 */
 const recognize = new RecognizeReports(store.recognize, process.env.RECOGNIZE_DIR ?? join(dirname(DB_FILE), 'recognize-reports'), account);
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, openingImages, recognize, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+const online = new OnlinePlayers(store, rooms, account);
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, openingImages, recognize, online, mailer, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 /** ASSET_URL_BASE：App 的资源文件放在别处（私有存储、CDN）时的地址前缀，不设就从网站下 */
 const assets = new AssetManifest(WEB_DIST, [BUILTIN_SPLASH_DIR, SPLASH_DIR], process.env.ASSET_URL_BASE);
 sharedEngine();
@@ -122,6 +126,7 @@ app.route('/', learn.routes());
 app.route('/', customPuzzles.routes());
 app.route('/', match.routes());
 app.route('/', recognize.routes());
+app.route('/', online.routes());
 app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, openingImages, assets, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.route('/', webRoutes(WEB_DIST));
 app.notFound((c) => send(c, 404, { error: 'not found' }));

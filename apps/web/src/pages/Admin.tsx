@@ -49,6 +49,8 @@ import { PackForm } from './admin/PackForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { RecognizeReports } from './admin/RecognizeReports.tsx';
+import { OnlineList } from './admin/OnlineList.tsx';
+import { MailForm } from './admin/MailForm.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
@@ -246,21 +248,23 @@ function Console({ onOut }: { onOut: () => void }) {
   };
   /** 跟着「保存」走的设置；其余的页在下面单独画 */
   const settings = (p: PageId, t: string) => {
-    switch (p) {
-      case 'match': return <MatchForm {...form} onOut={onOut} />;
-      case 'full': return <FullModeForm {...form} />;
-      case 'simple': return <SimpleForm {...form} />;
-      case 'away': return <AwayForm {...form} />;
-      case 'ai': return <AiForm {...form} tab={t as AiTab} />;
-      case 'puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
-      case 'chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><StartSfxForm {...form} /><PackForm {...form} /></>;
-      case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
-      case 'features': return <FeaturesForm {...form} />;
-      case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
-      case 'splash': return <SplashForm {...form} notices={notices} />;
-      default: return null;
+    switch (`${p}/${t}`) {
+      case 'room/match': return <MatchForm {...form} onOut={onOut} />;
+      case 'room/full': return <FullModeForm {...form} />;
+      case 'room/simple': return <SimpleForm {...form} />;
+      case 'room/away': return <AwayForm {...form} />;
+      case 'endgame/puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
+      case 'show/chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><StartSfxForm {...form} /><PackForm {...form} /></>;
+      case 'show/texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
+      case 'show/features': return <FeaturesForm {...form} />;
+      case 'home/carousel': return <HomeCarouselForm {...form} notices={notices} />;
+      case 'home/quick': return <HomeQuickForm {...form} notices={notices} />;
+      case 'home/news': return <HomeNewsForm {...form} notices={notices} />;
+      case 'home/splash': return <SplashForm {...form} notices={notices} />;
+      default: return p === 'ai' ? <AiForm {...form} tab={t as AiTab} /> : null;
     }
   };
+  const at = `${page.id}/${tab}`;
 
   return (
     <div class="adm">
@@ -295,7 +299,7 @@ function Console({ onOut }: { onOut: () => void }) {
         <header class="adm-top">
           <div class="adm-top-text">
             <h1>{editingRule ? `编辑规则：${editingRule.name}` : page.name}</h1>
-            <p class="adm-muted">{editingRule ? '改完记得点「保存」' : page.desc}</p>
+            <p class="adm-muted">{editingRule ? '改完记得点「保存」' : (page.tabs.find((t) => t.id === tab)?.desc ?? page.desc)}</p>
           </div>
           <SearchBox
             draw={settings}
@@ -304,7 +308,7 @@ function Console({ onOut }: { onOut: () => void }) {
               go(placeUrl(h.page, { tab: h.tab }));
             }}
           />
-          {dirty || (page.saves && !page.tabs?.find((t) => t.id === tab)?.own) ? (
+          {dirty || (page.saves && !page.tabs.find((t) => t.id === tab)?.own) ? (
             <div class="adm-top-actions">
               {dirty ? (
                 <>
@@ -329,10 +333,10 @@ function Console({ onOut }: { onOut: () => void }) {
           </div>
         ) : null}
         <div class="adm-body adm-stack">
-          {page.tabs ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
-          {page.id === 'rules' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
-          {page.id === 'rules' && !editingRule ? <EdgePointsCard {...form} /> : null}
-          {page.id === 'rules' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
+          {page.tabs.length > 1 && !editingRule ? <Tabs tabs={page.tabs} value={tab} onPick={(t) => go(placeUrl(page.id, { tab: t }), true)} /> : null}
+          {at === 'rules/list' && !editingRule ? <RulesTable {...form} onEdit={(key) => go(placeUrl('rules', { rule: key }))} /> : null}
+          {at === 'rules/list' && !editingRule ? <EdgePointsCard {...form} /> : null}
+          {at === 'rules/list' && !editingRule ? <><DuoCard {...form} /><DuoTextCard {...form} /></> : null}
           {editingRule ? (
             <RuleEditor
               rule={editingRule}
@@ -343,15 +347,18 @@ function Console({ onOut }: { onOut: () => void }) {
               onBack={() => up(placeUrl('rules'))}
             />
           ) : null}
-          {page.id === 'openings' ? (tab === 'book' ? <OpeningBookCards {...form} {...notices} /> : <OpeningLabelsForm {...form} />) : null}
+          {at === 'rules/book' ? <OpeningBookCards {...form} {...notices} /> : null}
+          {at === 'rules/names' ? <OpeningLabelsForm {...form} /> : null}
           {settings(page.id, tab)}
           {page.id === 'ai' ? (tab === 'endgame' ? <EndgameAiCard {...notices} /> : <div><button class="adm-btn adm-btn-danger" onClick={() => resetAi({ set })}>恢复出厂值</button></div>) : null}
-          {page.id === 'pools' ? tab === 'vcf' ? <VcfPoolManager {...notices} /> : <SanshouManager {...notices} /> : null}
+          {at === 'endgame/vcf' ? <VcfPoolManager {...notices} /> : null}
+          {at === 'endgame/sanshou' ? <SanshouManager {...notices} /> : null}
           {page.id === 'learn' ? <LearnManager {...notices} /> : null}
-          {page.id === 'puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
-          {page.id === 'logs' && tab === 'users' ? <UserEventsList /> : null}
-          {page.id === 'logs' && tab === 'debug' ? <DebugLog {...form} /> : null}
-          {page.id === 'logs' && tab === 'changes' ? (
+          {at === 'endgame/puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
+          {at === 'players/online' ? <OnlineList onOut={onOut} /> : null}
+          {at === 'players/events' ? <UserEventsList /> : null}
+          {at === 'logs/debug' ? <DebugLog {...form} /> : null}
+          {at === 'logs/changes' ? (
             <LogList
               tick={logTick}
               dirty={dirty}
@@ -366,10 +373,12 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
-          {page.id === 'feedback' ? (tab === 'recognize' ? <RecognizeReports /> : <FeedbackList />) : null}
-          {page.id === 'unlock' ? <UnlockList /> : null}
-          {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
-          {page.id === 'transfer' ? <SiteTransfer /> : null}
+          {at === 'feedback/text' ? <FeedbackList /> : null}
+          {at === 'feedback/recognize' ? <RecognizeReports /> : null}
+          {at === 'feedback/unlock' ? <UnlockList /> : null}
+          {at === 'config/tg' ? <TelegramForm {...notices} /> : null}
+          {at === 'config/mail' ? <MailForm {...notices} /> : null}
+          {at === 'config/transfer' ? <SiteTransfer /> : null}
         </div>
       </main>
     </div>

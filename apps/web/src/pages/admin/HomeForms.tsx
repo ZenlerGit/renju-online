@@ -33,7 +33,7 @@ import { QuickIconSvg } from '../home/QuickEntries.tsx';
 import { call, Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices } from './kit.tsx';
 import '../home/home.css';
 
-/** 后台「内容 → 首页」：轮播大图、快捷入口、资讯（docs/规划-首页推广位.md 第七节） */
+/** 后台「内容 → 首页与开屏」：轮播大图、快捷入口、资讯（docs/规划-首页推广位.md 第七节） */
 export type HomeAdminTab = 'carousel' | 'quick' | 'news';
 
 export const newId = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;

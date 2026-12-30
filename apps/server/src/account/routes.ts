@@ -5,7 +5,7 @@ import { clientIp, readJson, Refuse, router, send, type Ctx } from '../http.ts';
 import { EmailCodes, normalizeEmail } from './codes.ts';
 import { createGuestAccountProvider, hashKey } from './guest.ts';
 import { SYNC_LIMITS, type SyncItem } from './loginStore.ts';
-import type { SendMail } from './mail.ts';
+import { NO_MAIL, type Mail } from './mail.ts';
 import type { AccountProvider } from './provider.ts';
 
 /** 钥匙也放一份在 HttpOnly Cookie 里：浏览器清掉网页存的东西（苹果 Safari 7 天没来就清）后，凭它认回原来的账号 */
@@ -34,12 +34,14 @@ export class AccountService {
   readonly provider: AccountProvider;
   private readonly store: Store;
 
-  private readonly codes: EmailCodes | null;
+  private readonly codes: EmailCodes;
+  private readonly mail: Mail;
 
-  /** mail 是 null（没配发信邮箱）时不能绑邮箱，只有游客 */
-  constructor(store: Store, mail: SendMail | null = null) {
+  /** 没配发件邮箱时不能绑邮箱，只有游客 */
+  constructor(store: Store, mail: Mail = NO_MAIL) {
     this.store = store;
-    this.codes = mail ? new EmailCodes(mail) : null;
+    this.mail = mail;
+    this.codes = new EmailCodes(mail.send);
     this.provider = createGuestAccountProvider(store);
   }
 
@@ -66,7 +68,7 @@ export class AccountService {
     const bad = (c: Ctx, error: string, status = 400) => send(c, status, { error });
     const ua = (c: Ctx) => c.req.header('user-agent');
 
-    r.get('/api/account/config', (c) => send(c, 200, { email: !!this.codes }));
+    r.get('/api/account/config', (c) => send(c, 200, { email: this.mail.ready() }));
 
     r.post('/api/account/register', async (c) => {
       const body = (await readJson(c)) as { userId?: unknown; key?: unknown };
@@ -81,7 +83,7 @@ export class AccountService {
 
     r.post('/api/account/code', async (c) => {
       const email = normalizeEmail(((await readJson(c)) as { email?: unknown }).email);
-      if (!this.codes) return bad(c, '还不能绑邮箱', 404);
+      if (!this.mail.ready()) return bad(c, '还不能绑邮箱', 404);
       if (!email) return bad(c, '邮箱地址不对');
       const err = await this.codes.send(email, clientIp(c));
       if (err) return bad(c, err, 429);
@@ -115,7 +117,7 @@ export class AccountService {
       const body = (await readJson(c)) as { code?: unknown; email?: unknown; newCode?: unknown };
       const old = login.emailOf(uid);
       const next = normalizeEmail(body.email);
-      if (!this.codes || !old) return bad(c, '先绑邮箱');
+      if (!this.mail.ready() || !old) return bad(c, '先绑邮箱');
       if (!next) return bad(c, '邮箱地址不对');
       if (next === old) return bad(c, '就是现在这个邮箱');
       if (!this.codes.check(old, body.code, true)) return bad(c, `旧邮箱的${BAD_CODE}`, 401);
@@ -131,7 +133,7 @@ export class AccountService {
       const { uid } = this.signedIn(c);
       const body = (await readJson(c)) as { email?: unknown; code?: unknown };
       const email = normalizeEmail(body.email);
-      if (!this.codes) return bad(c, '还不能绑邮箱', 404);
+      if (!this.mail.ready()) return bad(c, '还不能绑邮箱', 404);
       if (!email) return bad(c, '邮箱地址不对');
       if (login.emailOf(uid)) return bad(c, '已经绑过邮箱了');
       if (!this.codes.check(email, body.code)) return bad(c, BAD_CODE, 401);

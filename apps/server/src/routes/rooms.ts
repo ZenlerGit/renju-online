@@ -72,7 +72,7 @@ export function roomRoutes({ store, rooms, account, avatarDir }: { store: Store;
     return send(c, 200, { roomId: room.id });
   });
 
-  // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
+  // 玩家进站 / 访问日志（前端每次会话上报一次，后台「行为日志」查看）
   r.post('/api/rooms/visit', async (c) => {
     if (!visitLimiter.hit(clientIp(c))) return send(c, 429, { error: 'rate-limit' });
     const body = (await readJson(c)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
@@ -93,7 +93,7 @@ export function roomRoutes({ store, rooms, account, avatarDir }: { store: Store;
     return send(c, 200, { ok: true });
   });
 
-  // 残局等前端模式事件上报（后台「用户日志」报表统计）
+  // 残局等前端模式事件上报（后台「行为日志」报表统计）
   r.post('/api/rooms/event', async (c) => {
     if (!eventLimiter.hit(clientIp(c))) return send(c, 429, { error: 'rate-limit' });
     const body = (await readJson(c)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };

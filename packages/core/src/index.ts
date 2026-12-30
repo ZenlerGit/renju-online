@@ -40,3 +40,4 @@ export * from './funPuzzle.ts';
 export * from './answerTree.ts';
 export * from './recognizeReport.ts';
 export * from './pack.ts';
+export type * from './online.ts';

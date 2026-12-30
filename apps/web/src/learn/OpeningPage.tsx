@@ -5,6 +5,7 @@ import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, type LocalAnalysis } from '../engine/analyze.ts';
 import { useDrill } from '../kifu/useDrill.ts';
 import { up, useSearch } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { useSite } from '../site.ts';
 import { learnProgress } from '../store/index.ts';
 import { loadIndex, lockOf, openBook, opened, type OpeningBook } from './api.ts';
@@ -41,6 +42,7 @@ export function OpeningPage({ id }: { id: string }) {
   /** 从哪些局面开始练赢过 */
   const [won, setWon] = useState<string[]>([]);
   const [from, setFrom] = useState('');
+  useDoing(card?.title);
   const start0 = new URLSearchParams(useSearch()).get('at') ?? '';
   /** 目录里的打点：着法串 → 第几打 */
   const { shelf, keys, refresh } = useShelf();
