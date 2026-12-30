@@ -56,6 +56,8 @@
 
 `apps/web/src/endgame/puzzles.ts`：`loadVcfManifest()` 只拉一次 manifest；进某一级练习或挑战时才拉对应分片并缓存；`?puzzle=<id>` 求助链接先查已缓存分片，再逐片查。
 
+闯关地图（`apps/web/src/endgame/map/`）：宝塔一层一级，里面 20 题一章。每层做了多少、停在哪一题只要题号，读 `/vcf/ids.json`（每级练习和困难模式的题号，按做题顺序）；VCT 读 `/sanshou/ids.json`（每个题集的题号）。做对的题号记在 `puzzleProgress.solved`（跟账号同步），上次做到哪一题记在本机 `renju.puzzleMap`。
+
 ## 5. 上传接口
 
 都要后台登录。浏览器把文件拆成每块 300 题发送（单次请求不超过 nginx 对 `/api/manage/` 的 600k 限制）。
