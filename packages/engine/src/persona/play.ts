@@ -116,7 +116,7 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
   const block = kill.fives(foe).find(legal);
   if (block !== undefined) return { move: pt(block), ease: 1 };
   if (random() < L.vcfSee) {
-    const seen = kill.find(me, L.vcf, 1_000);
+    const seen = kill.find(me, L.vcf, 1_000, 15);
     if (seen !== null) return { move: pt(seen), ease: 0.4 };
   }
   if (L.threat && random() < L.threatSee) {
@@ -174,7 +174,7 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
     const c = top[choice]!.cell;
     if (random() >= L.guard) break;
     kill.put(c, me);
-    const danger = kill.find(foe, 7, 300) ?? (L.guardThreat ? kill.findThreat(foe, L.guardThreat, 800, 4) : null);
+    const danger = kill.find(foe, 7, 300, 3) ?? (L.guardThreat ? kill.findThreat(foe, L.guardThreat, 800, 4) : null);
     kill.take(c);
     if (danger === null) break;
     w[choice] = 0;

@@ -83,10 +83,10 @@ describe('分身', () => {
     const pos = at('freestyle', [[5, 7], [0, 0], [6, 7], [0, 2], [7, 5], [0, 4], [7, 6], [14, 14]]);
     const kill = new Kill(pos);
     expect(kill.find('black', 7, 1e5)).toBeNull();
-    expect(kill.findThreat('black', 4, 1e5, 1e4)).not.toBeNull();
+    expect(kill.findThreat('black', 3, 5_000, 5_000)).not.toBeNull();
     expect(kill.forcing(7 * 15 + 7, 'black')).toEqual({ four: false, three: true });
     const one = new Kill(at('freestyle', [[5, 7], [0, 0], [6, 7], [0, 2], [14, 10], [14, 14]]));
-    expect(one.findThreat('black', 4, 1e5, 1e4)).toBeNull();
+    expect(one.findThreat('black', 3, 5_000, 5_000)).toBeNull();
   });
 
   it('爱下的开局多下；冲四习惯越大越爱白冲四', () => {

@@ -119,10 +119,20 @@ export class Kill {
     return { four: false, three };
   }
 
-  /** a 先走，最多冲 depth 次能不能赢；返回第一手，看不到返回 null。budget 是最多看几个局面 */
-  find(a: Stone, depth: number, budget: number): number | null {
+  /** a 先走，最多冲 depth 次能不能赢；返回第一手，看不到返回 null。budget 是最多看几个局面，最多算 ms 毫秒 */
+  find(a: Stone, depth: number, budget: number, ms = Infinity): number | null {
     this.budget = budget;
-    return this.search(a, depth);
+    this.deadline = performance.now() + ms;
+    const found = this.search(a, depth);
+    this.deadline = Infinity;
+    return found;
+  }
+
+  /** 到点了：当作看不到，后面也不再算 */
+  private late(): boolean {
+    if (this.deadline === Infinity || performance.now() <= this.deadline) return this.budget < 0;
+    this.budget = -1;
+    return true;
   }
 
   /** a 先走，冲四、活三连着走，最多 depth 手能不能赢；返回第一手。最多算 ms 毫秒 */
@@ -144,7 +154,7 @@ export class Kill {
     for (let c = 0; c < 225; c++) {
       if (this.grid[c] || (must.length && must[0] !== c)) continue;
       if (this.fourWins(c, a, d, () => this.search(a, depth - 1) !== null)) return c;
-      if (this.budget < 0) return null;
+      if (this.late()) return null;
     }
     return null;
   }
@@ -178,11 +188,7 @@ export class Kill {
   }
 
   private threat(a: Stone, depth: number): number | null {
-    if (depth <= 0 || --this.budget < 0) return null;
-    if (performance.now() > this.deadline) {
-      this.budget = -1;
-      return null;
-    }
+    if (depth <= 0 || --this.budget < 0 || this.late()) return null;
     const win = this.fives(a)[0];
     if (win !== undefined) return win;
     const d = otherStone(a);
@@ -193,7 +199,7 @@ export class Kill {
     for (let c = 0; c < 225; c++) {
       if (this.grid[c] || (must.length && must[0] !== c)) continue;
       if (this.fourWins(c, a, d, () => this.threat(a, depth - 1) !== null)) return c;
-      if (this.budget < 0) return null;
+      if (this.late()) return null;
     }
     // 再试活三：对方每个挡点挡完都还能赢才算
     for (let c = 0; c < 225; c++) {
@@ -205,7 +211,7 @@ export class Kill {
       this.put(c, a);
       let ok = !this.counter(d);
       for (const b of blocks) {
-        if (!ok || this.budget < 0) break;
+        if (!ok || this.late()) break;
         if (!this.legal(b, d)) continue;
         this.put(b, d);
         ok = this.threat(a, depth - 1) !== null;
@@ -213,7 +219,7 @@ export class Kill {
       }
       this.take(c);
       if (ok && this.budget >= 0) return c;
-      if (this.budget < 0) return null;
+      if (this.late()) return null;
     }
     return null;
   }
