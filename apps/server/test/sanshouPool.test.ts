@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -6,7 +6,9 @@ import { Board, getRule, parseCoord, otherStone } from '@renju/core';
 import { SanshouPool, recognize, setKey } from '../src/sanshouPool.ts';
 import type { Store } from '../src/db.ts';
 
-const BASE = resolve(import.meta.dirname, '../../../data/sanshou/puzzles.json');
+// 内容不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BASE = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'sanshou/puzzles.json');
+const HAS_BASE = existsSync(BASE);
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -63,14 +65,14 @@ describe('三手胜题库', () => {
     expect(r.items.map((i) => i.error)).toEqual(['有认不出的内容', '坐标不对或有重复的点', '盘面上已经有五连']);
   });
 
-  it('基础题库全部读进来，没有坏题', () => {
+  it.skipIf(!HAS_BASE)('基础题库全部读进来，没有坏题', () => {
     const s = pool().stats();
     expect(s.baseDropped).toEqual([]);
     expect(s.total).toBeGreaterThan(2600);
     expect(s.sets[0]).toMatchObject({ name: '三手胜1-入门题', count: 30, on: true, goals: ['三手胜'], difficulties: ['入门'] });
   });
 
-  it('基础题库的答案每手都合法，最后进攻方连五，或者冲四后黑棋只剩禁手点能挡', () => {
+  it.skipIf(!HAS_BASE)('基础题库的答案每手都合法，最后进攻方连五，或者冲四后黑棋只剩禁手点能挡', () => {
     const rule = getRule('renju');
     const bad: string[] = [];
     for (const p of pub(pool()).puzzles as { id: string; side: 'black' | 'white'; black: string[]; white: string[]; answer: string[] }[]) {
@@ -103,7 +105,7 @@ describe('三手胜题库', () => {
     expect(bad).toEqual([]);
   });
 
-  it('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {
+  it.skipIf(!HAS_BASE)('上传：新题加入；同一局面带答案就补到原题上，旋转过的不补；删掉上传的题集', async () => {
     const p = pool();
     const first = p.setPuzzles('三手胜1-入门题')[0]!;
     const flip = (c: string) => 'ABCDEFGHIJKLMNO'[14 - 'ABCDEFGHIJKLMNO'.indexOf(c[0]!)]! + c.slice(1);
@@ -131,7 +133,7 @@ describe('三手胜题库', () => {
     expect(p.setPuzzles('三手胜1-入门题')[0]!.explain).toBe('先活三');
   });
 
-  it('后台关掉的题集玩家端看不到，顺序按后台排', () => {
+  it.skipIf(!HAS_BASE)('后台关掉的题集玩家端看不到，顺序按后台排', () => {
     const p = pool();
     p.apply({ sets: { '三手胜1-入门题': { on: false } }, order: ['三手胜2-初级题', '三手胜3-中级题'] });
     const view = pub(p) as { sets: { name: string }[]; puzzles: { set: string }[] };
@@ -151,7 +153,7 @@ describe('三手胜题库', () => {
     expect(() => p.apply({ answersPerDay: -1 })).toThrow();
   });
 
-  it('题集分类：没填自动分，后台填了按填的，只改开关不丢分类', () => {
+  it.skipIf(!HAS_BASE)('题集分类：没填自动分，后台填了按填的，只改开关不丢分类', () => {
     const p = pool();
     const group = (name: string) => (pub(p) as unknown as { sets: { name: string; group: string }[] }).sets.find((s) => s.name === name)!.group;
     expect(group('三手胜1-入门题')).toBe('三手胜');

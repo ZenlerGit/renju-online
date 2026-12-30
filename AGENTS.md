@@ -30,6 +30,7 @@
 | [docs/防刷模块.md](docs/防刷模块.md) | 排位防刷：重复对局、提前退、机器人局、定级期各算多少分，同邮箱同设备标记；接口、后台参数、别的排位方案怎么接 |
 | [docs/规划-安卓开屏.md](docs/规划-安卓开屏.md) | App 和网页的开屏：后台怎么换、支持的格式、App 打包步骤；微信分享的分析 |
 | [docs/规划-首页推广位.md](docs/规划-首页推广位.md) | 新首页：轮播大图（Embla）、快捷入口、资讯，三块后台可配（站点配置 `home` 和 news 表）；对战挪到「好友对战」tab；全站品牌配色和模式木牌 |
+| [docs/内容资产.md](docs/内容资产.md) | 题库、开局库、开局截图放服务器数据目录、后台传，不进仓库；本机原件在仓库旁边的 `renju-content`；第一次怎么搬过去、备份 |
 | [docs/规划-分享与拉起App.md](docs/规划-分享与拉起App.md) | App 里分享走系统分享面板、微信里提示在浏览器打开、浏览器里「在 App 中打开」、App Links 和固定签名；以后接微信 OpenSDK 和开放标签的前提 |
 
 ## 目录地图
@@ -40,10 +41,10 @@
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
 | `apps/server` | Node.js 服务：HTTP（Hono，接口在 `routes/` 和各服务的 `routes()`，共用的在 `http.ts`）+ WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
-| `data` | 随仓库部署的数据：`vcf/` 残局基础题库，`sanshou/` 三手胜基础题库，`sxg/` 漱星阁开局知识库，`splash/` 自带的开屏动画 |
+| `data` | 只有 `splash/` 自带的开屏动画。题库、开局库这些内容不进仓库，在服务器数据目录、由后台传，见 [docs/内容资产.md](docs/内容资产.md) |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |
 | `scripts/learn` | 学习包工具：检查、配语音、把本机开局库导出成学习包（用法见 [规划-学习模块.md](docs/规划-学习模块.md)） |
-| `tools/teach` | 本地讲题面板：读 `data/sanshou/puzzles.json`，讲解存 `data/sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
+| `tools/teach` | 本地讲题面板：读仓库外内容目录的 `sanshou/puzzles.json`，讲解存 `sanshou/lessons/<题号>.json`（格式见 `types.ts`），当前局面在 `live.json`；要讲的题在 `queue.json` |
 | `deploy` | 服务器安装、自动更新、备份、nginx、上线脚本模板 |
 | `android-shell` | 安卓套壳 App（直接打开线上网址，自带原生 AI 引擎） |
 | `docs` | 文档 |

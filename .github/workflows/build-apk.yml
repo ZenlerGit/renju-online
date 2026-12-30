@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -137,3 +138,10 @@ jobs:
           git fetch -q origin "$GITHUB_REF_NAME"
           git rebase "origin/$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
+
+      # 上一步用 github.token 推的提交不会触发 push，这里给它打发布包，测试站才会换上新安装包（main 由 package.yml 的 workflow_run 接）
+      - name: 给测试站打发布包
+        if: steps.target.outputs.publish == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run package.yml --repo "$GITHUB_REPOSITORY" --ref staging

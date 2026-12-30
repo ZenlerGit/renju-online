@@ -1,6 +1,6 @@
 # /etc/systemd/system/renju-backup.service
 [Unit]
-Description=renju-online 备份数据库
+Description=renju-online 备份数据库和数据目录里的文件
 
 [Service]
 Type=oneshot

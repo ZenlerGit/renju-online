@@ -19,7 +19,7 @@
  *   node scripts/solve-unsolved-with-rapfi.mjs --exe D:\tools\pbrain-rapfi.exe --time-ms 8000
  *
  * 可选参数：
- *   --in           data/vcf/other_vcf_solved.json
+ *   --in           内容目录的 vcf/other_vcf_solved.json
  *   --out          默认同 --in（原地更新）
  *   --exe          原生 pbrain-rapfi.exe 路径（可选；传入后优先走子进程 stdin/stdout）
  *   --engine-js    rapfi-single.js 路径（默认 D:\zProject\renju\gomocalc\rapfi-single.js）
@@ -47,7 +47,7 @@ const arg = (name, fallback) => {
 };
 const hasFlag = (name) => args.includes(name);
 
-const IN_FILE = path.resolve(arg('--in', 'data/vcf/other_vcf_solved.json'));
+const IN_FILE = path.resolve(arg('--in', path.join(process.env.RENJU_CONTENT ?? '../renju-content', 'vcf/other_vcf_solved.json')));
 const OUT_FILE = path.resolve(arg('--out', IN_FILE));
 const EXE_PATH = arg('--exe', '');
 const ENGINE_JS = arg('--engine-js', 'D:\\zProject\\renju\\gomocalc\\rapfi-single.js');
