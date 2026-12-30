@@ -397,7 +397,7 @@ button.adm-branch-name { cursor: pointer; }
 /* 匹配 */
 .adm-persona { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--adm-line); }
 .adm-persona > input { width: 9em; }
-.adm-persona > select { width: auto; }
+.adm-persona > select, .adm-persona .adm-chips > select { width: auto; }
 .adm-persona label { display: flex; align-items: center; gap: 6px; }
 .adm-persona .adm-num-in .adm-input { width: 4.5em; }
 .adm-persona > small { flex: 1; min-width: 9em; opacity: .7; }

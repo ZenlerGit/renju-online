@@ -4,7 +4,7 @@ import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
 import { rateGame, rateSamples } from '../src/match/rate.ts';
-import { PersonaService } from '../src/match/personas.ts';
+import { PersonaService, readPersona } from '../src/match/personas.ts';
 import { MatchService, playerCard } from '../src/match/service.ts';
 import { RoomManager } from '../src/rooms.ts';
 import { setCurrentSite } from '../src/site.ts';
@@ -225,7 +225,16 @@ describe('排队到开局', () => {
     expect(store.match.stats(0)).toMatchObject([{ mode: 'casual', matched: 1 }, { mode: 'rank', quit: 1 }]);
   });
 
-  const add = (nickname: string, more: Partial<Persona> = {}) => store.personas.save({ id: '', nickname, avatar: '', level: 5, tricky: 1, pace: 1, on: true, ...more });
+  const add = (nickname: string, more: Partial<Persona> = {}) => store.personas.save({ id: '', nickname, avatar: '', level: 5, tricky: 1, pace: 1, attack: 0, four: 1, openings: [], on: true, ...more });
+
+  it('分身的风格存了能读回来，不合法的开局名和超出范围的数去掉', () => {
+    store.personas.save(readPersona({ nickname: '阿风', attack: -5, four: 3, openings: ['花月', '妖刀', '花月', 7, '疏星', '寒星', '溪月'], on: true })!);
+    const [saved] = store.personas.list();
+    expect(saved).toMatchObject({ attack: -2, four: 3, openings: ['花月', '疏星', '寒星'] });
+    store.personas.save({ ...saved!, attack: 2, openings: ['浦月'] });
+    expect(store.personas.list()[0]).toMatchObject({ attack: 2, openings: ['浦月'] });
+    expect(readPersona({ nickname: '阿木', attack: 'x', four: null })).toMatchObject({ attack: 0, four: 1, openings: [] });
+  });
 
   it('没有分身能上场就一直等', async () => {
     use({ botAfterSeconds: 2 });

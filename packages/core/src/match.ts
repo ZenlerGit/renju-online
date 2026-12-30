@@ -124,11 +124,17 @@ export interface MatchWant {
 
 // ---------- 分身 ----------
 
-/** 分身怎么下：level 1–9 强弱；tricky 0–3 多爱走骗招；pace 平均想几秒 */
+/** 分身怎么下：level 1–9 强弱；tricky 0–3 多爱走骗招；pace 平均想几秒；attack、four、openings 是风格 */
 export interface PersonaStyle {
   level: number;
   tricky: number;
   pace: number;
+  /** 进攻性 -2–2：负数少冲四活三、慢慢下，正数爱冲四活三 */
+  attack: number;
+  /** 冲四习惯 0–3：0 只在有用时冲四，越大越爱白冲四 */
+  four: number;
+  /** 爱下的开局：标准开局名（STANDARD_OPENING_LABELS 的 name），最多 PERSONA_OPENINGS_MAX 个 */
+  openings: string[];
 }
 /** 分身：我们自己养的棋手，和普通账号一样有名字、头像、战绩、段位分 */
 export interface Persona extends PersonaStyle {
@@ -138,7 +144,8 @@ export interface Persona extends PersonaStyle {
   /** 上不上场 */
   on: boolean;
 }
-export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20] } as const;
+export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20], attack: [-2, 2], four: [0, 3] } as const;
+export const PERSONA_OPENINGS_MAX = 3;
 
 // ---------- 段位 ----------
 
