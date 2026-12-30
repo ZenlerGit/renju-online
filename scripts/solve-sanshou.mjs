@@ -1,5 +1,5 @@
 /**
- * 给三手胜题库补答案：data/sanshou/puzzles.json 里没答案的题，用 Rapfi 解，答案直接写回去。
+ * 给三手胜题库补答案：内容目录（RENJU_CONTENT，默认仓库旁边的 renju-content）sanshou/puzzles.json 里没答案的题，用 Rapfi 解，答案直接写回去。
  *
  *   node scripts/solve-sanshou.mjs [--jobs 8] [--ms 10000] [--limit 5]
  *
@@ -15,7 +15,7 @@ import { Board, getRule, parseCoord, toCoord } from '../packages/core/src/index.
 import { createRapfi } from './rapfi-node.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
-const FILE = resolve(dirname(SELF), '../data/sanshou/puzzles.json');
+const FILE = resolve(process.env.RENJU_CONTENT ?? resolve(dirname(SELF), '../../renju-content'), 'sanshou/puzzles.json');
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : fallback;

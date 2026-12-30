@@ -409,7 +409,7 @@ function SanshouPlay({ puzzle, index, total, answersLeft, defend, seen, onSee, o
         <span class="ss-chip">第 {puzzle.no} 题</span>
       </div>
       <div class="ss-board">
-        <Board stones={shown} onPick={(p) => void pick(p)} showNumbers numberFrom={base.length} />
+        <Board stones={shown} onPick={(p) => void pick(p)} onBack={showAnswer || !moves.length ? undefined : undo} showNumbers numberFrom={base.length} />
         {boardTip && (
           <div class="eg-overlay-tip" key={boardTip.key}>
             <span>{boardTip.text}</span>

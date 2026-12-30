@@ -12,7 +12,7 @@
  *
  * 用法（renju-online 根目录）：
  *   node scripts/vct-explain.mjs --file 三手胜1-入门题 [--limit 5] [--from 1] [--depth 3]
- * 输出：data/vcf/explain/<题集>.json
+ * 输出：内容目录（RENJU_CONTENT，默认仓库旁边的 renju-content）vcf/explain/<题集>.json
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +33,7 @@ const MAX_THREATS = Number(arg('--depth', '3')) || 3;
 const TRAP_MS = Number(arg('--trap-ms', '8000')) || 8000;  // 每个诱着的判定预算
 const MAX_TRAPS = 6;       // 最多几手非冲四威胁
 const PUZZLE_MS = Number(arg('--ms', '60000')) || 60000;   // 每题预算
-const OUT_DIR = path.resolve(arg('--out', 'data/vcf/explain'));
+const OUT_DIR = path.resolve(arg('--out', path.join(process.env.RENJU_CONTENT ?? '../renju-content', 'vcf/explain')));
 const RULE = 'renju';
 const SIZE = 15;
 const VCF_MS = Number(arg('--vcf-ms', '400')) || 400;

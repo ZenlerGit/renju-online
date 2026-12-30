@@ -50,6 +50,7 @@ import {
   RoomActionButton,
   countdownStyle,
   RoomBottomBar,
+  type BarPanel,
   RoomSpecFloat,
   RoomSvgIcon,
   SeatAvatar,
@@ -76,7 +77,7 @@ interface SimFlags {
   reqOverlay: boolean;
   autoBar: boolean;
   specOpen: boolean;
-  barPanel: 'none' | 'more';
+  barPanel: BarPanel;
   showAllActions: boolean;
   reviewMoveCount: number;
 }
@@ -330,6 +331,7 @@ function RoomPreviewFrame({
         onTap={(i) => onToast(`点击：座位 ${i + 1}`)}
         onRemove={() => onToast('点击：移除机器人')}
         onBot={() => onToast('点击：加机器人')}
+        onChoose={() => onToast('点击：加入座位或加机器人')}
       />
     );
   };
@@ -610,6 +612,31 @@ function RoomPreviewFrame({
 
         {simple ? simpleRow(0, true) : null}
 
+        <div class="room-foot">
+          <RoomSpecFloat
+            specOpen={sim.specOpen}
+            onToggle={(open) => interactive && setSim({ specOpen: open })}
+            spectators={spectators}
+            hostId="me"
+            mutedIds={[]}
+            isHost={true}
+            onOpenMember={(s) => onToast(`点击观众：${s.nickname}`)}
+          />
+
+          <RoomBottomBar
+            compact={simple}
+            inGame={state === 'play'}
+            items={slots.bar.filter((x) => x.id !== 'gap' && avail(x.id))}
+            panel={sim.barPanel}
+            onPanel={(barPanel) => interactive && setSim({ barPanel })}
+            specOpen={sim.specOpen}
+            onSpec={() => interactive && setSim({ specOpen: !sim.specOpen })}
+            specCount={spectators.length}
+            resolveRuntime={resolveRuntime}
+            dndIndexOf={canDnd && !simple ? (item) => slots.bar.indexOf(item) : undefined}
+          />
+        </div>
+
         <div class="room-feed">
           <button type="button" class="feed-lines" onClick={() => onToast('点击：打开聊天')}>
             <span class="feed-line sys">第 1 局开始 · {simple ? '无禁手' : '索索夫-8'}</span>
@@ -617,30 +644,6 @@ function RoomPreviewFrame({
             <span class="feed-line"><b style={{ color: 'var(--team-b)' }}>林七：</b>好的，来！</span>
           </button>
         </div>
-
-        <RoomSpecFloat
-          specOpen={sim.specOpen}
-          onToggle={(open) => interactive && setSim({ specOpen: open })}
-          spectators={spectators}
-          hostId="me"
-          me="me"
-          mutedIds={[]}
-          isHost={true}
-          onOpenMember={(s) => onToast(`点击观众：${s.nickname}`)}
-        />
-
-        <RoomBottomBar
-          simple={simple}
-          inGame={state === 'play'}
-          items={slots.bar.filter((x) => x.id !== 'gap' && avail(x.id))}
-          moreOpen={sim.barPanel === 'more'}
-          onMore={(open) => interactive && setSim({ barPanel: open ? 'more' : 'none' })}
-          specOpen={sim.specOpen}
-          onSpec={() => interactive && setSim({ specOpen: !sim.specOpen })}
-          specCount={spectators.length}
-          resolveRuntime={resolveRuntime}
-          dndIndexOf={canDnd && !simple ? (item) => slots.bar.indexOf(item) : undefined}
-        />
       </div>
     </div>
   );
@@ -979,7 +982,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
                 ))}
                 <button type="button" class={`dbg-chip${sim.specOpen ? ' on' : ''}`} onClick={() => setSim({ specOpen: !sim.specOpen })}>观战展开</button>
                 <button type="button" class={`dbg-chip${sim.voteOverlay ? ' on' : ''}`} onClick={() => setSim({ voteOverlay: !sim.voteOverlay })}>改规则投票</button>
-                {simple ? <button type="button" class={`dbg-chip${sim.barPanel === 'more' ? ' on' : ''}`} onClick={() => setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}>底栏「⋯」展开</button> : null}
+                {simple ? <button type="button" class={`dbg-chip${sim.barPanel === 'more' ? ' on' : ''}`} onClick={() => setSim({ barPanel: sim.barPanel === 'more' ? 'none' : 'more' })}>「更多」展开</button> : null}
                 {curState === 'seat' || curState === 'seatReview' ? (
                   <>
                     <button type="button" class={`dbg-chip${sim.myReady ? ' on' : ''}`} onClick={() => setSim({ myReady: !sim.myReady })}>我已准备</button>

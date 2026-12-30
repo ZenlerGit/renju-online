@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BOARD_SIZE, parseCoord, parseQuiz, positionKey, toCoord, type SanshouQuiz, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 
@@ -315,6 +315,7 @@ export function setKey(set: string): string {
 export class SanshouPool {
   private readonly store: Store;
   private readonly uploadsFile: string;
+  private readonly baseFile: string;
   private base: SanshouPuzzle[] = [];
   /** 上传的题；id 和基础题库相同的是给那道题补的答案 / 讲解 */
   private uploads: SanshouPuzzle[] = [];
@@ -327,29 +328,50 @@ export class SanshouPool {
   constructor(store: Store, dir: string, baseFile: string) {
     this.store = store;
     this.uploadsFile = join(dir, 'uploads.json');
+    this.baseFile = baseFile;
     try {
       const raw = store.getMeta(META_KEY);
       if (raw) this.config = { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<PoolConfig>) };
     } catch {
       /* 设置坏了就用默认 */
     }
+    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as SanshouPuzzle[];
     if (existsSync(baseFile)) {
       const r = recognize(JSON.parse(readFileSync(baseFile, 'utf8')), 'base');
       if ('error' in r) throw new Error(`三手胜基础题库读不了：${r.error}`);
-      const seen = new Set<string>();
-      for (const it of r.items) {
-        if (!it.puzzle) this.baseDropped.push({ set: '', no: it.no, reason: it.error ?? '' });
-        else if (seen.has(it.puzzle.id)) this.baseDropped.push({ set: it.puzzle.set, no: it.no, reason: '重复局面' });
-        else {
-          seen.add(it.puzzle.id);
-          this.base.push(it.puzzle);
-        }
-      }
+      this.load(r.items);
     } else {
-      console.warn(`找不到三手胜基础题库 ${baseFile}`);
+      console.warn(`找不到三手胜基础题库 ${baseFile}，到后台「VCT 残局」传`);
+      this.load([]);
     }
-    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as SanshouPuzzle[];
+  }
+
+  /** 读基础题库（数据目录里的文件，后台传），再接上上传的题 */
+  private load(items: Recognized[]): void {
+    this.base = [];
+    this.baseDropped.length = 0;
+    const seen = new Set<string>();
+    for (const it of items) {
+      if (!it.puzzle) this.baseDropped.push({ set: '', no: it.no, reason: it.error ?? '' });
+      else if (seen.has(it.puzzle.id)) this.baseDropped.push({ set: it.puzzle.set, no: it.no, reason: '重复局面' });
+      else {
+        seen.add(it.puzzle.id);
+        this.base.push(it.puzzle);
+      }
+    }
     this.rebuild();
+  }
+
+  /** 整份换掉基础题库（标准格式，和仓库外 sanshou/puzzles.json 一样）；上传的题和后台设置不动 */
+  async replaceBase(raw: unknown): Promise<{ error: string } | { count: number; dropped: number }> {
+    const r = recognize(raw, 'base');
+    if ('error' in r) return { error: r.error };
+    if (r.format !== 'standard') return { error: '基础题库要用标准格式' };
+    await mkdir(dirname(this.baseFile), { recursive: true });
+    await writeFile(`${this.baseFile}.tmp`, JSON.stringify(raw));
+    await rename(`${this.baseFile}.tmp`, this.baseFile);
+    this.load(r.items);
+    return { count: this.base.length, dropped: this.baseDropped.length };
   }
 
   private rebuild(): void {

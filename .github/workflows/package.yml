@@ -1,0 +1,120 @@
+# 测试、打包，把发布包放到固定的 Release「builds」，服务器的 deploy/update.sh 按提交号下载。
+# 只用 GitHub 自带的临时 github.token，不碰服务器。
+name: 打发布包
+
+on:
+  push:
+    branches: [main, staging]
+  # 安卓包工作流往 main 提交后不会触发 push，这里接着给那个提交打包
+  workflow_run:
+    workflows: [Build Android APK]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同一个提交推到两个分支时排队，后一个发现包已经有了就跳过
+concurrency:
+  group: package-${{ github.sha }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  SHA: ${{ github.sha }}
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 看这个提交的包是不是已经有了
+        id: have
+        run: |
+          gh release view builds >/dev/null 2>&1 ||
+            gh release create builds --prerelease --latest=false --title "服务器发布包" \
+              --notes "GitHub Actions 自动打的包，服务器按提交号下载，不是给玩家下载的。" ||
+            gh release view builds >/dev/null
+          if gh release view builds --json assets --jq '.assets[].name' | grep -qx "renju-$SHA.tar.gz.sha256"; then
+            echo "yes=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: ${{ !steps.have.outputs.yes }}
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v5
+        if: ${{ !steps.have.outputs.yes }}
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 装依赖
+        id: install
+        if: ${{ !steps.have.outputs.yes }}
+        run: npm ci --no-audit --no-fund --loglevel=error
+
+      - name: 类型检查
+        id: typecheck
+        if: ${{ !steps.have.outputs.yes }}
+        run: npm run typecheck
+
+      - name: 测试
+        id: test
+        if: ${{ !steps.have.outputs.yes }}
+        run: npx vitest run
+
+      # 部署次数只有服务器知道，先放占位符，服务器解压后换成数字
+      - name: 打包网页
+        id: build
+        if: ${{ !steps.have.outputs.yes }}
+        run: VITE_DEPLOY_NUMBER=__DEPLOY_NUMBER__ VITE_DEPLOY_COMMIT="${SHA:0:7}" npm run build
+
+      - name: 打发布包并试启动
+        id: package
+        if: ${{ !steps.have.outputs.yes }}
+        run: |
+          bash deploy/package.sh "$SHA" "$RUNNER_TEMP/out"
+          bash deploy/smoke-package.sh "$RUNNER_TEMP/out/renju-$SHA.tar.gz"
+
+      # 校验文件最后传：服务器看到它就说明包已经传完
+      - name: 上传
+        id: upload
+        if: ${{ !steps.have.outputs.yes }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          gh release upload builds "renju-$SHA.tar.gz" --clobber
+          gh release upload builds "renju-$SHA.tar.gz.sha256" --clobber
+
+      # 服务器看到这个文件就知道不用等了，内容会写进 Telegram 通知
+      - name: 失败时留个标记
+        if: ${{ failure() || cancelled() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          step=$(jq -r 'to_entries | map(select(.value.outcome == "failure" or .value.outcome == "cancelled")) | .[0].key // "?"' <<< "$STEPS")
+          case "$step" in
+            install) step=装依赖 ;;
+            typecheck) step=类型检查 ;;
+            test) step=测试 ;;
+            build) step=打包网页 ;;
+            package) step=打发布包或试启动 ;;
+            upload) step=上传 ;;
+            *) step=准备 ;;
+          esac
+          file="$RUNNER_TEMP/renju-$SHA.failed"
+          echo "「$step」没通过：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$file"
+          gh release upload builds "$file" --clobber
+
+      # 留最近 20 个提交的包，main 和 staging 最新提交的包总是留着
+      - name: 清理旧包
+        if: ${{ !steps.have.outputs.yes }}
+        run: |
+          keep=$(for b in main staging; do gh api "repos/$GH_REPO/commits/$b" --jq .sha || true; done)
+          gh release view builds --json assets \
+            --jq '.assets | group_by(.name[6:46]) | sort_by(map(.createdAt) | max) | reverse | .[20:][][] | .name' |
+            while read -r name; do
+              if ! grep -qxF "${name:6:40}" <<< "$keep"; then gh release delete-asset builds "$name" --yes; fi
+            done

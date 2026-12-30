@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { applyOpening, autoOpeningAction, createOpening, hasSymmetricPair, openingDone, openingStep, type OpeningState } from '../src/opening.ts';
 import { bookCodeOf, bookOpeningAction, checkOpeningBook, countGrades, DEFAULT_OPENING_GRADES, editBookPoint, gradeOf, hardestFour, lookupOpeningBook, parseOpeningBook, pointText, ranksText, type BookOpening, type BookVariant, type OpeningBookFile } from '../src/opening-book.ts';
@@ -7,7 +9,10 @@ import { normalizeSiteConfig } from '../src/site.ts';
 import type { Point, Stone } from '../src/board.ts';
 import type { TeamId } from '../src/config.ts';
 
-const raw = JSON.parse(readFileSync(new URL('../../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')) as OpeningBookFile;
+// 内容不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BOOK_FILE = join(process.env.RENJU_CONTENT ?? fileURLToPath(new URL('../../../../renju-content', import.meta.url)), 'opening-book/sxg-v1.json');
+const HAS_BOOK = existsSync(BOOK_FILE);
+const raw = (HAS_BOOK ? JSON.parse(readFileSync(BOOK_FILE, 'utf8')) : { v: 1, source: '', openings: [] }) as OpeningBookFile;
 const book = parseOpeningBook(raw);
 
 const T8: ((x: number, y: number) => [number, number])[] = [
@@ -28,7 +33,7 @@ const blackScore = (s: OpeningState): number | undefined => {
   return hit?.point ? { win: 1, balance: 0.5, lose: 0, unknown: 0.5 }[hit.point.verdict] : undefined;
 };
 
-describe('开局知识库', () => {
+describe.skipIf(!HAS_BOOK)('开局知识库', () => {
   it('26 开局、249 变例、2418 打点', () => {
     expect(book.openings).toHaveLength(26);
     expect(book.openings.reduce((n, o) => n + o.variants.length, 0)).toBe(249);
@@ -158,7 +163,7 @@ describe('后台「显示知识库」', () => {
   });
 });
 
-describe('机器人按书走开局', () => {
+describe.skipIf(!HAS_BOOK)('机器人按书走开局', () => {
   const firstTeam: TeamId = 0;
 
   it('RIF：打两个书里最好的点，白方挑对黑最差的', () => {

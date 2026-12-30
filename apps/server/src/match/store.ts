@@ -20,32 +20,8 @@ export class MatchStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS ratings (
-        account_id TEXT NOT NULL,
-        mode TEXT NOT NULL,
-        score REAL NOT NULL,
-        rd REAL NOT NULL,
-        vol REAL NOT NULL,
-        games INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, mode)
-      );
-      CREATE TABLE IF NOT EXISTS matches (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        mode TEXT NOT NULL,
-        rule TEXT NOT NULL,
-        size INTEGER NOT NULL,
-        players TEXT NOT NULL,
-        bots INTEGER NOT NULL,
-        waited_ms INTEGER NOT NULL,
-        room_id TEXT,
-        game_id TEXT,
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS matches_at ON matches(created_at);
-    `);
   }
+
 
   /** 这个人的分，键见 ratingMode */
   ratings(accountId: string): Record<string, Rating> {

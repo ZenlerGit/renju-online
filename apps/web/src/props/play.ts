@@ -1,3 +1,5 @@
+import { customPropOf, type PropItem } from '@renju/core';
+import { activePacks } from './packs.ts';
 import { KIND_HTML, LAUNCH_HTML, type PropVars } from './markup.ts';
 import './fx.css';
 
@@ -69,7 +71,30 @@ function pulse(el: HTMLElement | null, anim: string, ms: number) {
  * from：扔的人头像元素（不在屏幕上就传 null，道具从屏幕右上角飞进来）
  * to：被扔的人头像元素（null 就落在棋盘中间）
  */
+/** 自定义道具：一个 emoji 从扔的人飞到被扔的人，落下后按反应晃一下（没有内置的动画） */
+function playPackProp(item: PropItem, from: HTMLElement | null, to: HTMLElement | null): void {
+  const c = (el: HTMLElement | null, dx: number, dy: number) => {
+    const r = el?.getBoundingClientRect();
+    return r && r.width ? { x: r.left + r.width / 2 + dx, y: r.top + r.height / 2 + dy } : { x: window.innerWidth - 40, y: 60 };
+  };
+  const a = c(from, 0, 0), b = to ? c(to, 0, 0) : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  const el = document.createElement('div');
+  el.textContent = item.icon;
+  el.style.cssText = 'position:fixed;left:0;top:0;font-size:34px;line-height:1;z-index:70;pointer-events:none';
+  document.body.appendChild(el);
+  const anim = el.animate(
+    [{ transform: `translate(${a.x - 17}px,${a.y - 17}px)` }, { transform: `translate(${b.x - 17}px,${b.y - 17}px)` }],
+    { duration: item.durationSec * 600, easing: 'ease-in', fill: 'forwards' },
+  );
+  anim.onfinish = () => {
+    el.remove();
+    if (to && item.reaction !== 'none') pulse(to, item.reaction === 'knock' ? 'pf-knock .3s ease-in-out' : 'pf-flinch .55s ease-out', 600);
+  };
+}
+
 export function playProp(kind: string, from: HTMLElement | null, to: HTMLElement | null): void {
+  const custom = customPropOf(activePacks(), kind);
+  if (custom) return playPackProp(custom, from, to);
   const spec = SPEC[kind];
   const html = KIND_HTML[kind];
   if (!spec || !html) return;

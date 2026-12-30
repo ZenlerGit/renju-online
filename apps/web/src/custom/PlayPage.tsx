@@ -131,7 +131,7 @@ export function PlayPage({ id }: { id: string }) {
           出题人 <b>{puzzle.author}</b> · <b>{sideName(puzzle.side)}</b> · <b>{ruleName(puzzle.rule)}</b>
           {puzzle.note ? <div>{puzzle.note}</div> : null}
         </div>
-        <Board stones={base} onPick={closed ? undefined : pick} aiLine={ownSteps(shown, puzzle.side)} hideLastMark />
+        <Board stones={base} onPick={closed ? undefined : pick} onBack={closed || !moves.length ? undefined : () => setMoves(moves.slice(0, -1))} aiLine={ownSteps(shown, puzzle.side)} hideLastMark />
         <div class="pz-note" aria-live="polite">
           {closed ? <b>{closed}</b> : moves.length ? <>已点 <b>{moves.length} 手</b></> : <>VCF：每手都要冲四。按顺序点{me}棋：{me} 1、{me} 2……对方怎么挡不用摆，系统自动挡</>}
           {last?.verdict === 'wrong' ? <div class="small">上一次没对：{last.note || '错'}</div> : null}

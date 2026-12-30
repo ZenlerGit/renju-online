@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPuzzleProgress, mergePuzzleProgress } from '@renju/core';
 import { LoginStore, type SyncItem } from '../../server/src/account/loginStore.ts';
 import { DatabaseSync } from 'node:sqlite';
+import { migrate } from '../../server/src/migrations/index.ts';
 
 /** 两台设备各有自己的 localStorage，通过真的服务器存储同步 */
 type Device = Map<string, string>;
@@ -12,11 +13,11 @@ const newDevice = (): Device => new Map([['renju.login', 'a@x.com'], ['renju.use
 const put = (key: string, items: unknown[]) => void device.set(key, JSON.stringify(items));
 const ids = (key: string) => (JSON.parse(device.get(key) ?? '[]') as { id: string }[]).map((x) => x.id).sort();
 
-beforeEach(() => {
+beforeEach(async () => {
   online = true;
   vi.useRealTimers();
   const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE identities (kind TEXT, value TEXT, account_id TEXT, created_at INTEGER, last_used INTEGER)');
+  await migrate(db);
   server = new LoginStore(db);
   vi.stubGlobal('localStorage', { getItem: (k: string) => device.get(k) ?? null, setItem: (k: string, v: string) => void device.set(k, v), removeItem: (k: string) => void device.delete(k) });
   vi.stubGlobal('dispatchEvent', () => true);

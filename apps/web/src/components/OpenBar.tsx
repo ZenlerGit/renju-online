@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { inAndroidApp, inWeChat } from './Invite.tsx';
 
 /**
- * 页面最上面的一条（可关）：
- * - 安卓手机的浏览器里、装了 App：「在 App 中打开」，拉起 App 并打开同一页。
+ * 页面最上面的一条（可关）：安卓手机的浏览器里、装了 App 时「在 App 中打开」，拉起 App 并打开同一页。微信里不出现。
  * 关掉以后这次打开不再出现（sessionStorage）。
  *
  * 知道装没装 App：Chrome 有 getInstalledRelatedApps（网站 manifest 的 related_applications + App 的 asset_statements 互相认），
@@ -15,8 +14,6 @@ const OFF_KEY = 'renju.openbar.off';
 const TEST = location.port !== '';
 const SCHEME = TEST ? 'qunyitest' : 'qunyi';
 const PACKAGE = TEST ? 'je.qd.herzking.renju.test' : 'je.qd.herzking.renju';
-
-type Kind = 'wechat' | 'app' | null;
 
 type RelatedNav = Navigator & { getInstalledRelatedApps?: () => Promise<{ id?: string }[]> };
 
@@ -38,35 +35,41 @@ function appUrl(chrome: boolean): string {
 }
 
 export function OpenBar() {
-  const [kind, setKind] = useState<Kind>(null);
+  const [show, setShow] = useState(false);
   /** 能查装没装：查到了才显示，用 intent: 拉起 */
   const [checked, setChecked] = useState(false);
   const [noApp, setNoApp] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (closed() || inAndroidApp() || standalone()) return;
-    if (inWeChat()) return;
-    if (!isAndroid()) return;
+    if (closed() || inAndroidApp() || standalone() || inWeChat() || !isAndroid()) return;
     const nav = navigator as RelatedNav;
-    if (TEST || !nav.getInstalledRelatedApps) return setKind('app');
+    if (TEST || !nav.getInstalledRelatedApps) return setShow(true);
     void nav
       .getInstalledRelatedApps()
       .then((apps) => {
         if (!apps.some((a) => a.id === PACKAGE)) return;
         setChecked(true);
-        setKind('app');
+        setShow(true);
       })
-      .catch(() => setKind('app'));
+      .catch(() => setShow(true));
   }, []);
 
-  // 占满一屏的页面（房间）按 --open-bar-h 让出这一条的高度
+  // 占满一屏的页面（房间）用 --app-h：网页区的高度，手机浏览器的上下栏不算在里面，放大页面和弹键盘时不变
   useEffect(() => {
-    const h = kind ? (ref.current?.offsetHeight ?? 0) : 0;
-    document.documentElement.style.setProperty('--open-bar-h', `${h}px`);
-  }, [kind, noApp]);
+    const fit = () => document.documentElement.style.setProperty('--app-h', `${document.documentElement.clientHeight}px`);
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
 
-  if (!kind) return null;
+  // 房间按 --open-bar-h 让出这一条的高度
+  useEffect(() => {
+    const h = show ? (ref.current?.offsetHeight ?? 0) : 0;
+    document.documentElement.style.setProperty('--open-bar-h', `${h}px`);
+  }, [show, noApp]);
+
+  if (!show) return null;
 
   const close = () => {
     try {
@@ -74,7 +77,7 @@ export function OpenBar() {
     } catch {
       /* 存不了就只关这一页 */
     }
-    setKind(null);
+    setShow(false);
   };
 
   const open = () => {
@@ -96,14 +99,7 @@ export function OpenBar() {
 
   return (
     <div class="open-bar" role="status" ref={ref}>
-      {kind === 'wechat' ? (
-        <>
-          <span class="open-bar-text">点右上角 ··· 在浏览器打开</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M7 17L17 7M9 7h8v8" />
-          </svg>
-        </>
-      ) : noApp ? (
+      {noApp ? (
         <>
           <span class="open-bar-text">没打开？可能还没装 App</span>
           <a class="btn btn-sm btn-primary" href="/download/renju.apk" download="群弈五子棋.apk">

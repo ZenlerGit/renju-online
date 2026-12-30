@@ -1,5 +1,6 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  fairNote,
+  fairWeight,
   matchRange,
   matchRules,
   newRating,
@@ -20,8 +21,9 @@ import {
   type SiteRule,
 } from '@renju/core';
 import { balancedCounts } from '../balancedPool.ts';
-import type { AccountService, JsonFn } from '../account/routes.ts';
+import type { AccountService } from '../account/routes.ts';
 import type { Store } from '../db.ts';
+import { readJson, router, send, type Ctx } from '../http.ts';
 import type { MatchDone } from '../room.ts';
 import type { RoomManager } from '../rooms.ts';
 import { currentSite } from '../site.ts';
@@ -216,36 +218,56 @@ export class MatchService {
     return room.id;
   }
 
-  /** 排位记分，分身也一样涨跌；返回每人的段位变化 */
-  private rate(g: Group, { roster, result }: Parameters<MatchDone>[0]): RoomMatchView['changes'] {
-    const c = currentSite().match.rating;
+  /** 排位记分，分身也一样涨跌，防刷生效时按权重打折，不算分的人不动；返回每人的段位变化和打折提示 */
+  private rate(g: Group, game: Parameters<MatchDone>[0]): ReturnType<MatchDone> {
+    const { roster, result } = game;
+    const { match: { rating: c }, fair } = currentSite();
     const mode = ratingMode(g.size);
+    const verdict = this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.match.ratings(id)[mode]?.games ?? 0, fair);
     const team = (ids: string[]) => ids.map((id) => this.store.match.ratings(id)[mode] ?? newRating(c));
     const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
     const before = teams.flat();
     const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
-    return Object.fromEntries(
-      roster.flat().map((id, i) => {
-        const [was, now] = [before[i]!, after[i]!];
+    const changes = Object.fromEntries(
+      roster.flat().flatMap((id, i) => {
+        const weight = fairWeight(verdict, id, fair);
+        if (!weight) return [];
+        const was = before[i]!;
+        const now = { ...after[i]!, score: was.score + (after[i]!.score - was.score) * weight };
         this.store.match.saveRating(id, mode, now);
-        return [id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }];
+        return [[id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }]];
       }),
     );
+    const notes = Object.fromEntries(roster.flat().flatMap((id) => {
+      const note = fairNote(verdict, id, fair);
+      return note ? [[id, note]] : [];
+    }));
+    return { changes, ...(Object.keys(notes).length ? { fair: notes } : {}) };
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse, url: URL, json: JsonFn, readBody: (limit?: number) => Promise<unknown>): Promise<boolean> {
-    if (!/^\/api\/rooms\/match(\/(take|cancel|player))?$/.test(url.pathname)) return false;
-    if (url.pathname.endsWith('/player')) return json(res, 200, playerCard(this.store, url.searchParams.get('id') ?? '')), true;
-    const userId = this.account.authUserId(req);
-    if (req.method === 'GET') return json(res, 200, this.info(userId)), true;
-    if (!userId) return json(res, 401, { error: '请刷新页面再试' }), true;
-    const body = (await readBody()) as Record<string, unknown>;
-    if (url.pathname.endsWith('/cancel')) return this.cancel(userId), json(res, 200, { ok: true }), true;
-    if (!currentSite().match.enabled || !this.rules().length) return json(res, 403, { error: '匹配现在没开' }), true;
-    if (url.pathname.endsWith('/take')) {
-      const roomId = this.held(userId) ?? this.take(userId, String(body.userId), body);
-      return roomId ? json(res, 200, { state: 'found', roomId }) : json(res, 409, { error: '他已经下上了' }), true;
-    }
-    return json(res, 200, this.poll(userId, body)), true;
+  /** /api/rooms/match：GET 看情况，POST 排队；/take 接一个在等的人，/cancel 不排了，/player 看一个人的名片 */
+  routes() {
+    const r = router();
+    r.all('/api/rooms/match/player', (c) => send(c, 200, playerCard(this.store, c.req.query('id') ?? '')));
+    const handle = async (c: Ctx, what: 'poll' | 'take' | 'cancel') => {
+      const userId = this.account.authUserId(c.env.incoming);
+      if (c.req.method === 'GET') return send(c, 200, this.info(userId));
+      if (!userId) return send(c, 401, { error: '请刷新页面再试' });
+      const body = (await readJson(c)) as Record<string, unknown>;
+      if (what === 'cancel') {
+        this.cancel(userId);
+        return send(c, 200, { ok: true });
+      }
+      if (!currentSite().match.enabled || !this.rules().length) return send(c, 403, { error: '匹配现在没开' });
+      if (what === 'take') {
+        const roomId = this.held(userId) ?? this.take(userId, String(body.userId), body);
+        return roomId ? send(c, 200, { state: 'found', roomId }) : send(c, 409, { error: '他已经下上了' });
+      }
+      return send(c, 200, this.poll(userId, body));
+    };
+    r.all('/api/rooms/match', (c) => handle(c, 'poll'));
+    r.all('/api/rooms/match/take', (c) => handle(c, 'take'));
+    r.all('/api/rooms/match/cancel', (c) => handle(c, 'cancel'));
+    return r;
   }
 }

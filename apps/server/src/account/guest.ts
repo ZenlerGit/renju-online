@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { isDefaultNickname } from '@renju/core';
 import type { Store } from '../db.ts';
 import type { AccountProfile, AccountProvider, RegisterResult } from './provider.ts';
 
@@ -17,7 +16,7 @@ const IDLE_MS = 180 * 24 * 60 * 60_000;
  * 第一套「游客」账号实现：
  * - 新设备打开网页自动注册，发一把设备钥匙（服务器只存 SHA-256）；
  * - 已有老 userId 且还没注册过账号的，沿用同一个 userId（老对局记录不断）。
- * 登录过邮箱的账号可以有多把钥匙，一台设备一把，180 天没用过的失效。
+ * 绑了邮箱的账号可以有多把钥匙，一台设备一把，180 天没用过的失效。
  */
 export function createGuestAccountProvider(store: Store): AccountProvider {
   return {
@@ -34,7 +33,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
 
       store.createAccount({
         id: userId,
-        nickname: '棋手',
+        nickname: '',
         avatar: '',
         createdAt: now,
         lastSeen: now,
@@ -47,7 +46,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
         lastUsed: now,
       });
 
-      return { userId, key, nickname: '棋手', avatar: '' };
+      return { userId, key, nickname: '', avatar: '' };
     },
 
     verify(userId: string, key: string): boolean {
@@ -71,9 +70,7 @@ export function createGuestAccountProvider(store: Store): AccountProvider {
     updateProfile(userId: string, nickname?: string, avatar?: string): AccountProfile | null {
       const acc = store.getAccount(userId);
       if (!acc) return null;
-      // 默认名不盖掉自己写的名字
-      const keep = nickname === undefined || (isDefaultNickname(nickname) && !isDefaultNickname(acc.nickname));
-      const nextNick = keep ? acc.nickname : nickname;
+      const nextNick = nickname ?? acc.nickname;
       const nextAvatar = avatar !== undefined ? avatar : acc.avatar;
       store.updateAccountProfile(userId, nextNick, nextAvatar, Date.now());
       return { userId, nickname: nextNick, avatar: nextAvatar };

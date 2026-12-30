@@ -97,9 +97,9 @@ describe('排队到开局', () => {
   let match: MatchService;
   let personas: PersonaService;
   const me = { nickname: '甲' };
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-    store = new Store(':memory:');
+    store = await Store.open(':memory:');
     rooms = new RoomManager(store);
     personas = new PersonaService(store, rooms);
     match = new MatchService(store, rooms, new AccountService(store), personas);

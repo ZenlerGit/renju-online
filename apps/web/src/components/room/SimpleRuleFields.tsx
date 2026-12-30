@@ -7,6 +7,8 @@ export interface SimpleRuleValue {
   minutes: number;
   moveSeconds: number;
   hostColor: 'black' | 'white';
+  /** 每局不交换先后手 */
+  keepFirstTeam: boolean;
 }
 
 /** 房主执子 → 先手队（执黑的队）；房主坐在 hostTeam 队 */
@@ -76,6 +78,9 @@ export function SimpleRuleFields({ value, onChange, hostColor, duo }: { value: S
       <Row label="步时" sub={duo ? '选点、猜点每一步' : '局时内每步时间'} value={value.moveSeconds} options={withCur(duo ? s.moveSeconds.filter(Boolean) : s.moveSeconds, value.moveSeconds).map((m) => [m, stepLabel(m)])} onPick={(moveSeconds) => onChange({ ...value, moveSeconds })} />
       {hostColor ? (
         <Row label="我方" sub="设置棋局先后手" value={value.hostColor} options={[['black', '执黑'], ['white', '执白']]} onPick={(c) => onChange({ ...value, hostColor: c })} />
+      ) : null}
+      {hostColor ? (
+        <Row label="每局" sub="结束后先后手" value={value.keepFirstTeam ? 'keep' : 'swap'} options={[['swap', '交换'], ['keep', '不换']]} onPick={(c) => onChange({ ...value, keepFirstTeam: c === 'keep' })} />
       ) : null}
     </div>
   );

@@ -1,12 +1,12 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { Server } from 'node:http';
+import { createAdaptorServer } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SITE_CONFIG } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { CustomPuzzleService } from '../src/customPuzzles.ts';
 import { Store } from '../src/db.ts';
-import { PuzzleStore } from '../src/puzzleStore.ts';
+import { onError, router } from '../src/http.ts';
 import * as site from '../src/site.ts';
 
 /** 自己出题：起一个只有这组接口的小服务，用真的账号和内存数据库 */
@@ -16,12 +16,6 @@ let base = '';
 let store: Store;
 let service: CustomPuzzleService;
 let limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
-
-const body = async (req: IncomingMessage) => {
-  let s = '';
-  for await (const c of req) s += c;
-  return s ? JSON.parse(s) : {};
-};
 
 type User = Record<string, string>;
 let account: AccountService;
@@ -44,13 +38,13 @@ const publish = async (who: User, extra: object = {}) => (await call(who, '/api/
 beforeEach(async () => {
   limits = { ...DEFAULT_SITE_CONFIG.customPuzzle };
   vi.spyOn(site, 'currentSite').mockImplementation(() => ({ ...DEFAULT_SITE_CONFIG, customPuzzle: limits }));
-  store = new Store(':memory:');
+  store = await Store.open(':memory:');
   account = new AccountService(store);
   service = new CustomPuzzleService(store, account);
-  http = createServer((req, res) => {
-    const json = (r: typeof res, status: number, b: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b));
-    void service.handle(req, res, new URL(req.url!, 'http://x'), '1.1.1.1', json, () => body(req)).then((ok) => ok || json(res, 404, {}));
-  });
+  const app = router();
+  app.onError(onError);
+  app.route('/', service.routes());
+  http = createAdaptorServer({ fetch: app.fetch }) as Server;
   await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 });
@@ -242,15 +236,6 @@ describe('自己出题', () => {
     expect((await call(b, '/api/puzzles', { ...QUIZ, kind: 'vcf', code: '25x13;b:x13h8i8j8;w:a1', proof })).status).toBe(200);
     expect((await call(b, '/api/puzzles', { ...QUIZ, kind: 'vcf', code: '26x13;b:x13h8;w:a1', proof })).body.error).toContain('没有 VCF');
     expect((await call(b, `/api/puzzles/${id}/answers`, { moves: 'c1' })).status).toBe(400);
-  });
-
-  it('老数据库没有棋盘大小、题型这几列：补上，原来的题还是 15 路、算 VCF', () => {
-    const db = new DatabaseSync(':memory:');
-    new PuzzleStore(db);
-    db.exec('ALTER TABLE custom_puzzles DROP COLUMN board; ALTER TABLE custom_puzzles DROP COLUMN kind; ALTER TABLE puzzle_answers DROP COLUMN opened_at; CREATE TABLE accounts (id TEXT, nickname TEXT, avatar TEXT)');
-    db.exec(`INSERT INTO custom_puzzles (id, author_id, rule, side, black, white, pos_key, status, created_at, published_at) VALUES ('10000000', 'a', 'renju', 'black', 'h8', 'i9', 'k', 'open', 1, 1)`);
-    expect(new PuzzleStore(db).get('10000000')).toMatchObject({ board: '', kind: 'vcf', black: 'h8' });
-    db.close();
   });
 
   it('点赞同一人只算一次，不能给自己点', async () => {

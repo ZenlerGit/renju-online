@@ -21,17 +21,8 @@ export class NewsStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS news (
-        id TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        enabled INTEGER NOT NULL,
-        publish_at INTEGER NOT NULL,
-        sort REAL NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS news_list ON news (enabled, publish_at, sort);
-    `);
   }
+
 
   /** 玩家看的：已上架、到了发布时间；按后台顺序；不带正文 */
   listPublished(opts: { now: number; limit: number; offset: number; category?: string }): NewsSummary[] {

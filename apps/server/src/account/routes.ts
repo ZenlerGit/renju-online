@@ -1,21 +1,17 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { sanitizeAvatar, sanitizeNickname } from '@renju/core';
 import type { Store } from '../db.ts';
-import { hashPassword, verifyPassword } from '../admin.ts';
-import { RateLimiter } from '../ratelimit.ts';
+import { clientIp, readJson, Refuse, router, send, type Ctx } from '../http.ts';
 import { EmailCodes, normalizeEmail } from './codes.ts';
-import { createGuestAccountProvider, generateKey, hashKey } from './guest.ts';
+import { createGuestAccountProvider, hashKey } from './guest.ts';
 import { SYNC_LIMITS, type SyncItem } from './loginStore.ts';
 import type { SendMail } from './mail.ts';
 import type { AccountProvider } from './provider.ts';
 
-export type JsonFn = (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
-export type ReadBodyFn = (req: IncomingMessage, limit?: number) => Promise<unknown>;
-
 /** 钥匙也放一份在 HttpOnly Cookie 里：浏览器清掉网页存的东西（苹果 Safari 7 天没来就清）后，凭它认回原来的账号 */
 const COOKIE = 'renju_key';
-function keyCookie(req: IncomingMessage, key: string): Record<string, string> {
-  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+function keyCookie(c: Ctx, key: string): Record<string, string> {
+  const secure = c.req.header('x-forwarded-proto') === 'https' ? '; Secure' : '';
   return { 'set-cookie': `${COOKIE}=${key}; Path=/api/account; HttpOnly; SameSite=Lax; Max-Age=${key ? 400 * 86400 : 0}${secure}` };
 }
 
@@ -26,8 +22,6 @@ export function deviceName(ua = ''): string {
   return `${os} · ${app}`;
 }
 
-const PASSWORD_MIN = 8;
-const validPassword = (v: unknown): v is string => typeof v === 'string' && v.length >= PASSWORD_MIN && v.length <= 100;
 const BAD_CODE = '验证码不对或过期了';
 
 function syncItems(v: unknown): SyncItem[] | null {
@@ -41,9 +35,8 @@ export class AccountService {
   private readonly store: Store;
 
   private readonly codes: EmailCodes | null;
-  private readonly tries = new RateLimiter(10, 15 * 60_000);
 
-  /** mail 是 null（没配发信邮箱）时不能登录，只有游客 */
+  /** mail 是 null（没配发信邮箱）时不能绑邮箱，只有游客 */
   constructor(store: Store, mail: SendMail | null = null) {
     this.store = store;
     this.codes = mail ? new EmailCodes(mail) : null;
@@ -66,196 +59,127 @@ export class AccountService {
     return true;
   }
 
-  async handle(
-    req: IncomingMessage,
-    res: ServerResponse,
-    url: URL,
-    ip: string,
-    json: JsonFn,
-    readBody: ReadBodyFn,
-  ): Promise<boolean> {
-    if (req.method === 'GET' && url.pathname === '/api/account/config') {
-      json(res, 200, { email: !!this.codes });
-      return true;
-    }
+  /** 账号的接口：/api/account/* 和 /api/me 下的战绩、对局、同步 */
+  routes() {
+    const r = router();
+    const login = this.store.login;
+    const bad = (c: Ctx, error: string, status = 400) => send(c, status, { error });
+    const ua = (c: Ctx) => c.req.header('user-agent');
 
-    if (req.method === 'POST' && url.pathname === '/api/account/register') {
-      const body = (await readBody(req)) as { userId?: unknown; key?: unknown };
+    r.get('/api/account/config', (c) => send(c, 200, { email: !!this.codes }));
+
+    r.post('/api/account/register', async (c) => {
+      const body = (await readJson(c)) as { userId?: unknown; key?: unknown };
       const requested = typeof body?.userId === 'string' ? body.userId : undefined;
-      const old = /(?:^|;\s*)renju_key=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+      const old = /(?:^|;\s*)renju_key=([\w-]+)/.exec(c.req.header('cookie') ?? '')?.[1];
       const oldId = old ? this.store.findAccountByIdentity('device', hashKey(old)) : null;
       const known = oldId && this.provider.verify(oldId, old!) ? this.store.getAccount(oldId) : null;
       const result = known ? { userId: known.id, key: old!, nickname: known.nickname, avatar: known.avatar } : this.provider.register(requested, typeof body?.key === 'string' ? body.key : undefined);
-      this.store.login.nameDevice(hashKey(result.key), deviceName(req.headers['user-agent']));
-      json(res, 200, { ...result, email: this.store.login.emailOf(result.userId) }, keyCookie(req, result.key));
-      return true;
-    }
+      login.nameDevice(hashKey(result.key), deviceName(ua(c)));
+      return send(c, 200, { ...result, email: login.emailOf(result.userId) }, keyCookie(c, result.key));
+    });
 
-    if (await this.handleLogin(req, res, url, ip, json, readBody)) return true;
+    r.post('/api/account/code', async (c) => {
+      const email = normalizeEmail(((await readJson(c)) as { email?: unknown }).email);
+      if (!this.codes) return bad(c, '还不能绑邮箱', 404);
+      if (!email) return bad(c, '邮箱地址不对');
+      const err = await this.codes.send(email, clientIp(c));
+      if (err) return bad(c, err, 429);
+      return send(c, 200, { ok: true });
+    });
 
-    if (req.method === 'POST' && url.pathname === '/api/account/profile') {
-      const uid = this.authUserId(req);
-      if (!uid) {
-        json(res, 401, { error: 'auth' });
-        return true;
-      }
-      const body = (await readBody(req)) as { nickname?: unknown; avatar?: unknown };
+    r.get('/api/account/me', (c) => {
+      const { uid, key, here } = this.signedIn(c);
+      const acc = this.store.getAccount(uid)!;
+      login.nameDevice(here, deviceName(ua(c)));
+      return send(c, 200, { userId: uid, nickname: acc.nickname, avatar: acc.avatar, email: login.emailOf(uid) }, keyCookie(c, key));
+    });
+    r.get('/api/account/devices', (c) => {
+      const { uid, here } = this.signedIn(c);
+      return send(c, 200, { devices: login.devices(uid).map((d) => ({ id: d.value.slice(0, 16), name: d.name || '以前的设备', lastUsed: d.lastUsed, here: d.value === here })) });
+    });
+    r.post('/api/account/devices/out', async (c) => {
+      const { uid, here } = this.signedIn(c);
+      const { id } = (await readJson(c)) as { id?: unknown };
+      if (id === undefined) login.signOutOthers(uid, here);
+      else for (const d of login.devices(uid)) if (d.value.slice(0, 16) === id) login.signOut(uid, d.value);
+      return send(c, 200, { ok: true });
+    });
+    r.post('/api/account/logout', (c) => {
+      const { uid, here } = this.signedIn(c);
+      login.signOut(uid, here);
+      return send(c, 200, { ok: true }, keyCookie(c, ''));
+    });
+    r.post('/api/account/email', async (c) => {
+      const { uid } = this.signedIn(c);
+      const body = (await readJson(c)) as { code?: unknown; email?: unknown; newCode?: unknown };
+      const old = login.emailOf(uid);
+      const next = normalizeEmail(body.email);
+      if (!this.codes || !old) return bad(c, '先绑邮箱');
+      if (!next) return bad(c, '邮箱地址不对');
+      if (next === old) return bad(c, '就是现在这个邮箱');
+      if (!this.codes.check(old, body.code, true)) return bad(c, `旧邮箱的${BAD_CODE}`, 401);
+      if (!this.codes.check(next, body.newCode)) return bad(c, `新邮箱的${BAD_CODE}`, 401);
+      this.codes.check(old, body.code);
+      // 两个验证码都对了才说新邮箱有没有人用，不然谁都能拿来查邮箱
+      if (this.store.findAccountByIdentity('email', next)) return bad(c, '这个邮箱已经绑了别的账号');
+      login.setEmail(uid, next);
+      return send(c, 200, { email: next });
+    });
+    // 绑邮箱：没人用过就绑在自己账号上；绑在别的账号上时，这台设备的账号并进那个账号，钥匙不变
+    r.post('/api/account/bind', async (c) => {
+      const { uid } = this.signedIn(c);
+      const body = (await readJson(c)) as { email?: unknown; code?: unknown };
+      const email = normalizeEmail(body.email);
+      if (!this.codes) return bad(c, '还不能绑邮箱', 404);
+      if (!email) return bad(c, '邮箱地址不对');
+      if (login.emailOf(uid)) return bad(c, '已经绑过邮箱了');
+      if (!this.codes.check(email, body.code)) return bad(c, BAD_CODE, 401);
+      const old = this.store.findAccountByIdentity('email', email);
+      if (old) login.merge(uid, old);
+      else login.setEmail(uid, email);
+      const acc = this.store.getAccount(old ?? uid)!;
+      return send(c, 200, { userId: acc.id, nickname: acc.nickname, avatar: acc.avatar, email, merged: !!old });
+    });
+    r.post('/api/me/sync', async (c) => {
+      const { uid } = this.signedIn(c);
+      if (!login.emailOf(uid)) return bad(c, '先绑邮箱', 403);
+      const body = (await readJson(c, 512 * 1024)) as { since?: unknown; items?: unknown };
+      const items = syncItems(body.items ?? []);
+      if (!items) return bad(c, '格式不对');
+      return send(c, 200, login.sync(uid, Number.isSafeInteger(body.since) ? (body.since as number) : 0, items));
+    });
+
+    r.post('/api/account/profile', async (c) => {
+      const uid = this.authUserId(c.env.incoming);
+      if (!uid) return bad(c, 'auth', 401);
+      const body = (await readJson(c)) as { nickname?: unknown; avatar?: unknown };
       const nick = body.nickname !== undefined ? sanitizeNickname(body.nickname) ?? undefined : undefined;
       const avatar = body.avatar !== undefined ? sanitizeAvatar(body.avatar) : undefined;
       const updated = this.provider.updateProfile(uid, nick, avatar);
-      if (!updated) {
-        json(res, 404, { error: 'not-found' });
-        return true;
-      }
-      json(res, 200, updated);
-      return true;
-    }
-
-    if (req.method === 'GET' && url.pathname === '/api/me/stats') {
-      const uid = this.authUserId(req);
-      if (!uid) {
-        json(res, 401, { error: 'auth' });
-        return true;
-      }
-      json(res, 200, this.store.getPlayerStats(uid));
-      return true;
-    }
-
-    if (req.method === 'GET' && url.pathname === '/api/me/games') {
-      const uid = this.authUserId(req);
-      if (!uid) {
-        json(res, 401, { error: 'auth' });
-        return true;
-      }
-      const beforeParam = url.searchParams.get('before');
+      return updated ? send(c, 200, updated) : bad(c, 'not-found', 404);
+    });
+    r.get('/api/me/stats', (c) => {
+      const uid = this.authUserId(c.env.incoming);
+      return uid ? send(c, 200, this.store.getPlayerStats(uid)) : bad(c, 'auth', 401);
+    });
+    r.get('/api/me/games', (c) => {
+      const uid = this.authUserId(c.env.incoming);
+      if (!uid) return bad(c, 'auth', 401);
+      const beforeParam = c.req.query('before');
       const before = beforeParam && /^\d+$/.test(beforeParam) ? Number(beforeParam) : undefined;
-      const limitParam = Number(url.searchParams.get('limit') ?? 20);
+      const limitParam = Number(c.req.query('limit') ?? 20);
       const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(50, Math.floor(limitParam)) : 20;
-      const games = this.store.listPlayerGames(uid, { before, limit });
-      json(res, 200, { games });
-      return true;
-    }
-
-    return false;
+      return send(c, 200, { games: this.store.listPlayerGames(uid, { before, limit }) });
+    });
+    return r;
   }
 
-  /** 邮箱登录、设备、同步 */
-  private async handleLogin(req: IncomingMessage, res: ServerResponse, url: URL, ip: string, json: JsonFn, readBody: ReadBodyFn): Promise<boolean> {
-    const at = `${req.method} ${url.pathname}`;
-    const login = this.store.login;
-    const bad = (error: string, status = 400) => (json(res, status, { error }), true);
-
-    if (at === 'POST /api/account/code') {
-      const email = normalizeEmail(((await readBody(req)) as { email?: unknown }).email);
-      if (!this.codes) return bad('还不能用邮箱登录', 404);
-      if (!email) return bad('邮箱地址不对');
-      const err = await this.codes.send(email, ip);
-      if (err) return bad(err, 429);
-      json(res, 200, { ok: true });
-      return true;
-    }
-
-    // 验证码登录；只有密码是密码登录；验证码和密码都有是设新密码，其他设备要重新登录
-    if (at === 'POST /api/account/login') {
-      const body = (await readBody(req)) as { email?: unknown; code?: unknown; password?: unknown };
-      const email = normalizeEmail(body.email);
-      if (!this.codes) return bad('还不能用邮箱登录', 404);
-      if (!email) return bad('邮箱地址不对');
-      let id = this.store.findAccountByIdentity('email', email);
-      let created = false;
-      if (body.code !== undefined) {
-        if (body.password !== undefined && !validPassword(body.password)) return bad(`密码至少 ${PASSWORD_MIN} 位`);
-        if (!this.codes.check(email, body.code)) return bad(BAD_CODE, 401);
-        if (!id) {
-          // 新邮箱：现在的游客账号直接变成它的账号
-          const guest = this.authUserId(req);
-          id = guest && !login.emailOf(guest) ? guest : this.provider.register().userId;
-          login.setEmail(id, email);
-          created = true;
-        }
-      } else {
-        if (!this.tries.hit(`ip:${ip}`) || !this.tries.hit(email)) return bad('试得太多了，15 分钟后再试，或用验证码登录', 429);
-        const pw = typeof body.password === 'string' ? body.password.slice(0, 100) : '';
-        if (!id || !verifyPassword(pw, login.passwordOf(id) ?? undefined)) return bad('邮箱或密码不对', 401);
-      }
-      const key = generateKey();
-      const value = hashKey(key);
-      const now = Date.now();
-      this.store.addIdentity({ kind: 'device', value, accountId: id, createdAt: now, lastUsed: now });
-      login.nameDevice(value, deviceName(req.headers['user-agent']));
-      if (body.code !== undefined && validPassword(body.password)) {
-        login.setPassword(id, hashPassword(body.password));
-        login.signOutOthers(id, value);
-      } else if (this.authUserId(req) === id) {
-        login.signOut(id, hashKey(req.headers['x-device-key'] as string));
-      }
-      const acc = this.store.getAccount(id)!;
-      json(res, 200, { userId: id, key, nickname: acc.nickname, avatar: acc.avatar, email, created }, keyCookie(req, key));
-      return true;
-    }
-
-    const mine = ['GET /api/account/me', 'GET /api/account/devices', 'POST /api/account/devices/out', 'POST /api/account/logout', 'POST /api/account/email', 'POST /api/account/merge', 'POST /api/me/sync'];
-    if (!mine.includes(at)) return false;
-    const uid = this.authUserId(req);
-    if (!uid) {
-      const key = req.headers['x-device-key'];
-      return bad(typeof key === 'string' && this.store.findAccountByIdentity('device-out', hashKey(key)) ? 'signed-out' : 'auth', 401);
-    }
-    const key = req.headers['x-device-key'] as string;
-    const here = hashKey(key);
-
-    switch (at) {
-      case 'GET /api/account/me': {
-        const acc = this.store.getAccount(uid)!;
-        login.nameDevice(here, deviceName(req.headers['user-agent']));
-        json(res, 200, { userId: uid, nickname: acc.nickname, avatar: acc.avatar, email: login.emailOf(uid), hasPassword: !!login.passwordOf(uid) }, keyCookie(req, key));
-        return true;
-      }
-      case 'GET /api/account/devices':
-        json(res, 200, { devices: login.devices(uid).map((d) => ({ id: d.value.slice(0, 16), name: d.name || '以前的设备', lastUsed: d.lastUsed, here: d.value === here })) });
-        return true;
-      case 'POST /api/account/devices/out': {
-        const { id } = (await readBody(req)) as { id?: unknown };
-        if (id === undefined) login.signOutOthers(uid, here);
-        else for (const d of login.devices(uid)) if (d.value.slice(0, 16) === id) login.signOut(uid, d.value);
-        json(res, 200, { ok: true });
-        return true;
-      }
-      case 'POST /api/account/logout':
-        login.signOut(uid, here);
-        json(res, 200, { ok: true }, keyCookie(req, ''));
-        return true;
-      case 'POST /api/account/email': {
-        const body = (await readBody(req)) as { code?: unknown; email?: unknown; newCode?: unknown };
-        const old = login.emailOf(uid);
-        const next = normalizeEmail(body.email);
-        if (!this.codes || !old) return bad('先登录');
-        if (!next) return bad('邮箱地址不对');
-        if (this.store.findAccountByIdentity('email', next)) return bad('这个邮箱已经有账号了');
-        if (!this.codes.check(old, body.code, true)) return bad(`旧邮箱的${BAD_CODE}`, 401);
-        if (!this.codes.check(next, body.newCode)) return bad(`新邮箱的${BAD_CODE}`, 401);
-        this.codes.check(old, body.code);
-        login.setEmail(uid, next);
-        json(res, 200, { email: next });
-        return true;
-      }
-      // 把这台设备登录前的游客并进来：要拿得出游客的钥匙，登录过邮箱的账号不能并
-      case 'POST /api/account/merge': {
-        const body = (await readBody(req)) as { userId?: unknown; key?: unknown };
-        const from = typeof body.userId === 'string' ? body.userId : '';
-        if (!login.emailOf(uid) || from === uid || typeof body.key !== 'string' || !this.provider.verify(from, body.key) || login.emailOf(from)) return bad('合不了');
-        login.merge(from, uid);
-        json(res, 200, { ok: true });
-        return true;
-      }
-      default: {
-        if (!login.emailOf(uid)) return bad('先登录', 403);
-        const body = (await readBody(req, 512 * 1024)) as { since?: unknown; items?: unknown };
-        const items = syncItems(body.items ?? []);
-        if (!items) return bad('格式不对');
-        json(res, 200, login.sync(uid, Number.isSafeInteger(body.since) ? (body.since as number) : 0, items));
-        return true;
-      }
-    }
+  /** 这台设备登着的账号；没登上抛 401，被别的设备退出的说 signed-out */
+  private signedIn(c: Ctx): { uid: string; key: string; here: string } {
+    const uid = this.authUserId(c.env.incoming);
+    const key = c.req.header('x-device-key');
+    if (!uid || !key) throw new Refuse(401, key && this.store.findAccountByIdentity('device-out', hashKey(key)) ? 'signed-out' : 'auth');
+    return { uid, key, here: hashKey(key) };
   }
 }

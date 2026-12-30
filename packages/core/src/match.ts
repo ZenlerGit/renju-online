@@ -1,3 +1,4 @@
+import type { FairNote } from './fairPlay.ts';
 import { getRule } from './rules/index.ts';
 
 /** 匹配：两种玩法、后台配置、排队的样子、段位名、分身，前后端共用。配对在 apps/server/src/match/ */
@@ -211,6 +212,8 @@ export interface RoomMatchView {
   until: number;
   /** 下完后每人的段位变化（排位才有） */
   changes?: Record<string, RankMove>;
+  /** 防刷生效、这局打了折或不算分的人 */
+  fair?: Record<string, FairNote>;
 }
 
 /** 从哪个段位到哪个；还在定级时没有 delta */

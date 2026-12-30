@@ -194,7 +194,7 @@ export function OpeningPage({ id }: { id: string }) {
   return (
     <div class="page ln">
       {top}
-      <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} /></div>
+      <div class="ln-stage"><Board stones={stones} showNumbers labels={labels} onPick={drill ? practice.pick : walk} onBack={drill ? (drill.back.length ? practice.undo : undefined) : cur === KIFU_ROOT ? undefined : () => setCur(tree.parent(cur))} /></div>
       <div class="ln-status" aria-live="polite">
         {drill ? (
           <>

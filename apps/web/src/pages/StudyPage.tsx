@@ -25,15 +25,18 @@ import {
 } from '@renju/core';
 import { preloadWalls } from '../engine/files.ts';
 import { BanIcon, CameraIcon, IconAction, ShareIcon, SizeIcon, StudyBoard, type ReviewMode } from '../components/Study.tsx';
+import { useBind } from '../components/BindEmail.tsx';
 import { Board } from '../components/Board.tsx';
 import { FunStudy } from '../custom/fun/FunStudy.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { useSite } from '../site.ts';
+import { ShareSheet } from '../components/ShareSheet.tsx';
+import { drawBoardCard, type BoardCard } from '../components/room/gameImage.ts';
+import { encodeGameGif } from '../gameGif.ts';
 import '../gamepage.css';
 import { Presence } from '../components/Presence.tsx';
 import { HomeSettings } from '../components/Settings.tsx';
 import { copyText, inWeChat } from '../components/Invite.tsx';
-import { popIn } from '../flip.ts';
 import { engineUsable } from '../engine/analyze.ts';
 import {
   analysisOf,
@@ -191,8 +194,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   const bansOn = f.studyBans && deviceBansOn();
   /** 正在摆禁点 */
   const [banning, setBanning] = useState(false);
-  const [image, setImage] = useState<File | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
 
   const [cur, setCur] = useState<{ line: Point[]; at: number }>({ line: [], at: 0 });
   const currentMovesCode = useMemo(() => movesToString(cur.line, size), [cur.line, size]);
@@ -203,6 +205,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
   const [reviewOn, setReviewOn] = useState(() => new URLSearchParams(location.search).get('analyze') === '1');
 
   const [savedGame, setSavedGame] = useState<MyGame | null>(null);
+  const [bindTip, askBind] = useBind();
   const [saveDialog, setSaveDialog] = useState<{ title: string; isUpdate: boolean } | null>(null);
   const [saveBannerDismissedKey, setSaveBannerDismissedKey] = useState<string | null>(null);
   const prevJobRunningRef = useRef(false);
@@ -348,6 +351,16 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       }
     } catch {}
   }, []);
+  const [sheet, setSheet] = useState(false);
+  /** 复盘推演的分享页：棋盘 + 二维码（扫出来是这个局面的复盘链接），没有头像 */
+  const reviewShare = () => {
+    const url = location.origin + studyUrl(cur.line, cur.at, rule, walls, size);
+    const title = '五子棋复盘推演';
+    const moves = cur.line.map((m, i) => ({ x: m.x, y: m.y, stone: i % 2 === 0 ? ('black' as const) : ('white' as const) }));
+    const subtitle = `${rule === 'renju' ? '有禁手' : '无禁手'} · 共 ${cur.line.length} 手`;
+    const card: BoardCard = { title, subtitle, moves, footer: [], qrUrl: url };
+    return { url, title: `五子棋 · 复盘推演（${cur.line.length} 手）`, card, fileBase: `五子棋-复盘-${cur.line.length}手` };
+  };
   const share = async () => {
     const path = studyUrl(cur.line, cur.at, rule, walls, size);
     const url = location.origin + path;
@@ -436,7 +449,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
       setSavedGame(item);
       setSaveDialog(null);
       setSavePromptOpen(false);
-      say(savedGame ? '已更新到我的棋谱' : '已存到我的棋谱');
+      if (!(await askBind('save'))) say(savedGame ? '已更新到我的棋谱' : '已存到我的棋谱');
     } catch (e) {
       if (e instanceof StoreFullError) {
         say(`我的棋谱满了（${MY_GAMES_LIMIT} 份），先删掉几份再存`);
@@ -549,12 +562,27 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
         <span ref={titleEl} class="grow bold gp-topbar-title">复盘推演</span>
         <div class="gp-topbar-actions">
           <HomeSettings />
-          <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => void share()}>
-            <ShareIcon />
-          </button>
+          <span class="ge-share-group">
+            <button type="button" class="icon-btn gp-share-btn" aria-label="分享当前局面" title="分享当前局面" onClick={() => setSheet(true)}>
+              <ShareIcon />
+            </button>
+          </span>
         </div>
       </div>
       {note ? <div class="toast" role="status">{note}</div> : null}
+      {sheet ? (() => {
+        const r = reviewShare();
+        return (
+          <ShareSheet
+            title={r.title}
+            fileBase={r.fileBase}
+            url={r.url}
+            png={() => drawBoardCard(r.card)}
+            gif={() => encodeGameGif(r.card, site.gif)}
+            onClose={() => setSheet(false)}
+          />
+        );
+      })() : null}
 
       {!f.study ? (
         <div class="gp-empty stack">
@@ -721,19 +749,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
                       icon={<BanIcon />}
                     />
                   ) : null}
-                  <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => fileInput.current?.click()} icon={<CameraIcon />} />
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const el = e.target as HTMLInputElement;
-                      const file = el.files?.[0];
-                      el.value = '';
-                      if (file) setImage(file);
-                    }}
-                  />
+                  <IconAction label="图片识谱" title="从截图或照片导入棋局" onClick={() => setImporting(true)} icon={<CameraIcon />} />
               </>
             }
           />
@@ -799,6 +815,7 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             )}
           </Presence>
 
+          {bindTip}
           <Presence show={!!saveDialog}>
             {() =>
               saveDialog ? (
@@ -869,23 +886,19 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             )}
           </Presence>
 
-          <Presence show={!!image}>
-            {() =>
-              image && (
-                <ImageImportDialog
-                  file={image}
-                  onRetry={() => fileInput.current?.click()}
-                  onClose={() => setImage(null)}
-                  onImport={(moves, title, noOrder) => {
-                    track('recognize');
-                    setSnapshot(null);
-                    setReviewOn(false);
-                    setLoaded({ tree: createReview(null, moves), walls: [], size: BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
-                    setImage(null);
-                  }}
-                />
-              )
-            }
+          <Presence show={importing}>
+            {() => (
+              <ImageImportDialog
+                onClose={() => setImporting(false)}
+                onImport={(moves, title, noOrder) => {
+                  track('recognize');
+                  setSnapshot(null);
+                  setReviewOn(false);
+                  setLoaded({ tree: createReview(null, moves), walls: [], size: BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
+                  setImporting(false);
+                }}
+              />
+            )}
           </Presence>
         </div>
       )}

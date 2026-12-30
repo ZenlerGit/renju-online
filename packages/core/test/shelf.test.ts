@@ -1,10 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildShelf, changeShelf, sortShelf, KIFU_ROOT, KifuTree, parseOpeningBook, publicShelf, rankText, shelfBranches, shelfState, type Point } from '../src/index.ts';
 
-const kb = parseOpeningBook(JSON.parse(readFileSync(new URL('../../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
+// 内容不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BOOK_FILE = join(process.env.RENJU_CONTENT ?? fileURLToPath(new URL('../../../../renju-content', import.meta.url)), 'opening-book/sxg-v1.json');
+const HAS_BOOK = existsSync(BOOK_FILE);
+const kb = parseOpeningBook(HAS_BOOK ? JSON.parse(readFileSync(BOOK_FILE, 'utf8')) : { v: 1, source: '', openings: [] });
 
-describe('棋谱学习目录', () => {
+describe.skipIf(!HAS_BOOK)('棋谱学习目录', () => {
   it('26 个开局，四和打点都从漱星阁来，打点带第几打和结论', () => {
     const shelf = buildShelf(kb, {}, []);
     expect(shelf).toHaveLength(26);

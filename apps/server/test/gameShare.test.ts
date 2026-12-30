@@ -1,9 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { defaultConfig, sharedTitle, type GameAction, type GameRecord, type SharedGame } from '@renju/core';
 import { Store } from '../src/db.ts';
-import { handleGameShare } from '../src/gameShare.ts';
+import { gameRoutes } from '../src/routes/games.ts';
 
 const A = 'user-aaaa-1111';
 const B = 'user-bbbb-2222';
@@ -30,31 +28,22 @@ function record(id: string, roomId: string, number: number): GameRecord {
 }
 
 describe('分享对局 GET /api/games/:id', () => {
-  const store = new Store(':memory:');
-  let server: Server;
-  let base = '';
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(body));
-  };
+  let store: Store;
+  let app: ReturnType<typeof gameRoutes>;
+  const get = (path: string, init?: RequestInit) => app.request(path, init);
 
   beforeAll(async () => {
+    store = await Store.open(':memory:');
+    app = gameRoutes(store);
     store.insertRoom({ id: '123456', hostId: A, config: defaultConfig(), gamesPlayed: 60, createdAt: 1 });
     // 超过“最近 50 盘”也能按 id 取到
     for (let n = 1; n <= 60; n++) store.saveGame(record(`game-${String(n).padStart(4, '0')}-xyz`, '123456', n));
     // 房间号已经不在库里的对局
     store.saveGame(record('game-orphan-xyz', '654321', 1));
-    server = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://x');
-      if (!handleGameShare(req.method, url, res, store, json)) json(res, 418, {});
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
-  afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
   it('按 id 取到对局（第 1 局，不在最近 50 盘里）', async () => {
-    const res = await fetch(`${base}/api/games/game-0001-xyz`);
+    const res = await get(`/api/games/game-0001-xyz`);
     expect(res.status).toBe(200);
     const { game } = (await res.json()) as { game: SharedGame };
     expect(game.number).toBe(1);
@@ -70,20 +59,20 @@ describe('分享对局 GET /api/games/:id', () => {
   });
 
   it('返回的数据不含 userId', async () => {
-    const text = await (await fetch(`${base}/api/games/game-0060-xyz`)).text();
+    const text = await (await get(`/api/games/game-0060-xyz`)).text();
     expect(text).not.toContain(A);
     expect(text).not.toContain(B);
     expect(text).not.toContain('"by"');
   });
 
   it('不存在的对局返回 404，房间号不在了 roomOpen 为 false', async () => {
-    expect((await fetch(`${base}/api/games/no-such-game-id`)).status).toBe(404);
-    expect((await fetch(`${base}/api/games/bad`)).status).toBe(418); // id 太短：不归这个接口管
-    const { game } = (await (await fetch(`${base}/api/games/game-orphan-xyz`)).json()) as { game: SharedGame };
+    expect((await get(`/api/games/no-such-game-id`)).status).toBe(404);
+    expect((await get(`/api/games/bad`)).status).toBe(404); // id 太短：不归这个接口管
+    const { game } = (await (await get(`/api/games/game-orphan-xyz`)).json()) as { game: SharedGame };
     expect(game.roomOpen).toBe(false);
   });
 
   it('只处理 GET', async () => {
-    expect((await fetch(`${base}/api/games/game-0001-xyz`, { method: 'POST' })).status).toBe(418);
+    expect((await get(`/api/games/game-0001-xyz`, { method: 'POST' })).status).toBe(404);
   });
 });

@@ -1,5 +1,6 @@
 export interface AccountProfile {
   userId: string;
+  /** 还没起过名字是空字符串 */
   nickname: string;
   avatar: string;
 }

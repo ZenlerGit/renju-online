@@ -1,9 +1,15 @@
+import { normalizePacks } from '@renju/core';
 import {
+  fixStartSfx,
   OPENING_GRADE_MAX,
   type OpeningGrade,
   BOT_LEVELS,
+  CREATE_PRESET_MAX,
+  CREATE_PRESET_NAME_MAX,
+  type CreatePreset,
   DEFAULT_SITE_CONFIG,
   fixDuoConfig,
+  normalizeFair,
   normalizeMatch,
   MAX_CLOCK_VALUE,
   MAX_TEAM_SIZE,
@@ -28,6 +34,7 @@ import {
   defaultConfig,
   normalizeSiteConfig,
   normalizeHome,
+  fixPickPresets,
   fixRoomBar,
   fixViewDefaults,
   fixSimpleConfig,
@@ -43,6 +50,7 @@ import {
   type StepBoard,
   type MinigameEntry,
   normalizeSplash,
+  normalizeGifTiming,
 } from '@renju/core';
 import type { Store } from './db.ts';
 
@@ -385,6 +393,21 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
     need(d.voteSeconds === undefined || isInt(d.voteSeconds, 5, 60), '改规则投票时限只能是 5–60 秒');
     need(typeof d.forbiddenHints === 'boolean', '禁手点提示开关不对');
     for (const k of ['showNumbers', 'showCoords', 'sound'] as const) need(d[k] === undefined || typeof d[k] === 'boolean', '显示默认值开关不对');
+    const rawPresets = d.presets ?? DEFAULT_SITE_CONFIG.defaults.presets;
+    need(Array.isArray(rawPresets) && rawPresets.length <= CREATE_PRESET_MAX, `建房预设最多 ${CREATE_PRESET_MAX} 个`);
+    const presets: CreatePreset[] = rawPresets.map((p, i) => {
+      const at = `第 ${i + 1} 个建房预设`;
+      need(isObj(p) && typeof p.name === 'string', `${at}格式不对`);
+      const name = p.name.trim();
+      need(name && [...name].length <= CREATE_PRESET_NAME_MAX, `${at}的名字不能为空，最多 ${CREATE_PRESET_NAME_MAX} 字`);
+      const rule = rules.find((r) => r.key === p.ruleKey);
+      need(rule, `预设“${name}”的规则不存在`);
+      need(rule.enabled, `预设“${name}”的规则“${rule.name}”没有启用`);
+      need(isInt(p.minutes, 1, MAX_CLOCK_VALUE), `预设“${name}”的局时只能是 1–${MAX_CLOCK_VALUE} 分`);
+      need(p.moveSeconds === 0 || isInt(p.moveSeconds, 5, MAX_CLOCK_VALUE), `预设“${name}”的步时只能是不限或 5–${MAX_CLOCK_VALUE} 秒`);
+      need(isInt(p.incrementSeconds, 0, MAX_CLOCK_VALUE), `预设“${name}”的加时只能是 0–${MAX_CLOCK_VALUE} 秒`);
+      return { name, ruleKey: rule.key, minutes: p.minutes as number, moveSeconds: p.moveSeconds as number, incrementSeconds: p.incrementSeconds as number };
+    });
     const defaults: SiteConfig['defaults'] = {
       ...(d as object),
       teamSizes: [d.teamSizes[0] as number, d.teamSizes[1] as number],
@@ -398,6 +421,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       autoStartInvite: d.autoStartInvite,
       startCountdown: d.startCountdown,
       voteSeconds: (d.voteSeconds as number | undefined) ?? DEFAULT_SITE_CONFIG.defaults.voteSeconds,
+      presets,
       forbiddenHints: d.forbiddenHints,
       showNumbers: d.showNumbers !== false,
       showCoords: d.showCoords !== false,
@@ -588,7 +612,7 @@ export function validateSiteConfig(raw: unknown): SiteCheck {
       if (typeof v === 'boolean') fx[k] = v;
     }
 
-    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, match: normalizeMatch(raw.match), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
+    return { ok: true, config: { ...(raw as object), balancedCounts: undefined, rulesVersion: RULES_VERSION, edgePoints: fixEdgePoints(raw.edgePoints), openingLabels, openingGrades, balancedWinrate, rules, ruleGroups, openingMethods, defaults, options, bots, texts, minigame, web, app: { minVersion: minVersion as number }, away: away as unknown as SiteConfig['away'], customPuzzle: cp, gif: normalizeGifTiming(raw.gif), match: normalizeMatch(raw.match), packs: normalizePacks(raw.packs), startSfx: fixStartSfx(raw.startSfx), fair: normalizeFair(raw.fair), duo: fixDuoConfig(raw.duo), chat, speech, fx, roomBar: fixRoomBar(raw.roomBar), roomLayout: checkRoomLayout(raw.roomLayout), simple: checkSimple(raw.simple), pickPresets: fixPickPresets(raw.pickPresets), home: normalizeHome(raw.home), splash: normalizeSplash(raw.splash) } };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, error: e.message };
     throw e;
@@ -634,12 +658,14 @@ export function summarizeChange(before: SiteConfig, after: SiteConfig): string {
   if (!same(poster0, poster1)) parts.push('邀请海报');
   if (!same(before.customPuzzle, after.customPuzzle)) parts.push('自己出题');
   if (!same(before.match, after.match)) parts.push('匹配');
+  if (!same(before.fair, after.fair)) parts.push('排位防刷');
   if (!same(before.duo, after.duo)) parts.push('搅局');
   if (!same(before.chat, after.chat)) parts.push('快捷短语');
   if (!same(before.fx, after.fx)) parts.push('特效总开关');
   if (!same(before.roomBar, after.roomBar)) parts.push('房间底栏顺序');
   if (!same(before.home, after.home)) parts.push('首页');
   if (!same(before.splash, after.splash)) parts.push('开屏');
+  if (!same(before.gif, after.gif)) parts.push('整盘动图');
   if (!same(before.roomLayout, after.roomLayout)) parts.push(after.roomLayout ? '房间布局（调试台发布）' : '房间布局恢复默认');
   if (!same(before.texts, after.texts)) {
     parts.push(after.texts.announcement.version !== before.texts.announcement.version ? '文案（公告重新弹出）' : '文案');

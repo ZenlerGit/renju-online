@@ -19,11 +19,11 @@ webSplash();
 // 静默注册游客账号，拿设备钥匙（不弹窗、不阻塞渲染）；登录了的看登录还算不算数，再同步
 if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   if (getLogin()) void checkLogin().then((ok) => (ok ? startSync() : ensureAccount().then(() => location.reload())));
-  else void ensureAccount().then(checkAccount);
+  else void checkAccount();
 }
 import { Home } from './pages/Home.tsx';
 import { RoomPage } from './pages/Room.tsx';
-import { NicknameGate } from './components/NicknameGate.tsx';
+import { NewPlayerGate } from './components/PickMode.tsx';
 import { AppUpdateGate } from './components/AppUpdateGate.tsx';
 import { AnalysisBadge } from './components/AnalysisBadge.tsx';
 import { OpenBar } from './components/OpenBar.tsx';
@@ -82,12 +82,19 @@ function App() {
       </Suspense>
     </Router>
     {/* 房间页自己弹，见 Room.tsx */}
-    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NicknameGate />}
+    {/^\/(manage|debug|r)\b/.test(location.pathname) ? null : <NewPlayerGate />}
     </AppUpdateGate>
   );
 }
 
 const root = document.getElementById('app')!;
+
+// 手指长按不弹浏览器菜单；输入框、聊天消息正文、管理后台和 .selectable（要长按保存的海报、分享图）照旧，鼠标右键也照旧
+document.addEventListener('contextmenu', (e) => {
+  if ((e as PointerEvent).pointerType !== 'touch') return;
+  if ((e.target as Element).closest?.('input, textarea, [contenteditable]:not([contenteditable="false"]), .chat-text, .selectable, .adm')) return;
+  e.preventDefault();
+});
 
 /** 残局和自己出题：做题要快，不接着跑整盘分析 */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
@@ -97,7 +104,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   const badge = document.createElement('div');
   document.body.appendChild(badge);
   render(<AnalysisBadge />, badge);
-  // 微信里提示在浏览器打开、浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
+  // 浏览器里「在 App 中打开」：放在页面最上面，不盖住页面
   const bar = document.createElement('div');
   document.body.insertBefore(bar, root);
   render(<OpenBar />, bar);

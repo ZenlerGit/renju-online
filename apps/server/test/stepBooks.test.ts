@@ -1,9 +1,15 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createAdaptorServer } from '@hono/node-server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decodeAnswer, encodeAnswer, hexToCells, cellsToHex, StepMark, stepKey, stepTurns, type ShelfOpening, type ShelfState, type StepMove } from '@renju/core';
+import { Store } from '../src/db.ts';
+import { onError, router } from '../src/http.ts';
+import { LearnService } from '../src/learn/service.ts';
 import { StepBooks } from '../src/learn/stepBooks.ts';
 import { createPos, posReader, readKeys, readPos, writePos, type PosRow } from '../src/learn/stepFile.ts';
 
@@ -198,6 +204,40 @@ describe('一步一问', () => {
     await expect(books.finish('00000000000000bb', bad.length)).rejects.toThrow('谱库文件读不出来');
     expect(await books.received('00000000000000bb')).toBe(0);
     expect(ask(shelf('open', 'lock'), `${STONES} G7 F8`)).toMatchObject({ note: '黑占住要点' });
+  });
+});
+
+describe('一步一问的接口', () => {
+  it('后台分块传谱库、勾新手必学，玩家一步一步问', async () => {
+    make(join(dir, 'new.db'));
+    const bytes = readFileSync(join(dir, 'new.db'));
+    const store = await Store.open(':memory:');
+    const learn = new LearnService(store, join(dir, 'learn'), () => null, () => null);
+    const app = router();
+    app.onError(onError);
+    app.route('/', learn.routes());
+    app.route('/', learn.manageRoutes());
+    const http = createAdaptorServer({ fetch: app.fetch }) as Server;
+    await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = async (path: string, body: BodyInit) => (await fetch(`${base}/api/manage/learn${path}`, { method: 'POST', body })).json();
+    const step = (c: string, q = 'starter=1&') => fetch(`${base}/learndata/step/${encodeURIComponent('花月')}?${q}p=${cellsToHex(cells(c))}`);
+    const id = '00000000000000cc';
+    expect(await post(`/step-part?id=${id}&at=0`, new Uint8Array(bytes.subarray(0, 5000)))).toEqual({ at: 5000 });
+    expect(await (await fetch(`${base}/api/manage/learn/step-part?id=${id}`)).json()).toEqual({ at: 5000 });
+    expect(await post(`/step-part?id=${id}&at=5000`, new Uint8Array(bytes.subarray(5000)))).toEqual({ at: bytes.length });
+    expect(await post('/step-done', JSON.stringify({ id, size: bytes.length }))).toEqual({ title: '花月' });
+    expect((await step(STONES)).status).toBe(404);
+    expect(await post('/starter', JSON.stringify({ picks: ['花月/甲/F8'] }))).toMatchObject({ starterPicks: ['花月/甲/F8'] });
+    expect(await (await fetch(`${base}/learndata/index.json`)).json()).toMatchObject({ starterSteps: [{ title: '花月' }] });
+    const r = await step(`${STONES} G7 F8`);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(decodeAnswer(new Uint8Array(await r.arrayBuffer()))).toMatchObject({ note: '黑占住要点', moves: [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', Lose)] });
+    expect((await step(`${STONES} J8 G8`)).status).toBe(404);
+    expect((await step(STONES, '')).status).toBe(404);
+    await new Promise((ok) => http.close(ok));
+    learn.close();
+    store.close();
   });
 });
 

@@ -8,7 +8,7 @@ afterEach(() => vi.useRealTimers());
 
 it('停止后重启，房间还是等待中，上一局是和棋', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-  const store = new Store(':memory:');
+  const store = await Store.open(':memory:');
   const rooms = new RoomManager(store);
   const room = rooms.create('host-aaaa', { teamSizes: [1, 1] })!;
   room.join('host-aaaa', '房主', { send: () => {}, close: () => {} });

@@ -1,6 +1,6 @@
 import { avatarImage, type SeatView, type TeamId } from '@renju/core';
 
-/** 简易模式四角座位里的一个人 */
+/** 四角座位里的一个人 */
 export interface CornerSeat {
   seat: SeatView | null;
   index: number;
@@ -9,6 +9,8 @@ export interface CornerSeat {
   /** 准备前：已准备 / 未准备；对局中：步时（步时不限不显示） */
   chip: { text: string; tone: 'ok' | 'wait' | 'step' | 'on' | 'last10' | 'off' } | null;
   active: boolean;
+  /** 机器人在替他下 */
+  auto?: boolean;
   say?: string;
   canRemove: boolean;
   /** 空位能不能加机器人 */
@@ -31,16 +33,18 @@ export interface SeatRowProps {
   onTap: (i: number) => void;
   onRemove: (i: number) => void;
   onBot: (i: number, el: HTMLElement) => void;
+  /** 空位且能加人时点「+」：弹「加入座位 / 加机器人」 */
+  onChoose: (i: number, el: HTMLElement) => void;
 }
 
-function Corner({ c, stone, right, onTap, onRemove, onBot }: { c: CornerSeat; stone: 'black' | 'white'; right: boolean; onTap: () => void; onRemove: () => void; onBot: (el: HTMLElement) => void }) {
+function Corner({ c, stone, right, onTap, onRemove, onChoose }: { c: CornerSeat; stone: 'black' | 'white'; right: boolean; onTap: () => void; onRemove: () => void; onChoose: (el: HTMLElement) => void }) {
   const st = c.seat;
   const name = !st ? '空位' : st.bot ? st.nickname.replace(/^机器人[·・]?/, '') : st.nickname;
   const img = st && !st.bot ? avatarImage(st.avatar) : null;
   return (
     <div class={`sc-corner${right ? ' right' : ''}${c.active ? ' active' : ''}`}>
-      {c.say ? <span class="say" key={c.say}>{c.say}</span> : null}
-      <button type="button" class="sc-av-btn" onClick={onTap} aria-label={`${c.index + 1} 号位：${st ? name : '空位，点一下坐这里'}`}>
+      {c.say ? <span class="say say-side" key={c.say}>{c.say}</span> : null}
+      <button type="button" class="sc-av-btn" onClick={(e) => (!st && c.canBot ? onChoose(e.currentTarget as HTMLElement) : onTap())} aria-label={`${c.index + 1} 号位：${st ? name : '空位，点一下坐这里'}`}>
         <span
           data-uid={st?.userId}
           class={`sv-circle sc-av${!st ? ' empty' : ''}${c.active ? ' active' : ''}${c.mine ? ' mine' : ''}`}
@@ -49,6 +53,7 @@ function Corner({ c, stone, right, onTap, onRemove, onBot }: { c: CornerSeat; st
           {!st ? '+' : st.bot ? '机' : img ? <img class="avatar-img" src={img} alt="" draggable={false} /> : st.avatar ? <span class="sv-emoji">{st.avatar}</span> : Array.from(st.nickname)[0]}
           <i class={`sc-stone ${stone}`} aria-hidden="true" />
           {c.host ? <span class="sv-badge host">主</span> : null}
+          {c.auto ? <span class="sv-badge auto">托管</span> : null}
           {c.role ? <i class={`duo-role${c.role === '选' ? ' star' : c.role === '扰' ? ' fake' : ''}`}>{c.role}</i> : null}
         </span>
       </button>
@@ -58,12 +63,8 @@ function Corner({ c, stone, right, onTap, onRemove, onBot }: { c: CornerSeat; st
             {name}
             {c.mine ? <em>我</em> : null}
           </b>
-        ) : c.canBot ? (
-          <button type="button" class="sc-bot" onClick={(e) => onBot(e.currentTarget as HTMLElement)}>
-            加机器人
-          </button>
         ) : (
-          <b class="sc-empty">等人加入</b>
+          <b class="sc-empty">{c.canBot ? '空位' : '等人加入'}</b>
         )}
         {c.chip ? <span class={`sc-chip ${c.chip.tone}`}>{c.chip.text}</span> : null}
       </span>
@@ -88,12 +89,12 @@ function Clock({ p }: { p: SeatRowProps }) {
 }
 
 /**
- * 简易模式的一排座位（四角布局）：上面一排是对面，下面一排是自己这队。
+ * 四角布局的一排座位，贴着棋盘上边或下边。
  * 1v1 人占一角、局时占另一角（上排人在左，下排人在右）；2v2 局时在两个队友中间；人更多就排成一排、局时在中间。
  */
 export function SimpleSeatRow(p: SeatRowProps) {
   const corner = (c: CornerSeat, right: boolean) => (
-    <Corner key={c.index} c={c} stone={p.stone} right={right} onTap={() => p.onTap(c.index)} onRemove={() => p.onRemove(c.index)} onBot={(el) => p.onBot(c.index, el)} />
+    <Corner key={c.index} c={c} stone={p.stone} right={right} onTap={() => p.onTap(c.index)} onRemove={() => p.onRemove(c.index)} onChoose={(el) => p.onChoose(c.index, el)} />
   );
   const n = p.seats.length;
   return (

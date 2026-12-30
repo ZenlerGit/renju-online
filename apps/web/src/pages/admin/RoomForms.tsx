@@ -3,10 +3,13 @@ import {
   BOARD_SKINS,
   BOT_LEVELS,
   BOT_LEVEL_NAMES,
+  CREATE_PRESET_MAX,
+  CREATE_PRESET_NAME_MAX,
   DEFAULT_SITE_CONFIG,
   fullPrefValues,
   MAX_TEAM_SIZE,
   MAX_UNDO_LIMIT,
+  PICK_PRESET_KEYS,
   PREF_ITEMS,
   ruleGroupName,
   shortDuration,
@@ -44,6 +47,7 @@ export function FullModeForm({ c, set }: FormProps) {
   };
   return (
     <>
+      <PresetCard c={c} set={set} />
       <Card title="建房" note="每一项能选什么、默认选哪个。时间这几行：点一下设成默认，× 删掉。">
         <div class="adm-form">
           <Choices label="局时" values={o.minutes} show={(m) => `${m} 分`} lo={1} hi={999} unit="分" value={d.minutes} onPick={(v) => set((x) => (x.defaults.minutes = v))} onChange={(v) => set((x) => (x.options.minutes = v))} />
@@ -114,6 +118,70 @@ export function FullModeForm({ c, set }: FormProps) {
         <button type="button" class="adm-btn adm-btn-danger" onClick={reset}>恢复出厂值</button>
       </div>
     </>
+  );
+}
+
+/** 建房弹窗「预设」一栏：每一套是 1 对 1 的规则 + 时间，玩家点一下就建房；一套都没有就不分栏 */
+function PresetCard({ c, set }: FormProps) {
+  const list = c.defaults.presets;
+  const enabled = c.rules.filter((r) => r.enabled);
+  const ruleOpts = (key: string) => [...enabled.map((r) => [r.key, `${ruleGroupName(c, r.group)} · ${r.name}`] as [string, string]), ...(enabled.some((r) => r.key === key) ? [] : [[key, '（已停用，请换一个）'] as [string, string]])];
+  const edit = (i: number, f: (p: SiteConfig['defaults']['presets'][number]) => void) => set((x) => f(x.defaults.presets[i]!));
+  return (
+    <Card title="建房预设" note={`玩家建房时先看到这几套，点一下就建好 1 对 1 的房间；人数、悔棋等别的设置按下面的默认值。名字最多 ${CREATE_PRESET_NAME_MAX} 字，最多 ${CREATE_PRESET_MAX} 套，按住 ≡ 拖动排序。一套都不留，建房就只有完整设置。`}>
+      <div class="adm-groups">
+        {list.map((p, i) => (
+          <div key={i} class="adm-group-row" data-sort-row style={{ flexWrap: 'wrap' }}>
+            <DragHandle index={i} onMove={(a, b) => set((x) => moveItem(x.defaults.presets, a, b))} label={p.name} />
+            <input class="adm-input" style={{ width: '7em' }} aria-label="预设名字" maxLength={CREATE_PRESET_NAME_MAX} value={p.name} onInput={(e) => edit(i, (o) => (o.name = (e.currentTarget as HTMLInputElement).value))} />
+            <Select label="规则" value={p.ruleKey} options={ruleOpts(p.ruleKey)} onChange={(v) => edit(i, (o) => (o.ruleKey = v))} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><span class="adm-hint">局时</span><Num label="局时" value={p.minutes} lo={1} hi={999} unit="分" onChange={(v) => edit(i, (o) => (o.minutes = v))} /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><span class="adm-hint">步时</span><Num label="步时（0 不限）" value={p.moveSeconds} lo={0} hi={999} unit={p.moveSeconds ? '秒' : '秒（不限）'} onChange={(v) => edit(i, (o) => (o.moveSeconds = v > 0 && v < 5 ? 5 : v))} /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><span class="adm-hint">加时</span><Num label="每步加时" value={p.incrementSeconds} lo={0} hi={999} unit="秒" onChange={(v) => edit(i, (o) => (o.incrementSeconds = v))} /></span>
+            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" onClick={() => set((x) => x.defaults.presets.splice(i, 1))}>删除</button>
+          </div>
+        ))}
+        <div>
+          <button
+            type="button"
+            class="adm-btn adm-btn-sm"
+            disabled={list.length >= CREATE_PRESET_MAX || !enabled.length}
+            onClick={() => set((x) => x.defaults.presets.push({ name: '新预设', ruleKey: x.defaults.ruleKey, minutes: x.defaults.minutes, moveSeconds: x.defaults.moveSeconds, incrementSeconds: x.defaults.incrementSeconds }))}
+          >
+            ＋ 加一套
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** 新玩家起好名字后选的两套开关：勾了就是开 */
+export function PickPresetForm({ c, set }: FormProps) {
+  return (
+    <Card title="新玩家选的游玩方式" note="新玩家起好名字后问一次，选了哪种就按那一列设好，之后按玩家自己改的。弹窗里的说明文字是固定的，改开关时留意别和它对不上。">
+      <table class="adm-table adm-table-form">
+        <thead>
+          <tr>
+            <th>设置</th>
+            <th>安静下棋</th>
+            <th>热闹娱乐</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PREF_ITEMS.flatMap(({ key, name }) => {
+            const k = PICK_PRESET_KEYS.find((x) => x === key);
+            return k ? [
+              <tr key={k}>
+                <td>{name}</td>
+                <td><Toggle on={c.pickPresets.quiet[k]} label={`安静下棋：${name}`} onChange={(v) => set((x) => (x.pickPresets.quiet[k] = v))} /></td>
+                <td><Toggle on={c.pickPresets.lively[k]} label={`热闹娱乐：${name}`} onChange={(v) => set((x) => (x.pickPresets.lively[k] = v))} /></td>
+              </tr>,
+            ] : [];
+          })}
+        </tbody>
+      </table>
+    </Card>
   );
 }
 

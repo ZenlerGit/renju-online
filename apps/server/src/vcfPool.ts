@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BOARD_SIZE, VcfJudge, getRule, otherStone, parseCoord, positionKey, toCoord, type Point, type Stone } from '@renju/core';
 import type { Store } from './db.ts';
 import { hardProblem } from './vcfExam.ts';
@@ -292,6 +292,7 @@ function rank(seed: string, id: string): string {
 export class VcfPool {
   private readonly store: Store;
   private readonly uploadsFile: string;
+  private readonly baseFile: string;
   private base: VcfPuzzle[] = [];
   private uploads: VcfPuzzle[] = [];
   /** 局面 → 题库里的那道题 */
@@ -308,6 +309,7 @@ export class VcfPool {
   constructor(store: Store, dir: string, baseFile: string) {
     this.store = store;
     this.uploadsFile = join(dir, 'uploads.json');
+    this.baseFile = baseFile;
     try {
       const raw = store.getMeta(META_KEY);
       if (raw) this.config = JSON.parse(raw) as PoolConfig;
@@ -315,32 +317,48 @@ export class VcfPool {
       /* 设置坏了就用默认 */
     }
     this.hard = new Set(this.config.hard);
-    if (existsSync(baseFile)) {
-      const data = JSON.parse(readFileSync(baseFile, 'utf8')) as { problems?: unknown[] };
-      for (const item of data.problems ?? []) {
-        const r = readEntry({ ...(item as object), source: BASE_SOURCE }, BASE_SOURCE);
-        if (r.status !== 'ok') {
-          this.baseDropped.push({ id: r.id, reason: r.reason ?? '' });
-        } else if (this.keys.has(r.key!) || this.ids.has(r.id)) {
-          this.baseDropped.push({ id: r.id, reason: '重复局面' });
-        } else {
-          this.keys.set(r.key!, r.puzzle!);
-          this.ids.add(r.id);
-          this.base.push(r.puzzle!);
-        }
-      }
-    } else {
-      console.warn(`找不到基础题库 ${baseFile}`);
+    if (existsSync(this.uploadsFile)) this.uploads = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as VcfPuzzle[];
+    if (existsSync(baseFile)) this.load(JSON.parse(readFileSync(baseFile, 'utf8')) as { problems?: unknown[] });
+    else {
+      console.warn(`找不到基础题库 ${baseFile}，到后台「残局题库」传`);
+      this.load({ problems: [] });
     }
-    if (existsSync(this.uploadsFile)) {
-      const list = JSON.parse(readFileSync(this.uploadsFile, 'utf8')) as VcfPuzzle[];
-      for (const p of list) {
-        this.uploads.push(p);
-        this.keys.set(positionKey(p.side, p.black, p.white), p);
-        this.ids.add(p.id);
+  }
+
+  /** 读基础题库（数据目录里的文件，后台传），再接上上传的题 */
+  private load(data: { problems?: unknown[] }): void {
+    this.base = [];
+    this.baseDropped.length = 0;
+    this.keys.clear();
+    this.ids.clear();
+    for (const item of data.problems ?? []) {
+      const r = readEntry({ ...(item as object), source: BASE_SOURCE }, BASE_SOURCE);
+      if (r.status !== 'ok') {
+        this.baseDropped.push({ id: r.id, reason: r.reason ?? '' });
+      } else if (this.keys.has(r.key!) || this.ids.has(r.id)) {
+        this.baseDropped.push({ id: r.id, reason: '重复局面' });
+      } else {
+        this.keys.set(r.key!, r.puzzle!);
+        this.ids.add(r.id);
+        this.base.push(r.puzzle!);
       }
+    }
+    for (const p of this.uploads) {
+      this.keys.set(positionKey(p.side, p.black, p.white), p);
+      this.ids.add(p.id);
     }
     this.rebuild();
+  }
+
+  /** 整份换掉基础题库（求解器出的 { problems: [...] }）；上传的题和后台设置不动 */
+  async replaceBase(raw: unknown): Promise<{ error: string } | { count: number; dropped: number }> {
+    const problems = (raw as { problems?: unknown } | null)?.problems;
+    if (!Array.isArray(problems) || !problems.length) return { error: '文件里没有 problems 列表' };
+    await mkdir(dirname(this.baseFile), { recursive: true });
+    await writeFile(`${this.baseFile}.tmp`, JSON.stringify({ problems }));
+    await rename(`${this.baseFile}.tmp`, this.baseFile);
+    this.load({ problems });
+    return { count: this.base.length, dropped: this.baseDropped.length };
   }
 
   private get levelDefs(): VcfLevelDef[] {

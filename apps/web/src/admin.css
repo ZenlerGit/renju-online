@@ -407,4 +407,17 @@ button.adm-branch-name { cursor: pointer; }
 .adm-match-rule span { flex: 1; }
 .adm-match-rule > button:last-child { border: 0; background: none; font: inherit; cursor: pointer; }
 .adm-match-stats { width: 100%; border-collapse: collapse; }
+.adm-fair { overflow-x: auto; }
+.adm-fair td { white-space: nowrap; }
 .adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }
+
+/* 识谱上报：左边原图叠子，右边信息和按钮 */
+.adm-card.adm-rec { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px; align-items: flex-start; }
+.adm-rec > .adm-stack { flex: 1 1 260px; }
+.adm-rec-img { position: relative; flex: 1 1 320px; max-width: 480px; cursor: crosshair; user-select: none; }
+.adm-rec-img img { display: block; width: 100%; height: 100%; }
+.adm-rec-stone { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; pointer-events: none; opacity: 0.85; }
+.adm-rec-stone.black { background: #111; color: #fff; box-shadow: 0 0 0 2px #e0a100; }
+.adm-rec-stone.white { background: #fff; color: #111; box-shadow: 0 0 0 2px #e0a100; }
+.adm-rec-grid { position: absolute; border: 2px dashed #d4570f; pointer-events: none; box-sizing: border-box; }
+.adm-rec-dot { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #d4570f; pointer-events: none; }

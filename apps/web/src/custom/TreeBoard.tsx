@@ -128,7 +128,7 @@ export function TreeBoard({
 
   return (
     <div class="stack" style={{ gap: '8px' }}>
-      <Board stones={all} onPick={pick} showNumbers numberFrom={base.length} hints={hints} hideLastMark={!steps.length} />
+      <Board stones={all} onPick={pick} onBack={n ? () => step(n - 1) : undefined} showNumbers numberFrom={base.length} hints={hints} hideLastMark={!steps.length} />
       {refused}
       <div class="pz-note" aria-live="polite">
         {msg || tip}

@@ -2,6 +2,9 @@ import { useEffect, useState } from 'preact/hooks';
 import type { SiteConfig } from '@renju/core';
 import { setTrackedMode, track, trackedMode } from './track.ts';
 
+/** 简易模式暂时关掉：关着时全站只有完整模式，入口都不出现。以后彻底删的时候连这个开关一起删。 */
+export const SIMPLE_MODE_OPEN = false;
+
 /** 这台设备用简易模式还是完整模式（存在本机；房间本身不分） */
 export type Mode = 'simple' | 'full';
 
@@ -16,6 +19,7 @@ export function getMode(site: SiteConfig): Mode {
 }
 
 function readMode(site: SiteConfig): Mode {
+  if (!SIMPLE_MODE_OPEN) return 'full';
   try {
     const v = localStorage.getItem(KEY);
     if (v === 'simple' || v === 'full') return v;
@@ -24,6 +28,7 @@ function readMode(site: SiteConfig): Mode {
 }
 
 export function setMode(mode: Mode): void {
+  if (!SIMPLE_MODE_OPEN) return;
   const from = trackedMode();
   try {
     localStorage.setItem(KEY, mode);

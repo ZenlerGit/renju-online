@@ -5,6 +5,8 @@
  * 浏览器要求用户先有过一次点击才能出声，所以第一次点击时才创建 AudioContext。
  * 静音设置保存在浏览器里。
  */
+import type { StartSfxSet } from '@renju/core';
+
 const MUTE_KEY = 'renju.muted';
 
 let ctx: AudioContext | null = null;
@@ -318,5 +320,71 @@ export function playVoice(url: string, from: string, gapSeconds: number): boolea
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * 开局音效：准备后的倒计时每秒一声（tick），开始一声（go）。四套音色都是现场合成，没有音频文件。
+ * 跟随静音设置：静音或后台关掉时 audio() 返回 null，什么也不响。
+ */
+export function playStartCue(kind: 'tick' | 'go', set: StartSfxSet): void {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + 0.02;
+  const tone = (f: number, s: number, dur: number, type: OscillatorType, vol: number, f2?: number) => {
+    const osc = a.createOscillator();
+    const g = a.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f, s);
+    if (f2) osc.frequency.exponentialRampToValueAtTime(f2, s + dur);
+    g.gain.setValueAtTime(0.0001, s);
+    g.gain.exponentialRampToValueAtTime(vol, s + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    osc.connect(g).connect(a.destination);
+    osc.start(s);
+    osc.stop(s + dur + 0.02);
+  };
+  const click = (s: number, freq: number, vol: number) => {
+    const len = Math.floor(a.sampleRate * 0.04);
+    const buf = a.createBuffer(1, len, a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const f = a.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    const g = a.createGain();
+    g.gain.value = vol;
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(s);
+  };
+  if (set === 'wood') {
+    if (kind === 'tick') tone(420, t, 0.08, 'triangle', 0.16, 190);
+    else {
+      tone(520, t, 0.1, 'triangle', 0.22, 240);
+      tone(520, t + 0.16, 0.14, 'triangle', 0.24, 200);
+    }
+  } else if (set === 'electronic') {
+    if (kind === 'tick') tone(1000, t, 0.06, 'square', 0.05);
+    else {
+      tone(880, t, 0.12, 'square', 0.07);
+      tone(1320, t + 0.14, 0.24, 'square', 0.08);
+    }
+  } else if (set === 'stone') {
+    if (kind === 'tick') click(t, 1800, 0.5);
+    else {
+      click(t, 1800, 0.6);
+      tone(110, t, 0.18, 'sine', 0.3, 60);
+      click(t + 0.2, 2400, 0.35);
+    }
+  } else {
+    // bell
+    if (kind === 'tick') tone(1320, t, 0.5, 'sine', 0.1);
+    else {
+      tone(880, t, 1.1, 'sine', 0.16);
+      tone(1760, t, 0.7, 'sine', 0.06);
+      tone(1320, t + 0.12, 0.9, 'sine', 0.09);
+    }
   }
 }

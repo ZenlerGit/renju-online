@@ -6,7 +6,7 @@ import { authHeaders, ensureAccount, getBlocked, getNickname, getUserId, setBloc
 import { unlockAudio } from '../sound.ts';
 import { useSite } from '../site.ts';
 import { usePrefs } from '../prefs.ts';
-import type { Mode } from '../mode.ts';
+import { SIMPLE_MODE_OPEN, type Mode } from '../mode.ts';
 import { ModeSwitchDialog } from './ModeSwitch.tsx';
 import { DEBUG_CODE, toggleDeviceDebug } from '../engine/debug.ts';
 import { syncEngineDebugPanel } from './EngineDebug.tsx';
@@ -99,7 +99,7 @@ export function SettingsMenu(p: SettingsMenuProps) {
             {sub === 'mode' ? (
               <>
                 {back('切换模式')}
-                {(['simple', 'full'] as Mode[]).map((m) => (
+                {((SIMPLE_MODE_OPEN ? ['simple', 'full'] : ['full']) as Mode[]).map((m) => (
                   <button key={m} class={`pop-item pref-item pref-mode${prefs.mode === m ? ' on' : ''}`} role="menuitemradio" aria-checked={prefs.mode === m} onClick={() => prefs.mode !== m && (close(), setSwitchTo(m))}>
                     <span class="grow">
                       <b>{MODE_TEXT[m][0]}</b>

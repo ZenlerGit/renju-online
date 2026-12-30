@@ -456,6 +456,51 @@ describe('房主、座位与连接', () => {
   });
 });
 
+describe('格式不对的消息', () => {
+  it('不是 JSON、字段缺了或类型不对、不认识的消息：回 bad-request，不断线，房间照常', async () => {
+    const id = await createRoom('g1');
+    const a = await Player.join(id, 'g1', '甲');
+    const b = await Player.join(id, 'g2', '乙');
+    await startGame([a, b], [[0, 0], [1, 0]], a);
+    const bad = [
+      '不是 JSON',
+      'null',
+      '[1, 2]',
+      '7',
+      '{}',
+      JSON.stringify({ t: 'nope' }),
+      JSON.stringify({ t: 'move', x: '7', y: 7 }),
+      JSON.stringify({ t: 'move', x: 7.5, y: 7 }),
+      JSON.stringify({ t: 'move', x: 7 }),
+      JSON.stringify({ t: 'sit', team: 2, seat: 0 }),
+      JSON.stringify({ t: 'opening', action: null }),
+      JSON.stringify({ t: 'free', op: { op: 'play', x: 1 }, rev: 0 }),
+      JSON.stringify({ t: 'chat', channel: 'all', text: 'hi' }),
+      JSON.stringify({ t: 'config', patch: [1] }),
+      JSON.stringify({ t: 'botResult', id: 5, x: 1, y: 1 }),
+    ];
+    for (const text of bad) a.ws.send(text);
+    await sleep(300);
+    expect(a.errors.filter((e) => e === 'bad-request')).toHaveLength(bad.length);
+    expect(a.ws.readyState).toBe(a.ws.OPEN);
+    await move(a, 7, 7);
+    expect(a.room!.game!.moves).toHaveLength(1);
+    a.close();
+    b.close();
+  });
+
+  it('版本不对的 hello 先回 version，别的字段不对也一样', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { perMessageDeflate: false });
+    const got: string[] = [];
+    ws.on('message', (d) => got.push((JSON.parse(String(d)) as { code?: string }).code ?? ''));
+    await new Promise((ok) => ws.once('open', ok));
+    ws.send(JSON.stringify({ t: 'hello', v: 1, userId: 5 }));
+    await sleep(200);
+    expect(got).toEqual(['version']);
+    ws.close();
+  });
+});
+
 describe('互动道具', () => {
   it('扔给房间里的人，所有人都收到；3 秒一次；不能扔给自己或不在房间的人；禁言的人不能扔', async () => {
     const id = await createRoom('p1');

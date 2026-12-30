@@ -1,6 +1,6 @@
 import { BOARD_SIZE, getRule, isAlternating, movesToString, positionFromMoves, type AnalysisPoint, type MovePoint, type Point, type Position, type RuleId } from '@renju/core';
 import { boardLines, forcedBlock, legalMove, localAnalyze, markWin, RULE_CODE, vcfWin, type Candidate } from '@renju/engine/browser';
-import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, WALLS_DIR, threadsSupported } from './files.ts';
+import { ENGINE_DIR, ENGINE_REV, ENGINE_SCRIPT, ENGINE_WASM, MULTI_SCRIPT, MULTI_WASM, engineFiles, fetchEngineFile, fetchScript, FILE_BYTES, hasMultiEngine, recommendedThreads, RULE_WEIGHTS, simdSupported, WALLS_DIR, threadsSupported } from './files.ts';
 import type { FromWorker, ToWorker } from './host.ts';
 import { loadSite } from '../site.ts';
 import { debugNote, debugRunStart, debugSend, debugServerRun } from './debug.ts';
@@ -131,6 +131,8 @@ function engineFor(rule: RuleId, walls: boolean, onProgress: (p: AnalyzeProgress
   // 还没决定用哪个版本时先放一个空壳：这期间被换掉的话，真引擎一建好就关掉
   let dropped = false;
   const pending: EngineChannel = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => void (dropped = true) };
+  /** 文件都下好了：之后再出错才是引擎自己起不来 */
+  let downloaded = false;
   const l: Live = { rule, walls, worker: pending, ready: Promise.resolve(), mode: '检测中', multi: false, detail: '' };
   const start = async (kind: EngineKind) => {
     const useMulti = kind === 'multi';
@@ -166,6 +168,8 @@ function engineFor(rule: RuleId, walls: boolean, onProgress: (p: AnalyzeProgress
         return kind === 'native' ? nativeFile(n, onBytes).then(() => undefined) : fetchEngineFile(n, onBytes, 'auto', dir);
       }),
     );
+    if (useMulti) await fetchScript(multiUrl);
+    downloaded = true;
     onProgress({ kind: 'init' });
     const files: Record<string, ArrayBuffer> = {};
     names.forEach((n, i) => {
@@ -221,6 +225,7 @@ function engineFor(rule: RuleId, walls: boolean, onProgress: (p: AnalyzeProgress
         l.worker.terminate();
       }
     }
+    downloaded = false;
     const useMulti = !multiBroken() && (await hasMultiEngine());
     if (!useMulti) {
       debugNote('engine', `用单线程：${multiBroken() ? '本机记录过多线程启动失败' : !threadsSupported() ? '页面没开跨源隔离（crossOriginIsolated 为假）' : '服务器上没有多线程文件'}`);
@@ -229,7 +234,8 @@ function engineFor(rule: RuleId, walls: boolean, onProgress: (p: AnalyzeProgress
     try {
       await start('multi');
     } catch (err) {
-      if (dropped || live !== l) throw err;
+      // 没下下来是网络的事，不怪多线程：报错，下次用时重新来
+      if (dropped || live !== l || !downloaded) throw err;
       // 多线程版起不来（崩了或卡住超时）：记下来，以后这台设备直接用单线程，这次马上换单线程重来
       console.warn('多线程引擎启动失败，改用单线程：', err);
       debugNote('engine', `多线程启动失败，退回单线程：${err instanceof Error ? err.message : String(err)}`);

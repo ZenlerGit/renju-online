@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Point, PuzzlePosition, Stone } from '@renju/core';
+import { PLAYER_REASONS, RECOGNIZE_REASONS, type Point, type PuzzlePosition, type RecognizeReason, type RecognizeStone, type Stone } from '@renju/core';
 import type { StoneRead } from '../recognize/index.ts';
+import { debugNote } from '../engine/debug.ts';
+import { onAppDrop } from '../appDrop.ts';
+import { reportRecognize } from '../recognize/report.ts';
+import { useTip } from '../custom/Tip.tsx';
 
 interface Cell {
   x: number;
@@ -30,20 +34,24 @@ function fakeOrder(cells: Cell[]): Point[] | null {
   return out;
 }
 
+/** 拖进来或粘贴的东西里的第一张图；有的手机不写文件类型，也当图片试着认 */
+const imageIn = (d: DataTransfer | null): File | undefined => [...(d?.files ?? [])].find((f) => !f.type || f.type.startsWith('image/'));
+
+/** 图片识谱：先选图（点加号、拖进来、电脑上 Ctrl+V 粘贴），再认棋子；认完也能直接拖或粘贴下一张 */
 export function ImageImportDialog({
-  file,
-  onRetry,
   onClose,
   onImport,
   onPosition,
 }: {
-  file: File;
-  onRetry: () => void;
   onClose: () => void;
   onImport?: (moves: Point[], title: string, fakeOrder?: boolean) => void;
   /** 只要黑白子、不要手序（出题用）：给了就只显示一个「导入」 */
   onPosition?: (pos: PuzzlePosition) => void;
 }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [over, setOver] = useState(false);
+  const [tip, setTip] = useState('');
+  const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState('');
   const [first, setFirst] = useState<StoneRead | null>(null);
   const [cells, setCells] = useState<Cell[]>([]);
@@ -56,6 +64,11 @@ export function ImageImportDialog({
   const [peek, setPeek] = useState(false);
   const [show, setShow] = useState({ black: true, white: true });
   const [baseW, setBaseW] = useState(300);
+  /** 读出来的手数（玩家改之前的），上报时和改后的比 */
+  const [readNums, setReadNums] = useState<{ x: number; y: number; n: number }[] | null>(null);
+  /** 「识别不准」：closed 没点，open 在挑原因，sent 这张图报过了 */
+  const [report, setReport] = useState<'closed' | 'open' | 'sending' | 'sent'>('closed');
+  const [tipView, showTip] = useTip();
   const alive = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -117,6 +130,41 @@ export function ImageImportDialog({
   const dragged = () => !!gesture.current?.moved;
 
   useEffect(() => {
+    const take = (f: File | undefined) => {
+      setTip(f ? '' : '没拿到图片，点加号选一张');
+      if (f) setFile(f);
+    };
+    const note = (how: string, d: DataTransfer | null) => debugNote('input', `${how}：类型 ${[...(d?.types ?? [])].join('、') || '无'}；文件 ${[...(d?.files ?? [])].map((f) => `${f.type || '没写类型'} ${f.size} 字节`).join('、') || '无'}`);
+    // 弹框开着时整页都能放：放偏了浏览器也不会跳去打开那张图
+    const drag = (e: DragEvent) => {
+      e.preventDefault();
+      setOver(e.type === 'dragover');
+    };
+    const drop = (e: DragEvent) => {
+      drag(e);
+      note('拖进来', e.dataTransfer);
+      take(imageIn(e.dataTransfer));
+    };
+    const paste = (e: ClipboardEvent) => {
+      note('粘贴', e.clipboardData);
+      take(imageIn(e.clipboardData));
+    };
+    window.addEventListener('dragover', drag);
+    window.addEventListener('dragleave', drag);
+    window.addEventListener('drop', drop);
+    window.addEventListener('paste', paste);
+    const offApp = onAppDrop(take);
+    return () => {
+      window.removeEventListener('dragover', drag);
+      window.removeEventListener('dragleave', drag);
+      window.removeEventListener('drop', drop);
+      window.removeEventListener('paste', paste);
+      offApp();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!file) return;
     alive.current = true;
     const u = URL.createObjectURL(file);
     setUrl(u);
@@ -125,6 +173,8 @@ export function ImageImportDialog({
     setErr('');
     setNumbered(false);
     setSel(null);
+    setReadNums(null);
+    setReport('closed');
     const t = window.setTimeout(async () => {
       try {
         await afterPaint();
@@ -159,7 +209,7 @@ export function ImageImportDialog({
   }, [reading]);
 
   const readNumbers = () => {
-    if (!first) return;
+    if (!first || !file) return;
     setSel(null);
     setReading({ stage: 1, since: Date.now() });
     window.setTimeout(async () => {
@@ -168,6 +218,7 @@ export function ImageImportDialog({
         const m = await import('../recognize/index.ts');
         const got = await m.readNumbers(file, first, (stage) => alive.current && setReading({ stage, since: Date.now() }));
         if (!alive.current) return;
+        setReadNums(got);
         setCells((cur) =>
           cur.map((c) => {
             const g = got.find((e) => e.x === c.x && e.y === c.y);
@@ -182,6 +233,47 @@ export function ImageImportDialog({
       }
     }, 60);
   };
+
+  /** 点了原因就发：原图、识别结果，玩家改过的话连改后的盘面；不再问 */
+  const sendReport = async (reason: RecognizeReason) => {
+    if (!file) return;
+    setReport('sending');
+    const read = first?.geom
+      ? {
+          stones: first.stones.map((s) => ({ ...s, n: readNums?.find((g) => g.x === s.x && g.y === s.y)?.n ?? null })),
+          grid: first.geom.grid,
+          canvas: first.geom.canvas,
+          gridFallback: first.gridFallback,
+          confidence: first.confidence,
+          numbered,
+        }
+      : null;
+    const now: RecognizeStone[] = cells.map((c) => ({ x: c.x, y: c.y, stone: c.stone, n: c.n }));
+    const key = (l: RecognizeStone[]) => l.map((s) => `${s.x},${s.y},${s.stone},${s.n ?? ''}`).sort().join(';');
+    const edited = read && key(now) !== key(read.stones) ? now : null;
+    const ok = await reportRecognize(file, reason, read, edited);
+    if (!alive.current) return;
+    setReport(ok ? 'sent' : 'open');
+    showTip(ok ? { title: '已上报', text: '谢谢，我们会用它改进识谱' } : { title: '没发出去', text: '网络不好或今天报得太多了，过会儿再试' });
+  };
+  const reportUi = (
+    <div class="ir-report">
+      {report === 'sent' ? (
+        <span class="tiny muted">✓ 已上报</span>
+      ) : report === 'closed' ? (
+        <button type="button" class="ir-report-btn" onClick={() => setReport('open')}>识别不准</button>
+      ) : (
+        <>
+          <div class="ir-reasons" role="group" aria-label="哪里不准">
+            {PLAYER_REASONS.map((k) => (
+              <button key={k} type="button" class="btn btn-sm" disabled={report === 'sending'} onClick={() => void sendReport(k)}>{RECOGNIZE_REASONS[k]}</button>
+            ))}
+          </div>
+          <span class="tiny muted">图片会发给我们改进识谱</span>
+        </>
+      )}
+    </div>
+  );
 
   const total = cells.length;
   const count = useMemo(() => {
@@ -233,7 +325,7 @@ export function ImageImportDialog({
   return (
     <div class="overlay" onClick={onClose}>
       <div
-        class="dialog ir-dialog"
+        class={`dialog ir-dialog${over ? ' over' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="图片识谱"
@@ -247,7 +339,27 @@ export function ImageImportDialog({
           <button class="btn btn-sm" aria-label="关闭" onClick={onClose}>✕</button>
         </div>
 
-        {!first && !err ? (
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (f) setFile(f);
+          }}
+        />
+        {!file ? (
+          <button type="button" class="ir-drop" aria-label="选图片" onClick={() => input.current?.click()}>
+            <span class="ir-plus" aria-hidden="true">＋</span>
+            <span class="small ir-touch">点一下选图，或把图片拖进来</span>
+            <span class="small ir-mouse">点一下选图，或拖进来，或 Ctrl+V</span>
+          </button>
+        ) : null}
+        {tip ? <span class="small" role="status" style={{ color: '#b42318' }}>{tip}</span> : null}
+
+        {file && !first && !err ? (
           <div class="stack" style={{ gap: '8px', alignItems: 'center', padding: '12px 0' }} aria-live="polite">
             {url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '8px', opacity: 0.6 }} /> : null}
             <span class="bold">正在认棋子…</span>
@@ -260,8 +372,12 @@ export function ImageImportDialog({
             <span class="small" style={{ color: '#b42318' }}>{err}</span>
             <div class="row" style={{ gap: '6px' }}>
               <span class="grow" />
-              <button class="btn btn-sm btn-primary" onClick={onRetry}>换一张图</button>
+              {report === 'sent' ? <span class="tiny muted">✓ 已上报</span> : (
+                <button class="btn btn-sm" disabled={report === 'sending'} onClick={() => void sendReport('fail')}>上报这张图</button>
+              )}
+              <button class="btn btn-sm btn-primary" onClick={() => input.current?.click()}>换一张图</button>
             </div>
+            {report === 'sent' ? null : <span class="tiny muted">上报会把图片发给我们改进识谱</span>}
           </>
         ) : null}
 
@@ -419,8 +535,10 @@ export function ImageImportDialog({
                 )}
               </div>
             ) : null}
+            {!reading ? reportUi : null}
           </>
         ) : null}
+        {tipView}
       </div>
     </div>
   );

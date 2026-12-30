@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
+import { BaseFileCard } from './admin/BaseFile.tsx';
 import { OpeningBookCards } from './admin/OpeningBookForm.tsx';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
@@ -34,7 +35,7 @@ import { Board, type BoardStone } from '../components/Board.tsx';
 import { invalidateSite } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
 import { AiForm, EndgameAiCard, resetAi, type AiTab } from './admin/AiForm.tsx';
-import { FeaturesForm, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
+import { FeaturesForm, GifTimingCard, PosterCard, PuzzleLimitsCard } from './admin/ContentForms.tsx';
 import { HomeCarouselForm, HomeNewsForm, HomeQuickForm } from './admin/HomeForms.tsx';
 import { SplashForm } from './admin/SplashForm.tsx';
 import { DebugLog } from './admin/DebugLog.tsx';
@@ -43,11 +44,14 @@ import { DuoCard, DuoTextCard } from './admin/DuoForm.tsx';
 import { call, Field, fmtTime, Num, range, Select, Tabs, Toggle } from './admin/kit.tsx';
 import { SiteTransfer } from './admin/SiteTransfer.tsx';
 import { SpeechForm } from './admin/SpeechForm.tsx';
+import { StartSfxForm } from './admin/StartSfxForm.tsx';
+import { PackForm } from './admin/PackForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
+import { RecognizeReports } from './admin/RecognizeReports.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
-import { AwayForm, FullModeForm, SimpleForm } from './admin/RoomForms.tsx';
+import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
 import { SearchBox, type Hit } from './admin/SearchBox.tsx';
 import '../admin.css';
 
@@ -248,8 +252,8 @@ function Console({ onOut }: { onOut: () => void }) {
       case 'simple': return <SimpleForm {...form} />;
       case 'away': return <AwayForm {...form} />;
       case 'ai': return <AiForm {...form} tab={t as AiTab} />;
-      case 'puzzles': return <PuzzleLimitsCard {...form} />;
-      case 'chat': return <><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /></>;
+      case 'puzzles': return <><PuzzleLimitsCard {...form} /><GifTimingCard {...form} /></>;
+      case 'chat': return <><PickPresetForm {...form} /><PhrasesForm {...form} onError={notices.onError} onOut={onOut} /><SpeechForm {...form} /><StartSfxForm {...form} /><PackForm {...form} /></>;
       case 'texts': return <><TextsForm {...form} saved={saved} onSaveAgain={(c) => void save(c)} busy={busy} /><PosterCard {...form} /></>;
       case 'features': return <FeaturesForm {...form} />;
       case 'home': return t === 'quick' ? <HomeQuickForm {...form} notices={notices} /> : t === 'news' ? <HomeNewsForm {...form} notices={notices} /> : <HomeCarouselForm {...form} notices={notices} />;
@@ -362,7 +366,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
-          {page.id === 'feedback' ? <FeedbackList /> : null}
+          {page.id === 'feedback' ? (tab === 'recognize' ? <RecognizeReports /> : <FeedbackList />) : null}
           {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
           {page.id === 'transfer' ? <SiteTransfer /> : null}
@@ -2377,6 +2381,14 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <div class="adm-stack">
+      <BaseFileCard
+        note={`基础题库在服务器上，不在代码仓库里。整份换用求解器出的结果文件（有 problems 列表）。现在收了 ${stats.buckets.filter((b) => b.source === stats.baseSource).reduce((n, b) => n + b.count, 0)} 题。`}
+        path="/api/manage/vcf/base"
+        onDone={() => void load()}
+        onOk={onOk}
+        onError={onError}
+        onOut={onOut}
+      />
       <section class="adm-card adm-pad">
         <div class="adm-row-between" style={{ gap: '10px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
@@ -3061,6 +3073,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <>
+      <BaseFileCard note="基础题库在服务器上，不在代码仓库里。整份换用标准格式的题集文件（和讲题面板读的 sanshou/puzzles.json 一样）。" path="/api/manage/sanshou/base" onDone={() => void load()} onOk={onOk} onError={onError} onOut={onOut} />
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <div>

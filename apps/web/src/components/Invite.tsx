@@ -270,7 +270,7 @@ export function InviteDialog({ roomId, config, onClose }: { roomId: string; conf
         </div>
         <div class="row" style={{ gap: '2px', justifyContent: 'center' }}>
           {arrow(-1)}
-          <img src={poster} alt={`邀请海报（${THEMES[theme]!.name}）：${inviteTitle(roomId, config)}，长按识别二维码进入`} style={{ width: 'min(220px, 58vw)', aspectRatio: `${PW} / ${PH}`, borderRadius: '12px', boxShadow: '0 2px 10px rgba(0,0,0,0.12)' }} />
+          <img class="selectable" src={poster} alt={`邀请海报（${THEMES[theme]!.name}）：${inviteTitle(roomId, config)}，长按识别二维码进入`} style={{ width: 'min(220px, 58vw)', aspectRatio: `${PW} / ${PH}`, borderRadius: '12px', boxShadow: '0 2px 10px rgba(0,0,0,0.12)' }} />
           {arrow(1)}
         </div>
         <div class="row" style={{ justifyContent: 'center', gap: '6px' }} aria-hidden="true">
@@ -317,7 +317,7 @@ function WeChatGuide({ poster, onClose }: { poster: string; onClose: () => void 
         点右上角 ··· 发送给朋友或群
       </span>
       <span style={{ fontSize: '15px', marginTop: '8px', color: '#ddd' }}>也可以长按下方海报，发送图片</span>
-      <img src={poster} alt="邀请海报，长按可以发送或识别二维码" style={{ width: 'min(230px, 60vw)', marginTop: '22px', borderRadius: '12px' }} onClick={(e) => e.stopPropagation()} />
+      <img class="selectable" src={poster} alt="邀请海报，长按可以发送或识别二维码" style={{ width: 'min(230px, 60vw)', marginTop: '22px', borderRadius: '12px' }} onClick={(e) => e.stopPropagation()} />
       <span class="small" style={{ marginTop: '16px', color: '#bbb' }}>
         点任意处关闭
       </span>

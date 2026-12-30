@@ -1,6 +1,7 @@
 package je.qd.herzking.renju;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
@@ -17,18 +18,13 @@ import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -37,7 +33,7 @@ import java.util.zip.ZipInputStream;
 
 /**
  * 网页用的离线朗读：sherpa-onnx（https://github.com/k2-fsa/sherpa-onnx ，Apache-2.0）把文字合成声音，App 自己放出来。
- * APK 里只带库，语音模型是网站上的 tts/<名字>.zip，网页第一次要念时叫这里下载、解压，存在手机上，以后不再下。
+ * 语音模型是 APK 里带的，或资源清单里的 /tts/<名字>.zip（用到才下，由 AssetStore 下载、对校验值），网页第一次要念时叫这里备好、解压，存在手机上，以后不再下。
  *
  * zip 里平铺几个文件，config.json 写用哪种模型和各文件名：
  * {"type":"vits"或"matcha", "model", "vocoder"（matcha 才有）, "lexicon", "tokens", "ruleFsts":["number.fst",…], "sid"}
@@ -46,14 +42,14 @@ import java.util.zip.ZipInputStream;
  * 下载了多少字节是 progress，下完、念完是 done，失败或被打断是 exit。
  */
 final class SpeechBridge {
-    private static final String FILES_URL = BuildConfig.HOME_URL + "tts/";
+    private static final String FILES_PATH = "/tts/";
     private static final Pattern NAME = Pattern.compile("[a-z0-9-]{1,40}");
     private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.-]{1,80}");
     private static final int MAX_TEXT = 2000;
-    private static final int DOWNLOAD_TRIES = 3;
 
     private final WebView webView;
     private final Context context;
+    private final AssetStore assets;
     private final File root;
     /** 合成和播放都在这一个线程里按顺序做 */
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -66,19 +62,20 @@ final class SpeechBridge {
     private int sid;
 
     /** 库在 APK 里、系统够新才返回桥，不然返回 null（网页用系统自带的朗读） */
-    static SpeechBridge create(Context context, WebView webView) {
+    static SpeechBridge create(Context context, WebView webView, AssetStore assets) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null;
         try {
             System.loadLibrary("sherpa-onnx-jni");
         } catch (UnsatisfiedLinkError e) {
             return null;
         }
-        return new SpeechBridge(context, webView);
+        return new SpeechBridge(context, webView, assets);
     }
 
-    private SpeechBridge(Context context, WebView webView) {
+    private SpeechBridge(Context context, WebView webView, AssetStore assets) {
         this.webView = webView;
         this.context = context.getApplicationContext();
+        this.assets = assets;
         // 不备份的目录：模型几十 MB，不占用户的云备份
         this.root = new File(context.getNoBackupFilesDir(), "tts");
     }
@@ -232,36 +229,24 @@ final class SpeechBridge {
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
-    /** 下完对上网站给的校验值再解压；解压到临时目录，全解完才改成正式的名字，所以正式目录一定是完整的 */
+    /**
+     * 打进 APK 的模型包（assets/tts/<名字>.zip，打包时现做）直接解；没有就由 AssetStore 下载（对过清单里的校验值）。
+     * 解压到临时目录，全解完才改成正式的名字，所以正式目录一定是完整的；解完删掉下载的包
+     */
     private void fetch(int id, String name) throws Exception {
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("不能建目录");
-        File zip = new File(root, name + ".zip.part");
-        // 打进 APK 的模型（assets/tts/<名字>.zip）直接用，不用下载；没有就从网站下
-        try (InputStream bundled = bundled(name)) {
-            if (bundled != null) {
-                try (OutputStream out = new FileOutputStream(zip)) {
-                    byte[] buf = new byte[1 << 16];
-                    int n;
-                    while ((n = bundled.read(buf)) > 0) out.write(buf, 0, n);
-                }
-            } else {
-                for (int i = 1; ; i++) {
-                    try {
-                        String sum = checksum(name + ".zip");
-                        String got = save(id, FILES_URL + name + ".zip", zip);
-                        if (!got.equals(sum)) throw new IOException("下载的文件不对");
-                        break;
-                    } catch (IOException e) {
-                        if (i == DOWNLOAD_TRIES) throw e;
-                        Thread.sleep(2000L * i);
-                    }
-                }
-            }
+        String path = FILES_PATH + name + ".zip";
+        AssetFileDescriptor zip = bundled(name);
+        if (zip == null) zip = assets.open(path);
+        if (zip == null) {
+            assets.fetch(path, n -> emit(id, "progress", String.valueOf(n)));
+            zip = assets.open(path);
+            if (zip == null) throw new IOException("模型包没备好");
         }
         File tmp = new File(root, name + ".part");
         wipe(tmp);
         if (!tmp.mkdirs()) throw new IOException("不能建目录");
-        try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
+        try (AssetFileDescriptor z = zip; ZipInputStream in = new ZipInputStream(z.createInputStream())) {
             byte[] buf = new byte[1 << 16];
             ZipEntry e;
             while ((e = in.getNextEntry()) != null) {
@@ -272,18 +257,17 @@ final class SpeechBridge {
                 }
             }
         } finally {
-            //noinspection ResultOfMethodCallIgnored
-            zip.delete();
+            assets.drop(path);
         }
         if (!new File(tmp, "config.json").isFile()) throw new IOException("模型包里没有 config.json");
         wipe(dir(name));
         if (!tmp.renameTo(dir(name))) throw new IOException("存不了文件");
     }
 
-    /** 打进 APK 的模型包；没打进去就是 null */
-    private InputStream bundled(String name) {
+    /** 打进 APK 的模型包；没打进去就是 null。zip 在安装包里不压缩，能直接按位置读 */
+    private AssetFileDescriptor bundled(String name) {
         try {
-            return context.getAssets().open("tts/" + name + ".zip");
+            return context.getAssets().openFd("tts/" + name + ".zip");
         } catch (IOException e) {
             return null;
         }
@@ -295,58 +279,6 @@ final class SpeechBridge {
             f.delete();
         //noinspection ResultOfMethodCallIgnored
         d.delete();
-    }
-
-    /** 网站上 tts/SHA256SUMS 每行「校验值  文件名」 */
-    private static String checksum(String file) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(FILES_URL + "SHA256SUMS").openConnection();
-        conn.setConnectTimeout(15_000);
-        conn.setReadTimeout(20_000);
-        try {
-            if (conn.getResponseCode() != 200) throw new IOException("网站回了 " + conn.getResponseCode());
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    String[] cols = line.trim().split("\\s+");
-                    if (cols.length == 2 && cols[1].equals(file)) return cols[0];
-                }
-            }
-        } finally {
-            conn.disconnect();
-        }
-        throw new IOException("网站上没有 " + file);
-    }
-
-    /** 把网址的内容存成文件，边下边报进度，返回 SHA-256 */
-    private String save(int id, String url, File file) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(15_000);
-        conn.setReadTimeout(20_000);
-        conn.setRequestProperty("Accept-Encoding", "identity");
-        try {
-            if (conn.getResponseCode() != 200) throw new IOException("网站回了 " + conn.getResponseCode());
-            MessageDigest sha = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(file)) {
-                byte[] buf = new byte[1 << 16];
-                long total = 0;
-                long reported = 0;
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                    sha.update(buf, 0, n);
-                    total += n;
-                    if (total - reported >= 256 * 1024) {
-                        reported = total;
-                        emit(id, "progress", String.valueOf(total));
-                    }
-                }
-            }
-            StringBuilder hex = new StringBuilder();
-            for (byte b : sha.digest()) hex.append(String.format("%02x", b));
-            return hex.toString();
-        } finally {
-            conn.disconnect();
-        }
     }
 
     private static String read(File f) throws IOException {

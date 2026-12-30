@@ -81,4 +81,5 @@ cp "$WORK/rapfi/Copying.txt" "$OUT/LICENSE-GPL-3.0.txt"
 cp "$N/LICENSE" "$OUT/LICENSE-networks-CC0.txt"
 cp "$ROOT/scripts/rapfi-wasm/NOTICE.txt" "$OUT/NOTICE.txt"
 (cd "$OUT" && sha256sum rapfi*.js rapfi*.wasm *.bin *.lz4 > SHA256SUMS)
+node "$ROOT/scripts/asset-index.mjs" "$OUT"
 ls -la "$OUT"

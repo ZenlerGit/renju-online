@@ -1,6 +1,6 @@
 # /etc/systemd/system/renju-backup.timer
 [Unit]
-Description=renju-online 每天凌晨 4 点备份数据库
+Description=renju-online 每天凌晨 4 点备份数据库和数据目录里的文件
 
 [Timer]
 OnCalendar=*-*-* 04:00:00
