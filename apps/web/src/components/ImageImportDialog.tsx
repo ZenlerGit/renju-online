@@ -44,7 +44,7 @@ export function ImageImportDialog({
   onPosition,
 }: {
   onClose: () => void;
-  onImport?: (moves: Point[], title: string, fakeOrder?: boolean) => void;
+  onImport?: (moves: Point[], title: string, fakeOrder?: boolean, size?: number) => void;
   /** 只要黑白子、不要手序（出题用）：给了就只显示一个「导入」 */
   onPosition?: (pos: PuzzlePosition) => void;
 }) {
@@ -56,6 +56,13 @@ export function ImageImportDialog({
   const [first, setFirst] = useState<StoneRead | null>(null);
   const [cells, setCells] = useState<Cell[]>([]);
   const [err, setErr] = useState('');
+  /** 认出来的路数（默认 15） */
+  const [size, setSize] = useState(15);
+  /** 15 路认不上：这里是建议的路数，玩家选好再认 */
+  const [pick, setPick] = useState<number | null>(null);
+  const [sizePick, setSizePick] = useState(15);
+  /** 玩家选的路数，只对这张图有效 */
+  const [chosen, setChosen] = useState<{ file: File; n: number } | null>(null);
   const [reading, setReading] = useState<Reading>(null);
   const [tick, setTick] = useState(0);
   const [numbered, setNumbered] = useState(false);
@@ -175,15 +182,22 @@ export function ImageImportDialog({
     setSel(null);
     setReadNums(null);
     setReport('closed');
+    setPick(null);
     const t = window.setTimeout(async () => {
       try {
         await afterPaint();
         const m = await import('../recognize/index.ts');
-        const r = await m.readStones(file);
+        const r = await m.readStones(file, chosen && chosen.file === file ? chosen.n : undefined);
         if (!alive.current) return;
+        if (r.suspect) {
+          setPick(r.size);
+          setSizePick(r.size);
+          return;
+        }
         if (r.stones.length < 2) setErr('没在图里找到棋子。请用包含整个棋盘的截图或照片，尽量拍正、拍清楚。');
         else if (!r.geom) setErr('没找到棋盘网格，没法对照。请换一张拍得更正、整个棋盘都在里面的图。');
         else {
+          setSize(r.size);
           setFirst(r);
           setCells(r.stones.map((s) => ({ ...s, n: null })));
         }
@@ -196,7 +210,7 @@ export function ImageImportDialog({
       window.clearTimeout(t);
       URL.revokeObjectURL(u);
     };
-  }, [file]);
+  }, [file, chosen]);
 
   useEffect(() => {
     if (first && scrollRef.current) setBaseW(scrollRef.current.clientWidth || 300);
@@ -359,7 +373,21 @@ export function ImageImportDialog({
         ) : null}
         {tip ? <span class="small" role="status" style={{ color: '#b42318' }}>{tip}</span> : null}
 
-        {file && !first && !err ? (
+        {file && pick !== null && !first && !err ? (
+          <div class="stack" style={{ gap: '8px', alignItems: 'center', padding: '12px 0' }}>
+            <span class="bold">这张图不像 15 路棋盘</span>
+            <span class="tiny muted">选对路数再认，选错了手数会对不上</span>
+            <div class="row" style={{ gap: '6px', alignItems: 'center' }}>
+              <select class="input" aria-label="棋盘路数" value={sizePick} onChange={(e) => setSizePick(Number(e.currentTarget.value))}>
+                {Array.from({ length: 21 }, (_, i) => i + 5).map((n) => (
+                  <option key={n} value={n}>{n} 路</option>
+                ))}
+              </select>
+              <button class="btn btn-primary" onClick={() => file && setChosen({ file, n: sizePick })}>按 {sizePick} 路认</button>
+            </div>
+          </div>
+        ) : null}
+        {file && !first && !err && pick === null ? (
           <div class="stack" style={{ gap: '8px', alignItems: 'center', padding: '12px 0' }} aria-live="polite">
             {url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '8px', opacity: 0.6 }} /> : null}
             <span class="bold">正在认棋子…</span>
@@ -486,7 +514,8 @@ export function ImageImportDialog({
             {onPosition ? (
               <button
                 class="btn btn-primary ir-main"
-                disabled={!cells.length}
+                disabled={!cells.length || size !== 15}
+                title={size !== 15 ? '出题只支持 15 路' : undefined}
                 onClick={() => {
                   const of = (stone: Stone) => cells.filter((c) => c.stone === stone).map((c) => ({ x: c.x, y: c.y }));
                   onPosition({ black: of('black'), white: of('white') });
@@ -503,6 +532,8 @@ export function ImageImportDialog({
                       onImport?.(
                         [...cells].sort((a, b) => a.n! - b.n!).map((c) => ({ x: c.x, y: c.y })),
                         `图片识谱 · ${total} 手`,
+                        undefined,
+                        size,
                       )
                     }
                   >
@@ -517,7 +548,7 @@ export function ImageImportDialog({
                     <button
                       class={`btn ir-imp ${fake ? 'ok' : 'bad'}`}
                       disabled={!fake}
-                      onClick={() => fake && onImport?.(fake, `图片识谱 · 局面 ${fake.length} 子`, true)}
+                      onClick={() => fake && onImport?.(fake, `图片识谱 · 局面 ${fake.length} 子`, true, size)}
                     >
                       {fake ? (
                         <>

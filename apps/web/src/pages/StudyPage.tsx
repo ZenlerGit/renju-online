@@ -890,11 +890,11 @@ function GameStudy({ pickedRule, onFun }: { pickedRule?: RuleId; onFun: (code: s
             {() => (
               <ImageImportDialog
                 onClose={() => setImporting(false)}
-                onImport={(moves, title, noOrder) => {
+                onImport={(moves, title, noOrder, boardSize) => {
                   track('recognize');
                   setSnapshot(null);
                   setReviewOn(false);
-                  setLoaded({ tree: createReview(null, moves), walls: [], size: BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
+                  setLoaded({ tree: createReview(null, moves), walls: [], size: boardSize ?? BOARD_SIZE, rule, title, numbers: !noOrder, source: 'image' });
                   setImporting(false);
                 }}
               />
