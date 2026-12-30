@@ -888,7 +888,7 @@ function RoomDebugEditor({ initialSite }: { initialSite: SiteConfig }) {
   return (
     <div class="dbg-wrap">
       <header class="dbg-head glass">
-        <a class="btn btn-sm" href={`/manage?p=${simple ? 'simple' : 'full'}`}>‹ 回后台</a>
+        <a class="btn btn-sm" href={`/manage?p=room&t=${simple ? 'simple' : 'full'}`}>‹ 回后台</a>
         <h1>房间布局调试台{simple ? ' · 简易模式' : ''}</h1>
         <a class="btn btn-sm" href={simple ? '/debug/room' : '/debug/room?mode=simple'}>{simple ? '改完整模式布局' : '改简易模式布局'}</a>
         <div class="dbg-chips">
