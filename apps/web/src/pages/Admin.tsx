@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { loadOpeningBook } from '../openingBook.ts';
+import { BaseFileCard } from './admin/BaseFile.tsx';
 import { OpeningBookCards } from './admin/OpeningBookForm.tsx';
 import { APP_COMMIT, APP_VERSION } from '../version.ts';
 import type { BalancedCounts, OpeningBook } from '@renju/core';
@@ -2377,6 +2378,14 @@ function VcfPoolManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <div class="adm-stack">
+      <BaseFileCard
+        note={`基础题库在服务器上，不在代码仓库里。整份换用求解器出的结果文件（有 problems 列表）。现在收了 ${stats.buckets.filter((b) => b.source === stats.baseSource).reduce((n, b) => n + b.count, 0)} 题。`}
+        path="/api/manage/vcf/base"
+        onDone={() => void load()}
+        onOk={onOk}
+        onError={onError}
+        onOut={onOut}
+      />
       <section class="adm-card adm-pad">
         <div class="adm-row-between" style={{ gap: '10px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
@@ -3061,6 +3070,7 @@ function SanshouManager({ onOk, onError, onOut }: { onOk: (t: string) => void; o
 
   return (
     <>
+      <BaseFileCard note="基础题库在服务器上，不在代码仓库里。整份换用标准格式的题集文件（和讲题面板读的 sanshou/puzzles.json 一样）。" path="/api/manage/sanshou/base" onDone={() => void load()} onOk={onOk} onError={onError} onOut={onOut} />
       <section class="adm-card adm-pad">
         <div class="adm-row-between">
           <div>

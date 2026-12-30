@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -6,7 +6,8 @@ import { positionKey } from '@renju/core';
 import { VcfPool, defaultLevel } from '../src/vcfPool.ts';
 import type { Store } from '../src/db.ts';
 
-const BASE = resolve(import.meta.dirname, '../../../data/vcf/gomoku_quest_solved.json');
+// 内容不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BASE = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'vcf/gomoku_quest_solved.json');
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -34,7 +35,7 @@ describe('残局题库', () => {
     expect(positionKey('black', b, w)).not.toBe(positionKey('white', b, w));
   });
 
-  it('基础题库 1–6 级默认 75% 进挑战，7 级以上只进练习；上传的题去重后进练习，重启后还在', async () => {
+  it.skipIf(!existsSync(BASE))('基础题库 1–6 级默认 75% 进挑战，7 级以上只进练习；上传的题去重后进练习，重启后还在', async () => {
     // 每题建库时都要用判题把答案走一遍，全量 4000 多题要好几秒；这里取每 4 题一题（含前 20 题），各手数分组都有
     const all = (JSON.parse(readFileSync(BASE, 'utf8')) as { problems: Record<string, unknown>[] }).problems;
     const dir = mkdtempSync(join(tmpdir(), 'renju-vcf-'));

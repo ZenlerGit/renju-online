@@ -40,7 +40,7 @@ export interface Note {
   beats: Beat[];
 }
 
-/** data/sanshou/lessons/<题号>.json */
+/** 内容目录里 sanshou/lessons/<题号>.json */
 export interface Lesson {
   id: string;
   notes: Note[];

@@ -19,7 +19,8 @@ import type { SanshouPool } from './sanshouPool.ts';
 import type { LearnService } from './learn/service.ts';
 import { ADOPTED_PERM, learnPerm } from './perms.ts';
 import type { CustomPuzzleService } from './customPuzzles.ts';
-import { clientIp, readJson, router, send, type Ctx } from './http.ts';
+import { OPENING_IMAGES_MAX, type OpeningImages } from './openingImages.ts';
+import { clientIp, readBytes, readJson, router, send, type Ctx } from './http.ts';
 
 /**
  * 管理后台：密码登录 + 站点配置的读写、修改记录、退回。
@@ -126,9 +127,11 @@ export class Admin {
   private readonly customPuzzles: CustomPuzzleService;
   private readonly learn: LearnService;
   private readonly personas: PersonaService;
+  private readonly openingImages: OpeningImages;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, openingImages: OpeningImages, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
+    this.openingImages = openingImages;
     this.homeImageDir = homeImageDir;
     this.splashDir = splashDir;
     this.vcf = vcf;
@@ -235,11 +238,19 @@ export class Admin {
       const errors = c.req.method === 'PUT' ? replaceOpeningBook(await readJson(c, 512 * 1024)) : [];
       const now = openingBookFile();
       if (errors.length) return send(c, 400, { error: `${errors.slice(0, 5).join('；')}${errors.length > 5 ? `；还有 ${errors.length - 5} 处` : ''}` });
-      return send(c, 200, { file: now?.file ?? null, custom: !!now?.custom });
+      return send(c, 200, { file: now?.file ?? null });
+    });
+    // 开局指南截图：整包 zip 换，马上生效
+    r.get('/api/manage/opening-book/imgs', (c) => send(c, 200, { count: this.openingImages.count() }));
+    r.post('/api/manage/opening-book/imgs', async (c) => {
+      const zip = await readBytes(c, OPENING_IMAGES_MAX);
+      if (!zip) return send(c, 400, { error: `文件太大了，最多 ${OPENING_IMAGES_MAX / 1024 / 1024} MB` });
+      const r = await this.openingImages.replace(zip);
+      return send(c, 'error' in r ? 400 : 200, r);
     });
     r.post('/api/manage/opening-book/point', async (c) => {
       const error = changeBookPoint(await readJson(c, 4096));
-      return send(c, error ? 400 : 200, error ? { error } : { file: openingBookFile()!.file, custom: true });
+      return send(c, error ? 400 : 200, error ? { error } : { file: openingBookFile()!.file });
     });
     r.get('/api/manage/site/modules', async (c) => {
       return send(c, 200, { modules: SITE_MODULES.map((mod) => ({ id: mod.id, name: mod.name, desc: mod.desc })) });
@@ -378,20 +389,8 @@ export class Admin {
     });
     // 开屏文件：请求体就是文件本身，存好返回文件名（视频再带上转好的动图）；用到哪条上要在「开屏」里保存才生效
     r.post('/api/manage/splash-file', async (c) => {
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      const reader = c.req.raw.body?.getReader();
-      for (;;) {
-        const chunk = reader && (await reader.read());
-        if (!chunk || chunk.done) break;
-        size += chunk.value.length;
-        if (size > SPLASH_LIMITS.bytes) {
-          void reader.cancel();
-          return send(c, 400, { error: '文件太大了，最多 2 MB' });
-        }
-        parts.push(chunk.value);
-      }
-      const bytes = Buffer.concat(parts);
+      const bytes = await readBytes(c, SPLASH_LIMITS.bytes);
+      if (!bytes) return send(c, 400, { error: '文件太大了，最多 2 MB' });
       const kind = splashKind(bytes);
       if ('error' in kind) {
         return send(c, 400, kind);
@@ -673,6 +672,11 @@ export class Admin {
         return send(c, 400, { error: e instanceof Error ? e.message : '保存失败' });
       }
     });
+    // 整份换掉基础题库：请求体就是题库文件
+    r.post('/api/manage/vcf/base', async (c) => {
+      const r = await this.vcf.replaceBase(await readJson(c, 7 * 1024 * 1024));
+      return send(c, 'error' in r ? 400 : 200, 'error' in r ? r : { ...r, ...this.vcf.stats(), pkCountOptions: this.readVcfPkCounts() });
+    });
     // 上传求解结果：浏览器把文件拆成小块发，先 check 预览，再 add 选中的组
     r.post('/api/manage/vcf/upload/:step{check|add}', async (c) => {
       const check = c.req.param('step') === 'check';
@@ -735,6 +739,10 @@ export class Admin {
       }
     });
     // 上传题集：先 check 识别预览（可改题集属性），再 add
+    r.post('/api/manage/sanshou/base', async (c) => {
+      const r = await this.sanshou.replaceBase(await readJson(c, 4 * 1024 * 1024));
+      return send(c, 'error' in r ? 400 : 200, r);
+    });
     r.post('/api/manage/sanshou/upload/:step{check|add}', async (c) => {
       const check = c.req.param('step') === 'check';
       try {
