@@ -2,7 +2,7 @@
 
 ## 1. 题从哪来
 
-- **基础题库**：`data/vcf/gomoku_quest_solved.json`（五子棋冒险 4,200 道，`scripts/solve-gomoku-quest.mjs` 的输出），随仓库部署。
+- **基础题库**：五子棋冒险 4,200 道（`scripts/solve-gomoku-quest.mjs` 的输出），存在服务器数据目录 `vcf/base.json`，后台「换基础题库」整份换，不进仓库（见 [内容资产.md](内容资产.md)）。
 - **上传的题**：后台「残局题库 → 上传求解结果」传进来的题（格式同上，有 `problems` 列表，如 `scripts/solve-other-vcf-packs.mjs` 输出的 `other_vcf_solved.json`），存在服务器数据目录 `<数据库目录>/vcf/uploads.json`（线上是 `/var/lib/renju/vcf/`），部署不会覆盖。
 - **后台设置**（每组题的等级、挑战占比、随机种子）：存数据库 meta `vcf_pool`。
 
