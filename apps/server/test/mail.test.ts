@@ -5,7 +5,7 @@ import { Store } from '../src/db.ts';
 
 async function fresh(env = {}) {
   const store = await Store.open(':memory:');
-  const sent: { host: string; port: number; user: string; pass: string; to: string }[] = [];
+  const sent: { host: string; port: number; user: string; pass: string; login?: string; to: string }[] = [];
   let fail: unknown = null;
   const mailer = new Mailer(store, env, async (box, to) => {
     if (fail) throw fail;
@@ -18,7 +18,7 @@ async function fresh(env = {}) {
   };
   return { store, sent, mailer, req, failWith: (e: unknown) => (fail = e) };
 }
-const form = (user: string, more = {}) => ({ user, pass: 'secret-code', host: '', port: null, ...more });
+const form = (user: string, more = {}) => ({ user, pass: 'secret-code', host: '', port: null, login: '', testTo: '', ...more });
 
 describe('发件邮箱', () => {
   it('没配不能绑邮箱；后台配好马上能用，先给自己发一封；读出来不带授权码；清掉又不能用', async () => {
@@ -42,6 +42,16 @@ describe('发件邮箱', () => {
     expect((await req('POST', form('a@163.com'))).d).toMatchObject({ host: 'smtp.163.com', port: 465 });
     expect((await req('POST', form('a@foxmail.com'))).d).toMatchObject({ host: 'smtp.qq.com', port: 465 });
     expect((await req('POST', form('a@corp.cn', { host: 'mail.corp.cn', port: 587 }))).d).toMatchObject({ host: 'mail.corp.cn', port: 587 });
+  });
+
+  it('登录名和发件地址能不一样，测试邮件能发到别的邮箱', async () => {
+    const { req, sent, mailer } = await fresh();
+    const resend = { host: 'smtp.resend.com', login: 'resend', testTo: 'Me@qq.com' };
+    expect((await req('POST', form('code@mail.example.com', { ...resend, testTo: '不是邮箱' }))).status).toBe(400);
+    expect((await req('POST', form('code@mail.example.com', resend))).status).toBe(200);
+    expect(sent).toEqual([{ host: 'smtp.resend.com', port: 465, user: 'code@mail.example.com', login: 'resend', pass: 'secret-code', to: 'me@qq.com' }]);
+    await mailer.send('a@b.com', '', '');
+    expect(sent.at(-1)).toMatchObject({ user: 'code@mail.example.com', login: 'resend', to: 'a@b.com' });
   });
 
   it('发不出去就不存，说清原因；不填授权码沿用原来的，换了邮箱或服务器要重填', async () => {
