@@ -72,7 +72,7 @@ export function Trail({ seal, name, moves, sets, solved, last, seed, hard, onOpe
                     <button type="button" data-fade aria-label={`第 ${ch.from + i + 1} 题${ok ? '，做对了' : ''}`} class={`em-node${ok ? ' ok' : info ? ` ${info.side}` : ''}${i === cur ? ' cur' : ''}${id === lit ? ' now' : ''}`} style={{ left: `${x}px`, top: `${y}px` }} onClick={() => onOpen(ch.set, ch.from + i)}>
                       {ok ? '✓' : ch.from + i + 1}
                     </button>
-                    {i === cur ? <span data-fade class="em-start" style={{ left: `${x}px`, top: `${y + 56}px` }}>开始</span> : null}
+                    {i === cur ? <button type="button" data-fade class="em-start" style={{ left: `${x}px`, top: `${y + 56}px` }} onClick={() => onOpen(ch.set, ch.from + i)}>开始</button> : null}
                     {ok && info ? <span data-fade class="em-moves" style={{ top: `${y}px`, ...(x > 187 ? { right: `${375 - x + 36}px` } : { left: `${x + 36}px` }) }}>{info.moves} 手</span> : null}
                   </div>
                 );

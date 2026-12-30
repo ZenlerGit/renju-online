@@ -35,7 +35,10 @@ export function Scene({ kind, head, layout, deps, children }: { kind: string; he
     const el = box.current;
     if (!el || !bar.current) return;
     const edge = bar.current.offsetHeight;
-    for (const x of el.querySelectorAll<HTMLElement>('[data-fade]')) x.style.opacity = String(Math.max(0, Math.min(1, (x.getBoundingClientRect().top - el.getBoundingClientRect().top - edge + 26) / 26)));
+    const top = el.getBoundingClientRect().top;
+    for (const x of el.querySelectorAll<HTMLElement>('[data-fade]')) {
+      x.style.opacity = String(Math.max(0, Math.min(1, (x.getBoundingClientRect().top - top - edge + 26) / 26)));
+    }
   };
   useLayoutEffect(() => {
     if (!art) return;

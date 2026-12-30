@@ -40,7 +40,7 @@ export function VcfMap({ level, levels, solved }: { level: number | null; levels
     const floors = levels.map((l, i) => floor(l.level, { seal: floorName(i + 1), name: l.name, moves: shortMoves(l.movesLabel) }, ids.levels[l.level] ?? [])).filter((f) => f.total);
     if (ids.hard.length) floors.push(floor(HARD_LEVEL, { seal: '难', name: '困难模式', moves: '', hard: true }, ids.hard));
     if (!floors.length) return <Blank kind={kind}>还没有题</Blank>;
-    return <Tower kind="vcf" floors={floors} last={lastFloor('vcf')} onOpen={(k) => go(vcfUrl(Number(k)))} />;
+    return <Tower floors={floors} last={lastFloor('vcf')} onOpen={(k) => go(vcfUrl(Number(k)))} />;
   }
 
   const list = level === HARD_LEVEL ? ids.hard : (ids.levels[level] ?? []);
@@ -85,7 +85,7 @@ export function VctMap({ setKey, solved }: { setKey: string | null; solved: Read
       const id = resumeAt(sets.flatMap((s) => s.ids), solved, lastPuzzle('vct', name));
       go(vctUrl((sets.find((s) => id && s.ids.includes(id)) ?? sets[0]!).key));
     };
-    return <Tower kind="vct" floors={floors} last={lastFloor('vct')} onOpen={open} />;
+    return <Tower floors={floors} last={lastFloor('vct')} onOpen={open} />;
   }
 
   if (!floor) return <Blank kind={kind}>还没有题</Blank>;

@@ -50,13 +50,13 @@ const HUT =
 
 // ---- 外层：宝塔 ----
 
-const FLOOR_H = 108;
+export const FLOOR_H = 108;
 /** 第 i 层（从 0 起，最底下是 0）的宽度，和塔身底边离画面底的距离 */
 const GROUND = 96;
 export const floorWidth = (i: number) => Math.max(214, 322 - i * 9);
 export const towerHeight = (n: number, min: number) => Math.max(min, n * FLOOR_H + 330);
-/** 第 i 层牌子的上边 */
-export const floorTop = (i: number, height: number) => height - GROUND - i * FLOOR_H - 62;
+/** 第 i 层屋顶的上边，一层从这里往下 FLOOR_H 高 */
+export const floorTop = (i: number, height: number) => height - GROUND - i * FLOOR_H - 105;
 
 /** n 层的塔；hardTop：最上面一层是困难模式，紫色 */
 export function towerArt(n: number, height: number, hardTop: boolean): string {
