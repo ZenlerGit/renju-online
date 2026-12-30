@@ -10,6 +10,7 @@ import { NewsStore } from './newsStore.ts';
 import { MatchStore } from './match/store.ts';
 import { PersonaStore } from './match/personaStore.ts';
 import { FairPlay } from './fairPlay.ts';
+import { RecognizeStore } from './recognizeReports.ts';
 import { migrate } from './migrations/index.ts';
 
 /**
@@ -54,6 +55,8 @@ export class Store {
   readonly personas: PersonaStore;
   /** 排位防刷 */
   readonly fair: FairPlay;
+  /** 图片识谱的「识别不准」上报 */
+  readonly recognize: RecognizeStore;
 
   private constructor(db: DatabaseSync) {
     this.db = db;
@@ -65,6 +68,7 @@ export class Store {
     this.match = new MatchStore(db);
     this.personas = new PersonaStore(db);
     this.fair = new FairPlay(db);
+    this.recognize = new RecognizeStore(db);
   }
 
   /** 打开数据库，把表结构升到最新（见 migrations/） */

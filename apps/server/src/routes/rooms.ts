@@ -23,7 +23,7 @@ export const uiModeOf = (v: unknown): string | null => (v === 'simple' || v === 
 const userIdOf = (v: unknown): string | null => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
 
 /** 按文件头认图片：只收 webp / jpg / png */
-function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
+export function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
   if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
   if (b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';

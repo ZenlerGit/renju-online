@@ -1317,6 +1317,10 @@ html, body { overflow-x: clip; }
 .ir-status { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .ir-status b { font-size: 17px; }
 .ir-status .ok { color: #15803d; }
+/* 「识别不准」：不抢眼，点开是三个原因 */
+.ir-report { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ir-report-btn { border: none; background: none; padding: 6px 10px; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.ir-reasons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ir-status .warn { color: #e5322d; }
 .ir-dialog, .ir-wrap, .ir-wrap img, .ir-eye { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ir-eye { min-width: 44px; font-size: 18px; }

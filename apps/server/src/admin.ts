@@ -12,6 +12,7 @@ import { currentSite, currentSiteVersion, setCurrentSite, summarizeChange, valid
 import { SITE_MODULES, applySiteModules, diffSiteModules, exportSiteModules, parseSiteModules } from './siteModules.ts';
 import { sharedEngine } from './engine.ts';
 import { debugLogClear, debugLogTail } from './debugAnalyze.ts';
+import type { RecognizeReports } from './recognizeReports.ts';
 import { animError, videoToAnim } from './splashAnim.ts';
 import { changeBookPoint, openingBookFile, replaceOpeningBook } from './openingBook.ts';
 import type { VcfPool } from './vcfPool.ts';
@@ -128,8 +129,9 @@ export class Admin {
   private readonly learn: LearnService;
   private readonly personas: PersonaService;
   private readonly openingImages: OpeningImages;
+  private readonly recognize: RecognizeReports;
 
-  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, openingImages: OpeningImages, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
+  constructor(store: Store, vcf: VcfPool, sanshou: SanshouPool, customPuzzles: CustomPuzzleService, learn: LearnService, personas: PersonaService, openingImages: OpeningImages, recognize: RecognizeReports, voiceDir = 'voices', homeImageDir = 'home-images', splashDir = 'splash') {
     this.store = store;
     this.openingImages = openingImages;
     this.homeImageDir = homeImageDir;
@@ -139,6 +141,7 @@ export class Admin {
     this.customPuzzles = customPuzzles;
     this.learn = learn;
     this.personas = personas;
+    this.recognize = recognize;
     this.voiceDir = voiceDir;
     let s = process.env.ADMIN_SECRET;
     if (!s) {
@@ -230,6 +233,7 @@ export class Admin {
       await next();
     });
     r.route('/', this.learn.manageRoutes());
+    r.route('/', this.recognize.manageRoutes());
     r.get('/api/manage/site', async (c) => {
       return send(c, 200, { config: currentSite(), version: currentSiteVersion() });
     });

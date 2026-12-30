@@ -37,3 +37,4 @@ export type * from './learn/wire.ts';
 export * from './sanshouQuiz.ts';
 export * from './funPuzzle.ts';
 export * from './answerTree.ts';
+export * from './recognizeReport.ts';

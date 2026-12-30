@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ASSETS_URL, AVATAR_MAX_BYTES, SPLASH_URL, VOICE_MAX_BYTES } from '@renju/core';
+import { ASSETS_URL, AVATAR_MAX_BYTES, RECOGNIZE_IMAGE_MAX, SPLASH_URL, VOICE_MAX_BYTES } from '@renju/core';
 import { expect, it } from 'vitest';
 
 /**
@@ -25,7 +25,7 @@ it('网页和 App 用到的接口，nginx 都转给了五子棋', () => {
   expect([...used].filter((p) => !ours.some((r) => r.test(p)))).toEqual([]);
 });
 
-it('后台和头像能传的大小，nginx 都放行', () => {
+it('后台、头像和识谱上报能传的大小，nginx 都放行', () => {
   const conf = readFileSync(join(root, 'deploy/nginx-renju.conf'), 'utf8');
   const limit = (location: string) => {
     const m = new RegExp(`location ${location} \\{\\s+client_max_body_size (\\d+)([km]);`).exec(conf)!;
@@ -36,4 +36,5 @@ it('后台和头像能传的大小，nginx 都放行', () => {
   expect(biggest).toBeGreaterThanOrEqual(4 * 1024 * 1024);
   expect(limit('/api/manage/')).toBeGreaterThan(biggest);
   expect(limit('/api/rooms')).toBeGreaterThan(AVATAR_MAX_BYTES * 1.4 + 200);
+  expect(limit('/api/recognize/')).toBeGreaterThan(RECOGNIZE_IMAGE_MAX + 256 * 1024);
 });

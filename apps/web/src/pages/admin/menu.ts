@@ -60,7 +60,7 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
     name: '运行',
     pages: [
       { id: 'logs', name: '日志', desc: '玩家行为、调试记录、后台改动', saves: true, tabs: [{ id: 'users', name: '玩家行为', own: true }, { id: 'debug', name: '调试' }, { id: 'changes', name: '后台改动', own: true }] },
-      { id: 'feedback', name: '意见反馈', desc: '玩家提交的意见，最新的在前' },
+      { id: 'feedback', name: '意见反馈', desc: '玩家提交的意见和识谱「识别不准」的上报，最新的在前', tabs: [{ id: 'text', name: '意见' }, { id: 'recognize', name: '识谱上报' }] },
       { id: 'deploy', name: '部署通知', desc: '服务器自动部署成功或失败时，发到你的 Telegram' },
       { id: 'transfer', name: '配置迁移', desc: '按模块导出站点配置，或导入别处导出的文件（先看差异，再选要的）' },
     ],

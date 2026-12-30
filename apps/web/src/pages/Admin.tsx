@@ -47,6 +47,7 @@ import { SpeechForm } from './admin/SpeechForm.tsx';
 import { StartSfxForm } from './admin/StartSfxForm.tsx';
 import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
+import { RecognizeReports } from './admin/RecognizeReports.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
 import { AwayForm, FullModeForm, PickPresetForm, SimpleForm } from './admin/RoomForms.tsx';
@@ -364,7 +365,7 @@ function Console({ onOut }: { onOut: () => void }) {
               onOut={onOut}
             />
           ) : null}
-          {page.id === 'feedback' ? <FeedbackList /> : null}
+          {page.id === 'feedback' ? (tab === 'recognize' ? <RecognizeReports /> : <FeedbackList />) : null}
           {page.id === 'unlock' ? <UnlockList /> : null}
           {page.id === 'deploy' ? <TelegramForm {...notices} /> : null}
           {page.id === 'transfer' ? <SiteTransfer /> : null}
