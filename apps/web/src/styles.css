@@ -97,10 +97,11 @@ a { color: inherit; text-decoration: none; }
 .open-bar .open-bar-x { margin-left: 0; width: 40px; height: 36px; color: var(--muted); }
 
 
-/* 长按不选字、不弹浏览器菜单、不拖起图标：只管按钮、链接和棋盘这一块，聊天文字和输入框不管 */
-button, a, [role='button'], .board-stage, .board-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-button img, a img { -webkit-user-drag: none; }
-:is(button, a, [role='button'], .board-stage, .board-wrap) :is(input, textarea) { -webkit-user-select: text; user-select: text; }
+/* 整页长按不选字、不弹系统菜单、不拖起图片；只有输入框、聊天消息正文、管理后台和标了 .selectable 的（要长按保存的海报、分享图）能选、能长按 */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+img { -webkit-user-drag: none; }
+input, textarea, [contenteditable]:not([contenteditable='false']), .chat-text, .selectable, .adm { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img.selectable { -webkit-user-select: auto; user-select: auto; }
 
 .board-wrap { padding: 8px 16px 0; }
 /* 单指在棋盘上照常滚页面，双指缩放让给「双指点一下退一步」 */

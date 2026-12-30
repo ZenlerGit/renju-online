@@ -89,9 +89,11 @@ function App() {
 
 const root = document.getElementById('app')!;
 
-// 手指长按按钮、链接时浏览器自己的菜单不弹；鼠标右键、输入框、聊天文字和要长按保存的图片照旧
+// 手指长按不弹浏览器菜单；输入框、聊天消息正文、管理后台和 .selectable（要长按保存的海报、分享图）照旧，鼠标右键也照旧
 document.addEventListener('contextmenu', (e) => {
-  if ((e as PointerEvent).pointerType === 'touch' && (e.target as Element).closest('button, a, [role="button"]')) e.preventDefault();
+  if ((e as PointerEvent).pointerType !== 'touch') return;
+  if ((e.target as Element).closest?.('input, textarea, [contenteditable]:not([contenteditable="false"]), .chat-text, .selectable, .adm')) return;
+  e.preventDefault();
 });
 
 /** 残局和自己出题：做题要快，不接着跑整盘分析 */
