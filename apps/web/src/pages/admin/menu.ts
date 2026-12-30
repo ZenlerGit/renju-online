@@ -4,7 +4,7 @@ import { AI_TABS } from './AiForm.tsx';
  * 后台菜单：分几组，每组几页，每页里再分几栏（tabs，只有一栏的不显示栏目条）。当前在哪一页、哪一栏记在网址里（/manage?p=ai&t=review）。
  * saves：内容跟着右上角「保存」一起提交；没有的是只读或自己单独存。整页 saves 时，某一栏不跟着走的标 own。
  */
-export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'players' | 'feedback' | 'config' | 'logs';
+export type PageId = 'rules' | 'room' | 'ai' | 'endgame' | 'learn' | 'home' | 'show' | 'economy' | 'players' | 'feedback' | 'config' | 'logs';
 
 export interface AdminPageMeta {
   id: PageId;
@@ -65,6 +65,21 @@ export const MENU: { name: string; pages: AdminPageMeta[] }[] = [
           { id: 'chat', name: '聊天与特效', desc: '新玩家选的游玩方式，特效总开关，快捷短语和语音，讲解和房间聊天朗读' },
           { id: 'texts', name: '文案与海报', desc: '首页标语、水印、公告、邀请海报' },
           { id: 'features', name: '功能开关', desc: '网页版和小游戏显示哪些入口' },
+        ],
+      },
+    ],
+  },
+  {
+    name: '商业',
+    pages: [
+      {
+        id: 'economy', name: '商城与货币', desc: '钻石、积分、充值、商品、通行证',
+        tabs: [
+          { id: 'money', name: '货币与兑换', desc: '总开关、哪些端能充值、兑换比例、对局给多少积分、防沉迷' },
+          { id: 'packs', name: '充值档位', desc: '多少钱买多少钻石、首充加送、顺序' },
+          { id: 'items', name: '商品', desc: '商店卖什么、用哪种币、多少钱、顺序' },
+          { id: 'pass', name: '通行证', desc: '赛季日期、每级经验、经验怎么涨、每级奖励' },
+          { id: 'users', name: '玩家与流水', desc: '查余额、手动加减、退款、全部流水、对账' },
         ],
       },
     ],

@@ -13,6 +13,8 @@ import { inAndroidApp } from '../../components/Invite.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { subPath, type MeSubPage } from './routes.ts';
 import { SIMPLE_MODE_OPEN } from '../../mode.ts';
+import { go } from '../../nav.ts';
+import { useEconomy } from '../../economy/api.ts';
 
 /** 段位显示组件（做匹配前固定显示未定级） */
 export function RankBadge({ label = '未定级' }: { label?: string }) {
@@ -65,6 +67,7 @@ export function MeTab({
     });
   }, []);
 
+  const [econ] = useEconomy();
   const { toReview, newResults } = useBadges();
   const news = [toReview ? `${toReview} 份待批改` : '', newResults ? `${newResults} 份新批回` : ''].filter(Boolean).join(' · ');
   /** 有动静时直接打开对应的一栏 */
@@ -135,6 +138,26 @@ export function MeTab({
           <span class="tiny muted">残局</span>
         </a>
       </div>
+
+      {econ?.on ? (
+        <div class="card me-list">
+          <a href="/shop" class="me-list-row" onClick={(e) => (e.preventDefault(), go('/shop'))}>
+            <span class="me-list-icon" aria-hidden="true">🛍️</span>
+            <span class="grow">商城</span>
+            <span class="tiny bold num">💎 {econ.wallet.diamond}　⭐ {econ.wallet.points}</span>
+            <span class="me-list-arrow" aria-hidden="true">›</span>
+          </a>
+          {econ.pass ? (
+            <a href="/shop?t=pass" class="me-list-row" onClick={(e) => (e.preventDefault(), go('/shop?t=pass'))}>
+              <span class="me-list-icon" aria-hidden="true">🎫</span>
+              <span class="grow">{econ.pass.season.name}通行证</span>
+              <span class="tiny muted num">{econ.pass.level} 级</span>
+              {econ.pass.season.levels.some((lv, i) => econ.pass!.level > i && ((lv.free && !econ.pass!.claimed.includes(`f${i + 1}`)) || (econ.pass!.paid && lv.paid && !econ.pass!.claimed.includes(`p${i + 1}`)))) ? <i class="red-dot" aria-label="有奖励没领" /> : null}
+              <span class="me-list-arrow" aria-hidden="true">›</span>
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
       <div class="card me-list">
         <a href={subPath('records')} class="me-list-row" onClick={(e) => navSub(e, 'records')}>

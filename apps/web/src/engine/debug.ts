@@ -23,6 +23,7 @@ export const DEBUG_ITEMS = {
   splash: { name: '开屏', hint: '开屏每一步和怎么结束的（刷新后记）' },
   load: { name: '打开速度', hint: '每个文件耗时、缓存、存储空间（刷新后记）' },
   probe: { name: '引擎文件', hint: '下载状态、缓存里存的（刷新后记）' },
+  economy: { name: '商城', hint: '余额、购买、兑换、充值、领奖时服务器回了什么' },
   error: { name: '报错', hint: '页面报错和没接住的出错' },
 } as const;
 export type DebugItem = keyof typeof DEBUG_ITEMS;

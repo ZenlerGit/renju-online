@@ -50,6 +50,7 @@ import { LearnManager } from './admin/LearnManager.tsx';
 import { UnlockList } from './admin/UnlockList.tsx';
 import { RecognizeReports } from './admin/RecognizeReports.tsx';
 import { OnlineList } from './admin/OnlineList.tsx';
+import { EconomyForm } from './admin/EconomyForm.tsx';
 import { MailForm } from './admin/MailForm.tsx';
 import { MatchForm } from './admin/MatchForm.tsx';
 import { MENU, placeUrl, readPlace, type PageId } from './admin/menu.ts';
@@ -355,6 +356,7 @@ function Console({ onOut }: { onOut: () => void }) {
           {at === 'endgame/sanshou' ? <SanshouManager {...notices} /> : null}
           {page.id === 'learn' ? <LearnManager {...notices} /> : null}
           {at === 'endgame/puzzles' ? <CustomPuzzleList onError={notices.onError} onOut={onOut} /> : null}
+          {page.id === 'economy' ? <EconomyForm key={tab} tab={tab} {...notices} /> : null}
           {at === 'players/online' ? <OnlineList onOut={onOut} /> : null}
           {at === 'players/events' ? <UserEventsList /> : null}
           {at === 'logs/debug' ? <DebugLog {...form} /> : null}

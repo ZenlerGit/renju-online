@@ -19,6 +19,8 @@ export function parentOf(url: string): string | null {
   const path = u.pathname.replace(/\/+$/, '') || '/';
   if (/^\/r\/\d{6}$/.test(path)) return '/';
   if (path === '/study') return '/practice';
+  // 商城的三栏是同一层
+  if (path === '/shop') return '/me';
   const keys = [...new Set([...u.searchParams.keys()])];
   if (keys.length) {
     const left = new URLSearchParams(u.searchParams);
