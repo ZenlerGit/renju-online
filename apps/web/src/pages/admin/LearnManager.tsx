@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { StarterPicker } from './StarterPicker.tsx';
 import { ShelfPicker } from './ShelfPicker.tsx';
 import { call, Card, fmtTime, Toggle, type Notices } from './kit.tsx';
 import { uploadLearn, type UploadResult } from './learnUpload.ts';
@@ -62,6 +61,11 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
     void send('POST', '/shelf', { states });
   };
 
+  const setPicks = (picks: string[]) => {
+    setData((d) => d && { ...d, starterPicks: picks });
+    void send('POST', '/starter', { picks });
+  };
+
   const line = (r: LearnRow, i: number, move: ((from: number, to: number) => void) | null, extra?: preact.ComponentChildren) => {
     const off = outline.off.includes(r.id);
     return (
@@ -89,14 +93,15 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
     const o = data.shelf.find((x) => x.id === id);
     return o ? `对上「${o.title}」` : '没对上 26 个开局';
   };
+  const publish = <button type="button" class="adm-btn adm-btn-primary" disabled={!!busy || !data.dirty} onClick={() => void send('POST', '/publish', {}, '已发布')}>{data.dirty ? '发布' : '都发布了'}</button>;
   return (
     <div class="adm-stack">
       <Card title="上传" right={
         <span class="adm-chips">
           <button type="button" class="adm-btn" disabled={!!busy} onClick={() => file.current!.click()}>{busy || '选文件'}</button>
-          <button type="button" class="adm-btn adm-btn-primary" disabled={!!busy || !data.dirty} onClick={() => void send('POST', '/publish', {}, '已发布')}>发布</button>
+          {publish}
         </span>
-      } note="学习包 .zip / .json，或者棋谱 .lib / .sgf，发布以后玩家才看得到。谱库 .db 一个开局一份，传完就换上，同一个开局再传就是更新，新手必学勾的还在，有新的白 4 要发布一次才进目录；中间断了再选一次同一个文件接着传。">
+      } note="棋谱传 .db，一个开局一份，可以一次选好几个；同一个开局再传就是更新，选过的都还在；中间断了，再选一次同一个文件接着传。课程传学习包 .zip / .json。">
         <input ref={file} type="file" multiple hidden accept=".zip,.json,.lib,.sgf,.db" onChange={(e) => {
           const input = e.currentTarget as HTMLInputElement;
           const list = [...(input.files ?? [])];
@@ -145,9 +150,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      {data.steps.length ? <StarterPicker books={data.steps} saved={data.starterPicks} onSave={(picks) => void send('POST', '/starter', { picks }, '已保存，玩家马上能看到')} /> : null}
-
-      <ShelfPicker shelf={data.shelf} states={data.shelfStates} skeleton={data.skeleton} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
+      <ShelfPicker shelf={data.shelf} steps={data.steps} starterPicks={data.starterPicks} skeleton={data.skeleton} states={data.shelfStates} publish={publish} onChange={setShelf} onPicks={setPicks} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
 
       {starters.length ? <Card title="整份下载的新手谱（前台不再显示）">{starters.map((r, i) => line(r, i, null))}</Card> : null}
       {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
