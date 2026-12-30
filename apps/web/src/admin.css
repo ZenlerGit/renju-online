@@ -168,6 +168,11 @@ select.adm-input { padding-right: 6px; }
 .adm-col-ops .adm-btn + .adm-btn { margin-left: 6px; }
 .adm-rname { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
+/* 在线玩家：每格第二行是小字 */
+.adm-online td > .adm-hint { display: block; }
+.adm-online td:nth-child(3) { white-space: normal; min-width: 170px; }
+.adm-online a { color: var(--adm-accent); white-space: nowrap; }
+
 /* ---------- 编辑规则 ---------- */
 .adm-rule-edit > .adm-row-between { margin-bottom: 16px; }
 .adm-rule-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }

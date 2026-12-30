@@ -5,6 +5,7 @@ import { forbiddenOf, IconAction } from '../components/Study.tsx';
 import { analyzeHere, warmEngine } from '../engine/analyze.ts';
 import { useDrill } from '../kifu/useDrill.ts';
 import { up } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { useSite } from '../site.ts';
 import { playStone } from '../sound.ts';
 import { learnProgress } from '../store/index.ts';
@@ -126,6 +127,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
     return at;
   }, [shelf, info?.title]);
 
+  useDoing(info?.title);
   const top = (rest?: preact.ComponentChildren) => <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{info?.title}{rest}</b></header>;
   if (!tree || !book) return <div class="page ln">{top()}<p class="ln-empty">{indexError || (index && !info ? '这里没有内容' : '加载中…')}</p></div>;
 

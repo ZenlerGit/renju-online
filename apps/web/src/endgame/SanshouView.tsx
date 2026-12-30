@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SingleTip } from '../components/SingleTip.tsx';
 import { go, up, useSearch } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { Board as RuleBoard, BOARD_SIZE, FORBIDDEN_NAMES, getRule, otherStone, parseCoord, type Point, type RuleId, type SanshouQuiz, type Stone } from '@renju/core';
 import { localMove } from '@renju/engine/browser';
 import { Board, type BoardStone } from '../components/Board.tsx';
@@ -116,6 +117,7 @@ export function SanshouView({ seen, onSee }: { seen: string[]; onSee: (id: strin
   const pNo = q.get('p');
   const idx = pNo && /^\d+$/.test(pNo) ? Number(pNo) : null;
   const open = sets?.find((x) => x.key === setKey) ?? null;
+  useDoing(open && `${open.name}${idx !== null ? ` 第 ${idx + 1} 题` : ''}`);
 
   useEffect(() => {
     loadJson<SanshouIndex>('index.json').then((d) => {

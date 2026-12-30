@@ -40,7 +40,7 @@
 |---|---|
 | `packages/core` | 规则与模型，前后端共用：棋盘、禁手、对局状态机 `game.ts`、开局、开局知识库、机器人逻辑、VCF 判题、通信协议 `protocol.ts`（客户端发来的消息格式在 `clientMessage.ts`，zod schema，服务端用它校验，加消息要加在这里） |
 | `packages/engine` | AI：`./browser` 是浏览器用的协议解析、简易算法、VCF（Rapfi 网页版和 Worker 在 `apps/web/src/engine/`）；其余是服务器上给后台生成平衡开局用的 Rapfi 进程管理 |
-| `apps/server` | Node.js 服务：HTTP（Hono，接口在 `routes/` 和各服务的 `routes()`，共用的在 `http.ts`）+ WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
+| `apps/server` | Node.js 服务：HTTP（Hono，接口在 `routes/` 和各服务的 `routes()`，共用的在 `http.ts`）+ WebSocket + SQLite（`node:sqlite`）；房间 `room.ts`、管理后台接口 `admin.ts`、站点配置 `site.ts`、在线玩家 `online.ts`、残局题库 `vcfPool.ts`、三手胜题库 `sanshouPool.ts`；表结构在 `migrations/`（要改表就加一个编号文件，上线过的不再改） |
 | `apps/web` | 前端 Vite + Preact，手机竖屏优先；页面在 `src/pages`（房间、首页、后台、残局、复盘推演、房间布局调试台），组件在 `src/components`；后台的菜单在 `src/pages/admin/menu.ts`，加设置项写进对应分类的表单，搜索框会自动收进去 |
 | `data` | 只有 `splash/` 自带的开屏动画。题库、开局库这些内容不进仓库，在服务器数据目录、由后台传，见 [docs/内容资产.md](docs/内容资产.md) |
 | `scripts` | 一次性工具：题库求解、开局库生成、压测 |

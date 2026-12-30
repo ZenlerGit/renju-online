@@ -30,6 +30,7 @@ import { playBlocked, playCountdownTick, playHeartBurn, playResult, playStone, u
 import { loadSanshouTotal, SanshouView, sanshouParent } from '../endgame/SanshouView.tsx';
 import { loadSiteExtra } from '../site.ts';
 import { go, up, useSearch } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { track } from '../track.ts';
 import './endgame.css';
 
@@ -437,6 +438,8 @@ export function EndgamePage() {
   const activePracticeList = practicePool;
   const activeChallengeList = challengeQueue.length > 0 ? challengeQueue : SAMPLE_PUZZLES;
   const curPuzzle = activePuzzle;
+  // 三手胜由 SanshouView 自己报
+  useDoing(screen === 'select' ? `第 ${selectedLevel} 级选题` : screen === 'practice' || screen === 'challenge' ? `第 ${curPuzzle.level} 级` : null);
   const timerRef = useRef<number | null>(null);
   const replyTimerRef = useRef<number | null>(null);
   const tipTimerRef = useRef<number | null>(null);

@@ -42,9 +42,12 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  type OnlineRoom,
   type BotJob,
   botLevelOf,
   botNickname,
+  DUO_NAMES,
+  ruleChoiceOf,
   isBotId,
   HUMAN_BOT_LEVEL,
   positionFromMoves,
@@ -2082,6 +2085,17 @@ export class Room {
     const r = this.request;
     if (!r) return null;
     return { kind: r.kind, by: r.by, team: r.team, answerers: r.answerers, approved: [...r.approved], expiresAt: r.expiresAt };
+  }
+
+  /** 连着的人各在做什么（后台「在线玩家」） */
+  people(): { userId: string; nickname: string; room: OnlineRoom }[] {
+    const c = this.game?.config ?? this.config;
+    const rule = c.duo ? DUO_NAMES[c.duo] : ruleChoiceOf(c).name;
+    return [...this.members.values()].filter((m) => m.conn).map(({ userId, nickname }) => {
+      const at = this.seatOf(userId);
+      const against = at ? this.seats[otherTeam(at.team)].flatMap((id) => (id ? [this.nick(id)] : [])) : [];
+      return { userId, nickname, room: { id: this.id, playing: !!this.game, seated: !!at, rule, moves: this.game?.moves.length ?? 0, against } };
+    });
   }
 
   /** 首页房间列表的一行；withBoard 时带上当前这一局（等待中是上一局终局）的棋盘 */
