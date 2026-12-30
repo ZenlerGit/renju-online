@@ -212,6 +212,22 @@ export function loadVcfManifest(): Promise<VcfManifest | null> {
   return manifestPromise;
 }
 
+export interface VcfIds {
+  levels: Record<string, string[]>;
+  hard: string[];
+}
+
+let idsPromise: Promise<VcfIds> | null = null;
+/** 每一级练习题和困难模式的题号，按做题的顺序；失败了下次重读 */
+export function loadVcfIds(): Promise<VcfIds> {
+  idsPromise ??= fetch('/vcf/ids.json').then((r) => {
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json() as Promise<VcfIds>;
+  });
+  idsPromise.catch(() => (idsPromise = null));
+  return idsPromise;
+}
+
 export function loadVcfShard(pool: VcfPoolKind, level: EndgameLevelMeta['level']): Promise<EndgamePuzzle[]> {
   const key = `${pool}-${level}`;
   const cached = shardCache.get(key);

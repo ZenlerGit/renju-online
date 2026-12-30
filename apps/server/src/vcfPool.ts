@@ -12,7 +12,7 @@ import { hardProblem } from './vcfExam.ts';
  *
  * - 放进困难模式的题单独成库（/vcf/hard.json），不进分组、等级、挑战和 PK；分片里只写谁先走，不写手数和题型。
  * - 上传的题存在服务器数据目录（默认数据库同目录的 vcf/），后台设置存数据库，部署不会覆盖。
- * - 分片（/vcf/manifest.json、/vcf/challenge-N.json、/vcf/practice-N.json）在内存里生成，由服务端直接返回。
+ * - 分片（/vcf/manifest.json、/vcf/ids.json（每级练习和困难模式的题号）、/vcf/challenge-N.json、/vcf/practice-N.json）在内存里生成，由服务端直接返回。
  * - 每道题入库前用游戏自己的判题（VcfJudge）把答案走一遍，走不通的不收；同一局面（含旋转/镜像）只收一次。
  */
 
@@ -466,6 +466,7 @@ export class VcfPool {
       'manifest.json',
       JSON.stringify({ version: 2, generatedAt: new Date().toISOString(), challengeMaxLevel: maxCh, maxLevel: defs.length, totalUnique: challengeCount + practiceCount, challengeCount, practiceCount, hardCount: hard.length, levels }),
     );
+    files.set('ids.json', JSON.stringify({ levels: Object.fromEntries(defs.map((d) => [d.level, pools.practice.get(d.level)!.map((p) => p.id)])), hard: hard.map((p) => p.id) }));
     this.files = files;
   }
 

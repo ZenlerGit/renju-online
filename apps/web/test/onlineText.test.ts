@@ -9,7 +9,8 @@ describe('在线玩家的位置写成人话', () => {
     expect(on('/')).toEqual({ where: '首页', what: '看首页' });
     expect(on('/match?go=1')).toEqual({ where: '匹配', what: '等对手' });
     expect(on('/endgame')).toEqual({ where: '残局', what: '残局主页' });
-    expect(on('/endgame?s=practice', '第 3 级')).toEqual({ where: '残局', what: 'VCF 练习 · 第 3 级' });
+    expect(on('/endgame?s=vcf_practice&lv=3&p=17', '第 3 级')).toEqual({ where: '残局', what: 'VCF 练习 · 第 3 级' });
+    expect(on('/endgame?puzzle=gq-1').what).toBe('VCF 练习');
     expect(on('/endgame?pk=123456').what).toBe('好友 PK 房间');
     expect(on('/study?code=h8')).toEqual({ where: '复盘推演', what: '看一局棋' });
     expect(on('/learn/book/D1/-/h8', '花月').what).toBe('练开局 · 花月');

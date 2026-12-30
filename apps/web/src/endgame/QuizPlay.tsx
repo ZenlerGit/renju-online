@@ -8,7 +8,7 @@ import { initialStones, sideName, type SanshouPuzzle } from './SanshouView.tsx';
 const LETTERS = 'ABCDEFGH';
 
 /** 做棋题：先判断该杀、该守还是该做棋，再下一手；下完说为什么，可以看变化 */
-export function QuizPlay({ puzzle, quiz, index, total, onBack, onGo }: { puzzle: SanshouPuzzle; quiz: SanshouQuiz; index: number; total: number; onBack: () => void; onGo: (i: number) => void }) {
+export function QuizPlay({ puzzle, quiz, index, total, onSolved, onBack, onGo }: { puzzle: SanshouPuzzle; quiz: SanshouQuiz; index: number; total: number; onSolved: () => void; onBack: () => void; onGo: (i: number) => void }) {
   const me = puzzle.side;
   const best = puzzle.answer[0]!;
   // 对方的子排在最后：最后一颗上带红色标记，一眼看出轮到谁下
@@ -59,7 +59,10 @@ export function QuizPlay({ puzzle, quiz, index, total, onBack, onGo }: { puzzle:
     setPicked(at);
     playStone();
     playResult(at === best ? 'win' : 'lose');
-    if (at === best) setOpen(true);
+    if (at === best) {
+      setOpen(true);
+      onSolved();
+    }
   };
   const reset = () => {
     setJudge(null);

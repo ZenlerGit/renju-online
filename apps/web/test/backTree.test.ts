@@ -6,7 +6,10 @@ describe('返回层级', () => {
     expect(parentOf('/r/123456')).toBe('/');
     expect(parentOf('/r/123456?g=abc')).toBe('/');
   });
-  it('残局一层层往外：做题 → 题目列表 → 等级 → 残局首页 → 首页', () => {
+  it('残局一层层往外：做题 → 山路 → 宝塔 → 残局首页 → 首页', () => {
+    expect(parentOf('/endgame?s=vcf_practice&lv=3&p=17')).toBe('/endgame?s=vcf_practice&lv=3');
+    expect(parentOf('/endgame?s=vcf_practice&lv=3')).toBe('/endgame?s=vcf_practice');
+    expect(parentOf('/endgame?s=vcf_practice')).toBe('/endgame');
     expect(parentOf('/endgame?s=sanshou&set=k1&p=3')).toBe('/endgame?s=sanshou&set=k1');
     expect(parentOf('/endgame?s=sanshou&set=k1')).toBe('/endgame?s=sanshou');
     expect(parentOf('/endgame?s=sanshou')).toBe('/endgame');
