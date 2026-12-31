@@ -19,6 +19,8 @@ interface MailBox {
   port: number;
   /** 邮箱地址，也是发件人 */
   user: string;
+  /** 登录名；没有就用邮箱地址登录 */
+  login?: string;
   /** 授权码；空的是不用登录的发信服务器 */
   pass: string;
 }
@@ -32,6 +34,10 @@ const Input = z.object({
   /** 空的按邮箱后缀找 */
   host: z.string().trim().max(100).regex(/^[a-z0-9.-]*$/i),
   port: z.number().int().min(1).max(65535).nullable(),
+  /** 空的用邮箱地址登录 */
+  login: z.string().trim().max(200),
+  /** 测试邮件发给谁；空的发给这个邮箱自己 */
+  testTo: z.string().max(100),
 });
 
 async function sendBy(box: MailBox, to: string, subject: string, text: string): Promise<void> {
@@ -41,7 +47,7 @@ async function sendBy(box: MailBox, to: string, subject: string, text: string): 
     port: box.port,
     secure,
     // 授权码只走加密的连接
-    ...(box.pass ? { auth: { user: box.user, pass: box.pass }, requireTLS: !secure } : {}),
+    ...(box.pass ? { auth: { user: box.login || box.user, pass: box.pass }, requireTLS: !secure } : {}),
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 15_000,
@@ -58,7 +64,8 @@ function whyFailed(e: unknown, box: MailBox): string {
 
 /**
  * 发件邮箱：后台「配置 → 发件邮箱」填的存在数据库 meta 表里，马上生效；
- * 后台没填就用环境变量 MAIL_HOST、MAIL_PORT（默认 465）、MAIL_USER、MAIL_PASS。
+ * 后台没填就用环境变量 MAIL_HOST、MAIL_PORT（默认 465）、MAIL_USER、MAIL_PASS，
+ * 登录名和邮箱地址不一样时再加 MAIL_LOGIN。
  */
 export class Mailer implements Mail {
   private readonly store: Store;
@@ -77,8 +84,8 @@ export class Mailer implements Mail {
   }
 
   private box(): MailBox | null {
-    const { MAIL_HOST: host, MAIL_USER: user, MAIL_PORT: port, MAIL_PASS: pass } = this.env;
-    return this.saved() ?? (host && user ? { host, user, port: Number(port ?? 465), pass: pass ?? '' } : null);
+    const { MAIL_HOST: host, MAIL_USER: user, MAIL_PORT: port, MAIL_PASS: pass, MAIL_LOGIN: login } = this.env;
+    return this.saved() ?? (host && user ? { host, user, port: Number(port ?? 465), pass: pass ?? '', ...(login ? { login } : {}) } : null);
   }
 
   ready(): boolean {
@@ -97,11 +104,13 @@ export class Mailer implements Mail {
     return { user: box?.user ?? '', host: box?.host ?? '', port: box?.port ?? null, from: this.saved() ? 'admin' : box ? 'server' : null };
   }
 
-  /** 先给这个邮箱自己发一封，发成了才存；返回出错原因 */
+  /** 先发一封测试邮件，发成了才存；返回出错原因 */
   private async save(raw: unknown): Promise<string | null> {
     const input = Input.safeParse(raw);
     const user = input.success ? normalizeEmail(input.data.user) : null;
     if (!input.success || !user) return input.success ? '邮箱地址不对' : '填的内容不对，检查服务器地址和端口';
+    const testTo = input.data.testTo.trim() ? normalizeEmail(input.data.testTo) : user;
+    if (!testTo) return '收测试邮件的邮箱不对';
     // 名单里没有的（163、126 等）按 smtp.后缀 猜，foxmail 归 QQ 邮箱
     const domain = user.split('@')[1]!.replace(/^foxmail\.com$/, 'qq.com');
     const known = wellKnown(domain) || {};
@@ -111,9 +120,9 @@ export class Mailer implements Mail {
     // 换了邮箱或服务器要重新填，存着的授权码不发给别处
     const pass = input.data.pass || (old?.user === user && old.host === host ? old.pass : '');
     if (!pass) return '填授权码';
-    const box = { host, port, user, pass };
+    const box: MailBox = { host, port, user, pass, ...(input.data.login ? { login: input.data.login } : {}) };
     try {
-      await this.deliver(box, user, '群弈五子棋：发件邮箱配好了', '收到这封信，说明验证码能从这个邮箱发出去了。');
+      await this.deliver(box, testTo, '群弈五子棋：发件邮箱配好了', '收到这封信，说明验证码能从这个邮箱发出去了。');
     } catch (e) {
       return whyFailed(e, box);
     }
