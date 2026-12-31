@@ -154,7 +154,7 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
     const c = tree.moveAt(cur, p);
     if (c >= 0 && tree.isLocked(c)) {
       const hit = guide.get(stepKey([...stones, p].map(pointToCell)).key);
-      const key = own && hit && lockKeyOf(own, hit.four, hit.point ?? hit.four.points.find((x) => x.state === 'lock'));
+      const key = own && hit && lockKeyOf(own, hit.four, hit.point);
       if (key) setLocked(lockNamed(own, key));
       return;
     }

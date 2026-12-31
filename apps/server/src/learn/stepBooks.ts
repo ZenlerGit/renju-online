@@ -196,7 +196,7 @@ export class StepBooks {
     return { moves: [...marks].map(([at, mark]) => ({ at, mark })), note };
   }
 
-  /** 前三手、前四手：列出来的白 4 和打点按各自给不给看标，其余的照谱标 */
+  /** 前三手、前四手：隐藏的不给，锁着的、敬请期待的到打点才标，白 4 照样能选；其余的照谱标 */
   private start(b: Book, gates: Gates, open: (g: Gate) => boolean, cells: readonly number[], fours: Gate[]): Map<number, number> {
     const n = cells.length;
     const book = this.row(b, cells);
@@ -214,8 +214,8 @@ export class StepBooks {
           continue;
         }
         const plain = book.get(at) ?? StepMark.None;
-        const mark = g.state === 'soon' ? (n === 4 ? StepMark.Soon : plain) : !open(g) ? StepMark.Locked : n === 4 && e.state !== 'none' ? StepMark.Rank + e.rank : plain;
-        // 白 4 只要有一个打点能进就不锁
+        const mark = n < 4 ? plain : g.state === 'soon' ? StepMark.Soon : !open(g) ? StepMark.Locked : e.state !== 'none' ? StepMark.Rank + e.rank : plain;
+        // 对称的打点落在同一点上，有一个能进就不锁
         const had = moves.get(at);
         moves.set(at, had === undefined || had === StepMark.Locked ? mark : had);
       }
