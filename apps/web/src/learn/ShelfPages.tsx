@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, STARTER_NAME, starterSub, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { useSite } from '../site.ts';
 import { inkOn } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
@@ -172,11 +172,11 @@ export function ShelfPage() {
       {starter ? (
         <Link class="ln-now" href="/learn/starter">
           <span class="ln-thumb"><BoardThumb stones={thumb(starter[0]!.stones)} size={SMALL} /></span>
-          <span class="grow"><b>新手必学</b><small>{starter.length} 个开局，一步步走到赢</small></span>
+          <span class="grow"><b>{index?.starterText?.name || STARTER_NAME}</b><small>{index?.starterText?.sub || starterSub(starter.length)}</small></span>
           <span class="ln-play" aria-hidden="true">▶</span>
         </Link>
       ) : null}
-      {starter && shelf?.length ? <h2>全部棋谱</h2> : null}
+      {starter && shelf?.length ? <h2>完整棋谱</h2> : null}
       {shelf?.length && counts.length ? <p class="ln-total">收录 <b>{shelf.length}</b> 个开局、<b>{shelf.reduce((n, o) => n + o.fours.length, 0)}</b> 个白 4、<b>{sum('fives')}</b> 种第五手变化，覆盖 <b>{covered(sum('positions'))}</b> 个局面</p> : null}
       <div class="ln-grid">
         {list?.map((o) => (

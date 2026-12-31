@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates } from '@renju/core';
+import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates, type StarterText } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { ShelfPicker } from './ShelfPicker.tsx';
 import { StarterCard } from './StarterCard.tsx';
@@ -60,6 +60,11 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
   const setShelf = (states: ShelfStates, picks = data.starterPicks) => {
     setData((d) => d && { ...d, shelfStates: states, starterPicks: picks, dirty: true });
     void send('POST', '/shelf', { states, picks });
+  };
+
+  const setStarterText = (starterText: StarterText) => {
+    setData((d) => d && { ...d, starterText, dirty: true });
+    void send('POST', '/starter-text', starterText);
   };
 
   const line = (r: LearnRow, i: number, move: ((from: number, to: number) => void) | null, extra?: preact.ComponentChildren) => {
@@ -145,7 +150,7 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <StarterCard shelf={data.shelf} steps={data.steps} picks={data.starterPicks} states={data.shelfStates} publish={publish} onChange={setShelf} />
+      <StarterCard shelf={data.shelf} steps={data.steps} picks={data.starterPicks} states={data.shelfStates} publish={publish} onChange={setShelf} text={data.starterText} onText={setStarterText} />
 
       <ShelfPicker shelf={data.shelf} steps={data.steps} starterPicks={data.starterPicks} skeleton={data.skeleton} states={data.shelfStates} publish={publish} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
 

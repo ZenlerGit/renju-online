@@ -322,6 +322,8 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .adm-branch { display: flex; align-items: center; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--adm-line); }
 .adm-branch-name { flex: 1; min-width: 0; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.adm-branch-name { cursor: pointer; }
+.adm-starter-text { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.adm-starter-text .adm-input { flex: 1; min-width: 0; }
 .adm-branch-sub { padding-left: 24px; background: #faf8f3; }
 .adm-branch-name .adm-hint { display: block; font-weight: 400; }
 .adm-branch .adm-seg { align-self: center; justify-content: center; flex: none; width: 290px; overflow: visible; }

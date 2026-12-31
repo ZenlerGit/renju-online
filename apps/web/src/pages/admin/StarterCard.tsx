@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { shelfState, toCoord, type LearnAdmin, type ShelfState, type ShelfStates } from '@renju/core';
+import { shelfState, STARTER_NAME, STARTER_TEXT_MAX, starterSub, toCoord, type LearnAdmin, type ShelfState, type ShelfStates, type StarterText } from '@renju/core';
 import { Card } from './kit.tsx';
 import { Seg, STATES } from './ShelfPicker.tsx';
 import { changeStarter, starterLinks, starterRows, starterState, type StarterRow } from './starterLinks.ts';
@@ -12,10 +12,27 @@ type Props = Pick<LearnAdmin, 'shelf' | 'steps'> & {
   /** 发布按钮，和上传那里的是同一个 */
   publish: preact.ComponentChildren;
   onChange: (s: ShelfStates, picks: string[]) => void;
+  text: StarterText;
+  onText: (t: StarterText) => void;
 };
 
+/** 一行字，离开输入框时存 */
+function TextField({ label, max, empty, value, onSave }: { label: string; max: number; empty: string; value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label class="adm-starter-text">
+      <span>{label}</span>
+      <input class="adm-input" maxLength={max} placeholder={empty} value={draft ?? value} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={() => {
+        const v = (draft ?? value).trim();
+        setDraft(null);
+        if (v !== value) onSave(v);
+      }} />
+    </label>
+  );
+}
+
 /** 新手必学：一个开局一行，点开是它的白 4，每个白 4 一个打点。改哪一行，完整棋谱里那几个打点跟着变 */
-export function StarterCard({ shelf, steps, picks, states, publish, onChange }: Props) {
+export function StarterCard({ shelf, steps, picks, states, publish, onChange, text, onText }: Props) {
   const [open, setOpen] = useState('');
   const links = useMemo(() => shelf.flatMap((o) => {
     const book = steps.find((b) => b.title === o.title);
@@ -46,7 +63,9 @@ export function StarterCard({ shelf, steps, picks, states, publish, onChange }: 
   };
   const all = list.flatMap((x) => x.rows);
   return (
-    <Card title="新手必学" right={publish} note="每个白 4 只有一个打点。改一行，完整棋谱里对应的打点跟着变；点开局名字，可以单独改某个白 4。选完点「发布」，玩家才看得到。">
+    <Card title="新手必学" right={publish} note="名字和描述是玩家看到的，不填就用灰字那句。每个白 4 只有一个打点。改一行，完整棋谱里对应的打点跟着变；点开局名字，可以单独改某个白 4。选完点「发布」，玩家才看得到。">
+      <TextField label="名字" max={STARTER_TEXT_MAX.name} empty={STARTER_NAME} value={text.name} onSave={(name) => onText({ ...text, name })} />
+      <TextField label="描述" max={STARTER_TEXT_MAX.sub} empty={starterSub(list.filter((x) => statesOf(x.rows).some((s) => s !== 'hide')).length)} value={text.sub} onSave={(sub) => onText({ ...text, sub })} />
       <div class="adm-branch-list">
         <div class="adm-branch">
           <span class="adm-branch-name"><b>全部开局</b><span class="adm-hint">{list.length} 个开局，{all.length} 个白 4{count(all)}</span></span>

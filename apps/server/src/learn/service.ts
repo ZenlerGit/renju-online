@@ -49,6 +49,8 @@ import {
   type OpeningFile,
   type Theory,
   type TheoryCard,
+  STARTER_TEXT_MAX,
+  type StarterText,
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
@@ -277,6 +279,9 @@ export class LearnService {
         this.db.put('shelf', 'main', states);
         break;
       }
+      case 'POST /starter-text':
+        this.db.put('shelf', 'starter-text', readStarterText(await body<Partial<StarterText>>()));
+        break;
       case 'POST /skeleton': {
         const kb = openingBook();
         if (!kb) throw new Refuse('没有开局知识库');
@@ -425,8 +430,13 @@ export class LearnService {
       engine: !!this.engine(),
       steps: this.steps.rows(),
       starterPicks: this.starterPicks(),
+      starterText: this.starterText(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  private starterText(): StarterText {
+    return (this.db.get('shelf', 'starter-text') as StarterText | null) ?? { name: '', sub: '' };
   }
 
   /** 后台传上来的骨架（开局编号 → 四） */
@@ -568,8 +578,9 @@ export class LearnService {
       }
       openings.push(c);
     }
+    const text = this.starterText();
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks() };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks(), ...(text.name || text.sub ? { starterText: text } : {}) };
   }
 }
 
@@ -602,6 +613,15 @@ function readUpload(id: unknown): string {
 function readPicks(picks: unknown): { picks: string[] } {
   if (!Array.isArray(picks) || picks.length > 5000 || !picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
   return { picks: [...new Set(picks as string[])] };
+}
+
+function readStarterText(b: Partial<StarterText>): StarterText {
+  const read = (k: keyof StarterText) => {
+    const v = b[k];
+    if (typeof v !== 'string' || v.trim().length > STARTER_TEXT_MAX[k]) throw new Refuse('新手必学的名字或者描述太长了');
+    return v.trim();
+  };
+  return { name: read('name'), sub: read('sub') };
 }
 
 function readOutline(b: Partial<LearnOutline>): LearnOutline {

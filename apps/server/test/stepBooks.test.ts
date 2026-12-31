@@ -250,7 +250,12 @@ describe('一步一问的接口', () => {
     expect((await step(`${STONES} J8 G8`)).status).toBe(404);
     expect((await step(STONES, '')).status).toBe(404);
     // 发布以后照发布的，再改要再发布
+    expect(await post('/starter-text', JSON.stringify({ name: ' 必胜定式 ', sub: '' }))).toMatchObject({ starterText: { name: '必胜定式', sub: '' }, dirty: true });
+    expect(await post('/starter-text', JSON.stringify({ name: '长'.repeat(13), sub: '' }))).toHaveProperty('error');
+    const index = async () => (await fetch(`${base}/learndata/index.json`)).json();
+    expect(await index()).not.toHaveProperty('starterText');
     expect(await post('/publish', '{}')).toMatchObject({ dirty: false });
+    expect(await index()).toMatchObject({ starterText: { name: '必胜定式', sub: '' } });
     expect(await post('/shelf', JSON.stringify({ states: {}, picks: [] }))).toMatchObject({ starterPicks: [], dirty: true });
     expect((await step(`${STONES} G7 F8`)).status).toBe(200);
     expect(await (await fetch(`${base}/learndata/index.json`)).json()).not.toHaveProperty('picks');
