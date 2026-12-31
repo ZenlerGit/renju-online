@@ -257,9 +257,14 @@ describe('一步一问的接口', () => {
     expect(await post('/starter-text', JSON.stringify({ name: ' 必胜定式 ', sub: '' }))).toMatchObject({ starterText: { name: '必胜定式', sub: '' }, dirty: true });
     expect(await post('/starter-text', JSON.stringify({ name: '长'.repeat(13), sub: '' }))).toHaveProperty('error');
     const index = async () => (await fetch(`${base}/learndata/index.json`)).json();
+    expect(await post('/shelf-text', JSON.stringify({ name: '', sub: '每一步都有' }))).toMatchObject({ shelfText: { name: '', sub: '每一步都有' }, dirty: true });
+    // 新手必学没排过跟完整棋谱的顺序，排过用自己的
+    expect(await post('/shelf-order', JSON.stringify({ order: ['d4'] }))).toMatchObject({ starterOrder: ['d4'] });
+    expect(await post('/starter-order', JSON.stringify({ order: ['d2', 'd4'] }))).toMatchObject({ shelfOrder: ['d4'], starterOrder: ['d2', 'd4'] });
     expect(await index()).not.toHaveProperty('starterText');
     expect(await post('/publish', '{}')).toMatchObject({ dirty: false });
-    expect(await index()).toMatchObject({ starterText: { name: '必胜定式', sub: '' } });
+    expect(await index()).toMatchObject({ starterText: { name: '必胜定式', sub: '' }, shelfText: { name: '', sub: '每一步都有' } });
+    expect(await index()).not.toHaveProperty('starterOrder');
     expect(await post('/shelf', JSON.stringify({ states: {}, picks: [] }))).toMatchObject({ starterPicks: [], dirty: true });
     expect((await step(`${STONES} G7 F8`)).status).toBe(200);
     expect(await (await fetch(`${base}/learndata/index.json`)).json()).not.toHaveProperty('picks');
