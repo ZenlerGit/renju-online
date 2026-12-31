@@ -106,7 +106,7 @@ describe('一步一问', () => {
     expect(ask(shelf('open', 'lock'), `${STONES} C3 D3`)).toMatchObject({ moves: [move('E3', Lose)] });
     expect(ask({ ...shelf('open', 'lock'), state: 'soon' }, `${STONES} C3 D3`)).toBeNull();
     const picks = new Set(['花月/甲/F8']);
-    for (const p of ['C3', 'C3 D3', 'G7 F3']) expect(books.askStarter('花月', cells(`${STONES} ${p}`), picks)).toBeNull();
+    for (const p of ['C3', 'C3 D3', 'G7 F3']) expect(books.askStarter('花月', undefined, cells(`${STONES} ${p}`), picks, () => [])).toBeNull();
     expect(books.extras()[0]!.fours.map((x) => x.at)).toEqual([pt('G7'), pt('J8')]);
     // 结论照谱里写的，谱里没写胜败的就是未定，不替作者说胜
     expect(books.extras()[0]!.fours.map((x) => x.points[0]!.verdict)).toEqual(['win', 'unknown']);
@@ -141,13 +141,27 @@ describe('一步一问', () => {
     expect([hexToCells('7070'), hexToCells('707070'), hexToCells('ff0102'), hexToCells('xx')]).toEqual([null, null, null, null]);
   });
 
-  it('新手必学只给挑了的打点，不看目录；没挑的问不出来', () => {
+  it('新手必学只给放进去的打点，没放进去的问不出来', () => {
     const picks = new Set(['花月/甲/F8']);
     expect(books.rows()[0]!.entries.map((e) => e.id)).toEqual(['花月/甲/F8', '花月/乙/G8']);
-    expect(books.askStarter('花月', cells(STONES), picks)).toMatchObject({ moves: [{ at: at('G7') }] });
-    expect(books.askStarter('花月', cells(`${STONES} G7 F8`), picks)).toMatchObject({ moves: [{ at: at('E5') }, { at: at('E6') }, { at: at('E7') }, { at: at('E9') }] });
-    expect(books.askStarter('花月', cells(`${STONES} J8 G8`), picks)).toBeNull();
-    expect(books.askStarter('花月', cells(`${STONES} G7 F8`), new Set())).toBeNull();
+    expect(books.askStarter('花月', undefined, cells(STONES), picks, () => [])).toMatchObject({ moves: [{ at: at('G7') }] });
+    expect(books.askStarter('花月', undefined, cells(`${STONES} G7 F8`), picks, () => [])).toMatchObject({ moves: [{ at: at('E5') }, { at: at('E6') }, { at: at('E7') }, { at: at('E9') }] });
+    expect(books.askStarter('花月', undefined, cells(`${STONES} J8 G8`), picks, () => [])).toBeNull();
+    expect(books.askStarter('花月', undefined, cells(`${STONES} G7 F8`), new Set(), () => [])).toBeNull();
+  });
+
+  it('新手必学的打点跟目录一起锁：锁着的要解锁，敬请期待的走不进去，目录里隐藏的照样能走', () => {
+    const picks = new Set(['花月/甲/F8']);
+    const go = (s: ShelfState, p: string, keys: string[] = []) => books.askStarter('花月', shelf(s, 'open'), cells(`${STONES}${p}`), picks, () => keys);
+    expect(go('lock', '')).toEqual({ moves: [move('G7', Locked)], note: '' });
+    expect(go('lock', ' G7')).toEqual({ moves: [move('F8', Locked)], note: '' });
+    expect(go('lock', ' G7 F8')).toBe('lock');
+    expect(go('lock', ' G7 F8', ['d4/甲'])).toMatchObject({ moves: [{ at: at('E5') }, {}, {}, {}] });
+    expect(go('soon', ' G7')).toEqual({ moves: [move('F8', Soon)], note: '' });
+    expect(go('soon', ' G7 F8')).toBe('lock');
+    expect(go('hide', ' G7 F8')).toMatchObject({ moves: [{ at: at('E5') }, {}, {}, {}] });
+    // 目录里开放、没放进新手必学的，这里没有
+    expect(go('lock', ' J8 G8')).toBeNull();
   });
 
   it('左右对称的白 4，两边的打点都标第几打', () => {
@@ -157,7 +171,7 @@ describe('一步一问', () => {
     db.prepare('UPDATE meta SET v=?').run(JSON.stringify({ title: '花月', stones: cells(STONES), made: 1, entries: [{ w4: '丙', rank: 1, cells: cells(`${STONES} I8 J7`), state: 'author' }] }));
     db.close();
     const two = new StepBooks(join(dir, 'two'));
-    const got = two.askStarter('花月', cells(`${STONES} I8`), new Set(['花月/丙/J7']));
+    const got = two.askStarter('花月', undefined, cells(`${STONES} I8`), new Set(['花月/丙/J7']), () => []);
     two.close();
     expect(got).toMatchObject({ moves: expect.arrayContaining([move('J7', Rank + 1), move('G10', Rank + 1)]) });
   });
@@ -208,7 +222,7 @@ describe('一步一问', () => {
 });
 
 describe('一步一问的接口', () => {
-  it('后台分块传谱库、勾新手必学，玩家一步一步问', async () => {
+  it('后台分块传谱库、选新手必学，玩家一步一步问', async () => {
     make(join(dir, 'new.db'));
     const bytes = readFileSync(join(dir, 'new.db'));
     const store = await Store.open(':memory:');
@@ -228,13 +242,25 @@ describe('一步一问的接口', () => {
     expect(await post(`/step-part?id=${id}&at=5000`, new Uint8Array(bytes.subarray(5000)))).toEqual({ at: bytes.length });
     expect(await post('/step-done', JSON.stringify({ id, size: bytes.length }))).toEqual({ title: '花月' });
     expect((await step(STONES)).status).toBe(404);
-    expect(await post('/starter', JSON.stringify({ picks: ['花月/甲/F8'] }))).toMatchObject({ starterPicks: ['花月/甲/F8'] });
+    expect(await post('/shelf', JSON.stringify({ states: {}, picks: ['花月/甲/F8'] }))).toMatchObject({ starterPicks: ['花月/甲/F8'] });
     expect(await (await fetch(`${base}/learndata/index.json`)).json()).toMatchObject({ starterSteps: [{ title: '花月' }] });
     const r = await step(`${STONES} G7 F8`);
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(decodeAnswer(new Uint8Array(await r.arrayBuffer()))).toMatchObject({ note: '黑占住要点', moves: [move('E5', Strong), move('E6', Trap), move('E7', Lose), move('E9', Lose)] });
     expect((await step(`${STONES} J8 G8`)).status).toBe(404);
     expect((await step(STONES, '')).status).toBe(404);
+    // 发布以后照发布的，再改要再发布
+    expect(await post('/starter-text', JSON.stringify({ name: ' 必胜定式 ', sub: '' }))).toMatchObject({ starterText: { name: '必胜定式', sub: '' }, dirty: true });
+    expect(await post('/starter-text', JSON.stringify({ name: '长'.repeat(13), sub: '' }))).toHaveProperty('error');
+    const index = async () => (await fetch(`${base}/learndata/index.json`)).json();
+    expect(await index()).not.toHaveProperty('starterText');
+    expect(await post('/publish', '{}')).toMatchObject({ dirty: false });
+    expect(await index()).toMatchObject({ starterText: { name: '必胜定式', sub: '' } });
+    expect(await post('/shelf', JSON.stringify({ states: {}, picks: [] }))).toMatchObject({ starterPicks: [], dirty: true });
+    expect((await step(`${STONES} G7 F8`)).status).toBe(200);
+    expect(await (await fetch(`${base}/learndata/index.json`)).json()).not.toHaveProperty('picks');
+    await post('/publish', '{}');
+    expect((await step(`${STONES} G7 F8`)).status).toBe(404);
     await new Promise((ok) => http.close(ok));
     learn.close();
     store.close();

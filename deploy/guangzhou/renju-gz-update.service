@@ -1,0 +1,7 @@
+[Unit]
+Description=广州：跟着新加坡正式站换新版
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/renju-gz-update

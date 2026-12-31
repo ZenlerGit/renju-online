@@ -259,3 +259,8 @@ export function sortShelf<T extends Pick<ShelfOpening, 'key'>>(shelf: readonly T
   };
   return shelf.map((o, i) => ({ o, i })).sort((a, b) => at(a.o) - at(b.o) || a.i - b.i).map((x) => x.o);
 }
+
+/** 新手必学没改过名字、描述时显示的，和最多能写几个字 */
+export const STARTER_NAME = '新手必学';
+export const STARTER_TEXT_MAX = { name: 12, sub: 40 } as const;
+export const starterSub = (openings: number): string => `${openings} 个开局，一步步走到赢`;

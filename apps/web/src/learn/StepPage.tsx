@@ -44,7 +44,8 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   const [won, setWon] = useState<string[]>([]);
   const from = useRef('');
 
-  const mine = [...keys].filter((k) => k === code || k.startsWith(`${code}/`)).sort().join();
+  const own = shelf?.find((x) => x.title === info?.title);
+  const mine = [...keys].filter((k) => own && (k === own.key || k.startsWith(`${own.key}/`))).sort().join();
   useEffect(() => {
     if (!info) return;
     const b = new StepBook(info.title, starter, start0 ? movesFromString(start0).slice(0, 3) : info.stones);
@@ -118,9 +119,8 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   /** 目录里的白 4 和打点，按局面找：转过、对称的都认 */
   const guide = useMemo(() => {
     const at = new Map<bigint, { four: ShelfFour; point?: ShelfPoint }>();
-    const o = shelf?.find((x) => x.title === info?.title);
-    for (const four of o?.fours ?? []) {
-      const c = [...o!.stones, four.at].map(pointToCell);
+    for (const four of own?.fours ?? []) {
+      const c = [...own!.stones, four.at].map(pointToCell);
       at.set(stepKey(c).key, { four });
       for (const point of four.points) at.set(stepKey([...c, pointToCell(point.at)]).key, { four, point });
     }
@@ -134,30 +134,28 @@ export function StepPage({ title, code, starter = false, at: start0 = '' }: { ti
   const stones = tree.moves(cur);
   const black = tree.nextStone(cur) === 'black';
   const side = (here && book.winner(cur)) || 'black';
-  // 开局指南里这个白 4 的打点：选黑 5 时按指南标第几打，颜色是指南的结论；下了黑 5 写在标题上
+  // 开局指南里这个白 4 的打点：选黑 5 时按指南标第几打，颜色是指南的结论，新手必学只标它自己的；下了黑 5 写在标题上
   const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
   const cells = stones.slice(0, 5).map(pointToCell);
   const found = (n: number) => (cells.length >= n ? guide.get(stepKey(cells.slice(0, n)).key) : undefined);
   const four = found(5)?.four ?? found(4)?.four;
   const five = found(5)?.point;
+  const marks = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
   const ranked = stones.length === 4 && here && !drill
     ? Array.from({ length: 225 }, (_, c) => c).filter((c) => !cells.includes(c)).flatMap((c) => {
         const p = guide.get(stepKey([...cells, c]).key)?.point;
-        return p?.state === 'open' && p.rank && !p.extra ? [{ ...cellToPoint(c), text: rankText(p), tone: 'plain' as const, fill: gradeOf(p, site.openingGrades).color }] : [];
+        return p?.state === 'open' && p.rank && !p.extra && (!starter || marks.some((m) => pointToCell(m) === c)) ? [{ ...cellToPoint(c), text: rankText(p), tone: 'plain' as const, fill: gradeOf(p, site.openingGrades).color }] : [];
       })
     : [];
   const grade = five && gradeOf(five, site.openingGrades);
-  const marks = here && (!drill || (drill.hint && practice.yours)) ? book.labels(cur) : [];
   const labels = [...marks.filter((m) => !ranked.some((p) => same(p, m))), ...ranked];
   const walk = (p: Point) => {
     if (!here || over || soon) return;
     const c = tree.moveAt(cur, p);
     if (c >= 0 && tree.isLocked(c)) {
-      const o = shelf?.find((x) => x.key === code);
-      const four = tree.point(stones.length > 3 ? cur : c)!;
-      const f = o?.fours.find((x) => x.at.x === four.x && x.at.y === four.y);
-      const key = o && lockKeyOf(o, f, f?.points.find((x) => x.state === 'lock' && (stones.length < 4 || (x.at.x === p.x && x.at.y === p.y))));
-      if (o && key) setLocked(lockNamed(o, key));
+      const hit = guide.get(stepKey([...stones, p].map(pointToCell)).key);
+      const key = own && hit && lockKeyOf(own, hit.four, hit.point ?? hit.four.points.find((x) => x.state === 'lock'));
+      if (key) setLocked(lockNamed(own, key));
       return;
     }
     if (c < 0 && (stones.some((m) => same(m, p)) || (black && forbiddenOf(stones).some((m) => same(m, p))))) return;

@@ -1,4 +1,5 @@
 import { Link } from 'wouter-preact';
+import { STARTER_NAME } from '@renju/core';
 import { BoardThumb } from '../components/BoardThumb.tsx';
 import { up } from '../nav.ts';
 import { useLearnSaved } from '../pages/home/LearnTab.tsx';
@@ -12,7 +13,7 @@ export function StarterPage() {
   const list = index?.starterSteps ?? [];
   return (
     <div class="page ln">
-      <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">新手必学</b></header>
+      <header class="ln-top"><button type="button" class="ln-icon" aria-label="返回" onClick={() => up('/learn/book')}>‹</button><b class="grow">{index?.starterText?.name || STARTER_NAME}</b></header>
       <div class="ln-home">
         {error ? <p class="ln-empty">{error}</p> : !index ? <p class="ln-empty">加载中…</p> : !list.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
         <div class="ln-grid">

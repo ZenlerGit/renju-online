@@ -49,6 +49,8 @@ import {
   type OpeningFile,
   type Theory,
   type TheoryCard,
+  STARTER_TEXT_MAX,
+  type StarterText,
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
@@ -113,8 +115,8 @@ export class LearnService {
     const r = router();
     const user = (c: Ctx) => this.authUserId(c.env.incoming);
     r.get('/learndata/index.json', async (c) => {
-      const { plan: _, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
-      const picks = this.starterPicks();
+      const { plan: _, picks: __, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
+      const picks = this.livePicks();
       const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
         const points = this.steps.points(o);
         const count = this.steps.count(o.title);
@@ -156,11 +158,16 @@ export class LearnService {
     return this.live.shelf;
   }
 
+  /** 发布出去的新手必学；没有随目录发布过就照后台现在选的 */
+  private livePicks(): string[] {
+    return this.db.release()?.picks ?? this.starterPicks();
+  }
+
   private starterPicks(): string[] {
     return ((this.db.get('steps', 'starter') as { picks: string[] } | null) ?? { picks: [] }).picks;
   }
 
-  /** 一步一问：回这个局面能走的点和标记，只回这一步。带 starter 的按新手必学挑的打点，不带的按棋谱学习的目录 */
+  /** 一步一问：回这个局面能走的点和标记，只回这一步。带 starter 的只给新手必学里的打点，不带的按棋谱学习的目录 */
   private async step(c: Ctx, title: string): Promise<Response> {
     const user = this.authUserId(c.env.incoming);
     const ip = clientIp(c);
@@ -169,8 +176,9 @@ export class LearnService {
     const cells = hexToCells(c.req.query('p') ?? '');
     if (!cells) return send(c, 400, { error: 'bad' });
     const starter = c.req.query('starter') !== undefined;
-    const o = starter ? null : (await this.liveShelf()).find((x) => x.title === title);
-    const got = starter ? this.steps.askStarter(title, cells, new Set(this.starterPicks())) : o ? this.steps.ask(o, cells, () => this.unlocked(user)) : null;
+    const o = (await this.liveShelf()).find((x) => x.title === title);
+    const mine = () => this.unlocked(user);
+    const got = starter ? this.steps.askStarter(title, o, cells, new Set(this.livePicks()), mine) : o ? this.steps.ask(o, cells, mine) : null;
     if (!got || got === 'lock') return send(c, got ? 403 : 404, { error: got ?? 'not-found' });
     const body = encodeAnswer(got.moves, got.note);
     return new Response(body as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(body.length), 'cache-control': 'no-store' } });
@@ -261,14 +269,18 @@ export class LearnService {
         const b = await body<{ id: string; size: number }>();
         return send(c, 200, { title: await this.steps.finish(readUpload(b.id), Number(b.size)).catch((e: Error) => { throw new Refuse(e.message); }) });
       }
-      case 'POST /starter':
-        this.db.put('steps', 'starter', readPicks(await body<{ picks: string[] }>()));
-        break;
       case 'POST /outline':
         this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
         break;
-      case 'POST /shelf':
-        this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
+      case 'POST /shelf': {
+        const b = await body<{ states: ShelfStates; picks?: string[] }>();
+        const states = readShelf(b.states);
+        if (b.picks) this.db.put('steps', 'starter', readPicks(b.picks));
+        this.db.put('shelf', 'main', states);
+        break;
+      }
+      case 'POST /starter-text':
+        this.db.put('shelf', 'starter-text', readStarterText(await body<Partial<StarterText>>()));
         break;
       case 'POST /skeleton': {
         const kb = openingBook();
@@ -381,7 +393,7 @@ export class LearnService {
     const { checking } = this;
     const all = this.db.items();
     const checks = new Map(all.filter((r) => r.kind === 'check').map((r) => [r.id, JSON.parse(r.json) as LearnCheck]));
-    const rows = all.filter((r) => r.kind !== 'check' && r.kind !== 'steps');
+    const rows = all.filter((r) => r.kind !== 'check');
     const releases = this.db.releases();
     const live = releases[0]?.at ?? 0;
     const have = await this.voices();
@@ -418,8 +430,13 @@ export class LearnService {
       engine: !!this.engine(),
       steps: this.steps.rows(),
       starterPicks: this.starterPicks(),
+      starterText: this.starterText(),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  private starterText(): StarterText {
+    return (this.db.get('shelf', 'starter-text') as StarterText | null) ?? { name: '', sub: '' };
   }
 
   /** 后台传上来的骨架（开局编号 → 四） */
@@ -561,8 +578,9 @@ export class LearnService {
       }
       openings.push(c);
     }
+    const text = this.starterText();
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks(), ...(text.name || text.sub ? { starterText: text } : {}) };
   }
 }
 
@@ -592,9 +610,18 @@ function readUpload(id: unknown): string {
   return id;
 }
 
-function readPicks(b: { picks?: unknown }): { picks: string[] } {
-  if (!Array.isArray(b.picks) || b.picks.length > 5000 || !b.picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
-  return { picks: [...new Set(b.picks as string[])] };
+function readPicks(picks: unknown): { picks: string[] } {
+  if (!Array.isArray(picks) || picks.length > 5000 || !picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
+  return { picks: [...new Set(picks as string[])] };
+}
+
+function readStarterText(b: Partial<StarterText>): StarterText {
+  const read = (k: keyof StarterText) => {
+    const v = b[k];
+    if (typeof v !== 'string' || v.trim().length > STARTER_TEXT_MAX[k]) throw new Refuse('新手必学的名字或者描述太长了');
+    return v.trim();
+  };
+  return { name: read('name'), sub: read('sub') };
 }
 
 function readOutline(b: Partial<LearnOutline>): LearnOutline {

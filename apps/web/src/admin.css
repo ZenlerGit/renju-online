@@ -322,13 +322,17 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .adm-branch { display: flex; align-items: center; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--adm-line); }
 .adm-branch-name { flex: 1; min-width: 0; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.adm-branch-name { cursor: pointer; }
+.adm-starter-text { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.adm-starter-text .adm-input { flex: 1; min-width: 0; }
+.adm-branch-sub { padding-left: 24px; background: #faf8f3; }
 .adm-branch-name .adm-hint { display: block; font-weight: 400; }
 .adm-branch .adm-seg { align-self: center; justify-content: center; flex: none; width: 290px; overflow: visible; }
-.adm-branch-new { flex: none; width: 130px; display: flex; align-items: center; gap: 8px; }
+.adm-branch-new { flex: none; width: 70px; display: flex; align-items: center; gap: 8px; }
 .adm-branch-head { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: #fff; font-weight: 700; }
 .adm-branch-head .adm-seg { padding: 0; border: 0; background: none; }
 .adm-branch .adm-seg button { padding: 4px 12px; }
-@media (max-width: 1100px) { .adm-branch-body { grid-template-columns: minmax(0, 1fr); } .adm-branch { flex-wrap: wrap; } .adm-branch-name { flex-basis: 70%; } .adm-branch-head { display: none; } .adm-branch-new::before { content: '新手必学'; font-size: 12px; } .adm-branch-new { width: auto; } }
+@media (max-width: 1100px) { .adm-branch-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .adm-branch { flex-wrap: wrap; } .adm-branch-name { flex-basis: 70%; } .adm-branch-head { display: none; } .adm-branch-new::before { content: '新手必学'; font-size: 12px; } .adm-branch-new { width: auto; } }
 
 /* 边角开局点位 */
 .edge-edit { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
