@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates, type StarterText } from '@renju/core';
+import { sortShelf, type LearnAdmin, type LearnOutline, type LearnRow, type ShelfStates, type ShelfText } from '@renju/core';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { ShelfPicker } from './ShelfPicker.tsx';
 import { StarterCard } from './StarterCard.tsx';
@@ -62,9 +62,17 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
     void send('POST', '/shelf', { states, picks });
   };
 
-  const setStarterText = (starterText: StarterText) => {
+  const setStarterOrder = (order: string[]) => {
+    setData((d) => d && { ...d, starterOrder: order, dirty: true });
+    void send('POST', '/starter-order', { order });
+  };
+  const setStarterText = (starterText: ShelfText) => {
     setData((d) => d && { ...d, starterText, dirty: true });
     void send('POST', '/starter-text', starterText);
+  };
+  const setShelfText = (shelfText: ShelfText) => {
+    setData((d) => d && { ...d, shelfText, dirty: true });
+    void send('POST', '/shelf-text', shelfText);
   };
 
   const line = (r: LearnRow, i: number, move: ((from: number, to: number) => void) | null, extra?: preact.ComponentChildren) => {
@@ -150,9 +158,9 @@ export function LearnManager({ onOk, onError, onOut }: Notices) {
         </div>
       </Card>
 
-      <StarterCard shelf={data.shelf} steps={data.steps} picks={data.starterPicks} states={data.shelfStates} publish={publish} onChange={setShelf} text={data.starterText} onText={setStarterText} />
+      <StarterCard shelf={data.shelf} steps={data.steps} picks={data.starterPicks} states={data.shelfStates} publish={publish} onChange={setShelf} order={data.starterOrder} onOrder={setStarterOrder} text={data.starterText} onText={setStarterText} />
 
-      <ShelfPicker shelf={data.shelf} steps={data.steps} starterPicks={data.starterPicks} skeleton={data.skeleton} states={data.shelfStates} publish={publish} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} />
+      <ShelfPicker shelf={data.shelf} steps={data.steps} starterPicks={data.starterPicks} skeleton={data.skeleton} states={data.shelfStates} publish={publish} onChange={setShelf} onOrder={setOrder} onReset={(code) => void send('POST', '/skeleton-reset', { code })} text={data.shelfText} onText={setShelfText} />
 
       {openings.length ? <Card title="传上来的开局谱">{openings.map((r, i) => line(r, i, null))}</Card> : null}
 

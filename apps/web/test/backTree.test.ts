@@ -21,6 +21,9 @@ describe('返回层级', () => {
   it('学习和自己出题的层级', () => {
     expect(parentOf('/learn/c/12')).toBe('/learn/basics');
     expect(parentOf('/learn/basics')).toBe('/learn');
+    expect(parentOf('/learn/book/d4')).toBe('/learn/book/all');
+    expect(parentOf('/learn/book/all')).toBe('/learn/book');
+    expect(parentOf('/learn/starter/%E8%8A%B1%E6%9C%88')).toBe('/learn/book');
     expect(parentOf('/learn')).toBe('/');
     expect(parentOf('/p/20261226')).toBe('/plaza');
     expect(parentOf('/p/new')).toBe('/plaza');

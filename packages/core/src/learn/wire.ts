@@ -27,7 +27,9 @@ export interface LearnIndex {
   /** 新手必学：后台挑了分支的开局，一个都没挑就不写 */
   starterSteps?: StepOpening[];
   /** 新手必学的名字和描述，都没改过就不写 */
-  starterText?: StarterText;
+  starterText?: ShelfText;
+  /** 完整棋谱的名字和描述，都没改过就不写 */
+  shelfText?: ShelfText;
   /** 棋谱学习的目录（ShelfOpening[]）的文件，几个开局 */
   shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
@@ -36,10 +38,12 @@ export interface LearnIndex {
   plan?: Record<string, BranchStates>;
   /** 服务器自己用：发布时新手必学里的打点，发给玩家前去掉 */
   picks?: string[];
+  /** 服务器自己用：发布时新手必学的开局顺序，发给玩家前去掉 */
+  starterOrder?: string[];
 }
 
-/** 新手必学显示的名字和描述；空的用默认的 */
-export interface StarterText {
+/** 新手必学、完整棋谱显示的名字和描述；空的用默认的 */
+export interface ShelfText {
   name: string;
   sub: string;
 }
@@ -156,7 +160,10 @@ export interface LearnAdmin {
   steps: StepBookRow[];
   /** 新手必学里的打点（谱库打点的 id） */
   starterPicks: string[];
-  starterText: StarterText;
+  /** 新手必学的开局顺序（开局的键），没排过就是完整棋谱的顺序 */
+  starterOrder: string[];
+  starterText: ShelfText;
+  shelfText: ShelfText;
   /** 有改动还没发布 */
   dirty: boolean;
 }
