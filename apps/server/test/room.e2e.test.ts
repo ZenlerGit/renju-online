@@ -269,7 +269,7 @@ describe('房间流程（端到端）', () => {
     a.send({ t: 'undo' });
     await b.until((r) => r.request?.kind === 'undo');
     b.send({ t: 'answer', accept: false });
-    r = await a.until((r) => r.request === null, '悔棋被拒');
+    r = await a.until((r) => r.request === null && r.game!.undoUsed[0] === 2, '悔棋被拒');
     expect(r.game!.moves.length).toBe(2);
     expect(r.game!.undoUsed).toEqual([2, 0]);
     a.close();
