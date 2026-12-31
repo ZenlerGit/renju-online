@@ -32,6 +32,8 @@ export interface LearnIndex {
   theory: string;
   /** 服务器自己用：每个开局谱发布时的分支状态，发给玩家前去掉 */
   plan?: Record<string, BranchStates>;
+  /** 服务器自己用：发布时新手必学里的打点，发给玩家前去掉 */
+  picks?: string[];
 }
 
 export interface StepOpening {
@@ -142,9 +144,9 @@ export interface LearnAdmin {
   checking: { title: string; done: number; all: number } | null;
   /** 服务器上的引擎能不能用，不能就不自检 */
   engine: boolean;
-  /** 谱库和挑进新手必学的，保存就生效，不用发布 */
+  /** 谱库，传全了就生效，不用发布 */
   steps: StepBookRow[];
-  /** 打点的 id */
+  /** 新手必学里的打点（谱库打点的 id） */
   starterPicks: string[];
   /** 有改动还没发布 */
   dirty: boolean;
