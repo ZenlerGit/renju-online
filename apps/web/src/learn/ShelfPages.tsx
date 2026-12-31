@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, STARTER_NAME, starterSub, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, SHELF_NAME, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { useSite } from '../site.ts';
 import { inkOn } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
@@ -118,7 +118,7 @@ export function LockAsk({ at, onClose, onRefresh }: { at: LockAt | null; onClose
   );
 }
 
-function Shell({ title, back, children, onRefresh }: { title: string; back: string; children: preact.ComponentChildren; onRefresh?: () => Promise<void> }) {
+export function Shell({ title, back, children, onRefresh }: { title: string; back: string; children: preact.ComponentChildren; onRefresh?: () => Promise<void> }) {
   return (
     <div class="page ln">
       <header class="ln-top">
@@ -132,31 +132,22 @@ function Shell({ title, back, children, onRefresh }: { title: string; back: stri
 }
 
 /** 谱里旋转、镜像的只记一个，玩家从 8 个方向摆都查得到；过了 10 亿就写「10 亿+」，不到的往下舍 */
-const covered = (positions: number) => {
+export const covered = (positions: number) => {
   const n = positions * 8;
   return n >= 1e9 ? '10 亿+' : n >= 1e8 ? `${Math.floor(n / 1e8)} 亿+` : `${Math.floor(n / 1e4)} 万+`;
 };
 
-/** 第一级：开局 */
+/** 完整棋谱第一级：开局 */
 export function ShelfPage() {
   const { shelf, error, refresh } = useShelf();
   const { index } = useLearnIndex();
-  const starter = index?.starterSteps;
   const counts = index?.steps?.flatMap((s) => s.count ?? []) ?? [];
   const sum = (k: 'fives' | 'positions') => counts.reduce((n, c) => n + c[k], 0);
   const last = recent();
   const list = shelf ? [...shelf].sort((a, b) => Number(b.key === last) - Number(a.key === last)) : null;
   return (
-    <Shell title="棋谱学习" back="/learn" onRefresh={refresh}>
-      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length && !starter ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
-      {starter ? (
-        <Link class="ln-now" href="/learn/starter">
-          <span class="ln-thumb"><BoardThumb stones={thumb(starter[0]!.stones)} size={SMALL} /></span>
-          <span class="grow"><b>{index?.starterText?.name || STARTER_NAME}</b><small>{index?.starterText?.sub || starterSub(starter.length)}</small></span>
-          <span class="ln-play" aria-hidden="true">▶</span>
-        </Link>
-      ) : null}
-      {starter && shelf?.length ? <h2>完整棋谱</h2> : null}
+    <Shell title={index?.shelfText?.name || SHELF_NAME} back="/learn/book" onRefresh={refresh}>
+      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
       {shelf?.length && counts.length ? <p class="ln-total">收录 <b>{shelf.length}</b> 个开局、<b>{shelf.reduce((n, o) => n + o.fours.length, 0)}</b> 个白 4、<b>{sum('fives')}</b> 种第五手变化，覆盖 <b>{covered(sum('positions'))}</b> 个局面</p> : null}
       <div class="ln-grid">
         {list?.map((o) => (
@@ -190,7 +181,7 @@ export function ShelfOpeningPage({ code }: { code: string }) {
     if (o) remember(o.key);
   }, [o?.key]);
   return (
-    <Shell title={o?.title ?? ''} back="/learn/book" onRefresh={refresh}>
+    <Shell title={o?.title ?? ''} back="/learn/book/all" onRefresh={refresh}>
       {error ? <p class="ln-empty">{error}</p> : shelf && !o ? <p class="ln-empty">这里没有内容</p> : null}
       {o && (o.state === 'open' || o.state === 'lock') && step ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/book/${o.key}/-/${movesToString(o.stones)}`)}>从白 4 开始走</button> : null}
       <div class="ln-rows">

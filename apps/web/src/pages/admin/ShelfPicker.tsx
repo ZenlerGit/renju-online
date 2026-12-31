@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 import { DragHandle, moveItem } from '../../components/DragSort.tsx';
-import { changeShelf, rankOrder, rankText, shelfState, toCoord, type LearnAdmin, type ShelfState, type ShelfStates } from '@renju/core';
+import { changeShelf, rankOrder, rankText, SHELF_NAME, shelfState, toCoord, type LearnAdmin, type ShelfState, type ShelfStates, type ShelfText } from '@renju/core';
 import { Board } from '../../components/Board.tsx';
 import { Card, fmtTime, Toggle } from './kit.tsx';
 import { starterLinks } from './starterLinks.ts';
+import { TextFields } from './TextFields.tsx';
 
 export const STATES: [ShelfState, string][] = [['open', '开放'], ['lock', '锁定'], ['soon', '敬请期待'], ['hide', '隐藏']];
 const VERDICT = { win: ['胜', 'good'], balance: ['平', 'plain'], lose: ['负', 'bad'], unknown: ['?', 'plain'] } as const;
@@ -26,13 +27,15 @@ type Props = Pick<LearnAdmin, 'shelf' | 'steps' | 'starterPicks' | 'skeleton'> &
   onChange: (s: ShelfStates, picks?: string[]) => void;
   onOrder: (order: string[]) => void;
   onReset: (code: string) => void;
+  text: ShelfText;
+  onText: (t: ShelfText) => void;
 };
 
 /**
  * 完整棋谱：开局 → 四 → 打点，一行一个，选 开放 / 锁定 / 敬请期待 / 隐藏，没单独选的跟上一级。
  * 最里面一级还能换新手必学用哪个打点。
  */
-export function ShelfPicker({ shelf, steps, starterPicks, skeleton, states, publish, onChange, onOrder, onReset }: Props) {
+export function ShelfPicker({ shelf, steps, starterPicks, skeleton, states, publish, onChange, onOrder, onReset, text, onText }: Props) {
   const [at, setAt] = useState<{ o: string; f?: string } | null>(null);
   const own = (key: string) => Object.keys(states).filter((k) => k.startsWith(`${key}/`)).length;
   const row = (key: string, name: string, extra: preact.ComponentChildren, open?: () => void, drag?: preact.ComponentChildren, label: preact.ComponentChildren = name, last?: preact.ComponentChildren) => (
@@ -52,22 +55,25 @@ export function ShelfPicker({ shelf, steps, starterPicks, skeleton, states, publ
     return (
       <Card title="完整棋谱" right={publish} note={note}>
         {!shelf.length ? <p class="adm-hint">还没有开局库，先到「规则与开局 → 打点和结论」传一份。</p> : (
-          <div class="adm-branch-list">
-            <div class="adm-branch">
-              <span class="adm-branch-name"><b>全部开局</b><span class="adm-hint">传了 {steps.length} 个开局的谱</span></span>
-              <Seg name="全部开局" now={same ? shelfState(states, shelf[0]!.key) : null} onChange={(s) => onChange(shelf.reduce((all, x) => changeShelf(all, x.key, s), states))} />
+          <>
+            <TextFields empty={{ name: SHELF_NAME, sub: '不填就只写收录了多少' }} text={text} onText={onText} />
+            <div class="adm-branch-list">
+              <div class="adm-branch">
+                <span class="adm-branch-name"><b>全部开局</b><span class="adm-hint">传了 {steps.length} 个开局的谱</span></span>
+                <Seg name="全部开局" now={same ? shelfState(states, shelf[0]!.key) : null} onChange={(s) => onChange(shelf.reduce((all, x) => changeShelf(all, x.key, s), states))} />
+              </div>
+              {shelf.map((x, i) => {
+                const book = steps.find((b) => b.title === x.title);
+                return row(x.key, x.title, <span class="adm-hint">{book ? `有谱 ${(book.bytes / 1e6).toFixed(0)} MB　${fmtTime(book.made)}` : x.id ? '有旧格式的谱' : '还没传谱，开放了也只写「敬请期待」'}{skeleton.includes(x.key) ? '　改过骨架' : ''}{single(x.key)}</span>, () => setAt({ o: x.key }), (
+                  <DragHandle index={i} label={x.title} onMove={(a, b) => {
+                    const keys = shelf.map((y) => y.key);
+                    moveItem(keys, a, b);
+                    onOrder(keys);
+                  }} />
+                ));
+              })}
             </div>
-            {shelf.map((x, i) => {
-              const book = steps.find((b) => b.title === x.title);
-              return row(x.key, x.title, <span class="adm-hint">{book ? `有谱 ${(book.bytes / 1e6).toFixed(0)} MB　${fmtTime(book.made)}` : x.id ? '有旧格式的谱' : '还没传谱，开放了也只写「敬请期待」'}{skeleton.includes(x.key) ? '　改过骨架' : ''}{single(x.key)}</span>, () => setAt({ o: x.key }), (
-                <DragHandle index={i} label={x.title} onMove={(a, b) => {
-                  const keys = shelf.map((y) => y.key);
-                  moveItem(keys, a, b);
-                  onOrder(keys);
-                }} />
-              ));
-            })}
-          </div>
+          </>
         )}
       </Card>
     );

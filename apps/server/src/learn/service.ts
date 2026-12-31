@@ -49,8 +49,8 @@ import {
   type OpeningFile,
   type Theory,
   type TheoryCard,
-  STARTER_TEXT_MAX,
-  type StarterText,
+  SHELF_TEXT_MAX,
+  type ShelfText,
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
@@ -115,14 +115,14 @@ export class LearnService {
     const r = router();
     const user = (c: Ctx) => this.authUserId(c.env.incoming);
     r.get('/learndata/index.json', async (c) => {
-      const { plan: _, picks: __, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
+      const { plan: _, picks: __, starterOrder, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
       const picks = this.livePicks();
       const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
         const points = this.steps.points(o);
         const count = this.steps.count(o.title);
         return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points, ...(count ? { count } : {}) }] : [];
       });
-      const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), this.shelfOrder()).map((o) => o.title);
+      const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), starterOrder ?? this.starterOrder()).map((o) => o.title);
       const starterSteps = this.steps
         .rows()
         .filter((b) => b.entries.some((e) => e.state !== 'none' && picks.includes(e.id)))
@@ -280,7 +280,13 @@ export class LearnService {
         break;
       }
       case 'POST /starter-text':
-        this.db.put('shelf', 'starter-text', readStarterText(await body<Partial<StarterText>>()));
+        this.db.put('shelf', 'starter-text', readShelfText(await body<Partial<ShelfText>>()));
+        break;
+      case 'POST /shelf-text':
+        this.db.put('shelf', 'shelf-text', readShelfText(await body<Partial<ShelfText>>()));
+        break;
+      case 'POST /starter-order':
+        this.db.put('shelf', 'starter-order', readOrder((await body<{ order: unknown }>()).order));
         break;
       case 'POST /skeleton': {
         const kb = openingBook();
@@ -430,13 +436,15 @@ export class LearnService {
       engine: !!this.engine(),
       steps: this.steps.rows(),
       starterPicks: this.starterPicks(),
-      starterText: this.starterText(),
+      starterOrder: this.starterOrder(),
+      starterText: this.text('starter-text'),
+      shelfText: this.text('shelf-text'),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
   }
 
-  private starterText(): StarterText {
-    return (this.db.get('shelf', 'starter-text') as StarterText | null) ?? { name: '', sub: '' };
+  private text(id: 'starter-text' | 'shelf-text'): ShelfText {
+    return (this.db.get('shelf', id) as ShelfText | null) ?? { name: '', sub: '' };
   }
 
   /** 后台传上来的骨架（开局编号 → 四） */
@@ -446,6 +454,10 @@ export class LearnService {
 
   private shelfOrder(): string[] {
     return (this.db.get('shelf', 'order') as string[] | null) ?? [];
+  }
+
+  private starterOrder(): string[] {
+    return (this.db.get('shelf', 'starter-order') as string[] | null) ?? this.shelfOrder();
   }
 
   private shelfStates(): ShelfStates {
@@ -578,9 +590,10 @@ export class LearnService {
       }
       openings.push(c);
     }
-    const text = this.starterText();
+    const starterText = this.text('starter-text');
+    const shelfText = this.text('shelf-text');
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks(), ...(text.name || text.sub ? { starterText: text } : {}) };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks(), starterOrder: this.starterOrder(), ...(starterText.name || starterText.sub ? { starterText } : {}), ...(shelfText.name || shelfText.sub ? { shelfText } : {}) };
   }
 }
 
@@ -615,10 +628,10 @@ function readPicks(picks: unknown): { picks: string[] } {
   return { picks: [...new Set(picks as string[])] };
 }
 
-function readStarterText(b: Partial<StarterText>): StarterText {
-  const read = (k: keyof StarterText) => {
+function readShelfText(b: Partial<ShelfText>): ShelfText {
+  const read = (k: keyof ShelfText) => {
     const v = b[k];
-    if (typeof v !== 'string' || v.trim().length > STARTER_TEXT_MAX[k]) throw new Refuse('新手必学的名字或者描述太长了');
+    if (typeof v !== 'string' || v.trim().length > SHELF_TEXT_MAX[k]) throw new Refuse('名字或者描述太长了');
     return v.trim();
   };
   return { name: read('name'), sub: read('sub') };
