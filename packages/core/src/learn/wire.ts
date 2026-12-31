@@ -26,12 +26,26 @@ export interface LearnIndex {
   steps?: StepOpening[];
   /** 新手必学：后台挑了分支的开局，一个都没挑就不写 */
   starterSteps?: StepOpening[];
+  /** 新手必学的名字和描述，都没改过就不写 */
+  starterText?: ShelfText;
+  /** 完整棋谱的名字和描述，都没改过就不写 */
+  shelfText?: ShelfText;
   /** 棋谱学习的目录（ShelfOpening[]）的文件，几个开局 */
   shelf: { file: string; count: number };
   /** 名词和棋理的文件，没有就空 */
   theory: string;
   /** 服务器自己用：每个开局谱发布时的分支状态，发给玩家前去掉 */
   plan?: Record<string, BranchStates>;
+  /** 服务器自己用：发布时新手必学里的打点，发给玩家前去掉 */
+  picks?: string[];
+  /** 服务器自己用：发布时新手必学的开局顺序，发给玩家前去掉 */
+  starterOrder?: string[];
+}
+
+/** 新手必学、完整棋谱显示的名字和描述；空的用默认的 */
+export interface ShelfText {
+  name: string;
+  sub: string;
 }
 
 export interface StepOpening {
@@ -142,10 +156,14 @@ export interface LearnAdmin {
   checking: { title: string; done: number; all: number } | null;
   /** 服务器上的引擎能不能用，不能就不自检 */
   engine: boolean;
-  /** 谱库和挑进新手必学的，保存就生效，不用发布 */
+  /** 谱库，传全了就生效，不用发布 */
   steps: StepBookRow[];
-  /** 打点的 id */
+  /** 新手必学里的打点（谱库打点的 id） */
   starterPicks: string[];
+  /** 新手必学的开局顺序（开局的键），没排过就是完整棋谱的顺序 */
+  starterOrder: string[];
+  starterText: ShelfText;
+  shelfText: ShelfText;
   /** 有改动还没发布 */
   dirty: boolean;
 }

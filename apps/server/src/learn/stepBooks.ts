@@ -59,6 +59,12 @@ interface Gates {
 }
 const HIDE: Gate = { state: 'hide', lock: null, key: '' };
 
+/** 盘面上摆着哪几个的子：turned 是每个在 8 个方向上的位置，和 list 一一对应 */
+function on(turned: number[][][], list: Gate[], cells: readonly number[]): Gate[] {
+  const stone = new Map(cells.map((c, i) => [c, i % 2]));
+  return list.filter((_, i) => turned[i]!.some((t) => t.every((c, k) => stone.get(c) === k % 2)));
+}
+
 export type StepAnswer = { moves: StepMove[]; note: string } | 'lock' | null;
 
 const TITLE = /^[一-龥]{2,4}$/;
@@ -135,12 +141,17 @@ export class StepBooks {
     return b ? this.answer(b, this.shelfGates(b, o), cells, unlocked) : null;
   }
 
-  /** 按新手必学挑的打点问一步 */
-  askStarter(title: string, cells: readonly number[], picks: ReadonlySet<string>): StepAnswer {
+  /** 按新手必学里的打点问一步；打点在目录里锁着、敬请期待的，这里也一样。不在新手必学里的当没有 */
+  askStarter(title: string, o: ShelfOpening | undefined, cells: readonly number[], picks: ReadonlySet<string>, unlocked: () => readonly string[]): StepAnswer {
     const b = this.books.get(title);
     if (!b) return null;
-    const got = this.answer(b, { points: b.ids.map((id) => ({ ...HIDE, state: picks.has(id) ? 'open' : 'hide' })), more: [], fours: b.fours.map(() => HIDE), whole: false }, cells, () => []);
-    return got === 'lock' ? null : got;
+    const shelf = o && this.shelfGates(b, o).points;
+    const points = b.ids.map((id, i): Gate => {
+      const g = shelf?.[i] ?? HIDE;
+      return !picks.has(id) ? HIDE : g.state === 'hide' ? { ...g, state: 'open' } : g;
+    });
+    const got = this.answer(b, { points, more: [], fours: b.fours.map(() => HIDE), whole: false }, cells, unlocked);
+    return got === 'lock' && on(b.turned, points, cells).every((g) => g.state === 'hide') ? null : got;
   }
 
   /** 谱里这个局面的下一手：点 → 标记；没写标记的、标了胜的，走完那个局面有结论就照结论 */
@@ -167,17 +178,15 @@ export class StepBooks {
   private answer(b: Book, gates: Gates, cells: readonly number[], unlocked: () => readonly string[]): StepAnswer {
     const mine = [...gates.points, ...gates.more, ...gates.fours].some((g) => g.state === 'lock') ? new Set(unlocked()) : null;
     const open = (g: Gate) => g.state === 'open' || (g.state === 'lock' && !!g.lock && !!mine?.has(g.lock));
-    const stone = new Map(cells.map((c, i) => [c, i % 2]));
-    const on = (turned: number[][][], list: Gate[]) => list.filter((_, i) => turned[i]!.some((t) => t.every((c, k) => stone.get(c) === k % 2)));
     if (cells.length < 5) {
-      if (!stepTurns(b.stones).some((t) => t.every((c, k) => stone.get(c) === k % 2))) return null;
-      const marks = this.start(b, gates, open, cells, on(b.fours, gates.fours));
+      if (!on([stepTurns(b.stones)], [HIDE], cells).length) return null;
+      const marks = this.start(b, gates, open, cells, on(b.fours, gates.fours, cells));
       return marks.size ? { moves: [...marks].map(([at, mark]) => ({ at, mark })), note: '' } : null;
     }
     // 走在开放的打点里就给；不在列出来的打点里，看白 4 开没开放
-    const points = [...on(b.turned, gates.points), ...on(gates.more.map((g) => g.turned), gates.more)];
+    const points = [...on(b.turned, gates.points, cells), ...on(gates.more.map((g) => g.turned), gates.more, cells)];
     if (!points.some(open)) {
-      const fours = on(b.fours, gates.fours);
+      const fours = on(b.fours, gates.fours, cells);
       if (points.length) return 'lock';
       if (fours.length ? !fours.some(open) : !gates.whole) return fours.length ? 'lock' : null;
     }
@@ -187,7 +196,7 @@ export class StepBooks {
     return { moves: [...marks].map(([at, mark]) => ({ at, mark })), note };
   }
 
-  /** 前三手、前四手：列出来的白 4 和打点按各自给不给看标，其余的照谱标 */
+  /** 前三手、前四手：隐藏的不给，锁着的、敬请期待的到打点才标，白 4 照样能选；其余的照谱标 */
   private start(b: Book, gates: Gates, open: (g: Gate) => boolean, cells: readonly number[], fours: Gate[]): Map<number, number> {
     const n = cells.length;
     const book = this.row(b, cells);
@@ -205,8 +214,8 @@ export class StepBooks {
           continue;
         }
         const plain = book.get(at) ?? StepMark.None;
-        const mark = g.state === 'soon' ? (n === 4 ? StepMark.Soon : plain) : !open(g) ? StepMark.Locked : n === 4 && e.state !== 'none' ? StepMark.Rank + e.rank : plain;
-        // 白 4 只要有一个打点能进就不锁
+        const mark = n < 4 ? plain : g.state === 'soon' ? StepMark.Soon : !open(g) ? StepMark.Locked : e.state !== 'none' ? StepMark.Rank + e.rank : plain;
+        // 对称的打点落在同一点上，有一个能进就不锁
         const had = moves.get(at);
         moves.set(at, had === undefined || had === StepMark.Locked ? mark : had);
       }

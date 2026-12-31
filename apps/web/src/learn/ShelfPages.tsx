@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
+import { movesToString, canEnter, countGrades, gradeOf, lockKeyOf, rankOrder, SHELF_NAME, shelfLabel, toCoord, unlockShelf, type Point, type ShelfFour, type ShelfOpening, type ShelfPoint, type ShelfState } from '@renju/core';
 import { useSite } from '../site.ts';
 import { inkOn } from '../components/Board.tsx';
 import { BoardThumb } from '../components/BoardThumb.tsx';
@@ -78,10 +78,6 @@ const remember = (key: string) => {
 export const thumb = (pts: readonly Point[]) => pts.map((p, i) => ({ x: p.x - 3, y: p.y - 3, stone: i % 2 ? ('white' as const) : ('black' as const) }));
 export const SMALL = { w: 9, h: 9 };
 
-function Mark({ s }: { s: ShelfState }) {
-  return s === 'lock' ? <i class="ln-mark" aria-label="要解锁">🔒</i> : null;
-}
-
 /** 点到锁着的：说怎么解锁，去提意见 */
 /** 一把锁：键和给人看的名字 */
 export interface LockAt {
@@ -89,8 +85,8 @@ export interface LockAt {
   label: string;
 }
 
-/** 这一项锁在哪：四锁着就是这个四，只锁一个打点就是这个打点 */
-export function lockAt(o: ShelfOpening, f?: ShelfFour, p?: ShelfPoint): LockAt | null {
+/** 这个打点锁在哪一级：整个开局、整个四，还是只锁它自己 */
+function lockAt(o: ShelfOpening, f: ShelfFour, p: ShelfPoint): LockAt | null {
   const key = lockKeyOf(o, f, p);
   return key ? lockNamed(o, key) : null;
 }
@@ -122,22 +118,7 @@ export function LockAsk({ at, onClose, onRefresh }: { at: LockAt | null; onClose
   );
 }
 
-/** 里面全锁着（下面有单独放开的就不算） */
-const fourLocked = (f: ShelfFour): ShelfState => (f.state === 'lock' && f.points.every((p) => p.state === 'lock') ? 'lock' : f.state);
-const openingLocked = (o: ShelfOpening): ShelfState => (o.state === 'lock' && o.fours.every((f) => fourLocked(f) === 'lock') ? 'lock' : o.state);
-
-/** 列表里的一项：锁着的点了弹解锁说明，不进去 */
-function useLock(refresh: () => Promise<void>) {
-  const [at, setAt] = useState<LockAt | null>(null);
-  const guard = (s: ShelfState, lock: LockAt | null) => (e: Event) => {
-    if (s !== 'lock' || !lock) return;
-    e.preventDefault();
-    setAt(lock);
-  };
-  return { guard, ask: <LockAsk at={at} onClose={() => setAt(null)} onRefresh={refresh} /> };
-}
-
-function Shell({ title, back, children, onRefresh }: { title: string; back: string; children: preact.ComponentChildren; onRefresh?: () => Promise<void> }) {
+export function Shell({ title, back, children, onRefresh }: { title: string; back: string; children: preact.ComponentChildren; onRefresh?: () => Promise<void> }) {
   return (
     <div class="page ln">
       <header class="ln-top">
@@ -151,43 +132,32 @@ function Shell({ title, back, children, onRefresh }: { title: string; back: stri
 }
 
 /** 谱里旋转、镜像的只记一个，玩家从 8 个方向摆都查得到；过了 10 亿就写「10 亿+」，不到的往下舍 */
-const covered = (positions: number) => {
+export const covered = (positions: number) => {
   const n = positions * 8;
   return n >= 1e9 ? '10 亿+' : n >= 1e8 ? `${Math.floor(n / 1e8)} 亿+` : `${Math.floor(n / 1e4)} 万+`;
 };
 
-/** 第一级：开局 */
+/** 完整棋谱第一级：开局 */
 export function ShelfPage() {
   const { shelf, error, refresh } = useShelf();
   const { index } = useLearnIndex();
-  const starter = index?.starterSteps;
   const counts = index?.steps?.flatMap((s) => s.count ?? []) ?? [];
   const sum = (k: 'fives' | 'positions') => counts.reduce((n, c) => n + c[k], 0);
-  const { guard, ask } = useLock(refresh);
   const last = recent();
   const list = shelf ? [...shelf].sort((a, b) => Number(b.key === last) - Number(a.key === last)) : null;
   return (
-    <Shell title="棋谱学习" back="/learn" onRefresh={refresh}>
-      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length && !starter ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
-      {starter ? (
-        <Link class="ln-now" href="/learn/starter">
-          <span class="ln-thumb"><BoardThumb stones={thumb(starter[0]!.stones)} size={SMALL} /></span>
-          <span class="grow"><b>新手必学</b><small>{starter.length} 个开局，一步步走到赢</small></span>
-          <span class="ln-play" aria-hidden="true">▶</span>
-        </Link>
-      ) : null}
-      {starter && shelf?.length ? <h2>全部棋谱</h2> : null}
+    <Shell title={index?.shelfText?.name || SHELF_NAME} back="/learn/book" onRefresh={refresh}>
+      {error ? <p class="ln-empty">{error}</p> : !shelf ? <p class="ln-empty">加载中…</p> : !shelf.length ? <p class="ln-empty">还没有内容，敬请期待</p> : null}
       {shelf?.length && counts.length ? <p class="ln-total">收录 <b>{shelf.length}</b> 个开局、<b>{shelf.reduce((n, o) => n + o.fours.length, 0)}</b> 个白 4、<b>{sum('fives')}</b> 种第五手变化，覆盖 <b>{covered(sum('positions'))}</b> 个局面</p> : null}
       <div class="ln-grid">
         {list?.map((o) => (
-          <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`} onClick={guard(openingLocked(o), lockAt(o))}>
-            <span class="ln-thumb"><BoardThumb stones={thumb(o.stones)} size={SMALL} /><Mark s={openingLocked(o)} /></span>
+          <Link key={o.key} class="ln-tile" href={`/learn/book/${o.key}`}>
+            <span class="ln-thumb"><BoardThumb stones={thumb(o.stones)} size={SMALL} /></span>
             <b>{o.title}</b>
             <small>{o.key === last ? '上次看到这' : `${o.fours.length} 个四`}</small>
           </Link>
         ))}
       </div>
-      {ask}
     </Shell>
   );
 }
@@ -207,30 +177,27 @@ export function ShelfOpeningPage({ code }: { code: string }) {
   const { shelf, error, refresh } = useShelf();
   const o = shelf?.find((x) => x.key === code);
   const step = useLearnIndex().index?.steps?.some((s) => s.key === code);
-  const { guard, ask } = useLock(refresh);
   useEffect(() => {
     if (o) remember(o.key);
   }, [o?.key]);
   return (
-    <Shell title={o?.title ?? ''} back="/learn/book" onRefresh={refresh}>
+    <Shell title={o?.title ?? ''} back="/learn/book/all" onRefresh={refresh}>
       {error ? <p class="ln-empty">{error}</p> : shelf && !o ? <p class="ln-empty">这里没有内容</p> : null}
-      {o?.state === 'open' && step ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/book/${o.key}/-/${movesToString(o.stones)}`)}>从白 4 开始走</button> : null}
+      {o && (o.state === 'open' || o.state === 'lock') && step ? <button type="button" class="btn btn-primary btn-block ln-whole" onClick={() => go(`/learn/book/${o.key}/-/${movesToString(o.stones)}`)}>从白 4 开始走</button> : null}
       <div class="ln-rows">
         {o?.fours.map((f) => (
-          <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`} onClick={guard(fourLocked(f), lockAt(o, f))}>
+          <Link key={f.key} class="card ln-row" href={`/learn/book/${o.key}/${encodeURIComponent(f.name)}`}>
             <span class="ln-thumb ln-thumb-sm"><BoardThumb stones={thumb([...o.stones, f.at])} size={SMALL} /></span>
             <b class="grow">{f.name}</b>
             <Counts f={f} />
-            <Mark s={fourLocked(f)} />
           </Link>
         ))}
       </div>
-      {ask}
     </Shell>
   );
 }
 
-/** 第三级：一个四的所有打点，一行一个，按第几打排，前面小图标出打点，颜色是结论 */
+/** 第三级：一个四的所有打点，一行一个，锁着的点了弹解锁说明；开局和四锁着也能一路看到这里。按第几打排，前面小图标出打点，颜色是结论 */
 export function ShelfFourPage({ code, name }: { code: string; name: string }) {
   const { shelf, error, refresh } = useShelf();
   const o = shelf?.find((x) => x.key === code);
@@ -252,7 +219,7 @@ export function ShelfFourPage({ code, name }: { code: string; name: string }) {
   };
   const points = [...f.points].sort((a, b) => rankOrder(a) - rankOrder(b) || Number(a.prime) - Number(b.prime));
   const stepped = f.points.some((p) => step?.points?.includes(p.key));
-  const whole = stepped ? stepUrl([...o.stones, f.at]) : o.id && f.move && f.points.some(canEnter) ? `/learn/o/${o.id}?at=${f.move}` : null;
+  const whole = stepped ? stepUrl([...o.stones, f.at]) : o.id && f.move && f.points.some((p) => p.state === 'open' && canEnter(p)) ? `/learn/o/${o.id}?at=${f.move}` : null;
   return (
     <Shell title={`${o.title} · ${f.name}`} back={`/learn/book/${code}`} onRefresh={refresh}>
       {soon ? <div class="ln-status" aria-live="polite"><span>后面的变化敬请期待</span></div> : null}

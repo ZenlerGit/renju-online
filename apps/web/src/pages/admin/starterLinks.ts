@@ -1,4 +1,4 @@
-import { pointToCell, stepKey, type Point, type ShelfOpening, type StepBookRow } from '@renju/core';
+import { changeShelf, pointToCell, shelfState, stepKey, type Point, type ShelfOpening, type ShelfState, type ShelfStates, type StepBookRow } from '@renju/core';
 
 export type StarterEntry = StepBookRow['entries'][number];
 
@@ -19,5 +19,42 @@ export function starterLinks(o: ShelfOpening, book: StepBookRow): Map<string, St
   return out;
 }
 
-/** 整个开局、整个白 4 打开新手必学时勾上的：每个白 4 的一打，只要已验证和作者标的 */
-export const firstPicks = (entries: readonly StarterEntry[]): string[] => entries.filter((e) => e.rank === 1 && (e.state === 'ok' || e.state === 'author')).map((e) => e.id);
+/** 新手必学里的一行：一个白 4 用的打点，一般只有一个 */
+export interface StarterRow {
+  w4: string;
+  at4: Point;
+  points: { key: string; entry: StarterEntry }[];
+}
+
+/** 每个白 4 一行：勾过的用勾过的，没勾过的用一打（只要已验证和作者标的）；都没有的不列 */
+export function starterRows(links: ReadonlyMap<string, StarterEntry>, picks: ReadonlySet<string>): StarterRow[] {
+  const fours = new Map<string, StarterRow>();
+  for (const [key, entry] of links) {
+    const id = key.slice(0, key.lastIndexOf('/'));
+    const f = fours.get(id) ?? { w4: entry.w4, at4: entry.at4, points: [] };
+    fours.set(id, f);
+    f.points.push({ key, entry });
+  }
+  return [...fours.values()].flatMap((f) => {
+    const mine = f.points.filter((p) => picks.has(p.entry.id));
+    const points = mine.length ? mine : f.points.filter(({ entry: e }) => e.rank === 1 && (e.state === 'ok' || e.state === 'author'));
+    return points.length ? [{ ...f, points }] : [];
+  });
+}
+
+/** 一个打点在新手必学里是什么状态：没勾就是隐藏；勾了、完整棋谱里却隐藏着的，玩家在新手必学里照样能走 */
+export function starterState(states: ShelfStates, picks: ReadonlySet<string>, p: StarterRow['points'][number]): ShelfState {
+  if (!picks.has(p.entry.id)) return 'hide';
+  const s = shelfState(states, p.key);
+  return s === 'hide' ? 'open' : s;
+}
+
+/** 几行一起改：隐藏就从新手必学里去掉，别的就放进去；完整棋谱里这几个打点改成一样的 */
+export function changeStarter(states: ShelfStates, picks: readonly string[], rows: readonly StarterRow[], s: ShelfState): { states: ShelfStates; picks: string[] } {
+  const points = rows.flatMap((r) => r.points);
+  const ids = new Set(points.map((p) => p.entry.id));
+  return {
+    states: points.reduce((all, p) => changeShelf(all, p.key, s), states),
+    picks: s === 'hide' ? picks.filter((id) => !ids.has(id)) : [...new Set([...picks, ...ids])],
+  };
+}
