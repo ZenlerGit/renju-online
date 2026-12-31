@@ -80,8 +80,12 @@ afterEach(() => {
 const ask = (o: ShelfOpening, s: string, keys: string[] = []) => books.ask(o, cells(s), () => keys);
 
 describe('一步一问', () => {
-  it('白 4 和打点按目录列：锁着的标锁，隐藏的不回，敬请期待的到打点才说', () => {
-    expect(ask(shelf('open', 'lock'), STONES)).toEqual({ moves: [move('G7', None), move('J8', Locked)], note: '' });
+  it('白 4 和打点按目录列：白 4 不标锁，锁着的、敬请期待的到打点才标，隐藏的不回', () => {
+    expect(ask(shelf('open', 'lock'), STONES)).toEqual({ moves: [move('G7', None), move('J8', None)], note: '' });
+    const all = { ...shelf('lock', 'lock'), state: 'lock' as const };
+    expect(ask(all, STONES)).toEqual({ moves: [move('G7', None), move('J8', None)], note: '' });
+    expect(ask(all, `${STONES} G7`)).toEqual({ moves: [move('F8', Locked)], note: '' });
+    expect(ask(all, `${STONES} G7 F8`)).toBe('lock');
     expect(ask(shelf('open', 'hide'), STONES)).toMatchObject({ moves: [{ at: at('G7') }] });
     expect(ask(shelf('open', 'lock'), `${STONES} G7`)).toEqual({ moves: [move('F8', Rank + 1), move('F3', Lose)], note: '' });
     expect(ask(shelf('open', 'lock'), `${STONES} J8`)).toEqual({ moves: [move('G8', Locked)], note: '' });
@@ -153,7 +157,7 @@ describe('一步一问', () => {
   it('新手必学的打点跟目录一起锁：锁着的要解锁，敬请期待的走不进去，目录里隐藏的照样能走', () => {
     const picks = new Set(['花月/甲/F8']);
     const go = (s: ShelfState, p: string, keys: string[] = []) => books.askStarter('花月', shelf(s, 'open'), cells(`${STONES}${p}`), picks, () => keys);
-    expect(go('lock', '')).toEqual({ moves: [move('G7', Locked)], note: '' });
+    expect(go('lock', '')).toEqual({ moves: [move('G7', None)], note: '' });
     expect(go('lock', ' G7')).toEqual({ moves: [move('F8', Locked)], note: '' });
     expect(go('lock', ' G7 F8')).toBe('lock');
     expect(go('lock', ' G7 F8', ['d4/甲'])).toMatchObject({ moves: [{ at: at('E5') }, {}, {}, {}] });
