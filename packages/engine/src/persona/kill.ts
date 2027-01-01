@@ -84,28 +84,29 @@ export class Kill {
     return out;
   }
 
-  /** s 下在 c（已经下了）以后成的活三：返回对方的挡点（这条线上能让 s 成四的点），没有活三返回空 */
+  /** c 上已经是 v：方向 d 上成的活三，返回对方的挡点（这条线上能让 v 成四的点），没有活三返回空 */
+  private threeOn(c: number, v: number, d: number): number[] {
+    if (this.near(c, v, d) < 2) return [];
+    const at = c * 32 + d * 8;
+    const here: number[] = [];
+    let open = false;
+    for (let i = 0; i < 8; i++) {
+      const e = RAYS[at + i]!;
+      if (this.grid[e]) continue;
+      this.grid[e] = v;
+      const f: number[] = [];
+      this.fivesOn(e, v, d, f);
+      this.grid[e] = 0;
+      if (f.length) here.push(e);
+      if (f.length > 1) open = true;
+    }
+    return open ? here : [];
+  }
+
+  /** s 下在 c（已经下了）以后成的活三，四个方向的挡点合在一起 */
   private threeBlocks(c: number, s: Stone): number[] {
     const v = s === 'black' ? 1 : 2;
-    const blocks: number[] = [];
-    for (let d = 0; d < 4; d++) {
-      if (this.near(c, v, d) < 2) continue;
-      const at = c * 32 + d * 8;
-      const here: number[] = [];
-      let open = false;
-      for (let i = 0; i < 8; i++) {
-        const e = RAYS[at + i]!;
-        if (this.grid[e]) continue;
-        this.grid[e] = v;
-        const f: number[] = [];
-        this.fivesOn(e, v, d, f);
-        this.grid[e] = 0;
-        if (f.length) here.push(e);
-        if (f.length > 1) open = true;
-      }
-      if (open) for (const e of here) if (!blocks.includes(e)) blocks.push(e);
-    }
-    return blocks;
+    return [...new Set([0, 1, 2, 3].flatMap((d) => this.threeOn(c, v, d)))];
   }
 
   /** s 下在 c 能不能冲四或成活三（先手） */
@@ -117,6 +118,51 @@ export class Kill {
     const three = this.threeBlocks(c, s).length > 0;
     this.grid[c] = 0;
     return { four: false, three };
+  }
+
+  /** s 在 c 冲的四是不是白冲：只有一条线成四，没同时成活三，也没占掉对方冲四、活三的点 */
+  idleFour(c: number, s: Stone): boolean {
+    const v = s === 'black' ? 1 : 2;
+    this.grid[c] = v;
+    let fours = 0;
+    let three = false;
+    for (let d = 0; d < 4; d++) {
+      const f: number[] = [];
+      if (this.near(c, v, d) >= 3) this.fivesOn(c, v, d, f);
+      if (f.length) fours += f.length;
+      else if (this.threeOn(c, v, d).length) three = true;
+    }
+    this.grid[c] = 0;
+    if (fours !== 1 || three) return false;
+    const foe = this.forcing(c, otherStone(s));
+    return !foe.four && !foe.three;
+  }
+
+  /**
+   * 轮到 me 走，是不是怎么走都输：now 是对方下一手就成五、挡不住，soon 是挡不住对方的连续冲四（四三之类）。
+   * 算不完、拿不准都当没输（null）。最多算 ms 毫秒
+   */
+  lost(me: Stone, ms: number): 'now' | 'soon' | null {
+    const foe = otherStone(me);
+    const end = performance.now() + ms;
+    if (this.fives(me).length) return null;
+    const must = this.fives(foe);
+    if (must.length > 1 || (must.length && !this.legal(must[0]!, me))) return 'now';
+    const wins = (s: Stone) => this.find(s, 6, 600, end - performance.now()) !== null;
+    if (wins(me) || (!must.length && !wins(foe))) return null;
+    for (let c = 0; c < 225; c++) {
+      if (must.length ? must[0] !== c : !this.legal(c, me)) continue;
+      this.put(c, me);
+      const four = this.fives(me);
+      // 冲四只是拖一手：对方挡完还有杀就不算躲开
+      const block = four.length === 1 && this.legal(four[0]!, foe) ? four[0]! : -1;
+      if (block >= 0) this.put(block, foe);
+      const safe = !wins(foe);
+      if (block >= 0) this.take(block);
+      this.take(c);
+      if (safe || performance.now() > end) return null;
+    }
+    return 'soon';
   }
 
   /** a 先走，最多冲 depth 次能不能赢；返回第一手，看不到返回 null。budget 是最多看几个局面，最多算 ms 毫秒 */

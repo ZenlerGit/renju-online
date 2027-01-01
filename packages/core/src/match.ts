@@ -23,6 +23,8 @@ export interface MatchConfig {
   bot: boolean;
   /** 等多少秒还没人就让分身上场，每次前后浮动四成 */
   botAfterSeconds: number;
+  /** 匹配局每队能悔几次；排位不能悔 */
+  undoLimit: number;
   /** 配上以后多少秒内没进房间算没来 */
   joinSeconds: number;
   /** 排位：开始只找分差 start 以内的，每过 everySeconds 秒放宽 step，最多到 max */
@@ -52,6 +54,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   clock: { minutes: 5, moveSeconds: 30 },
   bot: true,
   botAfterSeconds: 30,
+  undoLimit: 2,
   joinSeconds: 20,
   range: { start: 100, step: 50, everySeconds: 5, max: 500 },
   rating: {
@@ -70,6 +73,7 @@ export const MATCH_LIMITS = {
   minutes: [1, 60],
   moveSeconds: [5, 300],
   botAfterSeconds: [1, 600],
+  undoLimit: [0, 10],
   joinSeconds: [10, 60],
   start: [10, 1000],
   step: [0, 500],
@@ -96,6 +100,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
     clock: { minutes: int(r.clock?.minutes, 'minutes', d.clock.minutes), moveSeconds: int(r.clock?.moveSeconds, 'moveSeconds', d.clock.moveSeconds) },
     bot: typeof r.bot === 'boolean' ? r.bot : d.bot,
     botAfterSeconds: int(r.botAfterSeconds, 'botAfterSeconds', d.botAfterSeconds),
+    undoLimit: int(r.undoLimit, 'undoLimit', d.undoLimit),
     joinSeconds: int(r.joinSeconds, 'joinSeconds', d.joinSeconds),
     range: { start, step: int(r.range?.step, 'step', d.range.step), everySeconds: int(r.range?.everySeconds, 'everySeconds', d.range.everySeconds), max: Math.max(start, int(r.range?.max, 'max', d.range.max)) },
     rating: {
@@ -124,9 +129,10 @@ export interface MatchWant {
 
 // ---------- 分身 ----------
 
-/** 分身怎么下：level 1–9 强弱；tricky 0–3 多爱走骗招；pace 平均想几秒；attack、four、openings 是风格 */
+/** 分身怎么下：level 1–9 强弱，peak 下多了最高能长到几级；tricky 0–3 多爱走骗招；pace 平均想几秒；attack、four、openings 是风格 */
 export interface PersonaStyle {
   level: number;
+  peak: number;
   tricky: number;
   pace: number;
   /** 进攻性 -2–2：负数少冲四活三、慢慢下，正数爱冲四活三 */
@@ -135,16 +141,49 @@ export interface PersonaStyle {
   four: number;
   /** 爱下的开局：标准开局名（STANDARD_OPENING_LABELS 的 name），最多 PERSONA_OPENINGS_MAX 个 */
   openings: string[];
+  /** 好不好说话 0–3：越大越肯同意悔棋，自己下错了也越爱请求悔棋 */
+  soft: number;
+  /** 爱不爱认输 0–3：0 从不认输，越大输定了越早认 */
+  quit: number;
 }
+
+/** 分身什么时候在：北京时间 from 点到 to 点（from 大于 to 是跨夜，相同或 0–24 是全天），daily 每天最多几盘（0 不限），cap 段位分最高到多少（0 不限） */
+export interface PersonaLife {
+  from: number;
+  to: number;
+  daily: number;
+  cap: number;
+}
+
+/** 分身下满这么多盘长一级 */
+export const PERSONA_GROW_GAMES = 30;
+
+/** 下了 games 盘以后的强弱，带小数，最高到 peak */
+export const personaLevel = ({ level, peak }: Pick<PersonaStyle, 'level' | 'peak'>, games: number): number => Math.max(level, Math.min(peak, level + games / PERSONA_GROW_GAMES));
+
+const DAY_MS = 86_400_000;
+const BEIJING_MS = 8 * 3_600_000;
+/** 北京时间这一天零点的时刻 */
+export const beijingMidnight = (now: number): number => Math.floor((now + BEIJING_MS) / DAY_MS) * DAY_MS - BEIJING_MS;
+
+/** 这会儿在不在出没时间里；每人每天上下线前后错开不到 20 分钟 */
+export function personaAround({ id, from, to }: Pick<Persona, 'id' | 'from' | 'to'>, now: number): boolean {
+  if (from === to || (from === 0 && to === 24)) return true;
+  let h = 0;
+  for (const ch of `${id}${beijingMidnight(now)}`) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  const hour = ((now - beijingMidnight(now)) / 3_600_000 + ((h >>> 0) % 40) / 60 - 1 / 3 + 24) % 24;
+  return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
 /** 分身：我们自己养的棋手，和普通账号一样有名字、头像、战绩、段位分 */
-export interface Persona extends PersonaStyle {
+export interface Persona extends PersonaStyle, PersonaLife {
   id: string;
   nickname: string;
   avatar: string;
   /** 上不上场 */
   on: boolean;
 }
-export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20], attack: [-2, 2], four: [0, 3] } as const;
+export const PERSONA_LIMITS = { level: [1, 9], peak: [1, 9], tricky: [0, 3], pace: [1, 20], attack: [-2, 2], four: [0, 3], soft: [0, 3], quit: [0, 3], from: [0, 23], to: [0, 24], daily: [0, 200], cap: [0, 5000] } as const;
 export const PERSONA_OPENINGS_MAX = 3;
 
 // ---------- 段位 ----------

@@ -192,7 +192,7 @@ export class MatchService {
       teamSizes: [g.size, g.size],
       firstTeam: Math.random() < 0.5 ? 0 : 1,
       clock: { gameSeconds: cfg.clock.minutes * 60, moveSeconds: cfg.clock.moveSeconds, incrementSeconds: 0 },
-      undoLimit: 0,
+      undoLimit: g.mode === 'rank' ? 0 : cfg.undoLimit,
       autoStart: false,
     });
     if (!room) return null;
@@ -228,12 +228,15 @@ export class MatchService {
     const teams: [Rating[], Rating[]] = [team(roster[0]), team(roster[1])];
     const before = teams.flat();
     const after = rateGame(teams, result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0, c).flat();
+    const caps = new Map(this.store.personas.list().map((p) => [p.id, p.cap]));
     const changes = Object.fromEntries(
       roster.flat().flatMap((id, i) => {
         const weight = fairWeight(verdict, id, fair);
         if (!weight) return [];
         const was = before[i]!;
-        const now = { ...after[i]!, score: was.score + (after[i]!.score - was.score) * weight };
+        const score = was.score + (after[i]!.score - was.score) * weight;
+        // 分身到了分数上限就不再涨
+        const now = { ...after[i]!, score: caps.get(id) ? Math.min(score, Math.max(was.score, caps.get(id)!)) : score };
         this.store.match.saveRating(id, mode, now);
         return [[id, { from: rankLabel(was, c), to: rankLabel(now, c), ...(was.games >= c.placement ? { delta: Math.round(now.score) - Math.round(was.score) } : {}) }]];
       }),

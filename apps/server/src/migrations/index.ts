@@ -6,6 +6,7 @@ import * as gamePlayers from './0003-game-players.ts';
 import * as fairGames from './0004-fair-games.ts';
 import * as recognizeReports from './0005-recognize-reports.ts';
 import * as personaStyle from './0006-persona-style.ts';
+import * as personaLife from './0007-persona-life.ts';
 
 /**
  * 数据库迁移，按顺序跑，跑过的记在 migrations 表里。
@@ -18,6 +19,7 @@ export const MIGRATIONS: { name: string; up: (db: DatabaseSync) => void }[] = [
   { name: '0004-fair-games', up: fairGames.up },
   { name: '0005-recognize-reports', up: recognizeReports.up },
   { name: '0006-persona-style', up: personaStyle.up },
+  { name: '0007-persona-life', up: personaLife.up },
 ];
 
 /** 把没跑过的迁移一次跑完，返回这次跑了哪些；中途出错整批撤销，库保持原样 */

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, matchRange, newRating, normalizeMatch, personaAround, personaLevel, type GameView, normalizeSiteConfig, rankLabel, rankOf, type MatchConfig, type MatchMode, type MatchWant, type Persona, type Rating, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { pairUp, splitTeams, type Ticket } from '../src/match/pair.ts';
 import { rateGame, rateSamples } from '../src/match/rate.ts';
-import { PersonaService, readPersona } from '../src/match/personas.ts';
+import { PersonaService, lessonsOf, readPersona } from '../src/match/personas.ts';
 import { MatchService, playerCard } from '../src/match/service.ts';
 import { RoomManager } from '../src/rooms.ts';
 import { setCurrentSite } from '../src/site.ts';
@@ -109,6 +109,7 @@ describe('排队到开局', () => {
     rooms.stop();
     setCurrentSite(structuredClone(DEFAULT_SITE_CONFIG), 0);
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
   const use = (more: Partial<MatchConfig> = {}) => setCurrentSite({ ...structuredClone(DEFAULT_SITE_CONFIG), match: cfg(more) }, 1);
   const enter = (id: string, roomId: string) => {
@@ -225,7 +226,7 @@ describe('排队到开局', () => {
     expect(store.match.stats(0)).toMatchObject([{ mode: 'casual', matched: 1 }, { mode: 'rank', quit: 1 }]);
   });
 
-  const add = (nickname: string, more: Partial<Persona> = {}) => store.personas.save({ id: '', nickname, avatar: '', level: 5, tricky: 1, pace: 1, attack: 0, four: 1, openings: [], on: true, ...more });
+  const add = (nickname: string, more: Partial<Persona> = {}) => store.personas.save({ ...readPersona({ nickname, level: 5, tricky: 1, on: true })!, ...more });
 
   it('分身的风格存了能读回来，不合法的开局名和超出范围的数去掉', () => {
     store.personas.save(readPersona({ nickname: '阿风', attack: -5, four: 3, openings: ['花月', '妖刀', '花月', 7, '疏星', '寒星', '溪月'], on: true })!);
@@ -234,6 +235,97 @@ describe('排队到开局', () => {
     store.personas.save({ ...saved!, attack: 2, openings: ['浦月'] });
     expect(store.personas.list()[0]).toMatchObject({ attack: 2, openings: ['浦月'] });
     expect(readPersona({ nickname: '阿木', attack: 'x', four: null })).toMatchObject({ attack: 0, four: 1, openings: [] });
+  });
+
+  it('出没时间按北京时间、可以跨夜；越下越强，到最高为止', () => {
+    const at = (hour: number, minute = 30) => Date.parse('2027-01-05T00:00:00+08:00') + hour * 3_600_000 + minute * 60_000;
+    const around = (from: number, to: number, hour: number) => personaAround({ id: 'x', from, to }, at(hour));
+    expect([around(19, 23, 20), around(19, 23, 12), around(19, 23, 18 - 1)]).toEqual([true, false, false]);
+    expect([around(22, 2, 23), around(22, 2, 0), around(22, 2, 12)]).toEqual([true, true, false]);
+    expect([around(0, 24, 4), around(5, 5, 4)]).toEqual([true, true]);
+    expect([0, 30, 45, 9999].map((n) => personaLevel({ level: 3, peak: 5 }, n))).toEqual([3, 4, 4.5, 5]);
+    expect(personaLevel({ level: 6, peak: 2 }, 50)).toBe(6);
+  });
+
+  it('不在出没时间、今天盘数下满了就不上场', () => {
+    personas.install(tinyModel());
+    const hour = Math.floor((Date.now() / 3_600_000 + 8) % 24);
+    add('夜猫', { from: (hour + 3) % 24, to: (hour + 6) % 24 });
+    add('常在');
+    add('一盘就走', { daily: 1 });
+    expect(personas.spare().map((p) => p.nickname).sort()).toEqual(['一盘就走', '常在']);
+    vi.spyOn(store.personas, 'gamesSince').mockReturnValue(1);
+    expect(personas.spare().map((p) => p.nickname)).toEqual(['常在']);
+  });
+
+  it('心得：双方前几手都记，赢的一方算下对；存了能累加', () => {
+    const moves = [[7, 7], [7, 6], [8, 6]].map(([x, y], i) => ({ x, y, team: i % 2 }));
+    const list = lessonsOf({ config: { rule: 'renju' }, moves, result: { kind: 'win', winner: 0, reason: 'five' } } as unknown as GameView);
+    expect(list.map((l) => l.won)).toEqual([false, true]);
+    store.personas.learn('p', list);
+    store.personas.learn('p', list);
+    expect(store.personas.lessons('p', list[1]!.spot)).toEqual([{ cell: list[1]!.cell, games: 2, won: 2 }]);
+    expect(store.personas.lessons('q', list[1]!.spot)).toEqual([]);
+  });
+
+  /** 我和一个分身开好局，轮到我时回调 */
+  const meet = async (more: Partial<Persona>, mode: MatchMode = 'casual') => {
+    personas.install(tinyModel());
+    add('阿一', more);
+    use({ botAfterSeconds: 1, undoLimit: 3 });
+    const want = { mode, rules: ['freestyle'] };
+    let r = match.poll('aaaaaaaa', { ...me, want });
+    for (let i = 0; i < 4 && r.state === 'waiting'; i++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      r = match.poll('aaaaaaaa', { ...me, want });
+    }
+    const { roomId } = r as { roomId: string };
+    const a = enter('aaaaaaaa', roomId);
+    await vi.advanceTimersByTimeAsync(8_000);
+    return { room: rooms.get(roomId)!, view: a.view, mine: () => a.view().status === 'playing' && a.view().game!.turn!.userId === 'aaaaaaaa' };
+  };
+
+  it('肯同意悔棋：悔完接着下，不会卡住；分到上限不再涨', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.3);
+    const { room, view, mine } = await meet({ soft: 3 });
+    for (let i = 0; i < 20 && !mine(); i++) await vi.advanceTimersByTimeAsync(3_000);
+    room.move('aaaaaaaa', 0, 0);
+    room.broadcast();
+    for (let i = 0; i < 20 && !mine(); i++) await vi.advanceTimersByTimeAsync(3_000);
+    const before = view().game!.moves.length;
+    expect(room.requestUndo('aaaaaaaa')).toBeUndefined();
+    room.broadcast();
+    await vi.advanceTimersByTimeAsync(5_500);
+    expect(view().game!.moves.length).toBe(before - 2);
+    room.move('aaaaaaaa', 14, 14);
+    room.broadcast();
+    for (let i = 0; i < 20 && !mine(); i++) await vi.advanceTimersByTimeAsync(3_000);
+    expect(view().game!.moves.length).toBe(before);
+  });
+
+  it('我成了活四，爱认输的分身会认输', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.3);
+    const { room, view, mine } = await meet({ quit: 3, level: 1 });
+    const lost = vi.spyOn(room, 'resign');
+    // 它不挡：把它的子都放到边上
+    const move = room.move.bind(room);
+    vi.spyOn(room, 'move').mockImplementation((id: string, x: number, y: number) => {
+      if (id === 'aaaaaaaa') return move(id, x, y);
+      const g = view().game!;
+      const free = [...Array(15).keys()].map((k) => ({ x: (k * 2) % 15, y: k * 2 < 15 ? 0 : 14 })).find((p) => !g.moves.some((m) => m.x === p.x && m.y === p.y))!;
+      return move(id, free.x, free.y);
+    });
+    const line = [[4, 7], [5, 7], [7, 9], [9, 5], [10, 10], [6, 7], [7, 7]];
+    for (let i = 0; i < 60 && view().status === 'playing'; i++) {
+      if (mine()) {
+        const p = line.find(([x, y]) => !view().game!.moves.some((m) => m.x === x && m.y === y));
+        if (p) room.move('aaaaaaaa', p[0]!, p[1]!);
+        room.broadcast();
+      }
+      await vi.advanceTimersByTimeAsync(3_000);
+    }
+    expect(lost).toHaveBeenCalled();
+    expect(view().game!.result).toMatchObject({ kind: 'win', reason: 'resign' });
   });
 
   it('没有分身能上场就一直等', async () => {

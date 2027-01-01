@@ -9,3 +9,5 @@ export * from './vcf.ts';
 export * from './check.ts';
 export * from './human.ts';
 export * from './persona/play.ts';
+export * from './persona/think.ts';
+export { bookKey } from './persona/book.ts';

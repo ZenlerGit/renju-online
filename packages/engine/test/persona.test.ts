@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getRule, otherStone, positionToBoard, type Position, type Stone } from '@renju/core';
 import { bookKey, bookMoves } from '../src/persona/book.ts';
 import { Kill } from '../src/persona/kill.ts';
-import { personaMove, readPersonaModel, type PersonaModel } from '../src/persona/play.ts';
+import { personaLost, personaMove, readPersonaModel, type PersonaModel } from '../src/persona/play.ts';
+import { personaThinkMs } from '../src/persona/think.ts';
 import { Vcf } from '../src/vcf.ts';
 
 const DIM = 16;
@@ -107,7 +108,56 @@ describe('分身', () => {
     // 黑三连一头被挡：在 (6,7) 或 (7,7) 就是冲四
     const three = at('freestyle', [[3, 7], [2, 7], [4, 7], [4, 9], [5, 7], [6, 9]]);
     const four = (x: number, y: number) => y === 7 && (x === 6 || x === 7);
-    expect(count(three, { four: 3 }, four)).toBeGreaterThan(count(three, { four: 0 }, four) + 20);
+    expect(count(three, { four: 3 }, four)).toBeGreaterThan(count(three, { four: 0 }, four) * 3);
+  });
+
+  it('白冲的四：只成一个四、没别的用处才算；带活三、占对方要点的不算', () => {
+    const idle = new Kill(at('freestyle', [[3, 7], [2, 7], [4, 7], [13, 0], [5, 7], [0, 14]]));
+    expect(idle.idleFour(7 * 15 + 6, 'black')).toBe(true);
+    const withThree = new Kill(at('freestyle', [[3, 7], [2, 7], [4, 7], [13, 0], [5, 7], [0, 14], [6, 8], [14, 3], [6, 9], [14, 9]]));
+    expect(withThree.idleFour(7 * 15 + 6, 'black')).toBe(false);
+  });
+
+  it('输定了看得出：四三挡不住、活四挡不住；自己有五、还挡得住的不算', () => {
+    // 黑有一条一头被挡的三和一个活二，交在 (6,7) 上成四三
+    const fork: [number, number][] = [[3, 7], [2, 7], [4, 7], [13, 0], [5, 7], [0, 14], [6, 8], [14, 3], [6, 9], [14, 9]];
+    expect(personaLost(at('freestyle', fork, 'white'), 5_000)).toBeNull();
+    const two: [number, number][] = [...fork, [6, 5], [0, 0], [7, 5], [0, 2], [8, 5], [0, 4]];
+    expect(personaLost(at('freestyle', two, 'white'), 5_000)).toBe('soon');
+    const four: [number, number][] = [[4, 7], [0, 0], [5, 7], [0, 2], [6, 7], [0, 4], [7, 7]];
+    expect(personaLost(at('freestyle', four), 5_000)).toBe('now');
+    expect(personaLost(at('freestyle', [[4, 7], [4, 9], [5, 7], [5, 9], [6, 7], [6, 9], [0, 0], [7, 9], [7, 7]]), 5_000)).toBeNull();
+  });
+
+  it('悔掉的点不再下；下着吃过亏的开局少下', () => {
+    const first = [7 * 15 + 7, 7 * 15 + 8];
+    const { key, turn } = bookKey(first, 2);
+    const a = 6 * 15 + 8, b = 8 * 15 + 9;
+    const m = model({ [key]: [turn(a), 50, 50, turn(b), 50, 50] });
+    const pos = at('freestyle', [[7, 7], [8, 7]]);
+    const count = (more: object) => {
+      const random = seeded(9);
+      let n = 0;
+      for (let i = 0; i < 200; i++) if (personaMove(pos, m, { level: 5, tricky: 0, ...more }, random)!.move.x === 8) n++;
+      return n;
+    };
+    expect(count({ avoid: [a, 8 * 15 + 8] })).toBe(0);
+    expect(count({ lesson: (c: number) => (c % 15 === 8 ? -0.4 : 0) })).toBeLessThan(count({}) * 0.7);
+  });
+
+  it('前几手和必挡的手快，越难选越慢，不超过棋钟', () => {
+    const mean = (kind: 'think' | 'block', hard: number, ply: number, limit = Infinity) => {
+      const random = seeded(4);
+      const all = Array.from({ length: 400 }, () => personaThinkMs({ kind, hard }, ply, 5, limit, random));
+      expect(Math.max(...all)).toBeLessThanOrEqual(limit);
+      return all.reduce((x, y) => x + y, 0) / all.length;
+    };
+    const hard = mean('think', 0.9, 40);
+    expect(hard).toBeGreaterThan(mean('think', 0.2, 40) * 2);
+    expect(hard).toBeGreaterThan(mean('think', 0.9, 8) * 1.3);
+    expect(mean('think', 0.9, 2)).toBeLessThan(hard / 3);
+    expect(mean('block', 0, 40)).toBeLessThan(hard / 3);
+    mean('think', 1, 60, 8_000);
   });
 
   it('模型文件里的强弱表格式不对不收', () => {

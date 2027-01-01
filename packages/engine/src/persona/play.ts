@@ -61,16 +61,28 @@ export interface PersonaModel {
 
 export interface PersonaMove {
   move: Point;
-  /** 这手有多显然，0–1 */
-  ease: number;
+  /** 怎么想到的：five 成五、block 挡成五、kill 看见杀、book 照开局库、think 自己挑的 */
+  kind: 'five' | 'block' | 'kill' | 'book' | 'think';
+  /** 有多难选，0–1：几个点差不多就高，只有一个像样的就低 */
+  hard: number;
 }
 
 /** 下棋用到的设定；风格几项没给按 0、1、不挑开局 */
-export type PersonaPlay = Pick<PersonaStyle, 'level' | 'tricky'> & Partial<Pick<PersonaStyle, 'attack' | 'four' | 'openings'>>;
+export type PersonaPlay = Pick<PersonaStyle, 'level' | 'tricky'> & Partial<Pick<PersonaStyle, 'attack' | 'four' | 'openings'>> & {
+  /** 刚悔掉的点，不再下 */
+  avoid?: readonly number[];
+  /** 自己以前在这个局面下过这个点的心得：正数下着好，负数吃过亏 */
+  lesson?: (cell: number) => number;
+};
 
-/** 进攻性每一级给冲四、活三的点加的分；冲四习惯 0–3 再给冲四的点加的分 */
-const ATTACK_BONUS = 0.4;
-const FOUR_BONUS = [-1.5, 0, 0.8, 1.6];
+/** 冲四、活三的点加的分：进攻性 0 时的，和每一级再加的 */
+const FORCING_BONUS = -0.3;
+const ATTACK_BONUS = 0.3;
+/** 冲四习惯 0–3 给白冲的四加的分 */
+const IDLE_FOUR_BONUS = [-4, -1.5, -0.5, 0.4];
+/** 心得在开局库里、在自己挑点时各乘多少 */
+const LESSON_BOOK = 3;
+const LESSON_PICK = 1;
 /** 能下成爱下的开局的点加的分 */
 const OPENING_BONUS = 2;
 
@@ -81,6 +93,15 @@ function draw(weights: readonly number[], random: () => number): number {
   let r = random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < weights.length - 1; i++) if ((r -= weights[i]!) < 0) return i;
   return weights.length - 1;
+}
+
+/** 看难不难选时分差按多少算「差不多」 */
+const HARD_HEAT = 0.5;
+/** 一串权重有多平均，0–1：只有一个大是 0，全一样是 1 */
+function spread(w: readonly number[]): number {
+  if (w.length < 2) return 0;
+  const sum = w.reduce((a, b) => a + b, 0);
+  return -w.reduce((a, x) => a + (x > 0 ? (x / sum) * Math.log(x / sum) : 0), 0) / Math.log(w.length);
 }
 
 const SYMS = [(x: number, y: number) => [x, y], (x: number, y: number) => [-x, y], (x: number, y: number) => [x, -y], (x: number, y: number) => [-x, -y], (x: number, y: number) => [y, x], (x: number, y: number) => [-y, x], (x: number, y: number) => [y, -x], (x: number, y: number) => [-y, -x]];
@@ -115,31 +136,33 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
   const skill = (style.level - 5) / 2;
   const me = pos.toMove;
   const foe = otherStone(me);
-  if (!pos.stones.length) return { move: { x: 7, y: 7 }, ease: 1 };
+  if (!pos.stones.length) return { move: { x: 7, y: 7 }, kind: 'book', hard: 0 };
 
   const kill = new Kill(pos);
   const legal = (c: number) => kill.legal(c, me);
   const five = kill.fives(me)[0];
-  if (five !== undefined) return { move: pt(five), ease: 1 };
+  if (five !== undefined) return { move: pt(five), kind: 'five', hard: 0 };
   const block = kill.fives(foe).find(legal);
-  if (block !== undefined) return { move: pt(block), ease: 1 };
+  if (block !== undefined) return { move: pt(block), kind: 'block', hard: 0 };
   if (random() < L.vcfSee) {
     const seen = kill.find(me, L.vcf, 1_000, 15);
-    if (seen !== null) return { move: pt(seen), ease: 0.4 };
+    if (seen !== null) return { move: pt(seen), kind: 'kill', hard: 0.3 };
   }
   if (L.threat && random() < L.threatSee) {
     const seen = kill.findThreat(me, L.threat, 2_000, 12);
-    if (seen !== null) return { move: pt(seen), ease: 0.3 };
+    if (seen !== null) return { move: pt(seen), kind: 'kill', hard: 0.5 };
   }
 
   const cells = pos.stones.map((s) => s.y * 15 + s.x);
   const liked = style.openings ?? [];
-  const known = bookMoves(model.book, cells).filter((m) => legal(m.cell));
+  const usable = (c: number) => legal(c) && !style.avoid?.includes(c);
+  const lesson = style.lesson ?? (() => 0);
+  const known = bookMoves(model.book, cells).filter((m) => usable(m.cell));
   if (known.length) {
     // 骗招：下的人少、赢得多的点，喜欢骗招的人更常选；爱下的开局多选
-    const w = known.map((m) => m.n * Math.exp((m.won - 0.5) * 12 * style.tricky + (likedOpening(cells, m.cell, liked) ? OPENING_BONUS : 0)));
+    const w = known.map((m) => m.n * Math.exp((m.won - 0.5) * 12 * style.tricky + (likedOpening(cells, m.cell, liked) ? OPENING_BONUS : 0) + lesson(m.cell) * LESSON_BOOK));
     const i = draw(w, random);
-    return { move: pt(known[i]!.cell), ease: clamp(w[i]! / w.reduce((a, b) => a + b, 0) + 0.3, 0, 1) };
+    return { move: pt(known[i]!.cell), kind: 'book', hard: spread(w) };
   }
 
   const grid = new Uint8Array(226);
@@ -155,20 +178,21 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
     scoreSpots(pick(model.good), spots, 0, good);
     for (let i = 0; i < spots.n; i++) scores[i] = (1 - L.mix) * scores[i]! + L.mix * good[i]!;
   }
-  const pool = Array.from({ length: spots.n }, (_, i) => ({ cell: spots.cells[i]!, s: scores[i]! })).filter((c) => legal(c.cell));
+  const pool = Array.from({ length: spots.n }, (_, i) => ({ cell: spots.cells[i]!, s: scores[i]! })).filter((c) => usable(c.cell));
   if (!pool.length) {
-    for (let c = 0; c < 225; c++) if (legal(c)) return { move: pt(c), ease: 0.5 };
+    for (let c = 0; c < 225; c++) if (legal(c)) return { move: pt(c), kind: 'think', hard: 0.5 };
     return null;
   }
   // 风格：只给模型前 20 个点加减，太后的点真人不会考虑
   pool.sort((a, b) => b.s - a.s);
   const near = pool.slice(0, 20);
   const attack = style.attack ?? 0;
-  const fourBonus = FOUR_BONUS[clamp(style.four ?? 1, 0, 3)]!;
+  const idleBonus = IDLE_FOUR_BONUS[clamp(style.four ?? 1, 0, 3)]!;
   for (const c of near) {
-    const f = attack || fourBonus ? kill.forcing(c.cell, me) : { four: false, three: false };
-    if (f.four) c.s += fourBonus + attack * ATTACK_BONUS;
-    else if (f.three) c.s += attack * ATTACK_BONUS;
+    const f = kill.forcing(c.cell, me);
+    if (f.four || f.three) c.s += FORCING_BONUS + attack * ATTACK_BONUS;
+    if (f.four && kill.idleFour(c.cell, me)) c.s += idleBonus;
+    c.s += lesson(c.cell) * LESSON_PICK;
     if (likedOpening(cells, c.cell, liked)) c.s += OPENING_BONUS;
   }
   near.sort((a, b) => b.s - a.s);
@@ -192,7 +216,8 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
   }
   const top = near.slice(0, L.top);
   const w = top.map((c) => Math.exp((c.s - top[0]!.s) / L.heat));
-  const total = w.reduce((a, b) => a + b, 0);
+  // 难不难选看分差，不看这一级挑得多随便
+  const hard = spread(top.map((c) => Math.exp((c.s - top[0]!.s) / HARD_HEAT)));
   let choice = 0;
   for (let tries = 0; tries < 6; tries++) {
     choice = draw(w, random);
@@ -206,8 +231,22 @@ export function personaMove(pos: Position, model: PersonaModel, style: PersonaPl
     w[choice] = 0;
     if (w.every((x) => x === 0)) break;
   }
-  return { move: pt(top[choice]!.cell), ease: clamp(w[choice]! / total, 0, 1) };
+  return { move: pt(top[choice]!.cell), kind: 'think', hard };
 }
+
+/** 轮到走的一方胜率 0–1；模型没有局面分那份返回 null */
+export function personaWinrate(pos: Position, model: PersonaModel): number | null {
+  if (!model.value) return null;
+  const grid = new Uint8Array(226);
+  grid[225] = 3;
+  for (const s of pos.stones) grid[s.y * 15 + s.x] = s.stone === pos.toMove ? 1 : 2;
+  const cells = pos.stones.map((s) => s.y * 15 + s.x);
+  const net = pos.rule === 'renju' && pos.toMove === 'black' ? model.value.black : model.value.white;
+  return valueOf(net, readSpots(grid, cells, cells.length, newSpots()), cells.length);
+}
+
+/** 轮到走的一方是不是已经输定：now 下一手就被连五，soon 挡不住四三之类的连续冲四。最多算 ms 毫秒，对方没有杀时不到 1 毫秒 */
+export const personaLost = (pos: Position, ms = 100): 'now' | 'soon' | null => (pos.stones.length < 7 ? null : new Kill(pos).lost(pos.toMove, ms));
 
 // ---------- 模型文件 ----------
 

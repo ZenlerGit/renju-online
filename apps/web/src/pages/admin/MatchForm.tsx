@@ -90,6 +90,7 @@ export function MatchForm({ c, set, onOut }: FormProps & { onOut: () => void }) 
             <Num label="配上后多久没进来算没来" value={m.joinSeconds} {...lim('joinSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.joinSeconds = v))} />
           </Field>
           <Field label="每方"><Num label="每方" value={m.clock.minutes} {...lim('minutes')} unit="分钟" onChange={(v) => set((x) => (x.match.clock.minutes = v))} /></Field>
+          <Field label="匹配局能悔几次" hint="要对方同意；排位不能悔"><Num label="匹配局能悔几次" value={m.undoLimit} {...lim('undoLimit')} unit="次" onChange={(v) => set((x) => (x.match.undoLimit = v))} /></Field>
           <Field label="每步最多"><Num label="每步最多" value={m.clock.moveSeconds} {...lim('moveSeconds')} unit="秒" onChange={(v) => set((x) => (x.match.clock.moveSeconds = v))} /></Field>
         </div>
       </Card>
