@@ -5,8 +5,6 @@
 
 const N = 15;
 const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]] as const;
-/** 棋形向量的长度 */
-export const DIM = 16;
 /** 离一手的远近有几档，看前几手 */
 export const FAR = 29;
 export const BACK = 3;
@@ -115,7 +113,7 @@ export interface SideNet {
   vec: Float32Array;
   far: Float32Array;
   mid: Float32Array;
-  /** 向量加完以后：偏置、随水平变的偏置、出去的权重 */
+  /** 向量加完以后：偏置、随水平变的偏置、出去的权重；向量多长看 out 的长度 */
   bias: Float32Array;
   tilt: Float32Array;
   out: Float32Array;
@@ -123,17 +121,46 @@ export interface SideNet {
 
 /** 给每个点打分，写进 to；skill 0 是中等水平，±1 约差 200 分 */
 export function scoreSpots(net: SideNet, s: Spots, skill: number, to: Float32Array): void {
-  const h = new Float32Array(DIM);
+  const dim = net.out.length;
+  const h = new Float32Array(dim);
   for (let i = 0; i < s.n; i++) {
-    for (let j = 0; j < DIM; j++) h[j] = net.bias[j]! + skill * net.tilt[j]!;
+    for (let j = 0; j < dim; j++) h[j] = net.bias[j]! + skill * net.tilt[j]!;
     let sum = net.mid[s.mid[i]!]!;
     for (let k = 0; k < BACK; k++) sum += net.far[k * FAR + s.far[i * BACK + k]!]!;
     for (let d = 0; d < 4; d++) {
       const r = net.index[s.shapes[i * 4 + d]!]!;
       sum += net.flat[r]! + skill * net.slope[r]!;
-      for (let j = 0; j < DIM; j++) h[j] = h[j]! + net.vec[r * DIM + j]!;
+      for (let j = 0; j < dim; j++) h[j] = h[j]! + net.vec[r * dim + j]!;
     }
-    for (let j = 0; j < DIM; j++) if (h[j]! > 0) sum += h[j]! * net.out[j]!;
+    for (let j = 0; j < dim; j++) if (h[j]! > 0) sum += h[j]! * net.out[j]!;
     to[i] = sum;
   }
+}
+
+/** 局面好坏的权重：棋形编号和 SideNet 一样，按第几手（每 4 手一格）再加一项 */
+export interface ValueNet {
+  index: Uint16Array;
+  flat: Float32Array;
+  vec: Float32Array;
+  bias: Float32Array;
+  out: Float32Array;
+  ply: Float32Array;
+}
+
+/** 轮到走的一方（board 里记 1 的）的胜率 0–1；s 是这个局面的 readSpots，count 是已经下了几手 */
+export function valueOf(net: ValueNet, s: Spots, count: number): number {
+  const dim = net.out.length;
+  const h = new Float32Array(dim);
+  const k = 1 / Math.max(1, s.n);
+  let z = net.ply[Math.min(net.ply.length - 1, count >> 2)]!;
+  for (let i = 0; i < s.n * 4; i++) {
+    const r = net.index[s.shapes[i]!]!;
+    z += net.flat[r]! * k;
+    for (let j = 0; j < dim; j++) h[j] = h[j]! + net.vec[r * dim + j]!;
+  }
+  for (let j = 0; j < dim; j++) {
+    const x = net.bias[j]! + h[j]! * k;
+    if (x > 0) z += net.out[j]! * x;
+  }
+  return 1 / (1 + Math.exp(-z));
 }

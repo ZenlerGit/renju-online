@@ -1,17 +1,62 @@
-import { otherStone, type Point, type PersonaStyle, type Position } from '@renju/core';
+import { otherStone, STANDARD_OPENING_LABELS, type Point, type PersonaStyle, type Position } from '@renju/core';
 import { bookMoves, type Book } from './book.ts';
 import { Kill } from './kill.ts';
-import { BACK, DIM, FAR, MID, newSpots, readSpots, scoreSpots, type SideNet } from './net.ts';
+import { BACK, FAR, MID, newSpots, readSpots, scoreSpots, valueOf, type SideNet, type ValueNet } from './net.ts';
 
 /**
- * 分身选点，不用引擎：能成五就成五，对方要成五就挡，看得见的连续冲四会走；
- * 开局照真人开局库，之后照棋形模型猜「这个水平的真人会下哪」。强弱由水平一项管：选点、看几步、看漏多少都跟着变。
+ * 分身选点，不用引擎：能成五就成五，对方要成五就挡；看得见的连续冲四、冲四活三的杀会走；
+ * 开局照真人开局库，之后照棋形模型打分：一份学真人会下哪，一份学 Rapfi 标的好棋，强弱越高越照好棋那份；
+ * 强的会把前几个点摆上去，用局面分那份看下完自己胜率多少；下之前看一眼对方会不会因此有杀。
+ * 强弱由每级一组「看多深、看漏多少、挑得多随便」的数管（模型文件里 levels，用 Rapfi 量着真人各档校准过）；
+ * 风格（进攻性、冲四习惯、爱下的开局）在模型给的分上加减。
  */
+
+/** 一级强弱怎么下 */
+export interface PersonaLevel {
+  /** 抽样温度：越小越只走模型最看好的点 */
+  heat: number;
+  /** 只在模型前几个点里挑 */
+  top: number;
+  /** 自己的连续冲四最多冲几次、看得见的机会 */
+  vcf: number;
+  vcfSee: number;
+  /** 自己冲四活三的杀最多走几手（0 不看）、看得见的机会 */
+  threat: number;
+  threatSee: number;
+  /** 下之前看对方会不会因此有杀的机会；对方冲四活三的杀看几手（0 只看连续冲四） */
+  guard: number;
+  guardThreat: number;
+  /** 照好棋那份的比重 0–1，0 全照真人 */
+  mix: number;
+  /** 摆上去看局面分的点数（0 不看），局面分（胜率的对数几率）乘多少加进去 */
+  look: number;
+  lookWeight: number;
+}
+
+/** 模型文件里没有 levels 时用的：强弱 1–9 */
+export const DEFAULT_LEVELS: PersonaLevel[] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => ({
+  heat: 1.2 - 0.1 * l,
+  top: 12,
+  vcf: Math.min(7, 1 + Math.round(l * 0.7)),
+  vcfSee: 0.6 + 0.04 * l,
+  threat: l < 3 ? 0 : Math.min(5, l - 2),
+  threatSee: 0.4 + 0.06 * l,
+  guard: 0.5 + 0.05 * l,
+  guardThreat: l < 5 ? 0 : 3,
+  mix: 0,
+  look: 0,
+  lookWeight: 0,
+}));
 
 export interface PersonaModel {
   black: SideNet;
   white: SideNet;
   book: Book;
+  levels: PersonaLevel[];
+  /** 学 Rapfi 好棋的那份；没有就全照真人 */
+  good: { black: SideNet; white: SideNet } | null;
+  /** 局面好坏那份：black 是轮到黑走的局面；没有就不看 */
+  value: { black: ValueNet; white: ValueNet } | null;
 }
 
 export interface PersonaMove {
@@ -20,13 +65,17 @@ export interface PersonaMove {
   ease: number;
 }
 
+/** 下棋用到的设定；风格几项没给按 0、1、不挑开局 */
+export type PersonaPlay = Pick<PersonaStyle, 'level' | 'tricky'> & Partial<Pick<PersonaStyle, 'attack' | 'four' | 'openings'>>;
+
+/** 进攻性每一级给冲四、活三的点加的分；冲四习惯 0–3 再给冲四的点加的分 */
+const ATTACK_BONUS = 0.4;
+const FOUR_BONUS = [-1.5, 0, 0.8, 1.6];
+/** 能下成爱下的开局的点加的分 */
+const OPENING_BONUS = 2;
+
 const pt = (c: number): Point => ({ x: c % 15, y: Math.floor(c / 15) });
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** 最多看几个冲四，和看得见的机会 */
-const sight = (skill: number) => ({ depth: Math.round(clamp(3.5 + 1.5 * skill, 1, 7)), chance: clamp(0.8 + 0.09 * skill, 0.4, 0.98) });
-/** 越小越只走最像的点 */
-const heat = (skill: number) => clamp(0.75 - 0.15 * skill, 0.35, 1.2);
 
 function draw(weights: readonly number[], random: () => number): number {
   let r = random() * weights.reduce((a, b) => a + b, 0);
@@ -34,8 +83,35 @@ function draw(weights: readonly number[], random: () => number): number {
   return weights.length - 1;
 }
 
+const SYMS = [(x: number, y: number) => [x, y], (x: number, y: number) => [-x, y], (x: number, y: number) => [x, -y], (x: number, y: number) => [-x, -y], (x: number, y: number) => [y, x], (x: number, y: number) => [-y, x], (x: number, y: number) => [y, -x], (x: number, y: number) => [-y, -x]];
+/** 标准开局：「白 2 相对黑 1|黑 3 相对黑 1」→ 名字，8 个方向都记 */
+const OPENINGS = new Map<string, string>();
+/** 白 2 相对黑 1 → 能下成哪些开局 */
+const OPENING_WHITE = new Map<string, Set<string>>();
+for (const o of STANDARD_OPENING_LABELS) {
+  const [, w, b] = o.pattern;
+  if (!w || !b) continue;
+  for (const f of SYMS) {
+    const ww = f(w[0], w[1]).join(',');
+    OPENINGS.set(`${ww}|${f(b[0], b[1]).join(',')}`, o.name);
+    let s = OPENING_WHITE.get(ww);
+    if (!s) OPENING_WHITE.set(ww, (s = new Set()));
+    s.add(o.name);
+  }
+}
+
+/** 第 2、3 手下在 c 能不能成爱下的开局 */
+function likedOpening(cells: number[], c: number, liked: readonly string[]): boolean {
+  if (!liked.length || cells.length < 1 || cells.length > 2) return false;
+  const rel = (a: number) => `${(a % 15) - (cells[0]! % 15)},${Math.floor(a / 15) - Math.floor(cells[0]! / 15)}`;
+  if (cells.length === 1) return liked.some((n) => OPENING_WHITE.get(rel(c))?.has(n));
+  const name = OPENINGS.get(`${rel(cells[1]!)}|${rel(c)}`);
+  return name !== undefined && liked.includes(name);
+}
+
 /** 下一步；没有能下的点返回 null */
-export function personaMove(pos: Position, model: PersonaModel, style: Pick<PersonaStyle, 'level' | 'tricky'>, random: () => number = Math.random): PersonaMove | null {
+export function personaMove(pos: Position, model: PersonaModel, style: PersonaPlay, random: () => number = Math.random): PersonaMove | null {
+  const L = model.levels[clamp(Math.round(style.level), 1, model.levels.length) - 1]!;
   const skill = (style.level - 5) / 2;
   const me = pos.toMove;
   const foe = otherStone(me);
@@ -47,17 +123,21 @@ export function personaMove(pos: Position, model: PersonaModel, style: Pick<Pers
   if (five !== undefined) return { move: pt(five), ease: 1 };
   const block = kill.fives(foe).find(legal);
   if (block !== undefined) return { move: pt(block), ease: 1 };
-  const { depth, chance } = sight(skill);
-  if (random() < chance) {
-    const seen = kill.find(me, depth, 1_000);
+  if (random() < L.vcfSee) {
+    const seen = kill.find(me, L.vcf, 1_000, 15);
     if (seen !== null) return { move: pt(seen), ease: 0.4 };
+  }
+  if (L.threat && random() < L.threatSee) {
+    const seen = kill.findThreat(me, L.threat, 2_000, 12);
+    if (seen !== null) return { move: pt(seen), ease: 0.3 };
   }
 
   const cells = pos.stones.map((s) => s.y * 15 + s.x);
+  const liked = style.openings ?? [];
   const known = bookMoves(model.book, cells).filter((m) => legal(m.cell));
   if (known.length) {
-    // 骗招：下的人少、赢得多的点，喜欢骗招的人更常选
-    const w = known.map((m) => m.n * Math.exp((m.won - 0.5) * 12 * style.tricky));
+    // 骗招：下的人少、赢得多的点，喜欢骗招的人更常选；爱下的开局多选
+    const w = known.map((m) => m.n * Math.exp((m.won - 0.5) * 12 * style.tricky + (likedOpening(cells, m.cell, liked) ? OPENING_BONUS : 0)));
     const i = draw(w, random);
     return { move: pt(known[i]!.cell), ease: clamp(w[i]! / w.reduce((a, b) => a + b, 0) + 0.3, 0, 1) };
   }
@@ -68,37 +148,68 @@ export function personaMove(pos: Position, model: PersonaModel, style: Pick<Pers
   const spots = readSpots(grid, cells, cells.length, newSpots());
   const scores = new Float32Array(225);
   // 无禁手没有不能下的点，两方都用不受禁手约束的白方那份
-  scoreSpots(pos.rule === 'renju' && me === 'black' ? model.black : model.white, spots, skill, scores);
-  const pool = Array.from({ length: spots.n }, (_, i) => ({ cell: spots.cells[i]!, s: scores[i]! / heat(skill) })).filter((c) => legal(c.cell));
+  const pick = (m: { black: SideNet; white: SideNet }) => (pos.rule === 'renju' && me === 'black' ? m.black : m.white);
+  scoreSpots(pick(model), spots, skill, scores);
+  if (model.good && L.mix > 0) {
+    const good = new Float32Array(225);
+    scoreSpots(pick(model.good), spots, 0, good);
+    for (let i = 0; i < spots.n; i++) scores[i] = (1 - L.mix) * scores[i]! + L.mix * good[i]!;
+  }
+  const pool = Array.from({ length: spots.n }, (_, i) => ({ cell: spots.cells[i]!, s: scores[i]! })).filter((c) => legal(c.cell));
   if (!pool.length) {
     for (let c = 0; c < 225; c++) if (legal(c)) return { move: pt(c), ease: 0.5 };
     return null;
   }
+  // 风格：只给模型前 20 个点加减，太后的点真人不会考虑
   pool.sort((a, b) => b.s - a.s);
-  // 排得太后的点真人不会考虑
-  const top = pool.slice(0, 12);
-  const w = top.map((c) => Math.exp(c.s - top[0]!.s));
+  const near = pool.slice(0, 20);
+  const attack = style.attack ?? 0;
+  const fourBonus = FOUR_BONUS[clamp(style.four ?? 1, 0, 3)]!;
+  for (const c of near) {
+    const f = attack || fourBonus ? kill.forcing(c.cell, me) : { four: false, three: false };
+    if (f.four) c.s += fourBonus + attack * ATTACK_BONUS;
+    else if (f.three) c.s += attack * ATTACK_BONUS;
+    if (likedOpening(cells, c.cell, liked)) c.s += OPENING_BONUS;
+  }
+  near.sort((a, b) => b.s - a.s);
+  if (model.value && L.look > 0 && L.lookWeight > 0) {
+    // 摆上去看对方的胜率；只在看过的点里挑
+    near.length = Math.min(near.length, L.look);
+    const vnet = pos.rule === 'renju' && foe === 'black' ? model.value.black : model.value.white;
+    const flip = new Uint8Array(226);
+    flip[225] = 3;
+    for (let c = 0; c < 225; c++) flip[c] = grid[c] === 1 ? 2 : grid[c] === 2 ? 1 : 0;
+    const after = [...cells, 0];
+    const s2 = newSpots();
+    for (const c of near) {
+      flip[c.cell] = 2;
+      after[cells.length] = c.cell;
+      const wr = clamp(1 - valueOf(vnet, readSpots(flip, after, after.length, s2), after.length), 0.01, 0.99);
+      flip[c.cell] = 0;
+      c.s += L.lookWeight * Math.log(wr / (1 - wr));
+    }
+    near.sort((a, b) => b.s - a.s);
+  }
+  const top = near.slice(0, L.top);
+  const w = top.map((c) => Math.exp((c.s - top[0]!.s) / L.heat));
   const total = w.reduce((a, b) => a + b, 0);
   let choice = 0;
   for (let tries = 0; tries < 6; tries++) {
     choice = draw(w, random);
-    // 下完对方有连续冲四：看得见就换一个
+    // 下完对方有杀：看得见就换一个
     const c = top[choice]!.cell;
-    if (random() >= chance) break;
+    if (random() >= L.guard) break;
     kill.put(c, me);
-    const danger = kill.find(foe, depth, 300);
+    const danger = kill.find(foe, 7, 300, 3) ?? (L.guardThreat ? kill.findThreat(foe, L.guardThreat, 800, 4) : null);
     kill.take(c);
     if (danger === null) break;
     w[choice] = 0;
     if (w.every((x) => x === 0)) break;
   }
-  return { move: pt(top[choice]!.cell), ease: clamp(Math.exp(top[choice]!.s - top[0]!.s) / total, 0, 1) };
+  return { move: pt(top[choice]!.cell), ease: clamp(w[choice]! / total, 0, 1) };
 }
 
 // ---------- 模型文件 ----------
-
-const PARTS = { flat: 1, slope: 1, vec: DIM } as const;
-const FIXED = { far: BACK * FAR, mid: MID, bias: DIM, tilt: DIM, out: DIM } as const;
 
 /** 一串数：Int16 的 base64，每格 1/500 */
 const readNums = (v: unknown): Float32Array | null => {
@@ -115,22 +226,66 @@ function readSide(raw: unknown): SideNet | null {
   const rows = codes.length + 1;
   const index = new Uint16Array(65536);
   codes.forEach((c: number, i) => (index[c] = i + 1));
-  const out: Partial<Record<keyof typeof PARTS | keyof typeof FIXED, Float32Array>> = {};
-  for (const [k, n] of [...Object.entries(PARTS).map(([k, w]) => [k, w * rows] as const), ...Object.entries(FIXED)]) {
+  // 棋形向量多长看 out 的长度
+  const dim = readNums(r.out)?.length ?? 0;
+  if (dim < 1 || dim > 64) return null;
+  const sizes = { flat: rows, slope: rows, vec: rows * dim, far: BACK * FAR, mid: MID, bias: dim, tilt: dim, out: dim };
+  const out: Partial<Omit<SideNet, 'index'>> = {};
+  for (const [k, n] of Object.entries(sizes) as [keyof typeof sizes, number][]) {
     const list = readNums(r[k]);
     if (list?.length !== n) return null;
-    out[k as keyof typeof PARTS] = list;
+    out[k] = list;
   }
   return { index, ...(out as Omit<SideNet, 'index'>) };
 }
 
-/** 读模型文件（JSON）；格式不对返回 null */
+function readValue(raw: unknown): ValueNet | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const codes = r.index;
+  if (!Array.isArray(codes) || codes.length > 60_000 || !codes.every((c) => Number.isInteger(c) && c >= 0 && c < 65536)) return null;
+  const rows = codes.length + 1;
+  const index = new Uint16Array(65536);
+  codes.forEach((c: number, i) => (index[c] = i + 1));
+  const dim = readNums(r.out)?.length ?? 0;
+  if (dim < 1 || dim > 64) return null;
+  const flat = readNums(r.flat), vec = readNums(r.vec), bias = readNums(r.bias), out = readNums(r.out), ply = readNums(r.ply);
+  if (flat?.length !== rows || vec?.length !== rows * dim || bias?.length !== dim || !out || !ply?.length) return null;
+  return { index, flat, vec, bias, out, ply };
+}
+
+const LEVEL_KEYS = ['heat', 'top', 'vcf', 'vcfSee', 'threat', 'threatSee', 'guard', 'guardThreat', 'mix', 'look', 'lookWeight'] as const;
+
+/** 9 级强弱；格式不对返回 null */
+function readLevels(raw: unknown): PersonaLevel[] | null {
+  if (!Array.isArray(raw) || raw.length !== DEFAULT_LEVELS.length) return null;
+  const ok = raw.every((l) => l && typeof l === 'object' && LEVEL_KEYS.every((k) => typeof l[k] === 'number' && Number.isFinite(l[k]) && l[k] >= 0 && l[k] <= 20) && l.heat > 0 && l.top >= 1 && l.mix <= 1);
+  return ok ? raw.map((l) => Object.fromEntries(LEVEL_KEYS.map((k) => [k, l[k]])) as unknown as PersonaLevel) : null;
+}
+
+/** 读模型文件（JSON）；格式不对返回 null。没有 levels 用 DEFAULT_LEVELS，没有 good 就全照真人，没有 value 就不看局面分 */
 export function readPersonaModel(raw: unknown): PersonaModel | null {
   if (!raw || typeof raw !== 'object') return null;
-  const r = raw as { black?: unknown; white?: unknown; book?: unknown };
+  const r = raw as { black?: unknown; white?: unknown; book?: unknown; levels?: unknown; good?: { black?: unknown; white?: unknown }; value?: { black?: unknown; white?: unknown } };
   const black = readSide(r.black);
   const white = readSide(r.white);
   if (!black || !white || !r.book || typeof r.book !== 'object') return null;
   if (!Object.values(r.book).every((l) => Array.isArray(l) && l.length % 3 === 0 && l.every((x) => typeof x === 'number'))) return null;
-  return { black, white, book: r.book as Book };
+  const levels = r.levels === undefined ? DEFAULT_LEVELS : readLevels(r.levels);
+  if (!levels) return null;
+  let good: PersonaModel['good'] = null;
+  if (r.good !== undefined) {
+    const gb = readSide(r.good?.black);
+    const gw = readSide(r.good?.white);
+    if (!gb || !gw) return null;
+    good = { black: gb, white: gw };
+  }
+  let value: PersonaModel['value'] = null;
+  if (r.value !== undefined) {
+    const vb = readValue(r.value?.black);
+    const vw = readValue(r.value?.white);
+    if (!vb || !vw) return null;
+    value = { black: vb, white: vw };
+  }
+  return { black, white, book: r.book as Book, levels, good, value };
 }

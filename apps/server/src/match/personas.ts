@@ -1,4 +1,4 @@
-import { PERSONA_LIMITS, sanitizeAvatar, sanitizeNickname, type Persona, type Point, type RoomView, type ServerMessage, type Stone } from '@renju/core';
+import { PERSONA_LIMITS, PERSONA_OPENINGS_MAX, STANDARD_OPENING_LABELS, sanitizeAvatar, sanitizeNickname, type Persona, type Point, type RoomView, type ServerMessage, type Stone } from '@renju/core';
 import { humanThinkMs, personaMove, readPersonaModel, type PersonaModel } from '@renju/engine';
 import type { Store } from '../db.ts';
 import type { Conn, Room } from '../room.ts';
@@ -12,6 +12,8 @@ const MIN_THINK_MS = 700;
 /** 下满这么多手才答应和棋 */
 const DRAW_MOVES = 150;
 
+const OPENING_NAMES = new Set(STANDARD_OPENING_LABELS.map((o) => o.name));
+
 const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
 /** 从后台收到的一个分身；名字不合格返回 null */
@@ -19,12 +21,16 @@ export function readPersona(raw: unknown): Persona | null {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const nickname = sanitizeNickname(r.nickname);
   if (!nickname) return null;
-  const int = (k: keyof typeof PERSONA_LIMITS) => {
+  /** 夹在上下限里；没给或不是数字用 fallback */
+  const int = (k: keyof typeof PERSONA_LIMITS, fallback: number = PERSONA_LIMITS[k][0]) => {
     const [lo, hi] = PERSONA_LIMITS[k];
-    const v = Math.round(Number(r[k]));
-    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
+    const v = Math.round(Number(r[k] ?? fallback));
+    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
   };
-  return { id: typeof r.id === 'string' ? r.id : '', nickname, avatar: sanitizeAvatar(r.avatar), level: int('level'), tricky: int('tricky'), pace: int('pace'), on: r.on === true };
+  const openings = [...new Set<unknown>(Array.isArray(r.openings) ? r.openings : [])]
+    .filter((x): x is string => typeof x === 'string' && OPENING_NAMES.has(x))
+    .slice(0, PERSONA_OPENINGS_MAX);
+  return { id: typeof r.id === 'string' ? r.id : '', nickname, avatar: sanitizeAvatar(r.avatar), level: int('level'), tricky: int('tricky'), pace: int('pace'), attack: int('attack', 0), four: int('four', 1), openings, on: r.on === true };
 }
 
 /** 分身：没人时上场，和普通玩家走一样的路进房、下棋、离开 */

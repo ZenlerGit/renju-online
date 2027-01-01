@@ -549,7 +549,7 @@ export class Admin {
       return send(c, 200, { ok: true });
     });
     r.post('/api/manage/personas/model', async (c) => {
-      const ok = this.personas.install(await readJson(c, 600 * 1024));
+      const ok = this.personas.install(await readJson(c, 3 * 1024 * 1024));
       return send(c, ok ? 200 : 400, ok ? { ok: true } : { error: '这不是分身的模型文件' });
     });
     r.get('/api/manage/events', async (c) => {

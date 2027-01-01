@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { AVATARS, PERSONA_LIMITS, rankLabel, ratingMode, type Persona, type PlayerCard, type RatingConfig } from '@renju/core';
+import { AVATARS, PERSONA_LIMITS, PERSONA_OPENINGS_MAX, STANDARD_OPENING_LABELS, rankLabel, ratingMode, type Persona, type PlayerCard, type RatingConfig } from '@renju/core';
 import { call, Card, Num, Select, Toggle } from './kit.tsx';
 
 type Row = Persona & { card?: PlayerCard };
 const PATH = '/api/manage/personas';
-const FRESH: Row = { id: '', nickname: '', avatar: '', level: 5, tricky: 1, pace: 5, on: true };
+const FRESH: Row = { id: '', nickname: '', avatar: '', level: 5, tricky: 1, pace: 5, attack: 0, four: 1, openings: [], on: true };
 
 /** 后台「分身」：名单、强弱、战绩，和它们用的模型文件；改一个存一个，不跟页面底下的「保存」走 */
 export function PersonaCard({ rating, onOut }: { rating: RatingConfig; onOut: () => void }) {
@@ -25,7 +25,7 @@ export function PersonaCard({ rating, onOut }: { rating: RatingConfig; onOut: ()
     await send(`${PATH}/model`, raw);
   };
   return (
-    <Card title="分身" note={data?.model === false ? '还没有模型文件，分身上不了场。先上传「分身模型.json」。' : '强弱 1 最弱、9 最强；骗招 0 不走、3 很爱走。改完点那一行的「存」。'}>
+    <Card title="分身" note={data?.model === false ? '还没有模型文件，分身上不了场。先上传「分身模型.json」。' : `强弱 1 最弱、9 最强；骗招 0 不走、3 很爱走；进攻性负数慢慢下、正数爱冲四活三；冲四习惯 0 只在有用时冲、越大越爱白冲；爱下的开局最多 ${PERSONA_OPENINGS_MAX} 个。改完点那一行的「存」。`}>
       {error ? <p class="adm-note" role="alert">{error}</p> : null}
       {data?.list.map((p) => <PersonaRow key={p.id} row={p} rating={rating} onSave={(v) => send(PATH, v)} />)}
       {adding ? <PersonaRow row={FRESH} rating={rating} onSave={async (v) => ((await send(PATH, v)) ? (setAdding(false), true) : false)} /> : null}
@@ -59,6 +59,20 @@ function PersonaRow({ row, rating, onSave }: { row: Row; rating: RatingConfig; o
       {num('level', '强弱')}
       {num('tricky', '骗招')}
       {num('pace', '想', '秒')}
+      {num('attack', '进攻性')}
+      {num('four', '冲四习惯')}
+      <div class="adm-chips" role="group" aria-label={`${p.nickname}爱下的开局`}>
+        <span>爱下的开局</span>
+        {p.openings.map((name) => (
+          <span key={name} class="adm-chip static">
+            {name}
+            <button type="button" class="adm-chip-x" aria-label={`去掉${name}`} onClick={() => edit({ openings: p.openings.filter((x) => x !== name) })}>×</button>
+          </span>
+        ))}
+        {p.openings.length < PERSONA_OPENINGS_MAX ? (
+          <Select label={`${p.nickname}加开局`} value="" options={[['', '+ 加开局'], ...STANDARD_OPENING_LABELS.filter((o) => !p.openings.includes(o.name)).map((o): [string, string] => [o.name, o.name])]} onChange={(name) => name && edit({ openings: [...p.openings, name] })} />
+        ) : null}
+      </div>
       <small>{c?.total ? `${r ? `${rankLabel(r, rating)} · ` : ''}${c.wins} 胜 ${c.losses} 负` : '还没下过'}</small>
       {dirty ? <button type="button" class="adm-btn" onClick={() => void onSave(p).then((ok) => ok && setDirty(false))}>存</button> : null}
     </div>
