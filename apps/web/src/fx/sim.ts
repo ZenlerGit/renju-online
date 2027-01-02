@@ -26,16 +26,19 @@ export class Sim {
   private fired: boolean[]; private acc: number[];
   private lastT = 0;
 
-  constructor(
-    readonly recipe: Recipe,
-    private ox: number,
-    private oy: number,
-    private w: number,
-    private h: number,
-    private quality = 1,
-    cap = 1000,
-    private rng: () => number = Math.random,
-  ) {
+  readonly recipe: Recipe;
+  private ox: number;
+  private oy: number;
+  private w: number;
+  private h: number;
+  private quality: number;
+  private rng: () => number;
+
+  constructor(recipe: Recipe, ox: number, oy: number, w: number, h: number, quality = 1, cap = 1000, rng: () => number = Math.random) {
+    this.recipe = recipe;
+    this.ox = ox; this.oy = oy; this.w = w; this.h = h;
+    this.quality = quality;
+    this.rng = rng;
     this.cap = cap;
     this.limit = cap;
     const f = () => new Float32Array(cap);
