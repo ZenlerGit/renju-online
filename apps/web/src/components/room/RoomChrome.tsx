@@ -15,7 +15,7 @@ import {
 export const ROOM_ICONS = {
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-  more: '<path d="M6 9h12l-6 7z"/>',
+  more: '<path d="M6 15h12l-6-7z"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
   bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14v.2M15 14v.2"/>',
@@ -196,7 +196,6 @@ export function RoomBottomBar({
           <RoomSvgIcon d={ROOM_ICONS.eye} />
           <span class="s-count num">{specCount}</span>
         </button>
-        <span class="grow" />
         {compact && inGame ? (
           <>
             {panel === 'undo'
@@ -214,6 +213,7 @@ export function RoomBottomBar({
             </button>
           </>
         ) : null}
+        <span class="grow" />
         {more.length ? (
           <button type="button" class={`s-pill s-more${panel === 'more' ? ' on' : ''}`} aria-label="更多" aria-haspopup="menu" aria-expanded={panel === 'more'} data-guide="more" onClick={() => toggle('more')}>
             <RoomSvgIcon d={ROOM_ICONS.more} />

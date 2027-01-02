@@ -93,26 +93,47 @@ function FourEditor({ code, name, book, grades, onSave }: { code: string; name: 
   );
 }
 
-/** 开局库：换整份、下载、改一个打点；不跟右上角「保存」走，马上生效 */
+/** 开局库：换整份、下载、改一个打点，开局指南截图整包换；不跟右上角「保存」走，马上生效。内容都在服务器上，不在代码仓库里 */
 export function OpeningBookCards({ c, set, onOk, onError, onOut }: FormProps & Notices) {
-  const [got, setGot] = useState<{ file: OpeningBookFile | null; custom: boolean } | null>(null);
+  const [got, setGot] = useState<{ file: OpeningBookFile | null } | null>(null);
+  const [imgs, setImgs] = useState<number | null>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('d1');
   const [name, setName] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const ask = async (method: string, path: string, body?: unknown): Promise<boolean> => {
     setBusy(true);
-    const r = await call<{ file: OpeningBookFile | null; custom: boolean }>(method, path, body);
+    const r = await call<{ file: OpeningBookFile | null }>(method, path, body);
     setBusy(false);
     if (r.status === 401) onOut();
     else if (!r.ok) onError(r.data.error ?? '没成功');
     else {
-      setGot({ file: r.data.file, custom: r.data.custom });
+      setGot({ file: r.data.file });
       if (method !== 'GET') invalidateOpeningBook();
     }
     return r.ok;
   };
-  useEffect(() => void ask('GET', '/api/manage/opening-book'), []);
+  useEffect(() => {
+    void ask('GET', '/api/manage/opening-book');
+    void call<{ count: number }>('GET', '/api/manage/opening-book/imgs').then((r) => r.ok && setImgs(r.data.count));
+  }, []);
+  const uploadImgs = async (f: File) => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/manage/opening-book/imgs', { method: 'POST', credentials: 'same-origin', body: f });
+      const data = (await res.json().catch(() => ({}))) as { count?: number; error?: string };
+      if (res.status === 401) return onOut();
+      if (!res.ok) return onError(data.error ?? '没传成');
+      setImgs(data.count ?? 0);
+      invalidateOpeningBook();
+      onOk(`开局指南截图换好了，共 ${data.count} 张`);
+    } catch {
+      onError('网络出错了，稍后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
   const upload = async (f: File) => {
     let raw: unknown;
     try {
@@ -120,7 +141,7 @@ export function OpeningBookCards({ c, set, onOk, onError, onOut }: FormProps & N
     } catch {
       return onError('不是 JSON 文件');
     }
-    if (got?.custom && !confirm('现在这份开局库会整份换掉，单独改过的打点也会没有。要留底先点「下载」。换吗？')) return;
+    if (got?.file && !confirm('现在这份开局库会整份换掉，单独改过的打点也会没有。要留底先点「下载」。换吗？')) return;
     if (await ask('PUT', '/api/manage/opening-book', raw)) onOk('开局库换好了。棋谱学习的目录要到「学习内容」再发布一次');
   };
   const save = async (body: Record<string, unknown>) => {
@@ -137,7 +158,7 @@ export function OpeningBookCards({ c, set, onOk, onError, onOut }: FormProps & N
     <>
       <Card
         title="开局库"
-        note={got ? (got.file ? `现在用的是${got.custom ? '后台传的' : '自带的'}：${got.file.source}，${points.length} 个打点。机器人开局也按它走。` : '没有开局库') : '读取中…'}
+        note={got ? (got.file ? `现在用的是：${got.file.source}，${points.length} 个打点。机器人开局也按它走。` : '还没传开局库，网页和机器人都不用书。点「上传新版」传一份（格式和 sxg-v1.json 一样）。') : '读取中…'}
         right={
           <span>
             <input ref={input} type="file" accept=".json" hidden onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void upload(f); }} />
@@ -155,6 +176,18 @@ export function OpeningBookCards({ c, set, onOk, onError, onOut }: FormProps & N
             <FourEditor key={`${o.code}/${v.name}`} code={o.code} name={v.name} book={book} grades={c.openingGrades} onSave={save} />
           </>
         ) : null}
+      </Card>
+      <Card
+        title="开局指南截图"
+        note={imgs === null ? '读取中…' : imgs ? `现在有 ${imgs} 张。房间里点开局名弹出的介绍里放这张图。` : '还没传。开局介绍里就画小棋盘。'}
+        right={
+          <span>
+            <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void uploadImgs(f); }} />
+            <button type="button" class="adm-btn adm-btn-sm" disabled={busy} onClick={() => zipInput.current?.click()}>传 zip 整包换</button>
+          </span>
+        }
+      >
+        <p class="adm-hint">zip 里放 manifest.json（开局:变例 → 图片文件名）和图片，文件夹随意。最多 6 MB。</p>
       </Card>
       <GradesCard c={c} set={set} used={used} />
     </>

@@ -14,10 +14,10 @@ trap 'rm -rf "$TMP"' EXIT
 STAGE=$TMP/app
 mkdir "$STAGE"
 
-# 代码、题库、部署脚本、打包好的网页；开局知识库服务端直接从 public 读
+# 代码、自带的开屏动画、部署脚本、打包好的网页；题库、开局库这些内容不在仓库，在服务器数据目录
 tar -cf - --exclude=node_modules --exclude=test --exclude=apps/server/data \
   package.json package-lock.json data deploy packages apps/server \
-  apps/web/package.json apps/web/public/opening-book apps/web/dist | tar -xf - -C "$STAGE"
+  apps/web/package.json apps/web/dist | tar -xf - -C "$STAGE"
 
 # 只装服务端的生产依赖（纯 JS，没有原生模块）
 (cd "$STAGE" && npm ci --omit=dev --workspace=@renju/server --ignore-scripts --no-audit --no-fund --loglevel=error)

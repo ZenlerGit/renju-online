@@ -36,6 +36,24 @@ export function clientIp(c: Ctx): string {
 
 export const userAgent = (c: Ctx): string | null => (c.req.header('user-agent') ?? '').slice(0, 200) || null;
 
+/** 读整个请求体（文件上传），边读边数，超过 limit 字节回 null */
+export async function readBytes(c: Ctx, limit: number): Promise<Buffer | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = c.req.raw.body?.getReader();
+  for (;;) {
+    const chunk = reader && (await reader.read());
+    if (!chunk || chunk.done) break;
+    size += chunk.value.length;
+    if (size > limit) {
+      void reader.cancel();
+      return null;
+    }
+    parts.push(chunk.value);
+  }
+  return Buffer.concat(parts);
+}
+
 /** 读 JSON 请求内容，最多 limit 个字；空的当 {}；太大或不是 JSON 回 400 */
 export async function readJson(c: Ctx, limit = 4096): Promise<unknown> {
   const refuse = () => new Refuse(400, '请求内容不对或太大');

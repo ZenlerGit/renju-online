@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { MatchMode } from '@renju/core';
+import type { MatchMode, Rating } from '@renju/core';
 
 /** 后台看两种玩法用的数 */
 export interface MatchStats {
@@ -14,7 +14,10 @@ export interface MatchStats {
   waitSeconds: number;
 }
 
-/** 匹配记录 */
+/** ratings 表的 mode：1 对 1 和 2 对 2 共用一个水平分 */
+const MODE = '1';
+
+/** 匹配记录和水平分 */
 export class MatchStore {
   private readonly db: DatabaseSync;
 
@@ -22,6 +25,16 @@ export class MatchStore {
     this.db = db;
   }
 
+  rating(accountId: string): Rating | null {
+    const row = this.db.prepare('SELECT score, rd, vol, games FROM ratings WHERE account_id = ? AND mode = ?').get(accountId, MODE) as Rating | undefined;
+    return row ? { ...row } : null;
+  }
+
+  saveRating(accountId: string, r: Rating): void {
+    this.db
+      .prepare('INSERT INTO ratings (account_id, mode, score, rd, vol, games, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET score = excluded.score, rd = excluded.rd, vol = excluded.vol, games = excluded.games, updated_at = excluded.updated_at')
+      .run(accountId, MODE, r.score, r.rd, r.vol, r.games, Date.now());
+  }
 
   /** 记一次匹配；没配上就走了的 roomId 是 null。返回记录编号 */
   add(m: { mode: MatchMode; rule: string; size: number; players: string[]; bots: number; waitedMs: number; roomId: string | null }): number {

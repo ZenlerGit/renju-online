@@ -168,6 +168,11 @@ select.adm-input { padding-right: 6px; }
 .adm-col-ops .adm-btn + .adm-btn { margin-left: 6px; }
 .adm-rname { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
+/* 在线玩家：每格第二行是小字 */
+.adm-online td > .adm-hint { display: block; }
+.adm-online td:nth-child(3) { white-space: normal; min-width: 170px; }
+.adm-online a { color: var(--adm-accent); white-space: nowrap; }
+
 /* ---------- 编辑规则 ---------- */
 .adm-rule-edit > .adm-row-between { margin-bottom: 16px; }
 .adm-rule-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -311,15 +316,23 @@ label.adm-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .adm-learn-hold { display: block; font-size: 13px; color: var(--adm-danger); }
 .adm-learn-name .adm-hint { display: block; }
 .adm-learn-sec > div:last-child { padding-left: 22px; }
-.adm-branch-body { display: grid; grid-template-columns: minmax(0, 460px) minmax(260px, 1fr); gap: 20px; align-items: start; }
+.adm-branch-body { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .adm-branch-list { max-height: 70vh; overflow-y: auto; }
 .adm-branch-list hr { border: 0; border-top: 1px solid var(--adm-line); }
-.adm-branch { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.adm-branch { display: flex; align-items: center; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--adm-line); }
 .adm-branch-name { flex: 1; min-width: 0; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.adm-branch-name { cursor: pointer; }
-.adm-branch .adm-seg { align-self: center; }
+.adm-starter-text { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.adm-starter-text .adm-input { flex: 1; min-width: 0; }
+.adm-branch-sub { padding-left: 24px; background: #faf8f3; }
+.adm-branch-name .adm-hint { display: block; font-weight: 400; }
+.adm-branch .adm-seg { align-self: center; justify-content: center; flex: none; width: 290px; overflow: visible; }
+.adm-branch-new { flex: none; width: 70px; display: flex; align-items: center; gap: 8px; }
+.adm-branch-head { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: #fff; font-weight: 700; }
+.adm-branch-head .adm-seg { padding: 0; border: 0; background: none; }
 .adm-branch .adm-seg button { padding: 4px 12px; }
-@media (max-width: 800px) { .adm-branch-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .adm-branch-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .adm-branch { flex-wrap: wrap; } .adm-branch-name { flex-basis: 70%; } .adm-branch-head { display: none; } .adm-branch-new::before { content: '新手必学'; font-size: 12px; } .adm-branch-new { width: auto; } }
 
 /* 边角开局点位 */
 .edge-edit { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
@@ -403,3 +416,19 @@ button.adm-branch-name { cursor: pointer; }
 .adm-fair { overflow-x: auto; }
 .adm-fair td { white-space: nowrap; }
 .adm-match-stats th, .adm-match-stats td { padding: 8px 6px; border-bottom: 1px solid var(--adm-line); text-align: left; }
+
+/* 识谱上报：左边原图叠子，右边信息和按钮 */
+.adm-card.adm-rec { display: flex; flex-wrap: wrap; gap: 16px; padding: 14px; align-items: flex-start; }
+.adm-rec > .adm-stack { flex: 1 1 260px; }
+.adm-rec-img { position: relative; flex: 1 1 320px; max-width: 480px; cursor: crosshair; user-select: none; }
+.adm-rec-img img { display: block; width: 100%; height: 100%; }
+.adm-rec-stone { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; pointer-events: none; opacity: 0.85; }
+.adm-rec-stone.black { background: #111; color: #fff; box-shadow: 0 0 0 2px #e0a100; }
+.adm-rec-stone.white { background: #fff; color: #111; box-shadow: 0 0 0 2px #e0a100; }
+.adm-rec-grid { position: absolute; border: 2px dashed #d4570f; pointer-events: none; box-sizing: border-box; }
+.adm-rec-dot { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #d4570f; pointer-events: none; }
+.adm-match-ladder { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.adm-match-ladder span { padding: 3px 9px; border-radius: 10px; background: var(--adm-line); font-size: 13px; }
+.adm-match-names { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.adm-match-names span { display: flex; gap: 6px; }
+.adm-match-names input { width: 6.5em; }

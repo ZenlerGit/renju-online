@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { createAdaptorServer } from '@hono/node-server';
-import { rmSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -26,20 +26,24 @@ import { VcfPool } from './vcfPool.ts';
 import { SanshouPool } from './sanshouPool.ts';
 import { setDebugLogFile } from './debugAnalyze.ts';
 import { AccountService } from './account/routes.ts';
-import { mailFromEnv } from './account/mail.ts';
+import { Mailer } from './account/mail.ts';
 import { CustomPuzzleService } from './customPuzzles.ts';
 import { onError, router, send } from './http.ts';
 import { ERROR_TEXT } from './errorText.ts';
 import { roomRoutes, uiModeOf } from './routes/rooms.ts';
 import { gameRoutes } from './routes/games.ts';
+import { shareImageRoutes } from './routes/shareImage.ts';
 import { fileRoutes } from './routes/files.ts';
 import { engineRoutes } from './routes/engine.ts';
 import { webRoutes } from './routes/web.ts';
 import { setOpeningBookFile } from './openingBook.ts';
+import { OpeningImages } from './openingImages.ts';
 import { LearnService } from './learn/service.ts';
 import { AssetManifest } from './assets.ts';
 import { PersonaService } from './match/personas.ts';
 import { MatchService } from './match/service.ts';
+import { RecognizeReports } from './recognizeReports.ts';
+import { OnlinePlayers } from './online.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
@@ -55,19 +59,35 @@ setOpeningBookFile(join(dirname(DB_FILE), 'opening-book.json'));
 loadSiteFromStore(store);
 const rooms = new RoomManager(store);
 const VOICE_DIR = process.env.VOICE_DIR ?? join(dirname(DB_FILE), 'voices');
-/** 残局题库：基础题库在仓库里，上传的题和后台设置在数据目录，部署不覆盖 */
-const vcfPool = new VcfPool(
-  store,
-  process.env.VCF_DIR ?? join(dirname(DB_FILE), 'vcf'),
-  process.env.VCF_BASE_FILE ?? resolve(here, '../../../data/vcf/gomoku_quest_solved.json'),
-);
+/** 残局题库：基础题库、上传的题都在数据目录（后台传，部署不覆盖） */
+const VCF_DIR = process.env.VCF_DIR ?? join(dirname(DB_FILE), 'vcf');
+const SANSHOU_DIR = process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou');
+const OPENING_IMG_DIR = process.env.OPENING_IMG_DIR ?? join(dirname(DB_FILE), 'opening-book-imgs');
+/**
+ * 一次性：内容搬出代码包后的第一次部署。deploy/update.sh 换上新版时旧版还留在 <代码目录>.old，等新版起来才删，
+ * 数据目录里还没有的就从那里拷过来，不用手动传。测试站、正式站都换过以后删掉这一段。
+ */
+{
+  const old = `${resolve(here, '../../..')}.old`;
+  for (const [from, to] of [
+    ['data/vcf/gomoku_quest_solved.json', join(VCF_DIR, 'base.json')],
+    ['data/sanshou/puzzles.json', join(SANSHOU_DIR, 'base.json')],
+    ['apps/web/public/opening-book/sxg-v1.json', join(dirname(DB_FILE), 'opening-book.json')],
+    ['apps/web/public/opening-book/imgs', OPENING_IMG_DIR],
+  ] as const) {
+    if (existsSync(to) || !existsSync(join(old, from))) continue;
+    cpSync(join(old, from), to, { recursive: true });
+    console.log(`从旧版拷过来：${to}`);
+  }
+}
+const vcfPool = new VcfPool(store, VCF_DIR, join(VCF_DIR, 'base.json'));
 /** 三手胜题库：同上 */
-const sanshouPool = new SanshouPool(
-  store,
-  process.env.SANSHOU_DIR ?? join(dirname(DB_FILE), 'sanshou'),
-  process.env.SANSHOU_BASE_FILE ?? resolve(here, '../../../data/sanshou/puzzles.json'),
-);
-const account = new AccountService(store, mailFromEnv());
+const sanshouPool = new SanshouPool(store, SANSHOU_DIR, join(SANSHOU_DIR, 'base.json'));
+/** 开局指南截图，后台「开局」页传 zip */
+const openingImages = new OpeningImages(OPENING_IMG_DIR);
+/** 发验证码的邮箱，后台「配置」里填 */
+const mailer = new Mailer(store);
+const account = new AccountService(store, mailer);
 const customPuzzles = new CustomPuzzleService(store, account);
 const personas = new PersonaService(store, rooms);
 const match = new MatchService(store, rooms, account, personas);
@@ -84,7 +104,10 @@ const HOME_IMAGE_DIR = process.env.HOME_IMAGE_DIR ?? join(dirname(DB_FILE), 'hom
 /** 自带的开屏动画，跟着仓库走 */
 const BUILTIN_SPLASH_DIR = resolve(here, '../../../data/splash');
 const SPLASH_DIR = process.env.SPLASH_DIR ?? join(dirname(DB_FILE), 'splash');
-const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
+/** 图片识谱「识别不准」上报的原图 */
+const recognize = new RecognizeReports(store.recognize, process.env.RECOGNIZE_DIR ?? join(dirname(DB_FILE), 'recognize-reports'), account);
+const online = new OnlinePlayers(store, rooms, account);
+const admin = new Admin(store, vcfPool, sanshouPool, customPuzzles, learn, personas, openingImages, recognize, online, mailer, VOICE_DIR, HOME_IMAGE_DIR, SPLASH_DIR);
 /** ASSET_URL_BASE：App 的资源文件放在别处（私有存储、CDN）时的地址前缀，不设就从网站下 */
 const assets = new AssetManifest(WEB_DIST, [BUILTIN_SPLASH_DIR, SPLASH_DIR], process.env.ASSET_URL_BASE);
 sharedEngine();
@@ -95,13 +118,16 @@ const app = router();
 app.onError(onError);
 app.route('/', account.routes());
 app.route('/', roomRoutes({ store, rooms, account, avatarDir: AVATAR_DIR }));
+app.route('/', shareImageRoutes());
 app.route('/', gameRoutes(store));
 app.route('/', engineRoutes());
 app.route('/', admin.routes());
 app.route('/', learn.routes());
 app.route('/', customPuzzles.routes());
 app.route('/', match.routes());
-app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, assets, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
+app.route('/', recognize.routes());
+app.route('/', online.routes());
+app.route('/', fileRoutes({ store, vcf: vcfPool, sanshou: sanshouPool, openingImages, assets, dirs: { avatarDir: AVATAR_DIR, homeImageDir: HOME_IMAGE_DIR, voiceDir: VOICE_DIR, builtinSplashDir: BUILTIN_SPLASH_DIR, splashDir: SPLASH_DIR } }));
 app.route('/', webRoutes(WEB_DIST));
 app.notFound((c) => send(c, 404, { error: 'not found' }));
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;

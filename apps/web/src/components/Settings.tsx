@@ -49,8 +49,8 @@ export interface SettingsMenuProps {
   onClose: () => void;
   blocked: BlockedUser[];
   onUnblock: (u: BlockedUser) => void;
-  /** 在房间里才有：房主的全房间开关 */
-  room?: { config: GameConfig; isHost: boolean; onRoomSwitch: (k: 'noProps' | 'noEmotes' | 'noVoice', on: boolean) => void };
+  /** 在房间里才有：房主改房间名、全房间开关 */
+  room?: { config: GameConfig; isHost: boolean; onRoomSwitch: (k: 'noProps' | 'noEmotes' | 'noVoice', on: boolean) => void; onRename: () => void };
 }
 
 const NAMES: Record<PrefKey, string> = Object.fromEntries(PREF_ITEMS.map((x) => [x.key, x.name])) as Record<PrefKey, string>;
@@ -135,6 +135,12 @@ export function SettingsMenu(p: SettingsMenuProps) {
                   <span class="grow">{me.name}</span>
                   <span class="pref-note">改名</span>
                 </button>
+                {p.room?.isHost ? (
+                  <button class="pop-item pref-item" role="menuitem" onClick={() => (close(), p.room!.onRename())}>
+                    <span class="pref-icon" aria-hidden="true">✎</span>
+                    <span class="grow">改房间名</span>
+                  </button>
+                ) : null}
                 {prefs.shown('mode') ? more('⇄', '切换模式', 'mode', MODE_TEXT[prefs.mode][0]) : null}
                 {board.length ? more('🎨', '棋盘与界面', 'board') : null}
                 {fx.length || hostFx ? more('✨', '特效与聊天', 'fx') : null}

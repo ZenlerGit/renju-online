@@ -70,6 +70,7 @@ export function FunTry({ pos, side = 'black', rule = 'renju', noAnswer, onSolved
           size={pos.size}
           stones={peek ? base : [...base, ...moves.map((p, i) => ({ ...p, stone: colorOf(i) }))]}
           onPick={peek || solved || five ? undefined : pick}
+          onBack={peek || !at ? undefined : () => jump(at - 1)}
           preview={aim ? { ...aim, stone: next } : null}
           showNumbers={!peek && at > 0}
           numberFrom={base.length}

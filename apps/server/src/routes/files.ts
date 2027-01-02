@@ -5,6 +5,7 @@ import type { Store } from '../db.ts';
 import { compressed, router, send, type Ctx } from '../http.ts';
 import { openingBookFile } from '../openingBook.ts';
 import type { SanshouPool } from '../sanshouPool.ts';
+import type { OpeningImages } from '../openingImages.ts';
 import { currentSite } from '../site.ts';
 import type { VcfPool } from '../vcfPool.ts';
 import type { AssetManifest } from '../assets.ts';
@@ -34,7 +35,7 @@ export interface FileDirs {
   splashDir: string;
 }
 
-export function fileRoutes({ store, vcf, sanshou, assets, dirs }: { store: Store; vcf: VcfPool; sanshou: SanshouPool; assets: AssetManifest; dirs: FileDirs }) {
+export function fileRoutes({ store, vcf, sanshou, openingImages, assets, dirs }: { store: Store; vcf: VcfPool; sanshou: SanshouPool; openingImages: OpeningImages; assets: AssetManifest; dirs: FileDirs }) {
   const r = router();
 
   /** 数据目录里的一个文件，一年不变（文件名带内容哈希） */
@@ -89,9 +90,14 @@ export function fileRoutes({ store, vcf, sanshou, assets, dirs }: { store: Store
 
   const poolFile = (c: Ctx, body: string | Buffer | null) =>
     body === null ? send(c, 404, { error: 'not-found' }) : compressed(c, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' }, body, c.req.path);
-  r.get('/vcf/:file{(?:(?:challenge|practice)-[1-9][0-9]?|hard|manifest)\\.json}', (c) => poolFile(c, vcf.file(c.req.param('file'))));
-  r.get('/sanshou/:file{(?:index|set-[0-9a-f]{8})\\.json}', (c) => poolFile(c, sanshou.file(c.req.param('file'))));
+  r.get('/vcf/:file{(?:(?:challenge|practice)-[1-9][0-9]?|hard|ids|manifest)\\.json}', (c) => poolFile(c, vcf.file(c.req.param('file'))));
+  r.get('/sanshou/:file{(?:index|ids|set-[0-9a-f]{8})\\.json}', (c) => poolFile(c, sanshou.file(c.req.param('file'))));
 
+  r.get('/opening-book/imgs/:file', (c) => {
+    const got = openingImages.file(c.req.param('file'));
+    if (!got) return send(c, 404, { error: 'not-found' });
+    return new Response(new Uint8Array(got.bytes), { headers: { 'content-type': got.type, 'cache-control': got.type.startsWith('image/') ? 'public, max-age=86400' : 'no-cache' } });
+  });
   r.get('/api/opening-book', (c) => {
     const book = openingBookFile();
     if (!book) return send(c, 404, { error: '没有开局库' });

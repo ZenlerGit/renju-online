@@ -11,7 +11,7 @@
 //   归一后：开局由 (type + 黑3) 决定，变例由 (归一 白4) 决定。
 //
 // 用法: node scripts/build-sxg-opening-book.mjs [--in raw.json] [--out out.json] [--runtime runtime.json]
-//   默认读 data/sxg/sxg-raw-1.2.3.json，写完整知识库 data/sxg/sxg-opening-book.json，
+//   默认读内容目录的 sxg/sxg-raw-1.2.3.json，写完整知识库 sxg/sxg-opening-book.json，
 //   再写一份网页和机器人用的开局库文件（格式见 packages/core/src/opening-book.ts），--runtime 写到别处就是后台「开局 → 打点和结论」能传的文件。
 import fs from "node:fs";
 import path from "node:path";
@@ -22,9 +22,11 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
-const IN_FILE = arg("--in", path.resolve(ROOT, "data/sxg/sxg-raw-1.2.3.json"));
-const OUT_FILE = arg("--out", path.resolve(ROOT, "data/sxg/sxg-opening-book.json"));
-const RUNTIME_FILE = arg("--runtime", path.resolve(ROOT, "apps/web/public/opening-book/sxg-v1.json"));
+// 内容不在仓库：默认读写仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content）
+const CONTENT = process.env.RENJU_CONTENT ?? path.resolve(ROOT, "../renju-content");
+const IN_FILE = arg("--in", path.resolve(CONTENT, "sxg/sxg-raw-1.2.3.json"));
+const OUT_FILE = arg("--out", path.resolve(CONTENT, "sxg/sxg-opening-book.json"));
+const RUNTIME_FILE = arg("--runtime", path.resolve(CONTENT, "opening-book/sxg-v1.json"));
 
 const SIZE = 15;
 const CENTER = 7;

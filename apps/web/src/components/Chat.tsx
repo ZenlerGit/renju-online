@@ -1,3 +1,4 @@
+import { emotePicks } from '../props/packs.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSite } from '../site.ts';
 import {
@@ -173,7 +174,7 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
                   {m.userId === me ? `${m.nickname}（我）` : m.nickname}
                 </span>
                 <span class="muted">：</span>
-                {parts.map((p, i) => (i % 2 ? <b key={i} class="chat-at">@{p}</b> : p))}
+                <span class="chat-text">{parts.map((p, i) => (i % 2 ? <b key={i} class="chat-at">@{p}</b> : p))}</span>
               </div>
             );
           })}
@@ -185,10 +186,10 @@ export function ChatPanel({ messages, mode, role, playing, me, muted: mutedByHos
           </button>
           {view === 'emote' && onEmote ? (
             <div class="emote-grid" role="group" aria-label="发表情">
-              {EMOTE_KINDS.map((k) => (
-                <button key={k} type="button" class="emote-pick" disabled={muted} onClick={() => { setView('chat'); onEmote(k); }}>
-                  <span class="emote-pick-icon">{EMOTES[k].icon}</span>
-                  {EMOTES[k].name}
+              {emotePicks().map((k) => (
+                <button key={k.k} type="button" class="emote-pick" disabled={muted} onClick={() => { setView('chat'); onEmote(k.k as EmoteKind); }}>
+                  <span class="emote-pick-icon">{k.icon}</span>
+                  {k.name}
                 </button>
               ))}
             </div>

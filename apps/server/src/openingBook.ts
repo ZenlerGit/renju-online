@@ -1,47 +1,41 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { checkOpeningBook, editBookPoint, parseOpeningBook, type OpeningBook, type OpeningBookFile, type OpeningGrade } from '@renju/core';
 import { currentSite } from './site.ts';
 
 /**
  * 开局库：网页（GET /api/opening-book）、机器人开局、棋谱学习目录都用这一份。
- * 后台传过就用数据目录里那份，没传过用仓库自带的；都读不到就不用书。
+ * 文件在数据目录，由后台「开局」页传；没传过或读不到就不用书。
  */
-const BUILTIN = process.env.OPENING_BOOK_FILE ?? resolve(fileURLToPath(new URL('.', import.meta.url)), '../../web/public/opening-book/sxg-v1.json');
-let customFile = '';
+let bookFile = '';
 
 interface Loaded {
   file: OpeningBookFile;
   body: string;
   etag: string;
-  custom: boolean;
 }
 let loaded: Loaded | null | undefined;
-/** 后台传的那份存在哪（数据目录，部署不覆盖） */
+/** 开局库文件存在哪（数据目录，部署不覆盖） */
 export function setOpeningBookFile(path: string): void {
-  customFile = path;
+  bookFile = path;
   loaded = undefined;
 }
 let parsed: { from: Loaded; grades: readonly OpeningGrade[]; book: OpeningBook } | null = null;
 
-function use(body: string, custom: boolean): Loaded {
+function use(body: string): Loaded {
   const file = JSON.parse(body) as OpeningBookFile;
-  return (loaded = { file, body, etag: `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`, custom });
+  return (loaded = { file, body, etag: `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"` });
 }
 
 export function openingBookFile(): Loaded | null {
   if (loaded !== undefined) return loaded;
-  for (const [path, custom] of [[customFile, true], [BUILTIN, false]] as const) {
-    if (custom && !existsSync(path)) continue;
-    try {
-      return use(readFileSync(path, 'utf8'), custom);
-    } catch (e) {
-      console.warn(`开局库读不到（${path}）`, e);
-    }
+  if (!existsSync(bookFile)) return (loaded = null);
+  try {
+    return use(readFileSync(bookFile, 'utf8'));
+  } catch (e) {
+    console.warn(`开局库读不到（${bookFile}）`, e);
+    return (loaded = null);
   }
-  return (loaded = null);
 }
 
 export function openingBook(): OpeningBook | null {
@@ -54,9 +48,9 @@ export function openingBook(): OpeningBook | null {
 
 function save(file: OpeningBookFile): void {
   const body = JSON.stringify(file);
-  writeFileSync(`${customFile}.tmp`, body);
-  renameSync(`${customFile}.tmp`, customFile);
-  use(body, true);
+  writeFileSync(`${bookFile}.tmp`, body);
+  renameSync(`${bookFile}.tmp`, bookFile);
+  use(body);
 }
 
 /** 换成传上来的一份；返回哪里不对，空的就是换好了 */

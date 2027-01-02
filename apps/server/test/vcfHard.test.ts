@@ -25,6 +25,13 @@ const ids = (pool: VcfPool, file: string) => (JSON.parse(pool.file(file)!) as { 
 const normal = (pool: VcfPool) => Array.from({ length: 12 }, (_, i) => [...ids(pool, `practice-${i + 1}.json`), ...ids(pool, `challenge-${i + 1}.json`)]).flat().sort();
 
 describe('困难模式题库', () => {
+  it('题号清单和每级练习分片一样、顺序一样', () => {
+    const pool = open([black, short])();
+    const { levels, hard } = JSON.parse(pool.file('ids.json')!) as { levels: Record<string, string[]>; hard: string[] };
+    expect(hard).toEqual([]);
+    for (let l = 1; l <= 12; l++) expect(levels[l]).toEqual(ids(pool, `practice-${l}.json`));
+  });
+
   it('够难的收，不够难、太短、变化太多的不收并说明原因', async () => {
     expect(await hardProblem(black)).toBeNull();
     expect(await hardProblem(ban)).toBeNull();
@@ -45,6 +52,7 @@ describe('困难模式题库', () => {
     await pool.removeUploads({});
     for (const p of [pool, reopen()]) {
       expect(ids(p, 'hard.json')).toEqual(['h-black', 'h-ban']);
+      expect(JSON.parse(p.file('ids.json')!).hard).toEqual(['h-black', 'h-ban']);
       expect(normal(p)).toEqual(['n-short']);
     }
     await pool.clearHard();

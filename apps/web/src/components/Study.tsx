@@ -405,6 +405,12 @@ export function StudyBoard({
   const nextKey = keys.find((k) => k.i + 1 > depth);
   /** 在看 AI 变化：棋盘停在这一手之前，◀ ▶ 一步一步走变化，不能落子 */
   const showLine = curKey && curLine && lineStep !== null;
+  /** 退一步：看 AI 变化、分支时在变化里退；已经在开头就没有 */
+  const backOne = showLine
+    ? lineStep > 0 ? () => setLineStep(lineStep - 1) : undefined
+    : pvBranch
+      ? pvBranch.step > 0 ? () => setPvBranch({ ...pvBranch, step: pvBranch.step - 1 }) : undefined
+      : depth > 0 ? () => act(reviewBack(tree)) : undefined;
   const boardStones = showLine ? placed.slice(0, curKey.i) : placed;
   const aiLine = showLine
     ? curLine.slice(0, lineStep).map((p, j) => ({ x: p.x, y: p.y, stone: alternate(placed[curKey.i]!.stone, j), label: String(j + 1) }))
@@ -496,7 +502,7 @@ export function StudyBoard({
         </div>
       ) : null}
       <div class="study-board">
-      <Board size={dims} stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} bans={bans} altFrom={onMain || !hasGame ? undefined : branchAt} onPick={(p) => {
+      <Board size={dims} stones={boardStones} aiLine={pvBranch ? pvAiLine : aiLine} ring={ring} hideLastMark={!!curKey} showNumbers={showNumbers} marks={showLine || pvBranch ? undefined : marks} hints={hints} bans={bans} altFrom={onMain || !hasGame ? undefined : branchAt} onBack={backOne} onPick={(p) => {
         if (showLine) return;
         if (pvBranch) setPvBranch(null);
         if (onWall) {
@@ -546,11 +552,11 @@ export function StudyBoard({
           <button class="btn" disabled={depth === 0} aria-label="回到开头" onClick={() => act(reviewStart(tree))}>⏮</button>
         )}
         {showLine ? (
-          <button class="btn big" disabled={lineStep === 0} aria-label="变化后退一手" onClick={() => setLineStep(lineStep - 1)}>◀</button>
+          <button class="btn big" disabled={!backOne} aria-label="变化后退一手" onClick={backOne}>◀</button>
         ) : pvBranch ? (
-          <button class="btn big" disabled={pvBranch.step === 0} aria-label="分支后退一手" onClick={() => setPvBranch({ ...pvBranch, step: pvBranch.step - 1 })}>◀</button>
+          <button class="btn big" disabled={!backOne} aria-label="分支后退一手" onClick={backOne}>◀</button>
         ) : (
-          <button class="btn big" disabled={depth === 0} aria-label="后退" onClick={() => act(reviewBack(tree))}>◀</button>
+          <button class="btn big" disabled={!backOne} aria-label="后退" onClick={backOne}>◀</button>
         )}
         <span class="grow" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0 }}>
           {!lead && back && !review && !showLine ? (

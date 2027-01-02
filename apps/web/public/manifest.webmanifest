@@ -38,6 +38,10 @@
     {
       "platform": "play",
       "id": "je.qd.herzking.renju"
+    },
+    {
+      "platform": "play",
+      "id": "je.qd.herzking.renju.test"
     }
   ]
 }

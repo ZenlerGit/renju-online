@@ -5,7 +5,7 @@ import { DragHandle, moveItem } from '../../components/DragSort.tsx';
 import { newId, Status, Times, when } from './HomeForms.tsx';
 import { Card, Field, Num, Select, Switch, Toggle, type FormProps, type Notices } from './kit.tsx';
 
-/** 后台「内容 → 开屏」：App 和网页打开时放什么（docs/规划-安卓开屏.md） */
+/** 后台「内容 → 首页与开屏」：App 和网页打开时放什么（docs/规划-安卓开屏.md） */
 
 type Uploaded = { file: string; anim: SplashAnim | null };
 

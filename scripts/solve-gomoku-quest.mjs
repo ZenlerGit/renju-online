@@ -27,7 +27,7 @@ const arg = (name, fallback) => {
 const hasFlag = (name) => args.includes(name);
 
 const GQ_FILE = arg('--gq', 'D:\\zProject\\gomoku-quest-download\\vcf_export\\gomoku_quest_vcf.json');
-const OUT_FILE = arg('--out', path.resolve('data/vcf/gomoku_quest_solved.json'));
+const OUT_FILE = arg('--out', path.resolve(process.env.RENJU_CONTENT ?? '../renju-content', 'vcf/gomoku_quest_solved.json'));
 const R1_NODES = Math.max(1000, Number(arg('--r1-nodes', '20000')) || 20000);
 const R1_MS = Math.max(50, Number(arg('--r1-ms', '400')) || 400);
 const R2_NODES = Math.max(1000, Number(arg('--r2-nodes', '200000')) || 200000);

@@ -1,10 +1,16 @@
 import {
+  canMeet,
   fairNote,
   fairWeight,
   matchRange,
   matchRules,
-  pairStars,
-  personaStars,
+  newRating,
+  newStar,
+  personaStar,
+  segName,
+  TOP_SEG,
+  type Rating,
+  type StarState,
   ruleReady,
   type FairNote,
   type FairVerdict,
@@ -12,9 +18,9 @@ import {
   sanitizeAvatar,
   sanitizeNickname,
   settleStar,
+  starMove,
   starRank,
   starText,
-  tierText,
   type BalancedCounts,
   type MatchInfo,
   type MatchReply,
@@ -34,7 +40,7 @@ import type { RoomManager } from '../rooms.ts';
 import { currentSite } from '../site.ts';
 import { pairUp, splitTeams, type Group, type Ticket } from './pair.ts';
 import type { PersonaService } from './personas.ts';
-
+import { rateGame } from './rate.ts';
 
 /** 这么久没再来问就当作走了 */
 const GONE_MS = 8_000;
@@ -45,8 +51,8 @@ const COUNTS_MS = 10_000;
 export function playerCard(store: Store, id: string): PlayerCard {
   const { rank, star } = currentSite().match;
   const persona = store.personas.list().find((p) => p.id === id);
-  const stars = !rank ? undefined : persona ? personaStars(persona.level, star) : store.stars.find(id, store.stars.season(star, Date.now()).n, star)?.stars;
-  return { ...store.getPlayerStats(id), ...(stars === undefined ? {} : { rank: starRank(stars, star) }) };
+  const at = !rank ? null : persona ? personaStar(persona.level, star) : store.stars.find(id, store.stars.season(star, Date.now()).n, star);
+  return { ...store.getPlayerStats(id), ...(at ? { rank: starRank(at, star) } : {}) };
 }
 
 /** 这赛季的我和以前的称号 */
@@ -54,7 +60,7 @@ function seasonOf(store: Store, id: string, now: number): SeasonView {
   const { star } = currentSite().match;
   const { n, endsAt } = store.stars.season(star, now);
   const s = store.stars.get(id, n, star);
-  return { n, endsAt, rank: starRank(s.stars, star), best: starRank(s.best, star), games: s.games, history: store.stars.history(id, n) };
+  return { n, endsAt, rank: starRank(s, star), best: segName(s.best, star), games: s.games, history: store.stars.history(id, n) };
 }
 
 /**
@@ -121,16 +127,16 @@ export class MatchService {
       nickname: sanitizeNickname(body.nickname) ?? '棋手',
       ...(avatar ? { avatar } : {}),
       want: this.want(body.want),
-      stars: this.stars(userId, now),
+      at: this.at(userId, now),
       since: old?.since ?? now,
       helpAt: old?.helpAt ?? now + wait,
     };
   }
 
-  /** 这赛季几颗星；排位关着不看 */
-  private stars(userId: string, now: number): number {
+  /** 这赛季的段位；排位关着不看 */
+  private at(userId: string, now: number): StarState {
     const { rank, star } = currentSite().match;
-    return rank ? this.store.stars.get(userId, this.store.stars.season(star, now).n, star).stars : 0;
+    return rank ? this.store.stars.get(userId, this.store.stars.season(star, now).n, star) : newStar(star);
   }
 
   /** 排队，或者告诉服务器我还在等 */
@@ -145,9 +151,9 @@ export class MatchService {
     if (room) return { state: 'found', roomId: room };
     const cfg = currentSite().match;
     const waitedMs = now - mine.since;
-    const at = pairStars(mine.stars, cfg);
-    const r = matchRange(cfg, waitedMs);
-    const range: [string, string] = [tierText(starRank(Math.max(0, at - r), cfg.star)), tierText(starRank(at + r, cfg.star))];
+    const { seg } = mine.at;
+    const near = [...Array(TOP_SEG + 1).keys()].filter((n) => Math.abs(n - seg) <= matchRange(cfg, waitedMs) && canMeet(n, seg));
+    const range: [string, string] = [segName(near[0]!, cfg.star), segName(near.at(-1)!, cfg.star)];
     return { state: 'waiting', waitedMs, others: this.queue.size - 1, ...(mine.want.mode === 'rank' ? { range } : {}) };
   }
 
@@ -187,12 +193,12 @@ export class MatchService {
   }
 
   /** 挑几个分身补上：不和他刚遇到过的重样；排位挑段位近的。不够返回 null */
-  private helpers(g: Group): (Persona & Pick<Ticket, 'stars'>)[] | null {
+  private helpers(g: Group): (Persona & Pick<Ticket, 'at'>)[] | null {
     const cfg = currentSite().match;
-    const want = g.players.reduce((sum, p) => sum + pairStars(p.stars, cfg), 0) / g.players.length;
+    const want = g.players.reduce((sum, p) => sum + p.at.seg, 0) / g.players.length;
     const list = this.personas.spare().map((p) => {
-      const one = { ...p, stars: personaStars(p.level, cfg.star) };
-      const far = g.mode === 'rank' ? Math.abs(one.stars - want) : 0;
+      const one = { ...p, at: personaStar(p.level, cfg.star) };
+      const far = g.mode === 'rank' ? Math.abs(one.at.seg - want) : 0;
       return { one, cost: far + Math.random() * 3 + (g.players.some((x) => this.met.get(x.userId) === p.id) ? 1e4 : 0) };
     });
     if (list.length < g.bots) return null;
@@ -220,8 +226,8 @@ export class MatchService {
     const now = Date.now();
     const waitedMs = g.players.reduce((sum, p) => sum + now - p.since, 0) / g.players.length;
     const matchId = this.store.match.add({ mode: g.mode, rule: g.rule, size: g.size, players: g.players.map((p) => p.userId), bots: g.bots, waitedMs, roomId: room.id });
-    const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), stars: p.stars }))].map((p) =>
-      g.mode === 'rank' ? { ...p, rank: starText(starRank(p.stars, cfg.star)) } : p,
+    const everyone = [...g.players, ...helpers.map((p) => ({ userId: p.id, nickname: p.nickname, ...(p.avatar ? { avatar: p.avatar } : {}), at: p.at }))].map((p) =>
+      g.mode === 'rank' ? { ...p, rank: starText(starRank(p.at, cfg.star)) } : p,
     );
     const counted = g.mode === 'rank' && g.bots === 0;
     room.seatMatch(splitTeams(everyone), {
@@ -248,23 +254,33 @@ export class MatchService {
     return this.store.fair.judge(game, g.players.map((p) => p.userId), (id) => this.store.stars.games(id), currentSite().fair);
   }
 
-  /** 排位下完加星掉星，防刷生效时打折，记在下完那一刻的赛季；返回每人的变化，和被少算的人要看的提示 */
+  /** 排位下完改段位和水平分，防刷生效时打折，记在下完那一刻的赛季；返回每人的变化，和被少算的人要看的提示 */
   private settle({ roster, result }: Parameters<MatchDone>[0], verdict: FairVerdict): ReturnType<MatchDone> {
-    const { match: { star: c }, fair } = currentSite();
+    const { match: { star: c, rating: rc }, fair } = currentSite();
     const { n } = this.store.stars.season(c, Date.now());
+    const first = result.kind === 'draw' ? 0.5 : result.winner === 0 ? 1 : 0;
+    const was = roster.map((team) => team.map((id) => ({ id, star: this.store.stars.get(id, n, c), rating: this.store.match.rating(id) ?? newRating(rc) })));
+    const rated = (rate: (p: (typeof was)[0][0]) => Rating, cfg: typeof rc) => rateGame([was[0]!.map(rate), was[1]!.map(rate)], first, cfg);
+    const ratings = rated((p) => p.rating, rc);
+    // 天元的积分：还没到天元的对手按起始分算
+    const top = { start: c.top.start, spread: c.top.swing, minSpread: c.top.swing };
+    const tops = rated((p) => ({ ...newRating(top), score: p.star.seg === TOP_SEG ? p.star.score : c.top.start }), top);
     const changes: Record<string, StarMove> = {};
     const notes: Record<string, FairNote> = {};
-    for (const [t, team] of roster.entries()) {
-      for (const id of team) {
-        const was = this.store.stars.get(id, n, c);
-        const score = result.kind === 'draw' ? 0.5 : result.winner === t ? 1 : 0;
+    for (const [t, team] of was.entries()) {
+      for (const [i, { id, star, rating }] of team.entries()) {
         const weight = fairWeight(verdict, id, fair);
-        const { next, why } = settleStar(was, score, c, weight);
-        if (weight) this.store.stars.save(id, n, next, c);
-        const delta = next.stars - was.stars;
-        changes[id] = { from: starRank(was.stars, c), to: starRank(next.stars, c), delta, ...(why ? { why } : {}) };
+        const game = { score: (t === 0 ? first : 1 - first) as 0 | 0.5 | 1, rating, topScore: tops[t]![i]!.score };
+        const { next, why } = settleStar(star, { ...game, weight }, c);
+        if (weight) {
+          this.store.stars.save(id, n, next, c);
+          this.store.match.saveRating(id, ratings[t]![i]!);
+        }
+        const move = starMove(star, next, c, why);
+        changes[id] = move;
         const note = fairNote(verdict, id, fair);
-        if (note && next.stars !== settleStar(was, score, c).next.stars) notes[id] = { ...note, percent: delta ? note.percent : 0 };
+        const whole = settleStar(star, game, c).next;
+        if (note && (whole.seg !== next.seg || whole.stars !== next.stars || whole.score !== next.score)) notes[id] = { ...note, percent: move.delta ? note.percent : 0 };
       }
     }
     return { changes, ...(Object.keys(notes).length ? { fair: notes } : {}) };

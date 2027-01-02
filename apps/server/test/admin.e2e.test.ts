@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,10 +16,15 @@ const PASSWORD = 'test-only-password-123';
 const dirs: string[] = [];
 const servers: ChildProcess[] = [];
 
+// 开局库不在仓库里：读仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content），没有就跳过要用它的测试
+const BOOK = join(process.env.RENJU_CONTENT ?? resolve(import.meta.dirname, '../../../../renju-content'), 'opening-book/sxg-v1.json');
+const HAS_BOOK = existsSync(BOOK);
+
 async function startServer(env: Record<string, string>): Promise<string> {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const dir = mkdtempSync(join(tmpdir(), 'renju-admin-'));
   dirs.push(dir);
+  if (HAS_BOOK) copyFileSync(BOOK, join(dir, 'opening-book.json'));
   const base: Record<string, string | undefined> = { ...process.env, ADMIN_PASSWORD_HASH: undefined, ADMIN_SECRET: undefined };
   const server = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/index.ts'], {
     cwd: resolve(import.meta.dirname, '..'),
@@ -354,20 +359,23 @@ describe('开屏', () => {
 });
 
 describe('开局库', () => {
-  it('不登录能读，带 etag 没变就 304；改要登录', async () => {
+  it('改要登录', async () => {
+    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: {} })).status).toBe(401);
+  });
+
+  it.skipIf(!HAS_BOOK)('不登录能读，带 etag 没变就 304', async () => {
     const res = await fetch(`${BASE}/api/opening-book`);
     expect(res.status).toBe(200);
     expect(((await res.json()) as OpeningBookFile).openings).toHaveLength(26);
     expect((await fetch(`${BASE}/api/opening-book`, { headers: { 'if-none-match': res.headers.get('etag')! } })).status).toBe(304);
-    expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: {} })).status).toBe(401);
   });
 
-  it('整份换、改一个打点，马上生效；坏文件不收', async () => {
+  it.skipIf(!HAS_BOOK)('整份换、改一个打点，马上生效；坏文件不收', async () => {
     const cookie = await login();
     const file = (await api(BASE, 'GET', '/api/opening-book')).body as OpeningBookFile;
     expect((await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, openings: file.openings.slice(1) }, cookie })).body.error).toContain('缺开局：d1');
     const up = await api(BASE, 'PUT', '/api/manage/opening-book', { body: { ...file, source: '测试版' }, cookie });
-    expect([up.status, up.body.custom, up.body.file.source]).toEqual([200, true, '测试版']);
+    expect([up.status, up.body.file.source]).toEqual([200, '测试版']);
     const o = file.openings[0]!, v = o.vars[0]!, [x, y] = v.pts[0]!;
     const point = (grade: string | null) => api(BASE, 'POST', '/api/manage/opening-book/point', { body: { code: o.code, name: v.name, x, y, rank: 1, grade }, cookie });
     expect((await point('没有这种')).status).toBe(400);

@@ -28,7 +28,6 @@ export interface GameEndProps {
   /** 完整模式才有「复盘」 */
   onReview?: () => void;
   onClose: () => void;
-  flash: (text: string) => void;
 }
 
 /** 一队：头像排一排，头像下写名字，右下角小棋子标执黑执白；赢的一队左上角有奖杯 */
@@ -99,7 +98,6 @@ export function GameEnd(p: GameEndProps) {
           png={() => drawBoardCard(card())}
           gif={() => encodeGameGif(card(), site.gif)}
           onClose={() => setSheet(false)}
-          flash={p.flash}
         />
       ) : null}
     </div>

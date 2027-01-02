@@ -60,11 +60,13 @@ import { NicknameGate } from '../components/NicknameGate.tsx';
 import { PickMode, usePicking } from '../components/PickMode.tsx';
 import { AvatarCircle, useNamed } from '../components/Profile.tsx';
 import { PROP_KINDS, ghostAvatar, playProp } from '../props/play.ts';
+import { isEmoteKind, propPicks, propSoundOf } from '../props/packs.ts';
+import type { PropKind } from '@renju/core';
 import { EMOTE_MS, playEmote } from '../props/emote.ts';
 import { playMoveFx } from '../props/move.ts';
 import { propSound, unlockPropSound } from '../props/sound.ts';
 import { useSite } from '../site.ts';
-import { playCountdownTick, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
+import { playCountdownTick, playStartCue, playVoice, isMuted, playStone, playTurn, unlockAudio } from '../sound.ts';
 import { readQueued } from '../speech.ts';
 import { ResultFx } from '../components/ResultFx.tsx';
 import { GameEnd } from '../components/room/GameEnd.tsx';
@@ -325,13 +327,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
       onState: setConn,
       onError: (m) => flash(m),
       onEmote: (from, kind) => {
-        if (!fxRef.current.fxEmote || hideRef.current(from) || !(EMOTE_KINDS as readonly string[]).includes(kind)) return;
+        if (!fxRef.current.fxEmote || hideRef.current(from) || !isEmoteKind(kind)) return;
         const seat = document.querySelector<HTMLElement>(`.sv-circle[data-uid="${CSS.escape(from)}"]`);
         const sp = seat ? null : roomRef.current?.spectators.find((s) => s.userId === from);
         // 观众没有座位：先在底栏上方把他拎出来，再变脸
         const el = seat ?? (sp ? ghostAvatar(sp, 'solo', EMOTE_MS + 200) : null);
         if (!el) return;
-        window.setTimeout(() => playEmote(kind as EmoteKind, el), seat ? 0 : 300);
+        window.setTimeout(() => playEmote(kind, el), seat ? 0 : 300);
       },
       onProp: (from, to, kind) => {
         if (!fxRef.current.fxProp || hideRef.current(from)) return;
@@ -346,7 +348,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         // 临时头像先弹出来，再开始扔
         const fresh = !seatEl(to) || !seatEl(from);
         window.setTimeout(() => playProp(kind, fromEl, toEl), fresh ? 260 : 0);
-        if (!isMuted()) propSound(kind);
+        if (!isMuted()) propSound(propSoundOf(kind));
       },
       onChat: (msgs, reset) => {
         setChat((old) => (reset ? msgs : [...old, ...msgs].slice(-CHAT_HISTORY * 2)));
@@ -610,7 +612,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return (
       <div class="page" style={{ alignItems: 'center', padding: '0 24px 24px', gap: '16px', textAlign: 'center' }}>
         <div class="topbar" style={{ alignSelf: 'stretch' }}>
-          <a class="btn btn-sm" href="/">‹ 首页</a>
+          <a class="btn btn-sm" href="/battle">‹ 好友对战</a>
         </div>
         <h1 style={{ margin: '24px 0 0', fontSize: '22px' }}>{fatal}</h1>
         <span class="muted">房间 {roomId}</span>
@@ -918,7 +920,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
   /** 对局中我这队只有我一个人：退出就认输 */
   const soloInGame = !!(playing && game && mySeat && game.roster[mySeat.team].length === 1);
-  const roomTitle = room.config.name || `${hostName}的房间`;
   const isAllBotSeated = allSeats.length > 0 && allSeats.every((st) => !!st && st.bot !== undefined);
   const isAllBotGame = playing && !!game && [...game.roster[0], ...game.roster[1]].every((id) => id.startsWith('bot:'));
   const cyberMode = !!room.cyberMode || isAllBotGame;
@@ -944,6 +945,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // 全员准备后的开局倒计时（秒）
   const startLeft = room.startAt ? Math.max(0, Math.ceil((room.startAt - serverNow) / 1000)) : null;
+  // 开局音效：倒计时每秒一声，开始那一刻一声（后台可关、可换音色；静音时不响）
+  const prevStartLeft = useRef<number | null>(null);
+  const wasStarting = useRef(false);
+  useEffect(() => {
+    if (startLeft !== null && startLeft > 0 && startLeft !== prevStartLeft.current && site.startSfx.on) playStartCue('tick', site.startSfx.set);
+    prevStartLeft.current = startLeft;
+  }, [startLeft]);
+  useEffect(() => {
+    if (playing && wasStarting.current && site.startSfx.on) playStartCue('go', site.startSfx.set);
+    if (startLeft !== null) wasStarting.current = true;
+    else if (!playing) wasStarting.current = false;
+    if (playing) wasStarting.current = false;
+  }, [playing, startLeft]);
   const tip = playing
     ? ''
     : review
@@ -1130,7 +1144,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   return (
     <div class={`page room-page${cyberMode ? ' cyber-mode' : ''}${simple ? ' simple-mode' : ''}${corner ? ' corner' : ''}`} ref={pageRef}>
-      {/* 顶部悬浮信息栏：返回、房间名、房间号、（收起时的）规则胶囊、分享、设置。设置全房间只有这一处 */}
+      {/* 顶部悬浮信息栏：返回、房间号和（收起时的）规则胶囊叠成两行、分享、设置。设置全房间只有这一处，房主在里面改房间名 */}
       <header class="room-island glass">
         <a
           class="ri-icon plain"
@@ -1147,30 +1161,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
         <span class="ri-title">
-          {isHost ? (
-            <button class="ri-name" aria-label={`房间名：${roomTitle}，点一下改名`} onClick={() => (setRenameText(room.config.name ?? ''), setSheet('rename'))}>
-              <b>{roomTitle}</b>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          <span class="num">房间 {room.id}{dropped ? ' · 重连中…' : ''}</span>
+          {where === 'top' ? (
+            <button
+              class={`ri-chip${review ? '' : ' q'}`}
+              ref={(el) => void (el && (ruleEl.current = el))}
+              aria-label={review ? `规则：${ruleName(shownConfig)}` : `本局规则：${ruleName(shownConfig)}，点开看详情`}
+              aria-expanded={review ? undefined : ruleTip}
+              onClick={() => !review && setRuleTip(!ruleTip)}
+              data-guide="status"
+            >
+              <span class="ri-chip-t">{ruleName(shownConfig)}</span>
+              {review ? null : <i aria-hidden="true">?</i>}
             </button>
-          ) : (
-            <b>{roomTitle}</b>
-          )}
-          <span class="num">房间号 {room.id}{dropped ? ' · 重连中…' : ''}</span>
+          ) : null}
         </span>
-        <span class="grow" />
-        {where === 'top' ? (
-          <button
-            class={`ri-chip${review ? '' : ' q'}`}
-            ref={(el) => void (el && (ruleEl.current = el))}
-            aria-label={review ? `规则：${ruleName(shownConfig)}` : `本局规则：${ruleName(shownConfig)}，点开看详情`}
-            aria-expanded={review ? undefined : ruleTip}
-            onClick={() => !review && setRuleTip(!ruleTip)}
-            data-guide="status"
-          >
-            <span class="ri-chip-t">{ruleName(shownConfig)}</span>
-            {review ? null : <i aria-hidden="true">?</i>}
-          </button>
-        ) : null}
         {simple ? (
           <button class="s-invite" onClick={() => setSheet('invite')} data-guide="share">
             邀请好友
@@ -1227,7 +1232,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         onClose={() => setPrefsAnchor(null)}
         blocked={blocked}
         onUnblock={toggleBlock}
-        room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }) }}
+        room={{ config: room.config, isHost, onRoomSwitch: (k, on) => send({ t: 'config', patch: { [k]: on } }), onRename: () => (setRenameText(room.config.name ?? ''), setSheet('rename')) }}
       />
       {/* 顶栏规则胶囊的详情（对局中、看结果时） */}
       {ruleTip && where === 'top' && !review ? (
@@ -1436,6 +1441,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               duoMarks={duo?.marks}
               bans={game?.bans}
               bansPick={unban}
+              onBack={isAllBotGame && room.aiPaused && isHost && game?.moves.length ? () => send({ t: 'aiControl', op: 'back' }) : undefined}
               onPick={
                 opening
                   ? opening.onPick
@@ -1509,6 +1515,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               showCoords={showCoords}
               altFrom={review && free.kept < free.moves.length ? free.kept : undefined}
               marks={review ? freeMarks : undefined}
+              onBack={review && freeLive && free.moves.length ? () => send({ t: 'free', op: { op: 'back' }, rev: free.rev }) : undefined}
               onPick={
                 review && canFree
                   ? (p) => {
@@ -2020,7 +2027,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 <div class={`pop-fold${propsOpen ? ' open' : ''}`}>
                   <div class="pop-fold-inner">
                     <div class="prop-grid" role="group" aria-label={`扔给 ${memberTarget.nickname}`}>
-                      {PROP_KINDS.map((p) => (
+                      {propPicks(PROP_KINDS).map((p) => (
                         <button
                           key={p.k}
                           class="prop-pick"
@@ -2028,7 +2035,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                           aria-label={p.name}
                           onClick={() => {
                             unlockPropSound();
-                            send({ t: 'prop', to: memberTarget.userId, kind: p.k });
+                            send({ t: 'prop', to: memberTarget.userId, kind: p.k as PropKind });
                             setSheet('none');
                           }}
                         >
@@ -2217,7 +2224,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
               if (mySeat && myReady) send({ t: 'ready', ready: false });
               setResultFor(null);
             }}
-            flash={flash}
           />
         );
       }}</Presence>

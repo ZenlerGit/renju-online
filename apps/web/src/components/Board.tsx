@@ -1,4 +1,7 @@
+import { useMemo } from 'preact/hooks';
 import { BOARD_SIZE, canUnban, columnName, type BoardSize, type DuoBanView, type DuoMark, type Point, type Stone } from '@renju/core';
+import { debugNote } from '../engine/debug.ts';
+import { twoFingerTap } from '../twoFingerTap.ts';
 
 export interface BoardStone extends Point {
   stone: Stone;
@@ -11,6 +14,8 @@ export interface AnswerStep extends Point {
 }
 
 interface Props {
+  /** 鼠标右键、手机双指点一下：退一步；不能退时不传 */
+  onBack?: () => void;
   /** 棋盘宽高，默认 15 路；只有趣味 VCF 会不一样 */
   size?: BoardSize;
   stones: readonly BoardStone[];
@@ -78,10 +83,11 @@ const STARS: [number, number][] = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
  * 棋盘：纯展示 + 点击。用 SVG 绘制，按容器宽度缩放。
  * 复盘、AI 对战、残局都复用它。
  */
-export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, bans, bansPick, labels }: Props) {
+export function Board({ size = FULL, stones, onPick, onBack, preview, showNumbers, marks, allowed, ghosts, aiLine, ring, hints, altFrom, numberFrom, showCoords = true, winLine, badMove, hideLastMark, answerSteps, duoMarks, bans, bansPick, labels }: Props) {
   const { w, h } = size;
   const width = M * 2 + G * (w - 1);
   const height = M * 2 + G * (h - 1);
+  const tap = useMemo(twoFingerTap, []);
   const handleClick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -106,6 +112,18 @@ export function Board({ size = FULL, stones, onPick, preview, showNumbers, marks
       role="img"
       aria-label={`棋盘，已下 ${stones.length} 手`}
       onClick={handleClick}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        tap.down(e);
+        if (e.pointerType === 'mouse' && e.button === 2) onBack?.();
+      }}
+      onPointerMove={tap.move}
+      onPointerUp={(e) => {
+        if (!tap.up(e)) return;
+        debugNote('input', `双指点一下${onBack ? '，退一步' : '，这里不能退'}`);
+        onBack?.();
+      }}
+      onPointerCancel={tap.cancel}
       style={{ cursor: onPick ? 'pointer' : 'default' }}
     >
       <defs>

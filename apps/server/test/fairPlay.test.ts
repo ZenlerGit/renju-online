@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, DEFAULT_STAR_CONFIG, type FairConfig, type GameResult, type RoomView, type ServerMessage } from '@renju/core';
+import { DEFAULT_FAIR_CONFIG, DEFAULT_MATCH_CONFIG, DEFAULT_SITE_CONFIG, type FairConfig, type GameResult, type RoomView, type ServerMessage } from '@renju/core';
 import { AccountService } from '../src/account/routes.ts';
 import { Store } from '../src/db.ts';
 import { PersonaService } from '../src/match/personas.ts';
@@ -66,11 +66,9 @@ describe('排位接上防刷', () => {
     setCurrentSite({ ...structuredClone(DEFAULT_SITE_CONFIG), match: { ...structuredClone(DEFAULT_MATCH_CONFIG), enabled: true, rank: true, near: { ...DEFAULT_MATCH_CONFIG.near, start: 99, max: 99 } }, fair: { ...DEFAULT_FAIR_CONFIG, placementGames: 0, ...fair } }, 1);
     const rooms = new RoomManager(store);
     const match = new MatchService(store, rooms, new AccountService(store), new PersonaService(store, rooms));
-    const score = (id: string) => store.stars.get(id, 1, DEFAULT_STAR_CONFIG).stars;
     const ups: number[] = [];
     const notes: RoomView['match'][] = [];
     for (let i = 0; i < rounds; i++) {
-      const was = score(A);
       const me = { nickname: '甲', want: { mode: 'rank' } };
       match.poll(A, me);
       const r = match.poll(B, me);
@@ -83,7 +81,7 @@ describe('排位接上防刷', () => {
       expect(room.resign(B)).toBeUndefined();
       room.broadcast();
       for (const id of [A, B]) room.leave(id);
-      ups.push(score(A) - was);
+      ups.push(notes[i]!.changes![A]!.delta);
     }
     match.stop();
     rooms.stop();

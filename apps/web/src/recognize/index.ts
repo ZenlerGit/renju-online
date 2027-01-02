@@ -39,16 +39,32 @@ export interface StoneRead {
   /** 网格没找到、位置可能整体错开 */
   gridFallback: boolean;
   confidence: number;
+  /** 这张图的路数（识别出来的） */
+  size: number;
+  /** 15 路认不上（网格没对上，或自动猜成了别的路数）：要玩家选路数再认 */
+  suspect: boolean;
 }
 
-/** 只认 15 路。识别期间页面会卡，调用前先把“识别中”画出来。 */
-export async function readStones(file: File): Promise<StoneRead> {
+/**
+ * 第一步：认棋子。不给 size 时先按 15 路认（15 认不上会自动再猜一次路数，猜出来不是 15 就标 suspect）；
+ * 给了 size 就按那个路数认，不再猜。识别期间页面会卡，调用前先把“识别中”画出来。
+ */
+export async function readStones(file: File, size?: number): Promise<StoneRead> {
   const models = await loadModels();
-  const r = await recognizeBoardImage(file, 15, { skipMoveOrder: true, ...models });
+  const r = size === undefined
+    ? await recognizeBoardImage(file, 15, { skipMoveOrder: true, ...models })
+    : await recognizeBoardImage(file, size, { skipMoveOrder: true, fragmentRescue: false, ...models });
   const stones: StoneRead['stones'] = [];
   r.board.forEach((line, y) => line.forEach((c, x) => c && stones.push({ x, y, stone: c })));
   const geom = r.grid && r.gridCanvas ? { grid: r.grid, canvas: r.gridCanvas } : null;
-  return { stones, geom, gridFallback: !!r.gridFallback, confidence: r.confidence };
+  return {
+    stones,
+    geom,
+    gridFallback: !!r.gridFallback,
+    confidence: r.confidence,
+    size: r.boardSize,
+    suspect: size === undefined && (r.boardSize !== 15 || !!r.gridFallback),
+  };
 }
 
 /**
@@ -62,20 +78,21 @@ export async function readNumbers(
   onStage?: (stage: 1 | 2) => void,
 ): Promise<{ x: number; y: number; n: number }[]> {
   const models = await loadModels();
-  const board: (Stone | null)[][] = Array.from({ length: 15 }, () => Array<Stone | null>(15).fill(null));
+  const size = first.size;
+  const board: (Stone | null)[][] = Array.from({ length: size }, () => Array<Stone | null>(size).fill(null));
   for (const s of first.stones) board[s.y]![s.x] = s.stone;
-  const base = { ...models, skipMoveOrder: false, knownGrid: first.geom?.grid ?? null, knownBoard: board };
+  const base = { ...models, skipMoveOrder: false, fragmentRescue: false, knownGrid: first.geom?.grid ?? null, knownBoard: board };
   const collect = (r: Awaited<ReturnType<typeof recognizeBoardImage>>) => {
     const m = new Map<string, { x: number; y: number; n: number }>();
     for (const e of [...r.readMoveNumbers, ...r.numberedMoves]) m.set(`${e.col},${e.row}`, { x: e.col, y: e.row, n: e.number });
     return [...m.values()];
   };
   onStage?.(1);
-  let got = collect(await recognizeBoardImage(file, 15, base));
+  let got = collect(await recognizeBoardImage(file, size, base));
   if (got.length < first.stones.length && got.length > 0) {
     onStage?.(2);
     const known = got.map((g) => ({ row: g.y, col: g.x, number: g.n }));
-    const again = collect(await recognizeBoardImage(file, 15, { ...base, knownNumbers: known }));
+    const again = collect(await recognizeBoardImage(file, size, { ...base, knownNumbers: known }));
     if (again.length >= got.length) got = again;
   }
   return got;

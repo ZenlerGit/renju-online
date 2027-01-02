@@ -17,8 +17,9 @@ export class LearnStore {
 
   constructor(db: DatabaseSync) {
     this.db = db;
+    // 新手必学从谱库里勾，标着 starter 的整份开局谱没有用处，删掉
+    db.exec("DELETE FROM learn_item WHERE kind = 'opening' AND json_extract(json, '$.starter')");
   }
-
 
   items(): ItemRow[] {
     return this.db.prepare('SELECT kind, id, json, at FROM learn_item ORDER BY kind, id').all() as unknown as ItemRow[];

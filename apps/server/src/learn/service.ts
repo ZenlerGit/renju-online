@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { readJson, Refuse as HttpRefuse, router, send, type Ctx } from '../http.ts';
+import { clientIp, readJson, Refuse as HttpRefuse, router, send, type Ctx } from '../http.ts';
 import {
   applySkeleton,
   bookRoot,
@@ -15,10 +15,14 @@ import {
   type Skeletons,
   branchSplits,
   buildShelf,
+  encodeAnswer,
+  hexToCells,
   publicShelf,
   SHELF_STATES,
   shelfBranches,
   sortShelf,
+  STANDARD_OPENING_LABELS,
+  bookCodeOf,
   branchView,
   LEARN_PHRASES,
   lockAtFork,
@@ -38,23 +42,31 @@ import {
   type LearnItem,
   type LearnOutline,
   type LearnRow,
+  type StepOpening,
   type Lesson,
   type LessonFile,
   type Opening,
   type OpeningFile,
   type Theory,
   type TheoryCard,
+  SHELF_TEXT_MAX,
+  type ShelfText,
 } from '@renju/core';
 import { checkPack, holdsOf } from '@renju/core/learn';
 import type { Store } from '../db.ts';
 import { openingBook } from '../openingBook.ts';
 import { learnPerm } from '../perms.ts';
+import { RateLimiter } from '../ratelimit.ts';
+import { StepBooks } from './stepBooks.ts';
 import { selfCheck, type Analyze } from './selfCheck.ts';
 
 
 /** 单个文件（一句语音、一段开局谱）的上限；线上 nginx 对 /api/manage/ 的单次上限是 600k */
 const FILE_MAX = 590_000;
 const JSON_MAX = 590_000;
+
+/** 一步一问：一个人、一个网络最多问多少次。手机网络常常很多人共用一个地址，按网络的放宽 */
+const STEP_LIMITS = { user: [120, 6000], ip: [2400, 80_000] } as const;
 
 /** 后台传的东西不对：回 400 和原因 */
 class Refuse extends HttpRefuse {
@@ -74,12 +86,22 @@ export class LearnService {
   /** 服务器上的引擎，没有就不自检 */
   private readonly engine: () => Analyze | null;
   private checking: LearnAdmin['checking'] = null;
+  private readonly steps: StepBooks;
+  private readonly stepLimits = {
+    user: [new RateLimiter(STEP_LIMITS.user[0], 60_000), new RateLimiter(STEP_LIMITS.user[1], 24 * 3600_000)],
+    ip: [new RateLimiter(STEP_LIMITS.ip[0], 60_000), new RateLimiter(STEP_LIMITS.ip[1], 24 * 3600_000)],
+  };
 
   constructor(store: Store, dir: string, authUserId: (req: IncomingMessage) => string | null, engine: () => Analyze | null) {
     this.store = store;
     this.dir = dir;
     this.authUserId = authUserId;
     this.engine = engine;
+    this.steps = new StepBooks(join(dir, 'step'));
+  }
+
+  close(): void {
+    this.steps.close();
   }
 
   private get db() {
@@ -92,10 +114,23 @@ export class LearnService {
   routes() {
     const r = router();
     const user = (c: Ctx) => this.authUserId(c.env.incoming);
-    r.get('/learndata/index.json', (c) => {
-      const { plan: _, ...index } = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
-      return send(c, 200, index);
+    r.get('/learndata/index.json', async (c) => {
+      const { plan: _, picks: __, starterOrder, ...index }: LearnIndex = this.db.release() ?? ({ sections: [], openings: [], shelf: { file: '', count: 0 }, theory: '' } satisfies LearnIndex);
+      const picks = this.livePicks();
+      const steps = (await this.liveShelf()).flatMap((o): StepOpening[] => {
+        const points = this.steps.points(o);
+        const count = this.steps.count(o.title);
+        return points.length ? [{ title: o.title, stones: o.stones, key: o.key, points, ...(count ? { count } : {}) }] : [];
+      });
+      const order = sortShelf(STANDARD_OPENING_LABELS.map((l) => ({ key: bookCodeOf(l.id) ?? '', title: l.name })), starterOrder ?? this.starterOrder()).map((o) => o.title);
+      const starterSteps = this.steps
+        .rows()
+        .filter((b) => b.entries.some((e) => e.state !== 'none' && picks.includes(e.id)))
+        .sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title))
+        .map((b): StepOpening => ({ title: b.title, stones: b.stones }));
+      return send(c, 200, { ...index, ...(steps.length ? { steps } : {}), ...(starterSteps.length ? { starterSteps } : {}) } satisfies LearnIndex);
     });
+    r.get('/learndata/step/:title', (c) => this.step(c, c.req.param('title')));
     // 这个人解开了哪些锁（目录的键）
     r.get('/learndata/mine.json', (c) => send(c, 200, { keys: this.unlocked(user(c)) }));
     r.get('/learndata/lock/:id{[\\w-]{1,40}\\.json}', async (c) => {
@@ -113,6 +148,40 @@ export class LearnService {
     );
     r.get('/learndata/*', (c) => send(c, 404, { error: 'not-found' }));
     return r;
+  }
+
+  /** 发布出去的目录（隐藏的不在里面） */
+  private live: { file: string; shelf: ShelfOpening[] } = { file: '', shelf: [] };
+  private async liveShelf(): Promise<ShelfOpening[]> {
+    const file = this.db.release()?.shelf.file ?? '';
+    if (file !== this.live.file) this.live = { file, shelf: file ? (JSON.parse(gunzipSync(await readFile(join(this.dir, 'out', file))).toString()) as ShelfOpening[]) : [] };
+    return this.live.shelf;
+  }
+
+  /** 发布出去的新手必学；没有随目录发布过就照后台现在选的 */
+  private livePicks(): string[] {
+    return this.db.release()?.picks ?? this.starterPicks();
+  }
+
+  private starterPicks(): string[] {
+    return ((this.db.get('steps', 'starter') as { picks: string[] } | null) ?? { picks: [] }).picks;
+  }
+
+  /** 一步一问：回这个局面能走的点和标记，只回这一步。带 starter 的只给新手必学里的打点，不带的按棋谱学习的目录 */
+  private async step(c: Ctx, title: string): Promise<Response> {
+    const user = this.authUserId(c.env.incoming);
+    const ip = clientIp(c);
+    const { stepLimits: l } = this;
+    if ((user && !l.user.every((x) => x.hit(user))) || !l.ip.every((x) => x.hit(ip))) return send(c, 429, { error: 'rate-limit' });
+    const cells = hexToCells(c.req.query('p') ?? '');
+    if (!cells) return send(c, 400, { error: 'bad' });
+    const starter = c.req.query('starter') !== undefined;
+    const o = (await this.liveShelf()).find((x) => x.title === title);
+    const mine = () => this.unlocked(user);
+    const got = starter ? this.steps.askStarter(title, o, cells, new Set(this.livePicks()), mine) : o ? this.steps.ask(o, cells, mine) : null;
+    if (!got || got === 'lock') return send(c, got ? 403 : 404, { error: got ?? 'not-found' });
+    const body = encodeAnswer(got.moves, got.note);
+    return new Response(body as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(body.length), 'cache-control': 'no-store' } });
   }
 
   private unlocked(userId: string | null): string[] {
@@ -192,11 +261,32 @@ export class LearnService {
         return send(c, 200, { ok: true });
       case 'POST /items':
         return send(c, 200, this.saveItems(await body<{ items: unknown[] }>()));
+      case 'GET /step-part':
+        return send(c, 200, { at: await this.steps.received(readUpload(c.req.query('id'))) });
+      case 'POST /step-part':
+        return send(c, 200, { at: await this.steps.receive(readUpload(c.req.query('id')), Number(c.req.query('at')), await rawBody(c, FILE_MAX)) });
+      case 'POST /step-done': {
+        const b = await body<{ id: string; size: number }>();
+        return send(c, 200, { title: await this.steps.finish(readUpload(b.id), Number(b.size)).catch((e: Error) => { throw new Refuse(e.message); }) });
+      }
       case 'POST /outline':
         this.db.put('outline', 'main', readOutline(await body<LearnOutline>()));
         break;
-      case 'POST /shelf':
-        this.db.put('shelf', 'main', readShelf((await body<{ states: ShelfStates }>()).states));
+      case 'POST /shelf': {
+        const b = await body<{ states: ShelfStates; picks?: string[] }>();
+        const states = readShelf(b.states);
+        if (b.picks) this.db.put('steps', 'starter', readPicks(b.picks));
+        this.db.put('shelf', 'main', states);
+        break;
+      }
+      case 'POST /starter-text':
+        this.db.put('shelf', 'starter-text', readShelfText(await body<Partial<ShelfText>>()));
+        break;
+      case 'POST /shelf-text':
+        this.db.put('shelf', 'shelf-text', readShelfText(await body<Partial<ShelfText>>()));
+        break;
+      case 'POST /starter-order':
+        this.db.put('shelf', 'starter-order', readOrder((await body<{ order: unknown }>()).order));
         break;
       case 'POST /skeleton': {
         const kb = openingBook();
@@ -240,6 +330,7 @@ export class LearnService {
 
   private async saveFile(name: string, bytes: Buffer): Promise<void> {
     const m = /^(voice|book)\/([0-9a-f]{16})\.(webm|bin)$/.exec(name);
+    if (bytes.length < 8) throw new Refuse('文件是空的');
     if (!m || (m[1] === 'voice') !== (m[3] === 'webm')) throw new Refuse(`文件名不对：${name}`);
     if (m[1] === 'voice' && bytes.readUInt32BE(0) !== 0x1a45dfa3) throw new Refuse('语音要是 WebM 格式');
     if (m[1] === 'book') {
@@ -312,7 +403,7 @@ export class LearnService {
     const releases = this.db.releases();
     const live = releases[0]?.at ?? 0;
     const have = await this.voices();
-    const newest = await stat(join(this.dir, 'voice')).then((s) => s.mtimeMs, () => 0);
+    const newest = Math.max(...(await Promise.all(['voice', 'step'].map((d) => stat(join(this.dir, d)).then((s) => s.mtimeMs, () => 0)))));
     const items = rows
       .filter((r) => r.kind === 'lesson' || r.kind === 'theory' || r.kind === 'opening')
       .map((r): LearnRow => {
@@ -329,11 +420,10 @@ export class LearnService {
           voiced: says.filter((s) => have.has(voiceKey(s))).length,
           check: checks.get(r.id)?.hash === hashOf(r.json) ? checks.get(r.id)!.issues : null,
           nodes: item.kind === 'opening' ? item.segs.reduce((n, s) => n + s.nodes, 0) : 0,
-          ...(item.kind === 'opening' && item.starter ? { starter: true as const } : {}),
         };
       });
     const index = this.db.release();
-    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? []), ...(index?.starters ?? [])].some((c) => !rows.some((r) => r.id === c.id));
+    const gone = [...(index?.sections.flatMap((s) => s.lessons) ?? []), ...(index?.openings ?? [])].some((c) => !rows.some((r) => r.id === c.id));
     return {
       items,
       outline: this.outline(rows),
@@ -344,8 +434,17 @@ export class LearnService {
       releases,
       checking,
       engine: !!this.engine(),
+      steps: this.steps.rows(),
+      starterPicks: this.starterPicks(),
+      starterOrder: this.starterOrder(),
+      starterText: this.text('starter-text'),
+      shelfText: this.text('shelf-text'),
       dirty: gone || (rows.length > 0 && (rows.some((r) => r.at > live) || newest > live)),
     };
+  }
+
+  private text(id: 'starter-text' | 'shelf-text'): ShelfText {
+    return (this.db.get('shelf', id) as ShelfText | null) ?? { name: '', sub: '' };
   }
 
   /** 后台传上来的骨架（开局编号 → 四） */
@@ -357,6 +456,10 @@ export class LearnService {
     return (this.db.get('shelf', 'order') as string[] | null) ?? [];
   }
 
+  private starterOrder(): string[] {
+    return (this.db.get('shelf', 'starter-order') as string[] | null) ?? this.shelfOrder();
+  }
+
   private shelfStates(): ShelfStates {
     return (this.db.get('shelf', 'main') as ShelfStates | null) ?? {};
   }
@@ -365,7 +468,7 @@ export class LearnService {
   private trunks = new Map<string, KifuTree>();
   private async books(): Promise<{ id: string; tree: KifuTree }[]> {
     const out: { id: string; tree: KifuTree }[] = [];
-    for (const o of this.all<Opening>('opening').filter((x) => !x.starter)) {
+    for (const o of this.all<Opening>('opening')) {
       const segs = o.segs.filter((s) => movesFromString(s.at).length <= 4).sort((x, y) => x.at.length - y.at.length);
       if (!segs.length || segs[0]!.at) continue;
       const id = segs.map((s) => s.file).join();
@@ -386,7 +489,7 @@ export class LearnService {
   /** 棋谱学习的目录：开局知识库加上后台传的骨架，对上传上来的谱 */
   private async shelf(): Promise<ShelfOpening[]> {
     const kb = openingBook();
-    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books()), this.shelfOrder()) : [];
+    return kb ? sortShelf(buildShelf(applySkeleton(kb, this.skeletons()), this.shelfStates(), await this.books(), this.steps.extras()), this.shelfOrder()) : [];
   }
 
   // ---------- 自检 ----------
@@ -487,11 +590,10 @@ export class LearnService {
       }
       openings.push(c);
     }
-    const order = shelf.map((x) => x.title);
-    const starters: LearnCard[] = [];
-    for (const o of this.all<Opening>('opening').filter((x) => x.starter && shown(x)).sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title))) starters.push(await card(o, await this.openingFile(o, { '': 'open' })));
+    const starterText = this.text('starter-text');
+    const shelfText = this.text('shelf-text');
     const shelfFile = { file: listed.length ? await this.emit(JSON.stringify(listed), 'json') : '', count: listed.length };
-    return { sections, openings, ...(starters.length ? { starters } : {}), shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan };
+    return { sections, openings, shelf: shelfFile, theory: theory.length ? await this.emit(JSON.stringify(theory.map(theoryCard)), 'json') : '', plan, picks: this.starterPicks(), starterOrder: this.starterOrder(), ...(starterText.name || starterText.sub ? { starterText } : {}), ...(shelfText.name || shelfText.sub ? { shelfText } : {}) };
   }
 }
 
@@ -512,8 +614,27 @@ async function rawBody(c: Ctx, limit: number): Promise<Buffer> {
       throw new Refuse('文件太大了');
     }
   }
-  if (n < 8) throw new Refuse('文件是空的');
+  if (!n) throw new Refuse('文件是空的');
   return Buffer.concat(parts);
+}
+
+function readUpload(id: unknown): string {
+  if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) throw new Refuse('上传编号不对');
+  return id;
+}
+
+function readPicks(picks: unknown): { picks: string[] } {
+  if (!Array.isArray(picks) || picks.length > 5000 || !picks.every((x) => typeof x === 'string' && x.length <= 40)) throw new Refuse('新手必学的格式不对');
+  return { picks: [...new Set(picks as string[])] };
+}
+
+function readShelfText(b: Partial<ShelfText>): ShelfText {
+  const read = (k: keyof ShelfText) => {
+    const v = b[k];
+    if (typeof v !== 'string' || v.trim().length > SHELF_TEXT_MAX[k]) throw new Refuse('名字或者描述太长了');
+    return v.trim();
+  };
+  return { name: read('name'), sub: read('sub') };
 }
 
 function readOutline(b: Partial<LearnOutline>): LearnOutline {

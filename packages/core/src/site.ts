@@ -1,3 +1,25 @@
+import { normalizePacks, type PackFile } from './pack.ts';
+/** 开局音效的四套（音色在网页端 sound.ts 现场合成，没有音频文件） */
+export const START_SFX_SETS = {
+  wood: '木鱼清脆',
+  electronic: '电子提示',
+  stone: '棋子落盘',
+  bell: '轻快钟声',
+} as const;
+export type StartSfxSet = keyof typeof START_SFX_SETS;
+export interface StartSfxConfig {
+  on: boolean;
+  set: StartSfxSet;
+}
+export const DEFAULT_START_SFX: StartSfxConfig = { on: true, set: 'wood' };
+export function fixStartSfx(raw: unknown): StartSfxConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<StartSfxConfig>;
+  return {
+    on: typeof r.on === 'boolean' ? r.on : DEFAULT_START_SFX.on,
+    set: typeof r.set === 'string' && r.set in START_SFX_SETS ? (r.set as StartSfxSet) : DEFAULT_START_SFX.set,
+  };
+}
+
 /**
  * 站点配置：管理后台能改的所有东西（规则列表与图解、建房默认值、下拉选项、机器人、文案）。
  * 服务端存在数据库里，GET /api/site 公开读取；前端拿不到时用 DEFAULT_SITE_CONFIG。
@@ -6,7 +28,7 @@
 import { BOT_LEVELS, type BotLevel, type StrongBotLevel } from './bot.ts';
 import { DEFAULT_HUMAN_PROFILE, type HumanProfile } from './human.ts';
 import { inBoard, parseCoord, type Point } from './board.ts';
-import { OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
+import { MAX_CLOCK_VALUE, OPENING_METHODS, openingMethod, randomMoves, RULE_CHOICES, type ChatMode, type OpeningId } from './config.ts';
 import { getRule } from './rules/index.ts';
 import type { RuleId } from './rules/index.ts';
 import { RULE_STEPS, RULE_STEPS_VERSION } from './ruleSteps.ts';
@@ -120,6 +142,8 @@ export interface SiteConfig {
     startCountdown: number;
     /** 改规则投票的时限（秒），超时算拒绝 */
     voteSeconds: number;
+    /** 建房弹窗「预设」一栏（按显示顺序）：一律 1 对 1，点一下就建房 */
+    presets: CreatePreset[];
     /** 新用户默认打开禁手点提示 */
     forbiddenHints: boolean;
     /** 房间里默认显示手数（玩家自己改过就按他的） */
@@ -196,12 +220,16 @@ export interface SiteConfig {
   match: MatchConfig;
   /** 排位防刷；不发给网页 */
   fair: FairConfig;
+  /** 素材包（表情 / 道具 / 语音）：后台上传，检查通过才存 */
+  packs: PackFile[];
   /** 搅局：开放哪些模式、默认的局时步时、干扰点和 ♥ 的个数、禁点方案 */
   duo: DuoConfig;
   /** 聊天：快捷短语（按显示顺序），每句可以配一段语音 */
   chat: { phrases: QuickPhrase[]; voiceGapSeconds: number };
   /** 朗读：课程和房间聊天念出来用不用 App 里打包的离线语音（模型）；房间聊天朗读默认关 */
   speech: { lesson: boolean; roomChat: boolean };
+  /** 开局音效：准备后的倒计时每秒一声、开始一声；on 关掉就全部静音，set 选哪一套 */
+  startSfx: StartSfxConfig;
   /** 特效总开关：关掉的全站都没有（道具、表情服务端直接拒绝；其他各页面不显示） */
   fx: Record<FxSwitch, boolean>;
   /** 房间底栏：每种状态下按钮的顺序（后台拖动排序） */
@@ -356,6 +384,34 @@ export function fixPickPresets(raw: unknown): PickPresets {
     return out;
   };
   return { quiet: one('quiet'), lively: one('lively') };
+}
+
+/** 建房的一个预设：名字、规则（SiteRule 的 key）、局时（分）、步时（秒，0 不限）、每步加时（秒） */
+export interface CreatePreset {
+  name: string;
+  ruleKey: string;
+  minutes: number;
+  moveSeconds: number;
+  incrementSeconds: number;
+}
+
+export const CREATE_PRESET_MAX = 8;
+export const CREATE_PRESET_NAME_MAX = 8;
+
+export const DEFAULT_CREATE_PRESETS: CreatePreset[] = [
+  { name: '无禁快棋', ruleKey: 'freestyle', minutes: 5, moveSeconds: 30, incrementSeconds: 3 },
+  { name: '有禁快棋', ruleKey: 'renju', minutes: 5, moveSeconds: 30, incrementSeconds: 3 },
+  { name: '有禁慢棋', ruleKey: 'renju', minutes: 20, moveSeconds: 90, incrementSeconds: 10 },
+];
+
+/** 预设列表：旧配置没有就用出厂的；格式不对的那条丢掉 */
+export function fixCreatePresets(raw: unknown): CreatePreset[] {
+  if (!Array.isArray(raw)) return DEFAULT_CREATE_PRESETS.map((p) => ({ ...p }));
+  const int = (v: unknown, lo: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= MAX_CLOCK_VALUE;
+  return raw
+    .filter((p): p is CreatePreset => !!p && typeof p === 'object' && typeof p.name === 'string' && typeof p.ruleKey === 'string' && int(p.minutes, 1) && int(p.moveSeconds, 0) && int(p.incrementSeconds, 0))
+    .slice(0, CREATE_PRESET_MAX)
+    .map((p) => ({ name: p.name, ruleKey: p.ruleKey, minutes: p.minutes, moveSeconds: p.moveSeconds, incrementSeconds: p.incrementSeconds }));
 }
 
 /** 补齐简易模式配置：缺的字段用出厂值 */
@@ -611,7 +667,7 @@ export const WEB_FEATURES = {
   learn: '首页“学习”',
   learnKifu: '学习：“我的谱”',
   learnNotes: '学习：看谱时显示谱的批注',
-  login: '绑定邮箱、换设备登录（先在服务器配好发信邮箱）',
+  login: '绑定邮箱、换设备登录（先在后台「配置 → 发件邮箱」配好）',
   study: '练习页“复盘推演”入口',
   endgame: '练习页“残局挑战”入口',
   plaza: '练习页“题目广场”',
@@ -690,6 +746,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     autoStartInvite: true,
     startCountdown: 3,
     voteSeconds: 10,
+    presets: DEFAULT_CREATE_PRESETS,
     forbiddenHints: true,
     showNumbers: true,
     showCoords: true,
@@ -731,7 +788,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   web: { features: { learn: true, learnKifu: false, learnNotes: false, login: false, study: true, endgame: true, plaza: true, studyBans: false, enginePreloadMetered: false } },
   app: { minVersion: 0 },
   chat: { phrases: QUICK_PHRASES.map((text) => ({ text })), voiceGapSeconds: 10 },
+  packs: [],
   speech: { lesson: true, roomChat: false },
+  startSfx: DEFAULT_START_SFX,
   fx: { move: true, emote: true, prop: true, voice: true, danmaku: true, result: true, bubble: true },
   roomBar: DEFAULT_ROOM_BAR,
   roomLayout: null,
@@ -783,7 +842,7 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     rules: fixRules(r.rules, r.rulesVersion),
     ruleGroups: [],
     openingMethods: [],
-    defaults: { ...d.defaults, ...r.defaults, view: fixViewDefaults(r.defaults?.view) },
+    defaults: { ...d.defaults, ...r.defaults, presets: fixCreatePresets(r.defaults?.presets), view: fixViewDefaults(r.defaults?.view) },
     options: { ...d.options, ...r.options },
     bots: { ...d.bots, ...r.bots, gameAnalysis: { ...d.bots.gameAnalysis, ...r.bots?.gameAnalysis }, engineMemoryMb: { ...d.bots.engineMemoryMb, ...r.bots?.engineMemoryMb }, strength: { 4: { ...d.bots.strength[4], ...r.bots?.strength?.[4] }, 5: { ...d.bots.strength[5], ...r.bots?.strength?.[5] } }, human: { ...d.bots.human, ...r.bots?.human } },
     texts: { ...d.texts, ...r.texts, announcement: { ...d.texts.announcement, ...r.texts?.announcement } },
@@ -799,8 +858,10 @@ export function normalizeSiteConfig(raw: unknown): SiteConfig {
     gif: normalizeGifTiming(r.gif),
     match: normalizeMatch(r.match),
     fair: normalizeFair(r.fair),
+    packs: normalizePacks(r.packs),
     duo: fixDuoConfig(r.duo),
     chat: { phrases: Array.isArray(r.chat?.phrases) ? r.chat.phrases : d.chat.phrases, voiceGapSeconds: r.chat?.voiceGapSeconds ?? d.chat.voiceGapSeconds },
+    startSfx: fixStartSfx(r.startSfx),
     speech: { lesson: typeof r.speech?.lesson === 'boolean' ? r.speech.lesson : d.speech.lesson, roomChat: typeof r.speech?.roomChat === 'boolean' ? r.speech.roomChat : d.speech.roomChat },
     fx: { ...d.fx, ...r.fx },
     roomBar: fixRoomBar(r.roomBar),

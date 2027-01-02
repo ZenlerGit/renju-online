@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { endLine } from './endText.ts';
 import {
   applyAction,
   applyConfigPatch,
@@ -41,9 +42,12 @@ import {
   type ServerMessage,
   type TeamId,
   type OpenRoomSummary,
+  type OnlineRoom,
   type BotJob,
   botLevelOf,
   botNickname,
+  DUO_NAMES,
+  ruleChoiceOf,
   isBotId,
   HUMAN_BOT_LEVEL,
   positionFromMoves,
@@ -66,6 +70,8 @@ import {
   configSummary,
   PROP_KINDS,
   EMOTE_KINDS,
+  customEmoteOf,
+  customPropOf,
   EMOTES,
   type EmoteKind,
   PROP_INTERVAL_MS,
@@ -1795,8 +1801,7 @@ export class Room {
     this.lastGame = this.viewOfGame(this.game!, this.meta!);
     this.free = null; // 局后自由棋盘从这一局的终局重新开始
     const r = this.game!.result!;
-    const why = r.kind === 'draw' ? (r.reason === 'agreed' ? '双方同意和棋' : '棋盘下满，和棋') : { five: '连成五子', resign: '对方认输', forbidden: `对方禁手：${r.forbidden ? FORBIDDEN_NAMES[r.forbidden] : ''}`, timeout: '对方超时', 'gave-five': '对方连成五子（反向五子棋）', away: '对方掉线超时' }[r.reason];
-    const endText = r.kind === 'draw' ? `第 ${this.meta!.number} 局结束：${why}` : `第 ${this.meta!.number} 局结束：${this.side(r.winner)}获胜（${why}）`;
+    const endText = endLine(this.meta!.number, r, (t) => this.side(t));
     this.gamesPlayed += 1;
     if (this.match) this.match = { ...this.match, stage: 'over', ...this.match.done({ id: this.meta!.id, roster: this.game!.roster, result: r, moves: this.game!.moves.length }) };
     // 再来一局交换先后手；约战房只有第一局坐满自动开局，之后都是全员准备、房主开始
@@ -1918,7 +1923,8 @@ export class Room {
   throwProp(userId: string, to: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noProps || !currentSite().fx.prop) return 'props-off';
-    if (!(PROP_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (PROP_KINDS as readonly string[]).includes(kind) ? null : customPropOf(currentSite().packs, kind);
+    if (!(PROP_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     const seated = [...this.seats[0], ...this.seats[1]].some((id) => id === to);
     if (to === userId || (!seated && !this.members.has(to))) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
@@ -1926,7 +1932,8 @@ export class Room {
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
     for (const m of this.members.values()) m.conn?.send({ t: 'prop', from: userId, to, kind: kind as PropKind });
-    this.system(`${this.nick(userId)} ${PROP_VERB[kind as PropKind].replace('{to}', this.nick(to))}`);
+    const verb = custom ? `扔给 {to}：${custom.name}` : PROP_VERB[kind as PropKind];
+    this.system(`${this.nick(userId)} ${verb.replace('{to}', this.nick(to))}`);
     return undefined;
   }
 
@@ -1934,12 +1941,13 @@ export class Room {
   emote(userId: string, kind: string): Result {
     if (!this.members.has(userId)) return 'bad-request';
     if (this.config.noEmotes || !currentSite().fx.emote) return 'emotes-off';
-    if (!(EMOTE_KINDS as readonly string[]).includes(kind)) return 'bad-request';
+    const custom = (EMOTE_KINDS as readonly string[]).includes(kind) ? null : customEmoteOf(currentSite().packs, kind);
+    if (!(EMOTE_KINDS as readonly string[]).includes(kind) && !custom) return 'bad-request';
     if (this.muted.has(userId)) return 'muted';
     const now = Date.now();
     if (now - (this.lastPropAt.get(userId) ?? 0) < PROP_INTERVAL_MS) return 'rate-limit';
     this.lastPropAt.set(userId, now);
-    const e = EMOTES[kind as EmoteKind];
+    const e = (EMOTES as Record<string, { name: string; icon: string }>)[kind] ?? { name: custom!.name, icon: '' };
     for (const m of this.members.values()) m.conn?.send({ t: 'emote', from: userId, kind: kind as EmoteKind });
     this.system(`${this.nick(userId)} 发了个表情：${e.name}${e.icon}`);
     return undefined;
@@ -2077,6 +2085,17 @@ export class Room {
     const r = this.request;
     if (!r) return null;
     return { kind: r.kind, by: r.by, team: r.team, answerers: r.answerers, approved: [...r.approved], expiresAt: r.expiresAt };
+  }
+
+  /** 连着的人各在做什么（后台「在线玩家」） */
+  people(): { userId: string; nickname: string; room: OnlineRoom }[] {
+    const c = this.game?.config ?? this.config;
+    const rule = c.duo ? DUO_NAMES[c.duo] : ruleChoiceOf(c).name;
+    return [...this.members.values()].filter((m) => m.conn).map(({ userId, nickname }) => {
+      const at = this.seatOf(userId);
+      const against = at ? this.seats[otherTeam(at.team)].flatMap((id) => (id ? [this.nick(id)] : [])) : [];
+      return { userId, nickname, room: { id: this.id, playing: !!this.game, seated: !!at, rule, moves: this.game?.moves.length ?? 0, against } };
+    });
   }
 
   /** 首页房间列表的一行；withBoard 时带上当前这一局（等待中是上一局终局）的棋盘 */

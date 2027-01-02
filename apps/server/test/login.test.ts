@@ -25,7 +25,7 @@ function accountApp(account: AccountService) {
 
 beforeAll(async () => {
   store = await Store.open(':memory:');
-  const account = new AccountService(store, mail);
+  const account = new AccountService(store, { ready: () => true, send: mail });
   server = createAdaptorServer({ fetch: accountApp(account).fetch }) as Server;
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -155,7 +155,7 @@ describe('绑邮箱', () => {
     await call('/api/account/profile', { nickname: '临时', avatar: '🐼' }, g);
     store.saveGame(game('g-old', [[old.userId], [other.userId]], { [old.userId]: '老号', [other.userId]: '他' }));
     store.saveGame(game('g-new', [[g.userId], [other.userId]], { [g.userId]: '临时', [other.userId]: '他' }));
-    const star = (stars: number) => ({ ...newStar(DEFAULT_STAR_CONFIG, stars), games: 1 });
+    const star = (seg: number) => ({ ...newStar(DEFAULT_STAR_CONFIG, seg), games: 1 });
     store.stars.save(old.userId, 2, star(9), DEFAULT_STAR_CONFIG);
     store.stars.save(g.userId, 2, star(1), DEFAULT_STAR_CONFIG);
     store.stars.save(g.userId, 1, star(4), DEFAULT_STAR_CONFIG);
@@ -166,8 +166,8 @@ describe('绑邮箱', () => {
     expect((await call('/api/me/stats', undefined, r)).d).toMatchObject({ total: 2, wins: 2 });
     expect((await call('/api/me/games', undefined, r)).d.games.map((x: { opponents: string[]; teammates: string[] }) => [x.opponents, x.teammates])).toEqual([[['他'], []], [['他'], []]]);
     // 段位：两边都有的赛季以旧账号为准，旧账号没有的赛季带过去
-    expect(store.stars.get(old.userId, 2, DEFAULT_STAR_CONFIG).stars).toBe(9);
-    expect(store.stars.history(old.userId, 2)).toEqual([{ n: 1, title: '二阶 连二' }]);
+    expect(store.stars.get(old.userId, 2, DEFAULT_STAR_CONFIG).seg).toBe(9);
+    expect(store.stars.history(old.userId, 2)).toEqual([{ n: 1, title: '峡月风回' }]);
     expect(store.listFeedback().find((f) => f.text === '意见')!.userId).toBe(old.userId);
     // 旧编号不能再用，原来那台设备照常
     expect((await call('/api/account/me', undefined, g)).status).toBe(401);

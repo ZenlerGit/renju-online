@@ -1,6 +1,6 @@
 import type { FairNote } from './fairPlay.ts';
 import { getRule } from './rules/index.ts';
-import { DEFAULT_STAR_CONFIG, normalizeStar, topStars, type SeasonView, type StarConfig, type StarMove, type StarRank } from './star.ts';
+import { DEFAULT_STAR_CONFIG, normalizeStar, TOP_SEG, TOP_TIER_SEG, type SeasonView, type StarConfig, type StarMove, type StarRank } from './star.ts';
 
 /** 匹配：两种玩法、后台配置、排队的样子、分身，前后端共用。段位在 star.ts，配对在 apps/server/src/match/ */
 
@@ -28,9 +28,20 @@ export interface MatchConfig {
   botAfterSeconds: number;
   /** 配上以后多少秒内没进房间算没来 */
   joinSeconds: number;
-  /** 排位：开始只找差 start 颗星以内的，每过 everySeconds 秒放宽 step 颗，最多到 max */
+  /** 排位：开始只找差 start 个小段以内的，每过 everySeconds 秒放宽 step 个，最多到 max */
   near: { start: number; step: number; everySeconds: number; max: number };
   star: StarConfig;
+  rating: RatingConfig;
+}
+
+/** 水平分怎么算；玩家看不到，只用来决定要不要多给星 */
+export interface RatingConfig {
+  /** 新人的分 */
+  start: number;
+  /** 新人的分有多拿不准：越大，头几局涨跌越多 */
+  spread: number;
+  /** 下多了以后最少还有多拿不准：越大，老手每局涨跌越多 */
+  minSpread: number;
 }
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
@@ -41,8 +52,9 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   bot: true,
   botAfterSeconds: 30,
   joinSeconds: 20,
-  near: { start: 3, step: 2, everySeconds: 5, max: 12 },
+  near: { start: 1, step: 1, everySeconds: 5, max: 6 },
   star: DEFAULT_STAR_CONFIG,
+  rating: { start: 1200, spread: 350, minSpread: 45 },
 };
 
 /** 每一项能填的范围，后台表单和校验共用 */
@@ -51,10 +63,12 @@ export const MATCH_LIMITS = {
   moveSeconds: [5, 300],
   botAfterSeconds: [1, 600],
   joinSeconds: [10, 60],
-  start: [0, 100],
-  step: [0, 100],
+  start: [0, 26],
+  step: [0, 26],
   everySeconds: [1, 60],
-  max: [0, 200],
+  max: [0, 26],
+  score: [0, 5000],
+  spread: [10, 1000],
 } as const;
 
 /** 读入后台存的匹配设置：缺的、不合法的用默认 */
@@ -63,6 +77,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<MatchConfig>;
   const int = (v: unknown, k: keyof typeof MATCH_LIMITS, or: number) => (typeof v === 'number' && Number.isInteger(v) && v >= MATCH_LIMITS[k][0] && v <= MATCH_LIMITS[k][1] ? v : or);
   const start = int(r.near?.start, 'start', d.near.start);
+  const spread = int(r.rating?.spread, 'spread', d.rating.spread);
   return {
     enabled: r.enabled === true,
     rank: r.rank === true,
@@ -73,6 +88,7 @@ export function normalizeMatch(raw: unknown): MatchConfig {
     joinSeconds: int(r.joinSeconds, 'joinSeconds', d.joinSeconds),
     near: { start, step: int(r.near?.step, 'step', d.near.step), everySeconds: int(r.near?.everySeconds, 'everySeconds', d.near.everySeconds), max: Math.max(start, int(r.near?.max, 'max', d.near.max)) },
     star: normalizeStar(r.star),
+    rating: { start: int(r.rating?.start, 'score', d.rating.start), spread, minSpread: Math.min(spread, int(r.rating?.minSpread, 'spread', d.rating.minSpread)) },
   };
 }
 
@@ -106,14 +122,23 @@ export interface Persona extends PersonaStyle {
 }
 export const PERSONA_LIMITS = { level: [1, 9], tricky: [0, 3], pace: [1, 20] } as const;
 
-/** 配对时算几颗星：到了最后一段都一样，不看多攒了几颗 */
-export const pairStars = (stars: number, cfg: MatchConfig): number => Math.min(stars, topStars(cfg.star));
+/** 水平分：score 分数，rd 有多拿不准，vol 发挥稳不稳（只有 1 对 1 的 Glicko-2 用） */
+export interface Rating {
+  score: number;
+  rd: number;
+  vol: number;
+  games: number;
+}
+export const newRating = (c: RatingConfig): Rating => ({ score: c.start, rd: c.spread, vol: 0.06, games: 0 });
 
-/** 等了这么久，能接受差几颗星 */
+/** 等了这么久，能接受差几个小段 */
 export function matchRange(cfg: MatchConfig, waitedMs: number): number {
   const { start, step, everySeconds, max } = cfg.near;
   return Math.min(max, start + step * Math.floor(waitedMs / 1000 / everySeconds));
 }
+
+/** 天元的人只和天元、九霄的人下 */
+export const canMeet = (a: number, b: number): boolean => (a !== TOP_SEG && b !== TOP_SEG) || Math.min(a, b) >= TOP_TIER_SEG;
 
 // ---------- 接口 ----------
 

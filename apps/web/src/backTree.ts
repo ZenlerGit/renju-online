@@ -8,6 +8,8 @@ const OVERRIDES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^\/p\/(\d{8})\/.+$/, (m) => `/p/${m[1]}`],
   [/^\/news\/n-[0-9a-f]{12}\/?$/, () => '/news'],
   [/^\/learn\/c\/.+$/, () => '/learn/basics'],
+  [/^\/learn\/starter\/.+$/, () => '/learn/book'],
+  [/^\/learn\/book\/(?!all$)[^/]+$/, () => '/learn/book/all'],
   [/^\/learn\/[^/]+$/, () => '/learn'],
   [/^\/vcf\/?$/, () => '/endgame'],
 ];
@@ -17,6 +19,7 @@ export function parentOf(url: string): string | null {
   const u = new URL(url, 'http://local');
   const path = u.pathname.replace(/\/+$/, '') || '/';
   if (/^\/r\/\d{6}$/.test(path)) return '/';
+  if (path === '/study') return '/practice';
   const keys = [...new Set([...u.searchParams.keys()])];
   if (keys.length) {
     const left = new URLSearchParams(u.searchParams);

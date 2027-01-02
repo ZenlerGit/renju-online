@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { askSide, Board as Rules, FORBIDDEN_NAMES, getRule, learnPoints, type LearnStone, type LessonFile, type Point, type TheoryCard } from '@renju/core';
 import { Board, BOARD_VIEW, boardAt } from '../components/Board.tsx';
 import { go, up } from '../nav.ts';
+import { useDoing } from '../presence.ts';
 import { playStone, unlockAudio } from '../sound.ts';
 import { learnProgress } from '../store/index.ts';
 import { getJson, loadIndex } from './api.ts';
@@ -17,6 +18,7 @@ export function LessonPage({ id }: { id: string }) {
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState('');
   const draft = new URLSearchParams(location.search).get('draft') === '1';
+  useDoing(file?.title);
   useEffect(unlockAudio, []);
   useEffect(() => {
     let alive = true;

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { checkPuzzlePosition, parsePositionCode, positionCode, type Point, type PuzzleKind, type PuzzleRule, type Stone } from '@renju/core';
 import { Board, type BoardStone } from '../components/Board.tsx';
-import { GameGifDialog } from '../components/GameGifDialog.tsx';
+import { ShareSheet } from '../components/ShareSheet.tsx';
 import { ImageImportDialog } from '../components/ImageImportDialog.tsx';
 import { Presence } from '../components/Presence.tsx';
 import { CameraIcon, EraserIcon, IconAction, TrashIcon } from '../components/Study.tsx';
@@ -66,13 +66,12 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
   const [side, setSide] = useState<Stone>('black');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [image, setImage] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [gif, setGif] = useState<Blob | null>(null);
-  const [gifBusy, setGifBusy] = useState(false);
+  /** 动图的分享页开着 */
+  const [gif, setGif] = useState(false);
   const [err, setErr] = useState<{ text: string; sameId?: string } | null>(null);
   const [tip, showTip] = useTip();
-  const file = useRef<HTMLInputElement>(null);
   const stones = hist.steps[hist.at]!;
 
   const put = (next: BoardStone[]) => {
@@ -125,18 +124,6 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
     }
   };
 
-  const makeGif = async () => {
-    setGifBusy(true);
-    try {
-      const blob = await encodeGameGif({ title: '', footer: [], moves: stones.map((x) => ({ x: x.x, y: x.y, stone: x.stone })) }, site.gif);
-      if (blob) setGif(blob);
-    } catch {
-      setErr({ text: '动图生成失败，请稍后再试' });
-    } finally {
-      setGifBusy(false);
-    }
-  };
-
   const last = hist.steps.length - 1;
   return (
     <>
@@ -152,23 +139,18 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
             else put([]);
           }}
         />
-        <IconAction label="图片识谱" onClick={() => file.current?.click()} icon={<CameraIcon />} />
-        <IconAction label="动图" title="把摆好的子做成动图" disabled={gifBusy || !stones.length} onClick={() => void makeGif()} icon={<span class="tiny" style={{ fontWeight: 700 }}>GIF</span>} />
+        <IconAction label="图片识谱" onClick={() => setImporting(true)} icon={<CameraIcon />} />
+        <IconAction label="动图" title="把摆好的子做成动图" disabled={!stones.length} onClick={() => setGif(true)} icon={<span class="tiny" style={{ fontWeight: 700 }}>GIF</span>} />
         <IconAction label="清空" disabled={!stones.length} onClick={() => put([])} icon={<TrashIcon />} />
         <IconAction label={tool === 'alt' ? '擦除/改色' : TOOL_NAME[tool]} title="擦除、改色" on={tool !== 'alt'} onClick={() => setToolOpen((v) => !v)} icon={<EraserIcon />} />
-        {gif ? <GameGifDialog blob={gif} title={`自定义题-${stones.length}子`} onClose={() => setGif(null)} /> : null}
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const el = e.currentTarget as HTMLInputElement;
-            const f = el.files?.[0];
-            el.value = '';
-            if (f) setImage(f);
-          }}
-        />
+        {gif ? (
+          <ShareSheet
+            title="五子棋动图"
+            fileBase={`自定义题-${stones.length}子`}
+            gif={() => encodeGameGif({ moves: stones }, site.gif)}
+            onClose={() => setGif(false)}
+          />
+        ) : null}
       </div>
       {toolOpen ? (
         <div class="pz-row">
@@ -179,7 +161,7 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
           ))}
         </div>
       ) : null}
-      <Board stones={stones} onPick={pick} hideLastMark />
+      <Board stones={stones} onPick={pick} onBack={hist.at ? () => jump(hist.at - 1) : undefined} hideLastMark />
       <div class="pz-row">
         <button type="button" class="btn" aria-label="回到开头" disabled={hist.at === 0} onClick={() => jump(0)}>⏮</button>
         <button type="button" class="btn" aria-label="撤回一步" disabled={hist.at === 0} onClick={() => jump(hist.at - 1)}>‹</button>
@@ -198,20 +180,16 @@ function GameMake({ kind, rule }: { kind: PuzzleKind; rule: PuzzleRule }) {
       <button type="button" class="btn btn-accent btn-block" disabled={busy || !stones.length} onClick={() => void publish()}>
         {busy ? (kind === 'vcf' ? '正在校验…' : '正在发布…') : '发布到广场'}
       </button>
-      <Presence show={!!image}>
-        {() =>
-          image && (
-            <ImageImportDialog
-              file={image}
-              onRetry={() => file.current?.click()}
-              onClose={() => setImage(null)}
-              onPosition={(pos) => {
-                importPos(pos);
-                setImage(null);
-              }}
-            />
-          )
-        }
+      <Presence show={importing}>
+        {() => (
+          <ImageImportDialog
+            onClose={() => setImporting(false)}
+            onPosition={(pos) => {
+              importPos(pos);
+              setImporting(false);
+            }}
+          />
+        )}
       </Presence>
     </>
   );

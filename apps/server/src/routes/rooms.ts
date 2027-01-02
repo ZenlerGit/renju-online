@@ -23,7 +23,7 @@ export const uiModeOf = (v: unknown): string | null => (v === 'simple' || v === 
 const userIdOf = (v: unknown): string | null => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
 
 /** 按文件头认图片：只收 webp / jpg / png */
-function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
+export function imageKind(b: Buffer): 'webp' | 'jpg' | 'png' | null {
   if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
   if (b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
@@ -72,7 +72,7 @@ export function roomRoutes({ store, rooms, account, avatarDir }: { store: Store;
     return send(c, 200, { roomId: room.id });
   });
 
-  // 玩家进站 / 访问日志（前端每次会话上报一次，后台「用户日志」查看）
+  // 玩家进站 / 访问日志（前端每次会话上报一次，后台「行为日志」查看）
   r.post('/api/rooms/visit', async (c) => {
     if (!visitLimiter.hit(clientIp(c))) return send(c, 429, { error: 'rate-limit' });
     const body = (await readJson(c)) as { userId?: unknown; nickname?: unknown; path?: unknown; client?: unknown; uiMode?: unknown };
@@ -93,7 +93,7 @@ export function roomRoutes({ store, rooms, account, avatarDir }: { store: Store;
     return send(c, 200, { ok: true });
   });
 
-  // 残局等前端模式事件上报（后台「用户日志」报表统计）
+  // 残局等前端模式事件上报（后台「行为日志」报表统计）
   r.post('/api/rooms/event', async (c) => {
     if (!eventLimiter.hit(clientIp(c))) return send(c, 429, { error: 'rate-limit' });
     const body = (await readJson(c)) as { event?: unknown; userId?: unknown; nickname?: unknown; mode?: unknown; uiMode?: unknown; detail?: unknown };

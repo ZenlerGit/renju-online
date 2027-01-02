@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { strToU8, zipSync } from 'fflate';
 import { BOARD_SIZE, bookCodeOf, KIFU_ROOT, KifuTree, packBook, parseOpeningBook, STANDARD_OPENING_LABELS, toCoord, VERDICT_MARK, type Opening, type OpeningPatternStone, type Point } from '@renju/core';
@@ -44,7 +44,7 @@ for (const x of JSON.parse(readFileSync(join(root, 'data/tips.json'), 'utf8')) a
   tips.set(k, [...(tips.get(k) ?? []), x]);
 }
 
-const kb = parseOpeningBook(JSON.parse(readFileSync(new URL('../../apps/web/public/opening-book/sxg-v1.json', import.meta.url), 'utf8')));
+const kb = parseOpeningBook(JSON.parse(readFileSync(resolve(process.env.RENJU_CONTENT ?? fileURLToPath(new URL('../../../renju-content', import.meta.url)), 'opening-book/sxg-v1.json'), 'utf8')));
 
 /** 保持前两手不动的翻转：直指左右翻，斜指沿斜线翻 */
 const FLIPS: ((p: Point) => Point)[] = [(p) => p, (p) => ({ x: 14 - p.x, y: p.y }), (p) => ({ x: 14 - p.y, y: 14 - p.x })];

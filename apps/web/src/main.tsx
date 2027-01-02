@@ -5,6 +5,7 @@ import { checkAccount, ensureAccount, getLogin } from './identity.ts';
 import { checkLogin } from './account.ts';
 import { startSync } from './store/sync.ts';
 import { trackedMode } from './track.ts';
+import { startPresence } from './presence.ts';
 import { readSplashTrace, webSplash } from './splash.ts';
 import { installAppShare } from './appShare.ts';
 
@@ -89,6 +90,13 @@ function App() {
 
 const root = document.getElementById('app')!;
 
+// 手指长按不弹浏览器菜单；输入框、聊天消息正文、管理后台和 .selectable（要长按保存的海报、分享图）照旧，鼠标右键也照旧
+document.addEventListener('contextmenu', (e) => {
+  if ((e as PointerEvent).pointerType !== 'touch') return;
+  if ((e.target as Element).closest?.('input, textarea, [contenteditable]:not([contenteditable="false"]), .chat-text, .selectable, .adm')) return;
+  e.preventDefault();
+});
+
 /** 残局和自己出题：做题要快，不接着跑整盘分析 */
 const quietPage = /^\/(endgame|vcf|plaza|p\/.*)\/?$/.test(location.pathname);
 // 整盘分析挂在整个网页上：接着算上次没算完的；右上角的小标单独画在 body 上，哪个页面都在
@@ -113,6 +121,7 @@ if (!/^\/(manage|debug)\b/.test(location.pathname)) {
   });
 }
 render(<App />, root);
+if (!/^\/(manage|debug)\b/.test(location.pathname)) startPresence();
 
 // 进站访问日志：每个浏览器会话上报一次（不统计管理后台和调试台）
 if (!/^\/(manage|debug\/room)\/?/.test(location.pathname)) {

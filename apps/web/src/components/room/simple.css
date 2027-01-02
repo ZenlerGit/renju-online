@@ -25,6 +25,7 @@
 .s-time { font-size: 15px; margin: 2px 0 6px !important; }
 .s-change { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); font: inherit; font-size: 13px; color: var(--ink); }
 .s-invite { min-height: 36px; padding: 0 12px; border-radius: 10px; border: none; background: #c2410c; color: #fff; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.room-island .s-invite { min-height: 32px; border-radius: 16px; }
 .simple-mode .rc-btns .rc-btn { min-height: 46px; font-size: 15px; }
 
 /* 四角座位：上排贴着棋盘上边，下排贴着下边 */

@@ -164,18 +164,6 @@ cd /
 rm -rf "$APP.old"
 mv "$APP" "$APP.old"
 mv "$NEXT" "$APP"
-# nginx 配置也随仓库更新：和线上不一样才换，nginx -t 不过就换回原来的并发通知
-NGINX_CONF=/etc/nginx/sites-enabled/renju-online
-if [[ -f "$NGINX_CONF" ]] && ! cmp -s "$APP/deploy/nginx-renju.conf" "$NGINX_CONF"; then
-  cp -a "$NGINX_CONF" "$DATA/nginx-renju.conf.prev"
-  install -m 644 "$APP/deploy/nginx-renju.conf" "$NGINX_CONF"
-  if nginx -t >/dev/null 2>&1; then
-    systemctl reload nginx
-  else
-    cp -a "$DATA/nginx-renju.conf.prev" "$NGINX_CONF"
-    notify "⚠️ renju-online 新的 nginx 配置没通过 nginx -t，还用原来的（${REMOTE:0:7}）"
-  fi
-fi
 restart_service
 if ! started; then
   mv "$APP" "$NEXT"

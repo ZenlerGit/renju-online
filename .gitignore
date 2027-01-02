@@ -31,3 +31,9 @@ android-shell/app/src/main/assets/tts/
 # Playwright 冒烟测试产物
 test-results/
 playwright-report/
+
+# 内容（题库、开局库、开局截图）不进仓库，在服务器数据目录，本地放仓库旁边的 renju-content
+/data/vcf/
+/data/sanshou/
+/data/sxg/
+/apps/web/public/opening-book/

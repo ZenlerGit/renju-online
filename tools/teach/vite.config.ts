@@ -7,14 +7,16 @@ import type { Lesson, Live, Puzzle, TeachState } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
-const lessonsDir = resolve(repo, 'data/sanshou/lessons');
+/** 题和讲解在仓库外的内容目录（环境变量 RENJU_CONTENT，默认仓库旁边的 renju-content） */
+const content = process.env.RENJU_CONTENT ?? resolve(repo, '../renju-content');
+const lessonsDir = resolve(content, 'sanshou/lessons');
 const liveFile = resolve(here, 'live.json');
 const queueFile = resolve(here, 'queue.json');
 
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
 
 const puzzles = new Map(
-  readJson<{ puzzles: Puzzle[] }>(resolve(repo, 'data/sanshou/puzzles.json')).puzzles.map((p) => [p.id, p]),
+  readJson<{ puzzles: Puzzle[] }>(resolve(content, 'sanshou/puzzles.json')).puzzles.map((p) => [p.id, p]),
 );
 
 function findPuzzle(id: string): Puzzle {

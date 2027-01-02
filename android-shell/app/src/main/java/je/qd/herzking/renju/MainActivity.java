@@ -112,6 +112,8 @@ public class MainActivity extends Activity {
         speech = SpeechBridge.create(this, webView, assets);
         if (speech != null) webView.addJavascriptInterface(speech, "RenjuSpeech");
 
+        DropBridge.install(this, webView);
+
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {

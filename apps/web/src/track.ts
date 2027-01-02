@@ -11,7 +11,7 @@ export function trackedMode(): 'simple' | 'full' | null {
   return uiMode;
 }
 
-/** 记一次操作到后台「用户日志」；失败不影响页面 */
+/** 记一次操作到后台「行为日志」；失败不影响页面 */
 export function track(event: string, detail?: Record<string, unknown>): void {
   void fetch('/api/rooms/event', {
     method: 'POST',

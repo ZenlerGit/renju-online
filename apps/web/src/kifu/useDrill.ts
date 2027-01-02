@@ -24,6 +24,7 @@ import { playStone } from '../sound.ts';
 /**
  * 跟谱练：玩家下 side 一方，机器人应另一方。
  * 局面在谱里就按谱应，不在谱里用本机 Rapfi 算着应（按后台「困难」的计算量走最好的点，让谱外的错着吃到苦头）。
+ * quiet：只说对错，不提谱里有没有；谱外的手不算错。
  */
 
 const RULE = 'renju';
@@ -44,7 +45,7 @@ export interface DrillState {
   miss: number;
 }
 
-export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }, ready = true) {
+export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number) => void, strength: { nodes: number; maxSeconds: number }, ready = true, quiet = false) {
   const [drill, setDrill] = useState<DrillState | null>(null);
   /** 重算同一个节点（引擎出错后重试） */
   const [retry, setRetry] = useState(0);
@@ -125,12 +126,13 @@ export function useDrill(tree: KifuTree | null, cur: number, setCur: (n: number)
     const inBook = !tree.isUser(node);
     const label = inBook ? tree.boardText(node) : '';
     const bad = !!label && labelTone(label) === 'bad';
+    const off = !inBook && known > 0 && !quiet;
     arrive(node, (d) => ({
       back: [...d.back, cur],
       hit: d.hit + (inBook && !bad ? 1 : 0),
-      miss: d.miss + ((!inBook && known) || bad ? 1 : 0),
-      tone: bad ? 'bad' : inBook ? 'good' : known ? 'bad' : 'plain',
-      text: bad ? `✗ 谱里标「${label.trim()}」` : inBook ? '✓' : known ? '✗ 谱里没有' : '谱到头了',
+      miss: d.miss + (off || bad ? 1 : 0),
+      tone: bad || off ? 'bad' : inBook ? 'good' : 'plain',
+      text: bad ? (quiet ? '✗' : `✗ 谱里标「${label.trim()}」`) : inBook ? '✓' : off ? '✗ 谱里没有' : quiet ? '' : '谱到头了',
     }));
   };
 
