@@ -21,6 +21,8 @@ function draw(name: string): HTMLCanvasElement {
       g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     }
     g.fill();
+  } else if (name === 'strip') {
+    g.fillRect(-14, -30, 28, 60);
   } else if (name === 'ring') {
     g.lineWidth = 6;
     g.strokeStyle = '#fff';

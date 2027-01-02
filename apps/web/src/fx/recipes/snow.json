@@ -1,0 +1,13 @@
+{
+  "id": "snow",
+  "name": "雪花",
+  "blend": "alpha",
+  "texture": "star",
+  "emitters": [
+    {
+      "rate": 45, "span": 5, "origin": "top", "angle": [75, 105], "speed": [25, 60], "gravity": 25, "drag": 0.6, "wind": -6, "sway": [10, 30],
+      "life": [6, 9], "size": [8, 16], "alpha": [0, 0.95, 0.95, 0.8, 0], "spin": [-60, 60],
+      "colors": [["#ffffff", "#dcefff"], ["#f4faff", "#bfe0ff"]]
+    }
+  ]
+}

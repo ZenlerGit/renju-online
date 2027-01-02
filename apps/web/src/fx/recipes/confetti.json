@@ -1,0 +1,13 @@
+{
+  "id": "confetti",
+  "name": "彩带",
+  "blend": "alpha",
+  "texture": "strip",
+  "emitters": [
+    {"count": 26, "origin": "at", "jitter": [6,6], "angle": [-150,-30], "speed": [320,720], "gravity": 760, "drag": 1.1, "life": [1.6,2.6], "size": [10,16], "alpha": [1,1,1,0], "spin": [-900,900], "colors": [["#ff4d6d"]]},
+    {"count": 26, "origin": "at", "jitter": [6,6], "angle": [-150,-30], "speed": [320,720], "gravity": 760, "drag": 1.1, "life": [1.6,2.6], "size": [10,16], "alpha": [1,1,1,0], "spin": [-900,900], "colors": [["#ffd23f"]]},
+    {"count": 26, "origin": "at", "jitter": [6,6], "angle": [-150,-30], "speed": [320,720], "gravity": 760, "drag": 1.1, "life": [1.6,2.6], "size": [10,16], "alpha": [1,1,1,0], "spin": [-900,900], "colors": [["#3ddc97"]]},
+    {"count": 26, "origin": "at", "jitter": [6,6], "angle": [-150,-30], "speed": [320,720], "gravity": 760, "drag": 1.1, "life": [1.6,2.6], "size": [10,16], "alpha": [1,1,1,0], "spin": [-900,900], "colors": [["#4cc9f0"]]},
+    {"count": 26, "origin": "at", "jitter": [6,6], "angle": [-150,-30], "speed": [320,720], "gravity": 760, "drag": 1.1, "life": [1.6,2.6], "size": [10,16], "alpha": [1,1,1,0], "spin": [-900,900], "colors": [["#b388ff"]]}
+  ]
+}

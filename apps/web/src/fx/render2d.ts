@@ -13,6 +13,7 @@ export function create2dRenderer(canvas: HTMLCanvasElement): Renderer | null {
       for (const l of layers) {
         ctx.globalCompositeOperation = l.blend === 'add' ? 'lighter' : 'source-over';
         const petal = l.texture === 'petal';
+        const strip = l.texture === 'strip';
         for (let i = 0; i < l.count; i++) {
           const o = i * FLOATS;
           const d = l.data;
@@ -20,6 +21,14 @@ export function create2dRenderer(canvas: HTMLCanvasElement): Renderer | null {
           ctx.fillStyle = `rgb(${(d[o + 4]! * 255) | 0},${(d[o + 5]! * 255) | 0},${(d[o + 6]! * 255) | 0})`;
           ctx.beginPath();
           const r = d[o + 2]! * 0.5;
+          if (strip) {
+            ctx.save();
+            ctx.translate(d[o]!, d[o + 1]!);
+            ctx.rotate(d[o + 3]!);
+            ctx.fillRect(-r * 0.25, -r * 0.5, r * 0.5, r);
+            ctx.restore();
+            continue;
+          }
           if (petal) ctx.ellipse(d[o]!, d[o + 1]!, r * 0.7, r, d[o + 3]!, 0, 6.2832);
           else ctx.arc(d[o]!, d[o + 1]!, r * 0.6, 0, 6.2832);
           ctx.fill();

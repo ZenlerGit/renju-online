@@ -33,7 +33,7 @@ export interface Recipe {
   emitters: Emitter[];
 }
 
-export const BUILTIN_TEXTURES = ['dot', 'petal', 'star', 'ring'];
+export const BUILTIN_TEXTURES = ['dot', 'petal', 'star', 'ring', 'strip'];
 const MAX_EMITTERS = 8;
 const MAX_COUNT = 400;
 
