@@ -63,3 +63,16 @@ describe('粒子更新', () => {
     expect(sim.done).toBe(true);
   });
 });
+
+describe('节日配方', () => {
+  it('雪花和彩带能解析，彩带每种颜色一个发射器', async () => {
+    const snow = parseRecipe((await import('../src/fx/recipes/snow.json')).default);
+    const confetti = parseRecipe((await import('../src/fx/recipes/confetti.json')).default);
+    expect(snow.emitters[0]!.origin).toBe('top');
+    expect(confetti.texture).toBe('strip');
+    expect(confetti.emitters).toHaveLength(5);
+    const sim = new Sim(confetti, 100, 300, 400, 800, 1, 1000, seeded());
+    sim.step(0.01);
+    expect(sim.n).toBe(130);
+  });
+});
