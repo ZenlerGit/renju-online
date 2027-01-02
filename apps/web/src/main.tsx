@@ -43,6 +43,7 @@ import { usePrefSync } from './prefs.ts';
  */
 const AdminPage = lazy(() => import('./pages/Admin.tsx').then((m) => m.AdminPage));
 const StudyPage = lazy(() => import('./pages/StudyPage.tsx').then((m) => m.StudyPage));
+const FxDemo = lazy(() => import('./pages/FxDemo.tsx').then((m) => m.FxDemo));
 const LearnPages = lazy(() => import('./learn/pages.tsx').then((m) => m.LearnPages));
 const EndgamePage = lazy(() => import('./pages/EndgamePage.tsx').then((m) => m.EndgamePage));
 const CustomPages = lazy(() => import('./custom/pages.tsx').then((m) => m.CustomPages));
@@ -71,6 +72,8 @@ function App() {
           {/* 首页资讯：全部、一条的正文 */}
           <Route path={/^\/news(\/n-[0-9a-f]{12})?\/?$/} component={NewsPage} />
           {/* 匹配 */}
+          {/* 特效播放器原型演示页 */}
+          <Route path="/fx-demo" component={FxDemo} />
           <Route path="/match" component={MatchPage} />
           {/* 房间布局调试台：本地随便开；线上要先登录 /manage 后台（页面里检查） */}
           <Route path="/debug/room" component={RoomDebugPage} />

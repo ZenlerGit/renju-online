@@ -1,0 +1,13 @@
+{
+  "id": "sakura",
+  "name": "樱花飘落",
+  "blend": "alpha",
+  "texture": "petal",
+  "emitters": [
+    {
+      "rate": 16, "span": 8, "origin": "top", "angle": [70, 110], "speed": [20, 50], "gravity": 40, "drag": 0.5, "wind": 14, "sway": [20, 45],
+      "life": [7, 10], "size": [14, 24], "alpha": [0, 1, 1, 0.9, 0], "spin": [-140, 140],
+      "colors": [["#ffd6e4", "#ffb7d0"], ["#fff0f5", "#ffc1d6"], ["#ffc2d4", "#ff9fbf"]]
+    }
+  ]
+}
